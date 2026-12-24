@@ -311,7 +311,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See who may enter a project | `GET /v1/projects/{project_id}/members` | Project administration, with a session | — |
 | Find a person by their exact email or username | `GET /v1/users/lookup` | Session | — |
 | Give access or change the level | `PUT /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session | — |
-| Remove an access, or leave | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session | — |
+| Remove an access, or leave | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session. To leave, the person itself with its session, if it is not the owner | — |
 | Offer the project to another person | `PUT /v1/projects/{project_id}/owner` | Owner or general administration, with a session | — |
 | Withdraw the offer | `DELETE /v1/projects/{project_id}/owner/offer` | Owner or general administration, with a session | — |
 | Accept a project | `POST /v1/projects/{project_id}/owner/accept` | Session of whoever receives the offer | — |
@@ -362,7 +362,7 @@ The portal calls `GET /v1/users/directory` to show the exact state and permissio
 
 The owner or the general administrator can offer a non-personal project with `PUT /v1/projects/{id}/owner` and the body `{"actor_id":"id-of-the-receiver"}`. If the receiver already owns it, the server answers 409 `offer_to_owner`, keeps the earlier offer and records no event. If it accepts the offer, it answers 202 and replaces the earlier one. Until the receiver accepts, the project keeps its owner, its permissions and its place in the quota.
 
-The session of the receiver only sees a valid offer in `capabilities.projects.<id>.owner_offer`, even though they have no access to the content yet. They can accept with `POST /v1/projects/{id}/owner/accept` or decline with `POST /v1/projects/{id}/owner/decline`. Keys and the bootstrap access cannot answer. Whoever may transfer the project can withdraw the offer with `DELETE /v1/projects/{id}/owner/offer`.
+The session of the receiver only sees a valid offer in `capabilities.projects.<id>.owner_offer`, even though they have no access to the content yet. They can accept with `POST /v1/projects/{id}/owner/accept` or decline with `POST /v1/projects/{id}/owner/decline`. Keys and the bootstrap access cannot answer. Whoever may transfer the project can withdraw the offer with `DELETE /v1/projects/{id}/owner/offer`. Kairos withdraws it too when the receiver loses the access to the project or their account is disabled. A lower level does not withdraw it.
 
 On acceptance the server checks again the authority of the sender and the quota of the receiver. If there is no room, the offer stays pending. The new owner gets `admin`, and the former one keeps their permissions. Disabling the receiver withdraws all their pending offers. Enabling them again does not bring the offers back.
 

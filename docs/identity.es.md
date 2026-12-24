@@ -305,7 +305,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver quién puede entrar en un proyecto | `GET /v1/projects/{project_id}/members` | Administración del proyecto, con sesión | — |
 | Buscar a una persona por su correo o usuario exacto | `GET /v1/users/lookup` | Sesión | — |
 | Dar acceso o cambiar el nivel | `PUT /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
-| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
+| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión. Para salir, la propia persona con su sesión, si no es la propietaria | — |
 | Ofrecer el proyecto a otra persona | `PUT /v1/projects/{project_id}/owner` | Propietario o administración general, con sesión | — |
 | Retirar la oferta | `DELETE /v1/projects/{project_id}/owner/offer` | Propietario o administración general, con sesión | — |
 | Aceptar un proyecto | `POST /v1/projects/{project_id}/owner/accept` | Sesión de quien recibe la oferta | — |
@@ -354,7 +354,7 @@ El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos e
 
 El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
 
-La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`.
+La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`. Kairos también la retira cuando el receptor pierde el acceso al proyecto o se desactiva su cuenta. Bajarle el nivel no la retira.
 
 Al aceptar, el servidor comprueba de nuevo la autoridad del remitente y la cuota del receptor. Si falta espacio, la oferta sigue pendiente. El nuevo propietario obtiene `admin` y el anterior conserva sus permisos. Si se deshabilita al receptor, se retiran todas sus ofertas pendientes. Rehabilitarlo no las recupera.
 

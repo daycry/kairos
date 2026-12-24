@@ -572,6 +572,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.delete('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_remove_member', response_model=m.MemberRemoved, responses=MEMBER_WRITE_ERRORS)
     def remove_member(project_id: str, actor_id: str, actor=Depends(identity)):
+        """An administrator of the project removes a member. A member that is not the owner may also remove itself, with a user session, when `capabilities.projects.<id>.leave` is true.
+        If the project was offered to that member, the offer is withdrawn too."""
         # The member's session and keys lose the project on their next request; the owner is a 409.
         return store.remove_member(actor, project_id, actor_id)
 

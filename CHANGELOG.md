@@ -24,8 +24,8 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The notice of failed jobs only counts the ones that trying again can fix.** The ones of versions already replaced are still in Diagnóstico. `GET /v1/jobs` accepts `retryable=true`. The schema moves to version 19, which only adds an index.
 - **«Ver sesiones» (See sessions) looks for all the ones of that agent**, not only among the loaded. `GET /v1/sessions` accepts `agent_id`.
-- **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Whoever administers without being the owner can also leave.
-- **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer in Inicio, also without access to the project yet.
+- **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Anybody who is not the owner can leave.
+- **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer, and who makes it, in Inicio, also without access to the project yet. `owner_offer` has `by_username`, and `capabilities.projects.<id>` has `leave`.
 - **Captura explains each choice** and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
 - **Claves shows what enters the chosen project**, with the revoked ones folded away and a button to see those of all your projects.
 - **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so. Recommended version of `kairos-mem`: 1.5.1.
@@ -37,6 +37,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ### Security
 
+- **Taking the access away also withdraws the offer.** If a person loses the access to a project that was offered to them, the server withdraws the offer in the same step and writes it in the audit log.
 - **The address of your own text generation server is checked.** The setup and `reconfigure` refuse `localhost`, the services of Kairos and the metadata address of a cloud.
 
 ## [0.7.0] - 2026-12-24

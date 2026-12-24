@@ -264,12 +264,17 @@ class AccessMixin:
         c.execute('UPDATE memory.actors SET disabled=%s WHERE id=%s', (disabled, user_id))
         closed = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL AND expires_at>clock_timestamp()', (user_id,)).rowcount if disabled else 0
         if disabled:
-            withdrawn = c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE offer_to=%s RETURNING id',
-                                  (user_id,)).fetchall()
-            for project in withdrawn:
-                self._access_changed(c, actor or {'id': None}, 'project.offer_withdrawn', project['id'], user_id)
+            self._withdraw_offers(c, actor or {'id': None}, user_id)
         self._access_changed(c, actor or {'id': None}, 'user.disabled' if disabled else 'user.enabled', resource_id=user_id)
         return {'id': user_id, 'username': target['username'], 'disabled': disabled, 'sessions_revoked': closed}
+
+    def _withdraw_offers(self, c, actor, user_id, projects=None):
+        """The projects offered to a user whose access ends (T-92, CA-12): of `projects`, or all of them. An offer that outlived the access would let the person come back as the owner. The caller already
+        holds the rows of those projects, taken BEFORE the ones of the actors (the order of every writer of offers), and writes its own event after this one.
+        A lower level (`set_member`) withdraws nothing: the person keeps the access, and an offer never depended on a level."""
+        for project in c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE offer_to=%s AND (%s::text[] IS NULL OR id=ANY(%s)) RETURNING id',
+                                 (user_id, projects, projects)).fetchall():
+            self._access_changed(c, actor, 'project.offer_withdrawn', project['id'], user_id)
 
     # The commands of the operator on the identities and the role of a user (T-48, CA-26, DC-03): who runs `memory-admin` is not an actor of the service, so their events have none.
     def _operator_target(self, c, username):
@@ -388,7 +393,9 @@ class AccessMixin:
         (`_require` intersects a key with the grants of its owner), so the next request of a session or a key on a project taken away answers as a project without access. A project that
         does not exist, or one named twice, is 422 `invalid_grants` and nothing changes. The event `grants.replaced` carries the grants before and after: `audit_events` has no column for
         them and version 13 is closed, so they travel as canonical JSON in `resource_id`, as `retention_prune` does (`{"after": ..., "before": ..., "user": <id>}`; format in `docs/operations.md`).
-        The caller is authorized BEFORE the grants are judged (fix1 of the review of phase 3, gap 11): someone who may not do it gets 403, not the 422 of a project named twice."""
+        The caller is authorized BEFORE the grants are judged (fix1 of the review of phase 3, gap 11): someone who may not do it gets 403, not the 422 of a project named twice.
+        A project taken away that was offered to the user stops being offered (T-92): the order is the one of `_set_disabled`, and for its reason: the advisory lock (no offer is made meanwhile), the projects
+        offered to the user, the actors."""
         with self.transaction() as c:
             self._global_admin(c, actor)  # 401/403 before anything is locked or judged
             wanted = {}
@@ -397,6 +404,8 @@ class AccessMixin:
                 if grant['project_id'] in wanted:
                     raise MemoryError('invalid_grants', 'A project is named more than once', 422)
                 wanted[grant['project_id']] = sorted(set(grant['permissions']))
+            c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (ADMINS_LOCK,))
+            c.execute('SELECT id FROM memory.projects WHERE offer_to=%s ORDER BY id FOR NO KEY UPDATE', (user_id,))
             # The rows of the target and of the caller, in the order of their ids: two replacements of one user wait for each other (the second reads the grants the first left), and a
             # disabling of the caller that commits meanwhile is seen by the check that follows the wait.
             rows = c.execute('SELECT id,username FROM memory.actors WHERE id=ANY(%s) ORDER BY id FOR NO KEY UPDATE', ([user_id, actor['id']],)).fetchall()
@@ -420,6 +429,7 @@ class AccessMixin:
             for project, permissions in sorted(wanted.items()):
                 for permission in permissions:
                     c.execute('INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES(%s,%s,%s)', (user_id, project, permission))
+            self._withdraw_offers(c, actor, user_id, sorted(set(before) - {project for project, permissions in wanted.items() if permissions}))
             self._access_changed(c, actor, 'grants.replaced', resource_id=canonical({'user': user_id, 'before': before, 'after': wanted}))
         return {'id': user_id, 'username': target['username'], 'grants': [{'project_id': p, 'permissions': wanted[p]} for p in sorted(wanted)]}
 
@@ -536,7 +546,7 @@ class AccessMixin:
             row = c.execute('UPDATE memory.projects SET offer_to=%s,offer_by=%s,offer_at=clock_timestamp() WHERE id=%s '
                             'RETURNING offer_to,offer_by,offer_at', (new_owner, actor['id'], project_id)).fetchone()
             self._access_changed(c, actor, 'project.offered', project_id, new_owner)
-            return {'project_id': project_id, 'owner_offer': self._offer_info(row)}
+            return {'project_id': project_id, 'owner_offer': self._offer_info({**row, 'offer_by_username': actor.get('username')})}
 
     def _receiver_session(self, c, actor):
         _, key = self._active(c, actor)
@@ -601,6 +611,11 @@ class AccessMixin:
             raise Forbidden('Only a signed-in session may share a project')
         self._delegate(c, actor, [project_id], list(permissions))
 
+    def _member_exit_authorize(self, c, actor, project_id, member_id):
+        """The rule of `DELETE .../members/{actor_id}`: whoever administers the project (`_share_authorize`), or the member itself, to leave (`_may_leave`, T-92)."""
+        if member_id != actor['id'] or not self._may_leave(c, actor, project_id):
+            self._share_authorize(c, actor, project_id, ['admin'])
+
     def list_members(self, actor, project_id):
         """`GET /v1/projects/{id}/members` (T-16): whoever holds a permission on the project, with the level it amounts to and whether it is the owner; for an administrator of the project (the
         rule of `_share_authorize`) and for it alone: no user outside the project is listed. An invited user may have an e-mail address as its username."""
@@ -648,11 +663,12 @@ class AccessMixin:
         return {'actor_id': member_id, 'username': member['username'], 'level': member_level(after), 'permissions': after, 'admin': 'admin' in after, 'owner': False}
 
     def remove_member(self, actor, project_id, member_id):
-        """`DELETE /v1/projects/{id}/members/{actor_id}` (T-16, CA-11, CA-12): every permission of the member on the project goes, `admin` too. For an administrator of the project. The owner is 409
+        """`DELETE /v1/projects/{id}/members/{actor_id}` (T-16, CA-11, CA-12): every permission of the member on the project goes, `admin` too. For an administrator of the project, or for the member itself
+        with its session, to leave (`_member_exit_authorize`, T-92). A project offered to the member stops being offered in the same transaction (`_withdraw_offers`). The owner is 409
         `project_owner` (a transfer is how it stops being one); a user that holds nothing there is 404, as one that does not exist (`user_not_found`). A disabled member may be removed. The session and
         the keys of the member answer 404 or 403 on that project on their next request (`_require` reads the grants, and the cache is emptied here). The event is `member.removed`."""
         def authorize(c):
-            self._share_authorize(c, actor, project_id, ['admin'])
+            self._member_exit_authorize(c, actor, project_id, member_id)
         with self.transaction() as c:
             authorize(c)
             member = self._lock_member(c, actor, project_id, member_id, authorize)
@@ -664,6 +680,7 @@ class AccessMixin:
             if not before:
                 raise MemoryError('user_not_found', 'User not found', 404)
             c.execute('DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id=%s', (member_id, project_id))
+            self._withdraw_offers(c, actor, member_id, [project_id])
             self._access_changed(c, actor, 'member.removed', project_id, canonical({'user': member_id, 'before': before}))
         return {'project_id': project_id, 'actor_id': member_id, 'removed': True}
 

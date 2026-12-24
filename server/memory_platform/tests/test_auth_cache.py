@@ -286,7 +286,7 @@ LOCK = re.compile(r'pg_(try_)?advisory_(xact_)?lock|\bFOR\s+(NO\s+KEY\s+UPDATE|U
 WRITE_VERB = r'(?<!FOR )(?<!DO )(?<!KEY )(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?'  # not the `FOR UPDATE` / `DO UPDATE` of a lock or an upsert
 PERMISSION_WRITE = re.compile(WRITE_VERB + r'memory\.(actors|api_keys|web_sessions|project_grants|projects)\b', re.I)
 COMPOSED_WRITE = re.compile(WRITE_VERB + r'(?:memory\.)?(?![A-Za-z_])', re.I)  # a write whose table is not spelled out: a placeholder, a `{}`, a variable
-RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_receiver_session', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
+RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_member_exit_authorize', '_transfer_authorize', '_receiver_session', 'require_permission', '_authorized', '_generation', '_protect_validated', '_corpus'}
 SELF_REFRESHING = {'_authorized', '_generation', '_protect_validated'}  # each one empties the cache after its own waits and before its checks (this walk proves it of each)
 EMPTIES = 'invalidate_auth'
 CHANGED = '_access_changed'  # `store_access.py`: audits a change of access and calls `invalidate_auth`; a writer that ends in it has emptied the cache
@@ -625,7 +625,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_may_leave', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).

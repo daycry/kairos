@@ -3405,6 +3405,18 @@
             "title": "By",
             "type": "string"
           },
+          "by_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The username of whoever makes the offer, for the person who receives it. It may be an e-mail address.",
+            "title": "By Username"
+          },
           "to": {
             "title": "To",
             "type": "string"
@@ -3636,6 +3648,12 @@
           "can_accept_owner_offer": {
             "default": false,
             "title": "Can Accept Owner Offer",
+            "type": "boolean"
+          },
+          "leave": {
+            "default": false,
+            "description": "The person may leave the project: `DELETE .../members/{actor_id}` with its own id. Only a session has it, and never the owner. Absent means no.",
+            "title": "Leave",
             "type": "boolean"
           },
           "owner": {
@@ -9763,6 +9781,7 @@
     },
     "/v1/projects/{project_id}/members/{actor_id}": {
       "delete": {
+        "description": "An administrator of the project removes a member. A member that is not the owner may also remove itself, with a user session, when `capabilities.projects.<id>.leave` is true.\nIf the project was offered to that member, the offer is withdrawn too.",
         "operationId": "memory_remove_member",
         "parameters": [
           {

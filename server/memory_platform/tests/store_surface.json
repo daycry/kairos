@@ -123,6 +123,11 @@
       "kind": "function",
       "signature": "(self, c, row, receipt, *, scanned=None, scanned_keys=None)"
     },
+    "_may_leave": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id)"
+    },
     "_may_share": {
       "contextmanager": false,
       "kind": "function",
@@ -132,6 +137,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor, project_id)"
+    },
+    "_member_exit_authorize": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_id, member_id)"
     },
     "_native_fact": {
       "contextmanager": false,
@@ -227,6 +237,11 @@
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, c, actor)"
+    },
+    "_withdraw_offers": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, user_id, projects=None)"
     },
     "bootstrap_user": {
       "contextmanager": false,

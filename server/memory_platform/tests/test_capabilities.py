@@ -567,7 +567,7 @@ class CapabilityTableTests(unittest.TestCase):
         self.assertIn('ignore', actions['description'].lower())
         self.assertEqual(sorted(set(VOCABULARY) - set(ACTIONS)), sorted(set(RETIRED_ACTIONS) | set(NOT_YET_PUBLISHED)), 'every value outside the published ones is retired or waits for its route')
         project = schema['components']['schemas']['ProjectCapabilities']
-        self.assertEqual(sorted(project['properties']), ['can_accept_owner_offer', 'owner', 'owner_offer', 'permissions', 'share'])
+        self.assertEqual(sorted(project['properties']), ['can_accept_owner_offer', 'leave', 'owner', 'owner_offer', 'permissions', 'share'])
         self.assertEqual(project['required'], ['permissions'])
         self.assertEqual(sorted(project['properties']['permissions']['items']['enum']), PROJECT_PERMISSIONS)
         self.assertEqual(sorted(project['properties']['share']['items']['enum']), LEVELS)

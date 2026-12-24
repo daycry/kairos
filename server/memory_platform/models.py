@@ -47,6 +47,7 @@ class OwnerOffer(Model):
     to: str
     by: str
     at: str
+    by_username: str | None = Field(default=None, description='The username of whoever makes the offer, for the person who receives it. It may be an e-mail address.')
 
 class PendingOwner(Model):
     project_id: str
@@ -205,6 +206,7 @@ class ProjectCapabilities(Model):
     owner: bool = False
     owner_offer: OwnerOffer | None = None
     can_accept_owner_offer: bool = False
+    leave: bool = Field(default=False, description='The person may leave the project: `DELETE .../members/{actor_id}` with its own id. Only a session has it, and never the owner. Absent means no.')
 
 class ProjectQuota(Model):
     """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""

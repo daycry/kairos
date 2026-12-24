@@ -418,6 +418,39 @@ class ProjectOwnerTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual((response.status_code, response.json()['error']['code']), (409, 'invalid_owner_offer'))
         self.assertEqual(self.owner('mine'), self.ids('ana'))
 
+    def test_whoever_receives_an_offer_sees_who_makes_it(self):
+        client, headers = self.session('ana')
+        self.create(client, headers, 'mine')
+        offered = self.transfer(client, headers, 'mine', self.cai).json()['owner_offer']
+        receiver, csrf = self.session('cai')
+        shown = self.me(receiver, csrf, 'cai')['capabilities']['projects']['mine']['owner_offer']
+        self.assertEqual((shown, shown['by_username']), (offered, 'ana'))
+
+    def test_taking_the_access_away_withdraws_the_offer_so_nobody_comes_back_as_the_owner(self):
+        client, headers = self.session('ana')
+        root, token = self.root()
+        receiver, csrf = self.session('cai')
+        everything = [{'project_id': 'mine', 'permissions': ['read']}]
+        for way, take in (('member', lambda: client.delete('/v1/projects/mine/members/' + self.cai, headers=headers)),
+                          ('grants', lambda: root.put('/v1/users/%s/grants' % self.cai, json={'grants': []}, headers=token)),
+                          ('itself', lambda: receiver.delete('/v1/projects/mine/members/' + self.cai, headers=csrf))):
+            with self.subTest(way=way):
+                self.create(client, headers, 'mine')  # the second time it is there already
+                self.assertEqual(client.put('/v1/projects/mine/members/' + self.cai, json={'level': 'read'}, headers=headers).status_code, 200)
+                self.assertEqual(self.transfer(client, headers, 'mine', self.cai).status_code, 202)
+                # A lower level or a replacement that keeps the project leaves the offer as it was.
+                self.assertEqual(client.put('/v1/projects/mine/members/' + self.cai, json={'level': 'write'}, headers=headers).status_code, 200)
+                self.assertEqual(root.put('/v1/users/%s/grants' % self.cai, json={'grants': everything}, headers=token).status_code, 200)
+                self.assertIn('owner_offer', self.me(receiver, csrf, 'cai')['capabilities']['projects']['mine'])
+                before = self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.offer_withdrawn' AND project_id='mine' AND resource_id=%s", self.cai)
+                done = take()
+                self.assertEqual(done.status_code, 200, done.text)
+                self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='project.offer_withdrawn' AND project_id='mine' AND resource_id=%s", self.cai), before + 1)
+                self.assertNotIn('mine', self.me(receiver, csrf, 'cai')['capabilities']['projects'])
+                refused = receiver.post('/v1/projects/mine/owner/accept', headers=csrf)
+                self.assertEqual((refused.status_code, refused.json()['error']['code']), (409, 'invalid_owner_offer'))
+                self.assertEqual(self.owner('mine'), self.ids('ana'))
+
     def test_grant_replacement_is_atomic_for_owner(self):
         client, headers = self.session('ana')
         self.create(client, headers, 'mine')
@@ -624,6 +657,29 @@ class MemberTests(OwnerHelpers, AccessAuthzFixture):
         self.assertEqual(self.grants(cai, 'mine'), [])
         self.assertNotIn('mine', [p['id'] for p in member.get('/v1/projects').json()['projects']])
         self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='member.removed' AND project_id='mine' AND actor_id=%s", self.ids('ana')), 1)
+
+    def test_a_member_leaves_with_its_session_and_only_the_member(self):
+        client, headers = self.owned()
+        ana, cai = self.ids('ana'), self.ids('cai')
+        self.share(client, headers, 'mine', cai, 'read')
+        member, csrf = self.session('cai')
+        shown = self.me(member, csrf, 'cai')['capabilities']['projects']
+        self.assertIs(shown['mine'].get('leave'), True)
+        self.assertNotIn('leave', self.me(client, headers, 'ana')['capabilities']['projects']['mine'], 'the owner hands the project on first')
+        root, root_headers = self.root()
+        self.assertNotIn('leave', self.me(root, root_headers, 'root-user')['capabilities']['projects']['mine'], 'no access of its own there')
+        self.assertEqual(self.unshare(member, csrf, 'mine', ana).status_code, 403, 'nobody else')
+        self.assertEqual(self.unshare(client, headers, 'mine', ana).status_code, 409)
+        left = self.unshare(member, csrf, 'mine', cai)
+        self.assertEqual((left.status_code, left.json()), (200, {'project_id': 'mine', 'actor_id': cai, 'removed': True}), left.text)
+        self.assertEqual(self.grants(cai, 'mine'), [])
+        self.assertEqual(self.count("SELECT count(*) FROM memory.audit_events WHERE action='member.removed' AND project_id='mine' AND actor_id=%s", cai), 1)
+        self.assertEqual(self.unshare(member, csrf, 'mine', cai).status_code, 404, 'and once out, it sees nothing')
+
+    def test_a_key_never_leaves_for_its_owner(self):
+        key, token, who = self.profile('key of a project administrator')
+        answer = key.delete('/v1/projects/p1/members/' + self.bea, headers=token)
+        self.assertEqual(answer.status_code, 403, answer.text)
 
     def test_the_owner_cannot_be_removed_or_changed_and_an_unknown_or_disabled_user_is_404(self):
         client, headers = self.owned()
