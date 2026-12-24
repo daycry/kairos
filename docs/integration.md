@@ -174,7 +174,7 @@ A result with `isError` also carries a stable code in `_meta`, under the key `ka
 {"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
 ```
 
-A program decides with the code; the text is for people and may be longer. The code is the `error.code` that the HTTP API gives for the same refusal:
+A program decides with the code; the text is for people and may be longer. The code is the `error.code` that the HTTP API gives for the same refusal, except one: the `invalid_agent_input` of the API is `invalid_request` in a tool.
 
 | Code | Meaning |
 |---|---|
@@ -182,13 +182,13 @@ A program decides with the code; the text is for people and may be longer. The c
 | `capture_disabled` | The capture of the project is off |
 | `not_found` | It does not exist, or this credential does not see it |
 | `conflict` | Another version or another content is already there |
-| `invalid_request` | The arguments do not match the tool |
+| `invalid_request` | The arguments do not match the tool, or a work list or a corpus has a text that looks like a secret: do not retry without correcting them |
 | `rate_limited`, `quota_exceeded`, `too_many_streams` | [A limit](#retry-after-a-429); the wait is in the text |
 | `store_busy`, `store_timeout` | The database is busy: try again shortly |
 | `service_unavailable` | Kairos could not answer: try again later |
 | `unknown_tool` | There is no tool with that name (only in MCP) |
 
-The list grows: treat a code you do not know as a refusal without a known cause. A result without `isError` has no code, and neither does one from a server before this version. HTTP answers, such as the 401 of a refused credential, keep the code in their body.
+The list grows: treat a code you do not know as a refusal without a known cause. A result without `isError` has no code, and neither does one from a server before this version ([examples of both](contracts/fixtures/mcp-refusals.json)). HTTP answers, such as the 401 of a refused credential, keep the code in their body.
 
 <a id="lista-corta-de-herramientas-para-agentes"></a>
 
@@ -307,7 +307,7 @@ The server removes sensitive data before it stores anything. When it cannot do s
 | `redaction_budget_exceeded` | The text costs more work than the redaction accepts |
 | `invalid_agent_input` with `… requires privacy review` | A sensitive text in `work-state`, `team-work` or a corpus |
 
-In MCP you get the message, not the code: for example, `Error executing tool remember: Serialized privacy input is too deeply nested`. The [table of routes](operations-troubleshooting.md#redaction-on-write-routes) says what is redacted in each one.
+In MCP you get the message, for example `Error executing tool remember: Serialized privacy input is too deeply nested`, and the code in [`_meta`](#codes-of-a-refused-tool). The [table of routes](operations-troubleshooting.md#redaction-on-write-routes) says what is redacted in each one.
 
 <a id="migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050"></a>
 
