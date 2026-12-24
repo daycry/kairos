@@ -215,6 +215,9 @@ ol .card-actions { margin-top: 10px; }
 .home-range { display: flex; gap: 8px; margin-bottom: 14px; }
 .home-range .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .home-projection .button { margin-top: 10px; }
+.home-causes { flex: 1 1 100%; }
+.home-causes:empty { display: none; }
+.home-causes ul { margin: 0; padding-left: 18px; }
 .memory-row .excerpt { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 8px; }
 .memory-title { overflow-wrap: anywhere; }
 .memory-card h3 { font-size: 13px; color: var(--muted); margin: 22px 0 8px; }

@@ -97,7 +97,7 @@ export interface NoteVersions {
 export interface OverviewWorkItem { scope: 'team' | 'own'; list: string; task?: string; needs_input: boolean; updated_at: string }
 export interface OverviewAgent { agent_id: string; events: number; sessions: number; last_at: string; by_type: Record<string, number> }
 export interface OverviewProject {
-  project_id: string; title: string; capture_mode: string; temporal_projection: boolean;
+  project_id: string; title: string; capture_mode: string; temporal_projection: boolean; jobs?: { counts: Record<string, number>; capped: string[] };
   /** The rules are counted among the memories too. `truncated`: there are more than the count says. */
   memories: { counts: Record<string, number>; rules: Record<string, number>; truncated: boolean };
   work: { needs_input: number; doing: number; own?: { needs_input: number; doing: number }; items: OverviewWorkItem[]; truncated: boolean };

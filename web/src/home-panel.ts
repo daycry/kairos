@@ -2,7 +2,7 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { Attention, Capabilities, Overview, OverviewProject, OverviewWorkItem, Policy, Project, ProjectCapabilities, Row } from './memory-types.ts';
 import { canOpenDiagnostics } from './memory-types.ts';
 import type { View } from './portal-routes.ts';
-import { button, confirmAction, date, el, field, formatError, isolated, panel, rows, submitButton, text } from './portal-ui.ts';
+import { button, confirmAction, date, el, field, formatError, isolated, check, panel, panelDialog, rows, submitButton, text } from './portal-ui.ts';
 
 export interface HomePanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; projectId: string; category: string; capabilities: Capabilities; actorId: string;
@@ -12,11 +12,15 @@ export interface HomePanel {
   openMemory: (memory: { project_id: string; item_id: string; title: string }) => void; newMemory: () => void;
 }
 type Said = (string | HTMLElement)[];
-interface Notice { said: Said; actions: HTMLButtonElement[] }
+interface Notice { said: Said; actions: HTMLButtonElement[]; more?: HTMLElement }
 
 const ranges: [string, number][] = [['24 h', 1], ['7 d', 7]]; const few = 5; const batch = 50;
 const left: Record<string, [string, string]> = { learning: ['aprendizaje', 'aprendizajes'], correction: ['corrección', 'correcciones'], summary: ['resumen', 'resúmenes'], note: ['nota', 'notas'], delete: ['retirada', 'retiradas'] };
 const amount = (count: number, [one, many]: [string, string], more = false) => `${count.toLocaleString('es')}${more ? ' o más' : ''} ${count === 1 && !more ? one : many}`;
+/** What each error code of a job says to a person (the table of docs/operations-troubleshooting). */
+const causes: Record<string, string> = { provider_unavailable: 'El servicio de modelos no respondió', provider_transport: 'El servicio de modelos no respondió', provider_timeout: 'El servicio de modelos tardó demasiado',
+  provider_rejected: 'El servicio de modelos rechazó la petición', provider_rate_limited: 'El servicio de modelos llegó a su límite', provider_invalid_json: 'El modelo contestó algo que no sirve', embedding_invalid: 'El modelo contestó algo que no sirve',
+  embedding_unverified: 'El modelo contestó algo que no sirve', extraction_invalid: 'El modelo contestó algo que no sirve', provider_error: 'Fallo no previsto', attempts_exhausted: 'El proceso se interrumpió en cada intento', store_error: 'La base de datos dio un error al guardar' };
 const put = (node: HTMLElement, said: Said) => { node.append(...said.map(part => typeof part === 'string' ? el('span', '', part) : part)); return node; };
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, count) => sum + count, 0);
 
@@ -27,6 +31,10 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   const readable = (id: string | undefined) => projects.some(project => project.id === id) && may(id!, 'read');
   const name = (id: string) => isolated(projects.find(project => project.id === id)?.title ?? id);
   let days = ranges[0][1]; let generation = 0; let drawn = false;
+  // `write` does not include `read`: the summary and the search would only answer with a refusal.
+  if (!projects.some(project => may(project.id, 'read'))) { unreadable(); return async () => true; }
+  /** Where the next batch of each project starts: the jobs that fail again are the newest, and would hide the older ones. */
+  const reached = new Map<string, string>();
 
   const form = el('form', 'search-panel panel'); const line = el('div', 'search-line');
   const question = field(line, '¿Qué necesitas saber?', { name: 'home-query', type: 'search', max: 4000, required: true, hint: 'Busca una decisión, un problema ya resuelto o un documento.' });
@@ -52,7 +60,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
 
   /** Reads and draws. `said`: the result of an action, which the reading must not cover. */
   async function read(said = ''): Promise<boolean> {
-    const current = ++generation; again.hidden = true; status.textContent = said || (drawn ? 'Actualizando…' : 'Cargando el resumen…');
+    const current = ++generation; if (document.activeElement === again) status.focus(); again.hidden = true; status.textContent = said || (drawn ? 'Actualizando…' : 'Cargando el resumen…');
     const query = new URLSearchParams({ since: new Date(Date.now() - days * 864e5).toISOString() }); if (options.projectId) query.append('project_id', options.projectId);
     try {
       const answer = await api.request<Overview>(`/v1/overview?${query}`, 'GET', undefined, signal);
@@ -68,9 +76,11 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   function draw(answer: Overview): void {
     const seen = answer.projects.filter(project => readable(project.project_id)); const focused = steps.find(step => step === document.activeElement);
     notices.replaceChildren(); blocks.replaceChildren(); foot.replaceChildren();
-    const shown = answer.attention.map(notice).filter((item): item is Notice => !!item);
+    const off = answer.attention.filter(item => item.kind === 'capture_off' && item.action === 'enable' && readable(item.project_id) && administers(item.project_id!)); const grouped = off.length > 1;
+    const shown = answer.attention.map(item => grouped && item.kind === 'capture_off' ? item === off[0] ? captures(off.map(({ project_id }) => project_id!)) : undefined : notice(item)).filter((item): item is Notice => !!item);
+    shown.push(...seen.map(unresolved).filter((item): item is Notice => !!item));
     if (shown.length) block(notices, 'Avisos', box => {
-      const rest = entries(box, shown.map(item => entry(item.said, item.actions)));
+      const rest = entries(box, shown.map(item => { const row = entry(item.said, item.actions); if (item.more) row.append(item.more); return row; }));
       const more = total(answer.attention_more ?? {}); if (more) (rest ?? box).append(el('p', 'hint', `Hay ${more} más. Aparecerán al resolver estos.`));
     }, 'home-notices');
     const blank = seen.length > 0 && seen.every(project => !total(project.memories.counts) && !project.activity?.agents.length && !project.work.items.length);
@@ -104,7 +114,10 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     const show = button(`Ver ${items.length - few} más`, () => { rest.hidden = false; show.hidden = true; others.querySelector('button')?.focus(); }, 'button quiet'); box.append(show, rest); return rest;
   }
   /** Several rows have the same button: its name for a screen reader says which one it is. */
-  function action(label: string, about: string, run: () => void, kind = 'button secondary'): HTMLButtonElement { const node = button(label, run, kind); node.setAttribute('aria-label', `${label}: ${about}`); return node; }
+  function action(label: string, about: string, run: () => void | Promise<void>, kind = 'button secondary'): HTMLButtonElement {
+    // Two quick presses are one. Not `disabled`: the button would lose the focus, which returns to it when the dialog closes.
+    let running = false; const node = button(label, async () => { if (running) return; running = true; try { await run(); } finally { running = false; } }, kind); node.setAttribute('aria-label', `${label}: ${about}`); return node;
+  }
 
   // ---- notices: only what this person can act on ----
 
@@ -112,10 +125,11 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     if (item.project_id !== undefined && !readable(item.project_id)) return undefined;
     const id = item.project_id; const title = projects.find(project => project.id === id)?.title ?? ''; const credential = item.credential_id; const named = item.name ?? '';
     if (item.kind === 'jobs_failed' && id) {
-      const actions: HTMLButtonElement[] = [];
-      if (item.action === 'retry' && may(id, 'write')) actions.push(action('Reintentar', title, () => ask('Reintentar los trabajos', ['Se vuelven a enviar los trabajos fallidos de «', name(id), `», hasta ${batch} cada vez.`], () => retry(id)), 'button primary'));
+      const actions: HTMLButtonElement[] = []; let more: HTMLElement | undefined;
+      if (item.action === 'retry' && may(id, 'write')) actions.push(action('Reintentar', title, () => ask('Reintentar los trabajos', ['Se vuelven a enviar los trabajos fallidos de «', name(id), `», hasta ${batch} cada vez.`], () => resend(id, { retryable: 'true' })), 'button primary'));
       if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', title, () => go('diagnostics', 'operations', { project: id, filter: 'retryable' })));
-      return actions.length ? { said: [amount(item.count ?? 0, ['trabajo fallido', 'trabajos fallidos'], item.capped), ' en ', name(id), '. Esa memoria está guardada, pero aún no sale en todas las búsquedas.'], actions } : undefined;
+      else if (actions.length) { more = el('div', 'home-causes'); more.setAttribute('aria-live', 'polite'); actions.push(why(id, title, more)); }
+      return actions.length ? { said: [amount(item.count ?? 0, ['trabajo fallido', 'trabajos fallidos'], item.capped), ' en ', name(id), '. Esa memoria está guardada, pero aún no sale en todas las búsquedas.'], actions, more } : undefined;
     }
     if ((item.kind === 'capture_off' || item.kind === 'facts_off') && item.action === 'enable' && id && administers(id)) {
       const capture = item.kind === 'capture_off';
@@ -124,25 +138,68 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     }
     if (item.kind === 'token_expiring' && credential) return { said: ['El token «', isolated(named), `» caduca el ${date(item.expires_at)}.`],
       actions: [action(item.action === 'rotate' ? 'Rotar' : 'Revisar', named, () => go('project', 'keys', { filter: credential }), item.action === 'rotate' ? 'button primary' : 'button secondary')] };
-    if (item.kind === 'token_unused' && item.action === 'revoke' && credential) return { said: ['El token «', isolated(named), item.last_used_at ? `» no se usa desde el ${date(item.last_used_at)}.` : '» no se ha usado nunca.'], actions: [action('Revocar', named, () => void revoke(credential))] };
+    if (item.kind === 'token_unused' && item.action === 'revoke' && credential) return { said: ['El token «', isolated(named), item.last_used_at ? `» no se usa desde el ${date(item.last_used_at)}.` : '» no se ha usado nunca.'], actions: [action('Revocar', named, () => revoke(credential))] };
     return undefined;
   }
 
-  function ask(title: string, description: Said, run: () => Promise<string>): void {
-    confirmAction(signal, title, description, async () => {
-      status.textContent = 'Un momento…'; status.focus(); let said: string;
-      try { said = await run(); } catch (error) { said = formatError(error); }
-      if (!signal.aborted) { await read(said); if (!signal.aborted) status.focus(); }
-    });
+  /** Several projects do not capture: one notice, because it may be on purpose, and the person says in which ones. */
+  function captures(ids: string[]): Notice {
+    const named = ids.slice(0, 3).flatMap((id, index) => [index ? ', ' : '', name(id)]);
+    return { said: [`La captura está desactivada en ${ids.length} proyectos: `, ...named, ids.length > 3 ? ` y ${ids.length - 3} más` : '', '. Si es a propósito, no hay nada que hacer.'], actions: [action('Activar', `${ids.length} proyectos`, () => {
+      const { dialog: d, body, status: said } = panelDialog(signal, 'Activar la captura', 'Kairos guardará los resúmenes y aprendizajes de los proyectos que elijas. No guarda el contenido completo.');
+      const boxes = ids.map(id => [id, check(body, [name(id)])] as const);
+      body.append(button('Activar', () => {
+        const chosen = boxes.filter(([, box]) => box.checked).map(([id]) => id); if (!chosen.length) { said.textContent = 'Elige al menos uno.'; boxes[0][1].focus(); return; }
+        d.close(); void act(async () => {
+          let done = 0; try { for (const id of chosen) { await enable(id, true); done++; } } catch (error) { return `Captura activada en ${done} de ${chosen.length} proyectos. ${formatError(error)}`; }
+          return `Captura activada en ${amount(done, ['proyecto', 'proyectos'])}.`;
+        });
+      }, 'button primary'));
+    }, 'button primary')] };
   }
-  async function retry(id: string): Promise<string> {
-    const jobs = rows(await api.request(`/v1/jobs?${new URLSearchParams({ project_id: id, state: 'failed', order: 'recent', limit: String(batch) })}`, 'GET', undefined, signal)); let sent = 0;
+  /** Jobs whose destination may have received the content: neither done nor failed until somebody asks. */
+  function unresolved(project: OverviewProject): Notice | undefined {
+    const id = project.project_id; const count = project.jobs?.counts.unknown ?? 0; if (!count || !may(id, 'write')) return undefined;
+    const actions = [action('Conciliar resultado', project.title, () => ask('Conciliar los trabajos', ['Kairos comprueba si «', name(id), `» ya tiene el contenido antes de volver a enviarlo, hasta ${batch} trabajos cada vez.`], () => resend(id, { state: 'unknown' })))];
+    if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', project.title, () => go('diagnostics', 'operations', { project: id, filter: 'unknown' })));
+    return { said: [amount(count, ['trabajo', 'trabajos'], project.jobs?.capped.includes('unknown')), ' sin resultado confirmado en ', name(id), '.'], actions };
+  }
+  /** Why they failed, for whoever has no Diagnóstico to look at. */
+  function why(id: string, title: string, box: HTMLElement): HTMLButtonElement {
+    const node = action('Ver la causa', title, async () => {
+      if (node.getAttribute('aria-expanded') === 'true') { box.replaceChildren(); shown(false); return; }
+      box.replaceChildren(el('p', 'hint', 'Un momento…')); let failed: Row[];
+      try { failed = rows(await api.request(`/v1/jobs?${new URLSearchParams({ project_id: id, retryable: 'true', order: 'recent', limit: String(batch) })}`, 'GET', undefined, signal)); }
+      catch (error) { if (!signal.aborted) box.replaceChildren(el('p', 'hint', formatError(error))); return; }
+      const found = new Map<string, number>(); for (const job of failed) { const code = text(job.error_code, 'sin código'); found.set(code, (found.get(code) ?? 0) + 1); }
+      const list = el('ul', 'hint'); for (const [code, count] of [...found].sort((a, b) => b[1] - a[1])) list.append(el('li', '', `${count} · ${causes[code] ? `${causes[code]} (${code})` : code}`));
+      box.replaceChildren(failed.length ? list : el('p', 'hint', 'Ya no queda ningún trabajo fallido.')); shown(true);
+    });
+    const shown = (open: boolean) => { node.setAttribute('aria-expanded', String(open)); node.textContent = open ? 'Ocultar la causa' : 'Ver la causa'; node.setAttribute('aria-label', `${node.textContent}: ${title}`); }; shown(false); return node;
+  }
+
+  function ask(title: string, description: Said, run: () => Promise<string>): void { confirmAction(signal, title, description, () => void act(run)); }
+  /** Does it, reads the summary again and says how it went, with the focus on what it says. */
+  async function act(run: () => Promise<string>): Promise<void> {
+    status.textContent = 'Un momento…'; status.focus(); let said: string;
+    try { said = await run(); } catch (error) { said = formatError(error); }
+    if (!signal.aborted) { await read(said); if (!signal.aborted) status.focus(); }
+  }
+  /** One batch. A job that is refused is not the others' problem; a refusal of everything, or no connection, is. */
+  async function resend(id: string, which: Record<string, string>): Promise<string> {
+    const key = JSON.stringify([id, which]); const query = new URLSearchParams({ project_id: id, ...which, order: 'recent', limit: String(batch) }); const from = reached.get(key); if (from) query.set('cursor', from);
+    const page = await api.request<{ items: Row[]; has_more?: boolean; next_cursor?: string | null }>(`/v1/jobs?${query}`, 'GET', undefined, signal); const jobs = rows(page); let sent = 0; let refused = 0;
     for (const job of jobs) {
       if (signal.aborted) return '';
       try { await api.request(`/v1/jobs/${encodeURIComponent(text(job.id ?? job.job_id))}/retry`, 'POST', undefined, signal); sent++; }
-      catch (error) { return `Se han reintentado ${sent} de ${jobs.length}. ${formatError(error)}`; }
+      catch (error) {
+        if (!(error instanceof MemoryApiError) || [0, 401, 403, 429].includes(error.status)) return `Se han reintentado ${sent} de ${jobs.length}. ${formatError(error)}`;
+        refused++;
+      }
     }
-    return sent ? `En marcha otra vez: ${amount(sent, ['trabajo', 'trabajos'])}. Si alguno vuelve a fallar, saldrá aquí.` : 'Ya no queda ningún trabajo fallido.';
+    const more = !!page.has_more && !!page.next_cursor; if (more) reached.set(key, page.next_cursor!); else reached.delete(key);
+    const said = [sent ? `En marcha otra vez: ${amount(sent, ['trabajo', 'trabajos'])}. Si alguno vuelve a fallar, saldrá aquí.` : '', refused ? `${refused} no se ${refused === 1 ? 'pudo' : 'pudieron'} reintentar.` : '', more ? 'Quedan más: vuelve a pulsar para seguir.' : ''];
+    return said.filter(Boolean).join(' ') || (from ? 'Has llegado al final de la lista. Vuelve a pulsar para empezar otra vez.' : 'Ya no queda ninguno.');
   }
   /** The policy is written whole: read it first, so that only what the button says changes. */
   async function enable(id: string, capture: boolean): Promise<string> {
@@ -186,7 +243,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     for (const project of seen) {
       const id = project.project_id; const count = project.memories.counts.unverified ?? 0; const rules = project.memories.rules.unverified ?? 0;
       if (!count || project.capture_mode === 'off' || !may(id, 'write') || !may(id, 'validate')) continue;
-      const actions = [action('Revisar memorias', project.title, () => go('memory', 'memories', { project: id, filter: 'unverified' })), action('Abrir la última', project.title, () => void last(id))];
+      const actions = [action('Revisar memorias', project.title, () => go('memory', 'memories', { project: id, filter: 'unverified' })), action('Abrir la última', project.title, () => last(id))];
       if (rules) actions.splice(1, 0, action('Revisar reglas', project.title, () => go('memory', 'rules', { project: id, filter: 'unverified' })));
       items.push(entry([amount(count, ['memoria', 'memorias'], project.memories.truncated), ' sin validar en ', name(id), rules ? `. ${amount(rules, ['es regla', 'son reglas'])}.` : '.'], actions));
     }
@@ -211,6 +268,14 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     if (seen.some(project => project.activity.truncated)) box.append(el('p', 'hint', 'Hay más actividad: aquí solo se cuenta la más reciente.'));
   }
   function working(box: HTMLElement, seen: OverviewProject[]): void { if (!tasks(box, seen, 'doing')) box.append(el('p', 'muted', 'Nadie tiene una tarea en curso.')); }
+
+  function unreadable(): void {
+    const box = panel('Tu acceso no permite leer'); const writable = projects.filter(project => may(project.id, 'write')); const names = projects.slice(0, few).flatMap((project, index) => [index ? ', ' : '', name(project.id)]); const more = projects.length > few ? ` y ${projects.length - few} más` : '';
+    const words: Said = writable.length ? ['En ', ...names, more, ' puedes guardar memorias, pero no leer lo que hay.'] : ['No puedes leer lo que hay en ', ...names, more, '.'];
+    box.append(put(el('p'), words), el('p', 'muted', 'Pide permiso de lectura a quien administra el proyecto.'));
+    const bar = el('div', 'card-actions'); if (writable.some(project => project.capture_mode !== 'off')) bar.append(button('Guardar una memoria', options.newMemory, 'button primary'));
+    bar.append(button('Conectar un agente', () => go('project', 'connect'), 'button secondary')); box.append(bar); target.append(box);
+  }
 
   /** `noticed`: the projects whose capture a notice above already offers to turn on. */
   function firstSteps(box: HTMLElement, seen: OverviewProject[], noticed: Set<string | undefined>): void {

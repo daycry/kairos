@@ -40,7 +40,7 @@ test('each notice has its button, in the order of the server', async () => {
   const app = await home(summary([project('alpha', 'Alfa')], [failed({ capped: true }), { kind: 'token_expiring', action: 'rotate', credential_id: 'k1', name: 'CI <b>1</b>', expires_at: '2026-12-05T10:00:00Z' },
     { kind: 'capture_off', action: 'enable', project_id: 'alpha' }, { kind: 'facts_off', action: 'enable', project_id: 'alpha', count: 9 }, { kind: 'token_unused', action: 'revoke', credential_id: 'k2', name: 'Vieja' }, { kind: 'invented', action: 'dance', project_id: 'alpha' }], { attention_more: { token_unused: 4 } }),
   { capabilities: permits({ alpha: everything }, { delegate_keys: { alpha: ['admin'] } }) });
-  const notices = block(app, 'Avisos'); assert.deepEqual(buttons(notices), ['Reintentar', 'Rotar', 'Activar', 'Activar', 'Revocar']);
+  const notices = block(app, 'Avisos'); assert.deepEqual(buttons(notices), ['Reintentar', 'Ver la causa', 'Rotar', 'Activar', 'Activar', 'Revocar']);
   assert.match(words(notices), /3 o más trabajos fallidos en Alfa/); assert.match(words(notices), /CI <b>1<\/b>/); assert.match(words(notices), /4 más/); assert.equal(all(notices).some(n => n.tagName === 'b' || n.tagName === 'a'), false);
 });
 
@@ -67,14 +67,58 @@ test('Reintentar asks, retries the jobs that failed and says how it went', async
   const retried = () => app.calls.filter(c => c.path.endsWith('/retry')).map(c => c.path);
   await app.click('Reintentar'); assert.deepEqual(retried(), []); await app.confirm('Confirmar');
   assert.deepEqual(retried(), ['/v1/jobs/j%2F1/retry', '/v1/jobs/j2/retry', '/v1/jobs/j3/retry']);
-  const listed = new URL(app.calls.find(c => c.path.startsWith('/v1/jobs?')).path, 'http://fixture').searchParams; assert.deepEqual([listed.get('project_id'), listed.get('state')], ['alpha', 'failed']);
+  const listed = new URL(app.calls.find(c => c.path.startsWith('/v1/jobs?')).path, 'http://fixture').searchParams; assert.deepEqual([listed.get('project_id'), listed.get('retryable')], ['alpha', 'true'], 'only the ones that trying again may fix');
   assert.match(app.mount.querySelector('.home-status').textContent, /3 trabajos/); assert.equal(block(app, 'Avisos'), undefined); assert.equal(app.document.activeElement, app.mount.querySelector('.home-status'));
 });
 
-test('a retry that fails stops, says how many went and keeps the notice', async () => {
-  const app = await home(summary([project('alpha', 'Alfa')], [failed()]), { handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'j1' }, { id: 'j2' }, { id: 'j3' }] } : path === '/v1/jobs/j2/retry' ? new Response('{}', { status: 503 }) : undefined });
-  await app.click('Reintentar'); await app.confirm('Confirmar');
-  assert.equal(app.calls.some(c => c.path === '/v1/jobs/j3/retry'), false); assert.match(app.mount.querySelector('.home-status').textContent, /1 de 3/); assert.ok(block(app, 'Avisos'));
+test('one job that fails does not stop the others; a refusal of all or a lost connection does', async () => {
+  const run = async answer => { const app = await home(summary([project('alpha', 'Alfa')], [failed()]), { handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'j1' }, { id: 'j2' }, { id: 'j3' }] } : path === '/v1/jobs/j2/retry' ? answer() : undefined });
+    await app.click('Reintentar'); await app.confirm('Confirmar'); assert.ok(block(app, 'Avisos')); return [app.calls.some(c => c.path === '/v1/jobs/j3/retry'), app.mount.querySelector('.home-status').textContent]; };
+  for (const status of [404, 409, 500, 503]) { const [went, said] = await run(() => new Response('{}', { status })); assert.equal(went, true, String(status)); assert.match(said, /2 trabajos/); assert.match(said, /1 no se pudo reintentar/); }
+  for (const status of [401, 403, 429, 0]) { const [went, said] = await run(() => { if (!status) throw new TypeError('lost'); return new Response('{}', { status }); }); assert.equal(went, false, String(status)); assert.match(said, /1 de 3/); }
+});
+
+test('with more failures than fit in one go, the next press goes on where the last one ended', async () => {
+  const app = await home(summary([project('alpha', 'Alfa')], [failed({ count: 60 })]), { handler: path => path.startsWith('/v1/jobs?') ? path.includes('cursor=c2') ? { items: [{ id: 'old' }], has_more: false } : { items: [{ id: 'new' }], has_more: true, next_cursor: 'c2' } : undefined });
+  const cursors = () => app.calls.filter(c => c.path.startsWith('/v1/jobs?')).map(c => new URL(c.path, 'http://fixture').searchParams.get('cursor'));
+  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.match(app.mount.querySelector('.home-status').textContent, /Quedan más/);
+  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.deepEqual(cursors(), [null, 'c2'], 'the ones that fail again do not hide the old ones'); assert.ok(app.calls.some(c => c.path === '/v1/jobs/old/retry'));
+  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.deepEqual(cursors(), [null, 'c2', null]);
+});
+
+test('whoever cannot open Diagnóstico sees why the jobs failed and reconciles the ones without a result', async () => {
+  const jobs = [{ id: 'j1', error_code: 'provider_timeout' }, { id: 'j2', error_code: 'provider_timeout' }, { id: 'j3', error_code: 'raro<b>' }];
+  const answer = summary([project('alpha', 'Alfa', { jobs: { counts: { unknown: 2 }, capped: [] } }), project('beta', 'Beta', { jobs: { counts: { unknown: 1 }, capped: [] } })], [failed()]);
+  const app = await home(answer, { capabilities: permits({ alpha: everything, beta: ['read'] }), handler: path => path.startsWith('/v1/jobs?') ? { items: path.includes('state=unknown') ? [{ id: 'u1' }, { id: 'u2' }] : jobs } : undefined });
+  const notices = () => block(app, 'Avisos'); assert.deepEqual(buttons(notices()), ['Reintentar', 'Ver la causa', 'Conciliar resultado'], 'without `write` there is nothing to reconcile'); assert.match(words(notices()), /2 trabajos sin resultado confirmado en Alfa/);
+  await app.click('Ver la causa'); assert.match(words(notices()), /2 · .*provider_timeout/); assert.match(words(notices()), /1 · raro<b>/); assert.equal(all(notices()).some(n => n.tagName === 'b'), false);
+  await app.click('Ocultar la causa'); assert.doesNotMatch(words(notices()), /provider_timeout/);
+  await app.click('Conciliar resultado'); await app.confirm('Confirmar'); assert.deepEqual(app.calls.filter(c => c.path.endsWith('/retry')).map(c => c.path), ['/v1/jobs/u1/retry', '/v1/jobs/u2/retry']); assert.match(app.mount.querySelector('.home-status').textContent, /2 trabajos/);
+});
+
+test('the projects that do not capture are one notice, and the person chooses where to turn it on', async () => {
+  const ids = ['alpha', 'beta', 'p3', 'p4']; const off = id => ({ kind: 'capture_off', action: 'enable', project_id: id }); const capabilities = permits(Object.fromEntries(ids.map(id => [id, everything])), { delegate_keys: Object.fromEntries(ids.map(id => [id, ['admin']])) });
+  const app = await home(summary(ids.map(id => project(id, id)), ids.map(off)), { projects: ids, capabilities, handler: (path, body) => path.endsWith('/policy') ? body ?? { capture_mode: 'off', temporal_projection: false } : undefined });
+  assert.deepEqual(buttons(block(app, 'Avisos')), ['Activar']); assert.match(words(block(app, 'Avisos')), /desactivada en 4 proyectos/);
+  const puts = () => app.calls.filter(c => c.options.method === 'PUT').map(c => c.path.split('/')[3]);
+  await app.click('Activar'); await app.confirm('Activar'); assert.deepEqual(puts(), []); assert.match(app.dialog().textContent, /Elige al menos uno/);
+  const boxes = all(app.dialog()).filter(n => n.type === 'checkbox'); assert.equal(boxes.length, 4); assert.ok(boxes.every(box => !box.checked)); boxes[0].checked = boxes[2].checked = true;
+  await app.confirm('Activar'); assert.deepEqual(puts(), ['alpha', 'p3']); assert.match(app.mount.querySelector('.home-status').textContent, /activada en 2 proyectos/);
+});
+
+test('whoever may write but not read is told so, and nothing is asked', async () => {
+  for (const route of ['', '?view=home&project=alpha']) {
+    const app = await home(summary([]), { route, projects: ['alpha'], capabilities: permits({ alpha: ['write', 'publish', 'validate'] }) });
+    assert.equal(overviews(app).length, 0); assert.match(app.mount.querySelector('.view-content').textContent, /puedes guardar.*pero no leer/i); assert.equal(app.named('home-query'), undefined, 'a search would be refused too');
+    assert.doesNotMatch(app.mount.querySelector('.view-content').textContent, /No tienes nada pendiente|No se pudo/); await app.click('Guardar una memoria'); assert.ok(app.named('content')); app.dialog().close(); await app.click('Salir');
+  }
+});
+
+test('two quick presses do one thing', async () => {
+  const keys = [{ id: 'k2', name: 'Vieja', kind: 'ci', project_ids: ['alpha'], scopes: ['read'] }];
+  const app = await home(summary([project('alpha', 'Alfa', { memories: { counts: { unverified: 7 }, rules: {}, truncated: false } })], [{ kind: 'token_unused', action: 'revoke', credential_id: 'k2', name: 'Vieja' }]), { handler: path => path === '/v1/keys' ? { items: keys } : path.startsWith('/v1/notes?') ? { items: [{ item_id: 'x', title: 'x' }] } : undefined });
+  const opened = async label => { const node = app.find(n => n.tagName === 'button' && n.textContent === label); node.dispatchEvent(new Event('click')); node.dispatchEvent(new Event('click')); await app.fill('home-query', ''); const dialogs = all(app.body).filter(n => n.tagName === 'dialog'); dialogs.forEach(d => d.close()); return dialogs.length; };
+  assert.equal(await opened('Revocar'), 1); assert.equal(await opened('Abrir la última'), 1);
 });
 
 test('Activar changes only what it says of the policy, after asking', async () => {
@@ -187,7 +231,7 @@ test('whoever has just arrived is told what to do first', async () => {
 test('without the summary, the search and the ways on stay; one block that breaks leaves the others', async () => {
   let down = true; const app = await home(() => down ? new Response('{}', { status: 503 }) : summary([project('alpha', 'Alfa')]));
   assert.ok(app.named('home-query')); assert.ok(block(app, 'Accesos rápidos')); assert.equal(block(app, 'Pendiente de ti'), undefined); assert.match(app.mount.querySelector('.home-status').textContent, /No se pudo/);
-  down = false; await app.click('Volver a intentar'); assert.ok(block(app, 'Pendiente de ti'));
+  down = false; app.find(n => n.textContent === 'Volver a intentar').focus(); await app.click('Volver a intentar'); assert.ok(block(app, 'Pendiente de ti')); assert.equal(app.document.activeElement, app.mount.querySelector('.home-status'), 'the button that had the focus is hidden');
   const broken = await home(summary([project('alpha', 'Alfa', { activity: null })])); assert.match(words(block(broken, 'Desde tu última visita')), /No se pudo mostrar/); assert.ok(block(broken, 'Trabajo en curso')); assert.ok(block(broken, 'Pendiente de ti'));
   const odd = await home({ items: [] }); assert.match(odd.mount.querySelector('.home-status').textContent, /No se pudo/); assert.ok(odd.named('home-query'));
 });
