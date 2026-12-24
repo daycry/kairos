@@ -16,11 +16,12 @@ const warning = 'Lo pide un programa que dice ser Kairos Mem, quizá en otro equ
 const refusal = (status, code, headers) => () => Response.json({ error: { code, message: 'x' } }, { status, headers });
 const answered = (answers, at) => { const next = answers[Math.min(at, answers.length - 1)]; return typeof next === 'function' ? next() : next; };
 
-/** The page with a session. `found`, `request` and `answers` are what the server says to the code, to the read of the request and to the decision, in order (the last one repeats). */
-async function device({ found = [{ request_id: asked.id }], request = [asked], answers = [{ status: 'approved', redirect_to: null }], ...given } = {}) {
+/** The page with a session. `found`, `request` and `answers` are what the server says to the code, to the read of the request and to the decision, in order (the last one repeats); `me`, who has the session in each read. */
+async function device({ me, found = [{ request_id: asked.id }], request = [asked], answers = [{ status: 'approved', redirect_to: null }], ...given } = {}) {
   const visited = [];
-  let codes = 0, reads = 0, sent = 0;
+  let codes = 0, reads = 0, sent = 0, sessions = 0;
   const app = await portal({ username: 'lucia', pathname: '/app/device', route: '', visited, ...given, handler: path => {
+    if (path === '/v1/auth/me' && me) { const username = answered(me, sessions++); return { actor: { id: username + '-id', username, scopes: ['read'], project_ids: ['alpha'] }, csrf_token: 'csrf-' + username }; }
     if (path === verify) return answered(found, codes++);
     if (path === page) return answered(request, reads++);
     if (path === page + '/decision') return answered(answers, sent++);
@@ -187,6 +188,35 @@ test('a request that is gone asks for another code, here', async () => {
     await app.click('Escribir otro código');
     assert.equal(app.named('user_code').value, '');
   }
+});
+
+test('with another account in the session the code still waits: the page goes back to it and sends nothing by itself', async () => {
+  const cases = {
+    'after an answer that was not admitted': [{ me: ['lucia', 'lucia', 'marta'], request: [asked, refusal(404, 'not_found')], answers: [refusal(403, 'forbidden')] }, 1],
+    'between the code and the request': [{ me: ['lucia', 'marta'], request: [refusal(404, 'not_found')] }, 0],
+    'between the two reads': [{ me: ['lucia', 'lucia', 'marta'], request: [refusal(404, 'not_found')] }, 1],
+  };
+  for (const [when, [given, reads]] of Object.entries(cases)) {
+    const app = await device({ route: '?user_code=BCDF-GHJK', ...given }); await app.submit('user_code');
+    if (given.answers) { await app.check('project', 'alpha'); await app.click('Permitir acceso'); }
+    assert.equal(app.heading(), 'Conectar un equipo sin navegador', when);
+    assert.equal(app.named('user_code').value, 'BCDF-GHJK');
+    assert.match(app.text(), /Le darás acceso con tu cuenta: marta.*Ahora estás con otra cuenta/);
+    assert.doesNotMatch(app.text(), /ya no sirve|ya se ha respondido|Proyecto Alfa/);
+    assert.deepEqual(app.addresses, [], 'the code stays in the address');
+    assert.deepEqual([app.codes().length, app.calls.filter(c => c.path === page).length], [1, reads], 'the new account asks for nothing');
+    await app.click('Continuar');
+    assert.equal(app.codes().length, 2);
+    assert.equal(app.calls.filter(c => c.path === verify).at(-1).options.headers['X-CSRF-Token'], 'csrf-marta');
+  }
+});
+
+test('with the same account in a new session the consent stays, and a code that is over is still told', async () => {
+  const app = await device({ me: ['lucia'], request: [asked, asked, refusal(404, 'not_found')], answers: [refusal(403, 'forbidden')] });
+  await app.write('BCDFGHJK'); await app.check('project', 'alpha'); await app.click('Permitir acceso');
+  assert.match(app.heading(), /dice ser Kairos Mem/);
+  await app.click('Permitir acceso');
+  assert.equal(app.heading(), 'Este código ya no sirve');
 });
 
 test('a server that does not answer keeps the code and may be asked again', async () => {

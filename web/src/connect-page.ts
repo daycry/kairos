@@ -34,8 +34,8 @@ function presented({ name, kind, host }: OAuthApplication, device: boolean): { t
   return { title: 'Una aplicación sin verificar pide acceso a tu memoria', type: 'Se ha registrado ella misma. Nombre que dice la aplicación, sin verificar.' };
 }
 
-/** Where the request of a device comes from: the code that the user wrote, what to do once it is over, and how to write another one. */
-export interface DeviceOrigin { code: string; over(): void; again(): void }
+/** Where the request of a device comes from: the code that the user wrote and with which account, what to do once it is over, how to write another one, and how to go back when the account is another. */
+export interface DeviceOrigin { code: string; account: string; over(): void; again(): void; changed(): void }
 
 /**
  * The user answers an application that asks for access (CA-34). The same component is for the two flows: an application that waits elsewhere (`redirect_uri` null) gets no address back,
@@ -87,8 +87,14 @@ export function connectEntry(api: MemoryApi, requestId: string, device?: DeviceO
         if (read === maxReads) throw new Error('La cuenta ha cambiado mientras se leía la petición. Vuelve a intentarlo.');
         const { actor } = await api.authenticate();
         if (turn !== loads) return;
-        const found = await api.oauthRequest(requestId);
+        // The request of a device is of the account that wrote the code: for another one it is not there (R20), although the code still waits.
+        if (device && actor.username !== device.account) { device.changed(); return; }
+        const found = await api.oauthRequest(requestId).catch(async (error: unknown) => {
+          if (!device || !(error instanceof MemoryApiError) || error.status !== 404 || (await api.authenticate()).actor.username === device.account) throw error;
+          return undefined; // the account changed between the two reads
+        });
         if (turn !== loads) return;
+        if (!found) { device?.changed(); return; }
         if (found.account === actor.username) request = found;
       }
       const changed = account !== undefined && account !== request.account;

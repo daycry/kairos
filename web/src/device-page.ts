@@ -63,7 +63,7 @@ export function deviceEntry(api: MemoryApi): HTMLElement {
       try {
         const requestId = await api.verifyDeviceCode(code);
         keepInAddress(code);
-        box.replaceChildren(connectEntry(api, requestId, { code, over: () => keepInAddress(''), again }));
+        box.replaceChildren(connectEntry(api, requestId, { code, account: username, over: () => keepInAddress(''), again, changed: () => void open(code, 'Ahora estás con otra cuenta. Comprueba cuál es y vuelve a continuar.') }));
       } catch (error) {
         const failure = error instanceof MemoryApiError ? error : undefined;
         if (failure?.status === 401) { signIn(code); return; }

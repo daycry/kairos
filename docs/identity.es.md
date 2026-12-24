@@ -151,7 +151,7 @@ Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `captu
 
 **Aplicaciones que entran solas.** Un agente con OAuth no necesita clave: [se registra, pide acceso y obtiene un token](configuration.es.md#aplicaciones-oauth). Para ello abre una página del portal en el navegador. Entra, comprueba qué aplicación lo pide y a dónde vuelve, elige **Nivel de acceso**, **Proyectos** y **Duración del acceso**, y pulsa **Permitir acceso** o **Rechazar**. Permítelo solo si acabas de iniciar tú esa conexión. Una aplicación que se ha registrado ella misma aparece como no verificada, aunque se llame Kairos. La petición vale 10 minutos; si caduca, vuelve a conectar desde el programa.
 
-**Un equipo sin navegador.** En un servidor, o por SSH, `kairos-mem` entra con un código:
+**Un equipo sin navegador.** En un servidor, o por SSH, `kairos-mem` entrará con un código. Kairos ya tiene su parte, pero ninguna versión publicada de `kairos-mem` tiene todavía la orden `login --device`. Con una versión que la tenga:
 
 1. En ese equipo, ejecuta `kairos-mem login --device`. Muestra una dirección (`/app/device` de tu Kairos) y un código de 8 letras, como `BCDF-GHJK`.
 2. Abre la dirección en el navegador de cualquier otro dispositivo, como tu móvil, y entra con Google.
