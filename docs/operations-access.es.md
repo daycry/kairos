@@ -44,7 +44,7 @@ No necesitan sesión, no muestran secretos y quedan en la auditoría sin actor. 
 
 Lo que se crea hoy es un **token de CI** (`mpo_…`), para un proceso sin navegador. Las claves `mp_…` de versiones anteriores siguen valiendo, pero ya no se crean. Aquí, «clave» es cualquiera de las dos.
 
-Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Configuración → Tokens y claves**. La lista enseña su nombre, tipo, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso, y al administrador general, también las de los demás con su usuario. Cada persona tiene las suyas, con las aplicaciones que ha conectado, en **Mi cuenta → Aplicaciones conectadas**. El propietario de un proyecto no ve las de los miembros.
+Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gestiona en **Proyecto → Claves**. La lista enseña su nombre, tipo, sus diez primeros caracteres, proyectos, permisos, caducidad y último uso, y al administrador general, también las de los demás con su usuario. Cada persona tiene las suyas, con las aplicaciones que ha conectado, en **Mi cuenta → Aplicaciones conectadas**. El propietario de un proyecto no ve las de los miembros.
 
 - **Permisos.** Una clave nunca puede más que su dueño. Si le quitas un permiso, sus claves lo pierden en la petición siguiente.
 - **Quién.** Solo una sesión del portal con `admin` en cada proyecto crea un token. Una clave no puede crear ni rotar otra: recibe 403.
@@ -57,7 +57,7 @@ Una clave se muestra **una sola vez**, al crearla o rotarla. El portal las gesti
 
 La sustituta es un token de CI: conserva dueño, nombre, proyectos, permisos y límites, y vale 90, 180 o 365 días desde ese momento. La antigua sigue valiendo durante la gracia: 24 horas por defecto, de 0 a 604.800 segundos (7 días).
 
-1. En **Tokens y claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
+1. En **Proyecto → Claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
 2. Escribe el nuevo en el fichero privado del cliente.
 3. Comprueba el cliente con `kairos doctor --online`.
 4. Revoca la antigua, o deja que venza la gracia.
@@ -79,7 +79,7 @@ Las claves `mp_…` de la 0.6.0 y versiones anteriores siguen valiendo, y muchas
    ```
 
 2. Cambia cada programa: conéctalo con OAuth o dale un token de CI. **No olvides las claves que usas como administrador**, porque también se retiran:
-   - **La de `--verify-key-file`.** Como administrador general, crea en **Configuración → Tokens y claves** un token de CI con todos los proyectos y el nivel **Lectura**, guárdalo en ese fichero y compruébalo con `python scripts/deploy-memory.py --apply --verify-key-file <fichero>` en tu próxima actualización. Un token admite hasta 100 proyectos. Caduca, así que cámbialo antes.
+   - **La de `--verify-key-file`.** Como administrador general, crea en **Proyecto → Claves** un token de CI con todos los proyectos y el nivel **Lectura**, guárdalo en ese fichero y compruébalo con `python scripts/deploy-memory.py --apply --verify-key-file <fichero>` en tu próxima actualización. Un token admite hasta 100 proyectos. Caduca, así que cámbialo antes.
    - **Las de tus propios guiones y tareas programadas.** Da a cada uno un token de CI solo con sus proyectos y su nivel.
 3. Retíralas todas a la vez:
 
@@ -100,7 +100,7 @@ Dejan de valer en la petición siguiente, también las que están en la gracia d
 
 ### Dar de baja a una persona
 
-1. **Deshabilítala** en **Usuarios** o con `disable-user`. Sus sesiones y claves dejan de valer en la petición siguiente. Sus proyectos y memorias se conservan.
+1. **Deshabilítala** en **Diagnóstico → Usuarios** o con `disable-user`. Sus sesiones y claves dejan de valer en la petición siguiente. Sus proyectos y memorias se conservan.
 2. En una baja definitiva, ejecuta también `revoke-keys`, para que sus claves no vuelvan si algún día se rehabilita.
 3. **Transfiere sus proyectos.** Deshabilitar no cambia la propiedad. Ofrece cada proyecto a otra persona, que debe aceptarlo ([identidad](identity.es.md)). Hasta entonces, quitarle permisos en su propio proyecto responde 409 `project_owner`.
 
@@ -108,7 +108,7 @@ Si una integración usa una clave de esa persona, crea antes otra a nombre de su
 
 ### Cerrar sesiones
 
-Cada persona ve las suyas en **Mi cuenta** y puede pulsar **Cerrar las demás sesiones**. Un administrador general puede cerrar las de otra persona en **Usuarios**. Una sesión dura 12 horas como máximo (`MEMORY_SESSION_TTL`).
+Cada persona ve las suyas en **Mi cuenta** y puede pulsar **Cerrar las demás sesiones**. Un administrador general puede cerrar las de otra persona en **Diagnóstico → Usuarios**. Una sesión dura 12 horas como máximo (`MEMORY_SESSION_TTL`).
 
 ### Recuperar el acceso del administrador
 

@@ -139,6 +139,22 @@ def apply_fields(state, change):
     return state
 
 
+def archive_row(row, archived, expected_version, update, audit):
+    """The rule of both kinds of list: what is already so changes nothing. `update` receives the SQL of the date."""
+    if not row:
+        raise NotFound()
+    if expected_version is not None and expected_version != row['version']:
+        raise Conflict('Work list version changed; read before writing')
+    if bool(row['archived_at']) != archived:
+        row = update('clock_timestamp()' if archived else 'NULL')
+        audit('archived' if archived else 'restored')
+    return row
+
+
+def archived_mark(row):
+    return {'archived_at': row['archived_at']} if row['archived_at'] else {}
+
+
 def visible_state(state, include_closed=False):
     state = json.loads(canonical(state))
     if not include_closed:
@@ -210,25 +226,39 @@ class AgentStore:
                 raise MemoryError('work_budget_exceeded', 'Project work-state budget reached', 409)
             state = apply_fields(current['state'] if current else {'fields': {}, 'tasks': {}}, values)
             checksum = digest(state)
-            c.execute('INSERT INTO memory.agent_work_lists(project_id,actor_id,name,version,canonical_hash,state) VALUES(%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT(project_id,actor_id,name) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,state=EXCLUDED.state,updated_at=clock_timestamp()', (project, actor['id'], name, version+1, checksum, canonical(state)))
+            c.execute('INSERT INTO memory.agent_work_lists(project_id,actor_id,name,version,canonical_hash,state) VALUES(%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT(project_id,actor_id,name) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,state=EXCLUDED.state,updated_at=clock_timestamp(),archived_at=NULL', (project, actor['id'], name, version+1, checksum, canonical(state)))
             receipt = {'project': project, 'list': name, 'version': version+1, 'hash': checksum, 'request_id': request_id, 'state': visible_state(state)}
             c.execute('INSERT INTO memory.agent_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)', (project, actor['id'], name, request_id, request_hash, canonical(values), canonical(receipt)))
             self.store._audit(c, actor, 'work.updated', project, name)
             return receipt
 
-    def work_read(self, actor, project, name=None, include_closed=False):
+    def work_archive(self, actor, project, name, archived=True, expected_version=None):
+        """Take an own list out of the boards, or bring it back (T-92, CA-08): only its date changes, no row goes away. Writing in it brings it back as well."""
+        name, expected_version = text(name, 'list'), revision(expected_version)
+        with self.store.transaction() as c:
+            self.store._require(c, actor, project, 'read')
+            self.store._require(c, actor, project, 'write')
+            self._lock(c, actor, project)
+            row = c.execute('SELECT name,version,archived_at FROM memory.agent_work_lists WHERE project_id=%s AND actor_id=%s AND name=%s FOR UPDATE', (project, actor['id'], name)).fetchone()
+            row = archive_row(row, archived, expected_version, lambda date: c.execute(
+                f'UPDATE memory.agent_work_lists SET archived_at={date} WHERE project_id=%s AND actor_id=%s AND name=%s RETURNING name,version,archived_at', (project, actor['id'], name)).fetchone(),
+                lambda done: self.store._audit(c, actor, 'work.' + done, project, name))
+            return clean({'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
+
+    def work_read(self, actor, project, name=None, include_closed=False, include_archived=False):
+        """The archived lists stay out, except with `include_archived` or when one is asked for by its name: who writes in it needs its version."""
         if name is not None:
             text(name, 'list')
         if not isinstance(include_closed, bool):
             invalid('includeClosed must be boolean')
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
-            rows = c.execute('SELECT name,version,canonical_hash,state,updated_at FROM memory.agent_work_lists WHERE project_id=%s AND actor_id=%s AND (%s::text IS NULL OR name=%s) ORDER BY name LIMIT 100', (project, actor['id'], name, name)).fetchall()
+            rows = c.execute('SELECT name,version,canonical_hash,state,updated_at,archived_at FROM memory.agent_work_lists WHERE project_id=%s AND actor_id=%s AND (%s::text IS NULL OR name=%s) AND (%s OR archived_at IS NULL) ORDER BY name LIMIT 100', (project, actor['id'], name, name, include_archived or name is not None)).fetchall()
             output = []
             for row in rows:
                 state = visible_state(row['state'], include_closed)
                 if state is not None:
-                    output.append({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'], 'state': state, 'updated_at': row['updated_at']})
+                    output.append({'list': row['name'], 'version': row['version'], 'hash': row['canonical_hash'], 'state': state, 'updated_at': row['updated_at'], **archived_mark(row)})
             return clean({'project': project, 'lists': output})
 
     def _select(self, c, project, filters):
@@ -440,8 +470,9 @@ def _resolve_state_dates(c, project, rows):
             continue
         invalidated = row['deleted'] and row['event_type'] != 'delete'
         if row['event_at'] is None or invalidated:
-            generation = generation_event_id(project, parent, row['parent_version']) if row['event_at'] is None else None
-            children.append((row['id'], generation, parent if invalidated else None, row['event_at']))
+            # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90).
+            generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
+            children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version']))
 
     dates = {}
     if children:
@@ -461,6 +492,7 @@ SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred
        CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
        i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
        i.parent_item_id, i.parent_version, e.created_at AS event_at,
+       CASE WHEN jsonb_typeof(i.payload->'provenance'->'parent_version')='number' THEN i.payload->'provenance'->'parent_version' END AS extracted_from,
        GREATEST(e.created_at, correction.changed_at) AS updated_at
 FROM memory.memory_items i
 LEFT JOIN memory.item_versions v ON v.project_id=i.project_id AND v.item_id=i.id AND v.version=i.version
@@ -475,17 +507,18 @@ ORDER BY i.occurred_at DESC,i.id
 """
 
 # A later correction can replace the parent's superseded_by. Find its first change
-# after the child's event in activity index order, only for implicit deletions.
+# after the child's event in activity index order, only for implicit deletions. The versions
+# the link followed (they said the same) deleted nothing: only one after them did.
 CHILD_DATES = """
 SELECT child.id, GREATEST(g.created_at, (
     SELECT p.created_at FROM memory.events p
     WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
       AND p.created_at > COALESCE(child.event_at, g.created_at)
-      AND (p.receipt->>'item_id'=child.invalidated_parent
+      AND ((p.receipt->>'item_id'=child.invalidated_parent AND COALESCE((p.receipt->>'version')::int > child.parent_version, true))
            OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
     ORDER BY p.created_at LIMIT 1
 )) AS updated_at
-FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[])
-     AS child(id, generation_id, invalidated_parent, event_at)
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[])
+     AS child(id, generation_id, invalidated_parent, event_at, parent_version)
 LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
 """

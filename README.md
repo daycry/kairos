@@ -64,7 +64,7 @@ flowchart LR
 
 ## Quick start
 
-You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.7.0.
+You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.8.0.
 
 Save [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) in an empty folder, open a terminal there and run:
 
@@ -75,14 +75,14 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api cat /tmp/kairos-
 
 If the API is still starting, wait a few seconds and repeat only the second command. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before that command, or use PowerShell.
 
-Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) and type the temporary code. People sign in to Kairos with Google, so the assistant asks for a Google client of your own (free): it shows the exact address to register, and you copy the ID, the secret and your Google e-mail. When it finishes, press **Entrar con Google** (Sign in with Google), open **Configuración** (Settings) and create your first project. [Step by step](docs/server-install.md#first-access).
+Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) and type the temporary code. People sign in to Kairos with Google, so the assistant asks for a Google client of your own (free): it shows the exact address to register, and you copy the ID, the secret and your Google e-mail. When it finishes, press **Entrar con Google** (Sign in with Google), open **Proyecto → Captura** (Project → Capture) and create your first project. [Step by step](docs/server-install.md#first-access).
 
 The Compose file pins its five images by digest, downloads them from `ghcr.io/daycry/kairos` and publishes one port, on the host itself. For a remote server, prepare an HTTPS proxy **before** the first access: the assistant records the exact origin of your browser.
 
 Other ways to install:
 
 - **Portainer Standalone:** create a stack named `kairos` with **Upload** and the same file. [Steps](docs/server-install.md#portainer-standalone).
-- **Without a connection:** [ZIP of Kairos 0.7.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
+- **Without a connection:** [ZIP of Kairos 0.8.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
 - **From the repository, with your own Ollama:** [advanced deployment](docs/server-install.md#advanced-deployment-from-the-repository), also on a [VPS with HestiaCP](docs/server-install-hestia.md).
 
 ## Connect Claude Code, Codex or OpenCode
@@ -98,8 +98,8 @@ The browser opens Kairos. Choose the projects, the permissions and for how long,
 
 **With a key and the installer.** Its bridge also works with programs that cannot sign in.
 
-1. In **Configuración → Tokens y claves** (Settings → Tokens and keys), create a token for your project with the permissions the agent needs. Save it in a private file outside the repository.
-2. Follow the [client guide](docs/install.md). It needs Node 20.12 or later and one command, which first shows you what it will write. The `@daycry/kairos` client is at 0.4.2, works with the 0.7.0 server and is not on npm: you build its package from a clone.
+1. In **Proyecto → Claves** (Project → Keys), create a token for your project with the permissions the agent needs. Save it in a private file outside the repository.
+2. Follow the [client guide](docs/install.md). It needs Node 20.12 or later and one command, which first shows you what it will write. The `@daycry/kairos` client is at 0.4.2, works with the 0.8.0 server and is not on npm: you build its package from a clone.
 3. In your project, check the connection:
 
    ```sh
@@ -114,7 +114,7 @@ The browser opens Kairos. Choose the projects, the permissions and for how long,
 
 ### Try the handover
 
-First, in **Configuración → Proyectos y políticas** (Settings → Projects and policies), set **Memoria que se puede capturar** (Memory that can be captured) to **Resúmenes y aprendizajes** (Summaries and learnings) and press **Guardar política** (Save policy). Until you do, a new project accepts no memories, not even the ones you ask for.
+First, in **Proyecto → Captura** (Project → Capture), set **Memoria que se puede capturar** (Memory that can be captured) to **Resúmenes y aprendizajes** (Summaries and learnings) and press **Guardar política** (Save policy). Until you do, a new project accepts no memories, not even the ones you ask for.
 
 On Friday you agree with Claude Code how to avoid charging a customer twice. On Monday you open Codex on another machine.
 
@@ -126,7 +126,7 @@ On Friday you agree with Claude Code how to avoid charging a customer twice. On 
 
 > Look in Kairos for what we agreed about duplicate charges. Explain the reason, link the original entry and tell me whether it has been validated.
 
-Open **Memoria y aprendizajes** (Memory and lessons) in the portal to review the saved text and its origin. If the entry is still being processed, the agent can check its receipt with `event_status`.
+Open **Memoria → Memorias** (Memory → Memories) in the portal to review the saved text and its origin. If the entry is still being processed, the agent can check its receipt with `event_status`.
 
 ## MCP tools
 
@@ -191,7 +191,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.7.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.8.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
 **Quick install.** From 0.6.0, copy the volumes, replace the Compose file and start it. [Steps](docs/server-install.md#update-from-060). From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 
@@ -230,7 +230,7 @@ cd client && npm test
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 2950 tests or skips one. Never run the tests against a database in use.
+The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 3050 tests or skips one. Never run the tests against a database in use.
 
 Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/tests/test_docs_bilingual.py` checks that both editions match.
 

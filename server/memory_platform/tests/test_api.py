@@ -215,9 +215,15 @@ class PostgresAPITests(unittest.TestCase):
         manifest = self.client.get(prefix+'/manifest', headers=self.headers)
         self.assertEqual(manifest.status_code, 200, manifest.text)
         self.assertEqual(manifest.json()['items'][0]['document_id'], document['document_id'])
+        # The portal lists the documents from here: a row without a title says nothing to a person.
+        self.assertEqual((manifest.json()['items'][0]['title'], manifest.json()['items'][0]['category']), ('Synthetic document', None))
         detail = self.client.post('/v1/details', json={'refs': [f"documental:{self.pid}:{document['document_id']}:1"]}, headers=self.headers)
         self.assertEqual(detail.status_code, 200, detail.text)
         self.assertEqual(detail.json()['items'][0]['content'], document['content'])
+        removed = self.client.delete(prefix+'/documents/'+document['document_id'], params={'version': 2}, headers=headers)
+        self.assertEqual(removed.status_code, 202, removed.text)
+        retired = self.client.get(prefix+'/manifest', headers=self.headers).json()['items'][0]
+        self.assertEqual((retired['deleted'], retired['title'], retired['category']), (True, None, None), 'what was retired leaves only its identity')
 
     def test_readonly_cannot_write_or_validate(self):
         key = self.store.create_key(self.actor, {'name': 'read', 'project_ids': [self.pid], 'scopes': ['read']})
@@ -278,10 +284,15 @@ class ParityEndpointTests(unittest.TestCase):
         with self.store.transaction() as c:
             child = c.execute("SELECT id FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s",
                               (self.pid, source['item_id'])).fetchone()['id']
-        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2))
-        response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
-                                    json={'ids': [child, source['item_id']], 'include_state': True})
-        derived, parent = response.json()['states']
+        def states():
+            response = self.client.post(self.prefix + '/observations/get', headers=self.reader,
+                                        json={'ids': [child, source['item_id']], 'include_state': True})
+            return response.json()['states']
+        extracted, _ = states()
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=2, generate=False))  # the same text: the link moves and the memory does not change
+        self.assertEqual(states()[0], extracted)
+        self.store.ingest_event(self.admin, event(self.pid, item_id=source['item_id'], version=3))
+        derived, parent = states()
         self.assertEqual(derived['state'], 'deleted')
         self.assertEqual(derived['updated_at'], parent['updated_at'])
 

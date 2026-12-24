@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, CapturePolicy, Generation, GenerationInput, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, ProjectMember, Receipt, ShareLevel, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -8,6 +8,10 @@ const messages: Record<string, string> = {
   conflict: 'La versión o el identificador ya cambió. Revisa el elemento antes de crear otra versión.',
   corpus_answer_budget_exceeded: 'Se ha alcanzado el presupuesto de admisión de este corpus. Reiniciar la conversación no restablece ese presupuesto.',
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
+  generation_managed_by_environment: 'Esta instalación configura la generación de texto con variables de entorno.',
+  invalid_generation_model: 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. No puede parecer una clave: esa la pide la orden que aplica el cambio. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
+  invalid_generation_endpoint: 'Comprueba la dirección del servidor: la URL base, http:// o https://, sin usuario ni parámetros. No puede ser un servicio de Kairos ni una dirección interna del contenedor.',
+  invalid_generation_functions: 'Activa la extracción, las respuestas o las dos. Para apagar la generación de texto, elige «Apagada».',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
   invalid_email: 'Revisa el correo: no es una dirección válida.',
@@ -19,6 +23,11 @@ const messages: Record<string, string> = {
   quota_exceeded: 'Se agotó la cuota diaria de escrituras.',
   too_many_streams: 'Se alcanzó el límite de flujos de actividad abiertos.',
   too_many_codes: 'Has escrito demasiados códigos que no sirven.',
+  project_quota_exceeded: 'No caben más proyectos: se ha llegado al máximo por persona.',
+  project_owner: 'Es de quien lleva el proyecto: antes hay que pasárselo a otra persona.',
+  offer_to_owner: 'El proyecto ya es de esa persona.',
+  personal_project_not_transferable: 'Un proyecto personal no se puede pasar a otra persona.',
+  invalid_owner_offer: 'Esa oferta ya no está: se ha retirado, respondido o cambiado.',
 };
 
 export class MemoryApiError extends Error {
@@ -30,6 +39,7 @@ export class MemoryApiError extends Error {
   publicUrl?: string;
   constructor(status: number, code: string, requestId?: string, retryAt?: number) {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
+      : status === 404 ? 'No se encuentra: ya no existe, o ya no tienes acceso.'
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
       : status === 503 ? 'El servicio no está disponible. Puedes volver a intentarlo.'
       : status === 429 ? 'El servidor ha rechazado la petición por un límite. Puedes volver a intentarlo más tarde.'
@@ -51,12 +61,14 @@ function publicOrigin(value: unknown): string | undefined {
 
 const QUOTA_EXEMPT_POSTS = new Set(['/v1/auth/google/start', '/v1/search', '/v1/context', '/v1/details', '/v1/graph', '/v1/timeline']);
 const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\/.+\/query)$/;
-/** Identity routes wait on their own: a refused login never blocks the work of the portal. */
-const IDENTITY_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start']);
+/** These routes wait on their own: neither a refused login nor too many searches of a person (a limit of 15 minutes) block the work of the portal. */
+const OWN_WAIT_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start', '/v1/users/lookup']);
 
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
+  private actor = '';
+  private renewing?: Promise<void>;
   private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
   private readonly fetcher: typeof fetch;
@@ -66,7 +78,7 @@ export class MemoryApi {
   private async send(path: string, method: string, accept: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
-    const bucket = IDENTITY_ROUTES.has(route) ? route : 'work';
+    const bucket = OWN_WAIT_ROUTES.has(route) ? route : 'work';
     const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
@@ -109,7 +121,12 @@ export class MemoryApi {
     return error;
   }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
-    const response = await this.send(path, method, 'application/json', body, signal);
+    const used = this.csrf;
+    let response = await this.send(path, method, 'application/json', body, signal);
+    // Every page that opens renews the only CSRF token of the session, and leaves this one with the old. A 403 has changed nothing: it is sent once more.
+    // Not the answer to an application: that page shows the request again before the person decides again.
+    if (response.status === 403 && method !== 'GET' && used && !path.startsWith('/v1/oauth/') && await this.renewed(used)) response = await this.send(path, method, 'application/json', body, signal);
+    if (response.status === 204) return undefined as T;
     let data: unknown;
     try { data = await response.json(); }
     catch { throw new MemoryApiError(response.ok ? 502 : response.status, 'invalid_response', response.headers.get('X-Request-ID') ?? undefined); }
@@ -119,7 +136,18 @@ export class MemoryApi {
     }
     return data as T;
   }
-  async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  /** Whether there is another token than `used`. Those that are refused at the same time read it once. */
+  private async renewed(used: string): Promise<boolean> {
+    if (this.csrf === used) await (this.renewing ??= this.renew().finally(() => { this.renewing = undefined; }));
+    return !!this.csrf && this.csrf !== used;
+  }
+  private async renew(): Promise<void> {
+    const turn = this.sessions; const found = await this.request<Auth>('/v1/auth/me').catch(() => undefined);
+    // Another account may have entered in the other page: what this one shows is never sent in its name.
+    if (found?.actor?.id === this.actor && typeof found.csrf_token === 'string' && turn === this.sessions) this.csrf = found.csrf_token;
+  }
+  /** `at`: the time of the server when it answered; not a number when it does not say it. */
+  async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<{ body: ReadableStream<Uint8Array>; at: number }> {
     const query = new URLSearchParams({ project_id: projectId });
     if (cursor) query.set('cursor', cursor);
     const response = await this.send(`/v1/activity?${query}`, 'GET', 'text/event-stream', undefined, signal);
@@ -128,7 +156,7 @@ export class MemoryApi {
       await response.body?.cancel();
       throw new MemoryApiError(502, 'activity_unavailable');
     }
-    return response.body;
+    return { body: response.body, at: Date.parse(response.headers.get('Date') ?? '') };
   }
   /** Who the session cookie belongs to. The only way to open a session is Google (`googleStart`). */
   async authenticate(): Promise<Auth> {
@@ -136,7 +164,7 @@ export class MemoryApi {
     const result = await this.request<Auth>('/v1/auth/me');
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
     // An answer that a newer read has left behind may be of another session: its token is not used.
-    if (turn === this.sessions) this.csrf = result.csrf_token;
+    if (turn === this.sessions) { this.csrf = result.csrf_token; this.actor = result.actor.id; }
     return result;
   }
   /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
@@ -157,6 +185,10 @@ export class MemoryApi {
   replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }
   async userSessions(userId: string): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>(`/v1/users/${encodeURIComponent(userId)}/sessions`)).items; }
   revokeUserSessions(userId: string): Promise<{ id: string; revoked: number }> { return this.request(`/v1/users/${encodeURIComponent(userId)}/sessions/revoke`, 'POST'); }
+  /** The text generation of the instance (CA-76): never the key. A change waits until the job `reconfigure` applies it in the server. */
+  generation(): Promise<Generation> { return this.request('/v1/generation'); }
+  requestGeneration(change: GenerationInput): Promise<Generation> { return this.request('/v1/generation/requests', 'POST', change); }
+  cancelGeneration(id: string): Promise<Generation> { return this.request(`/v1/generation/requests/${encodeURIComponent(id)}`, 'DELETE'); }
   async invitations(): Promise<Invitation[]> { return (await this.request<{ items: Invitation[] }>('/v1/invitations')).items; }
   /** The answer carries the link, once. Kairos sends no e-mail. */
   createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }
@@ -166,13 +198,28 @@ export class MemoryApi {
   decideOAuthRequest(id: string, decision: OAuthDecision): Promise<OAuthDecided> { return this.request(`/v1/oauth/requests/${encodeURIComponent(id)}/decision`, 'POST', decision); }
   /** The request that waits with the code of a device (`/app/device`): from now on only this user sees it and answers it. */
   async verifyDeviceCode(userCode: string): Promise<string> { return (await this.request<{ request_id: string }>('/v1/oauth/device/verify', 'POST', { user_code: userCode })).request_id; }
-  async keys(): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>('/v1/keys')).items; }
+  /** `projectId`: only the ones that reach it, of those this person sees. */
+  async keys(projectId = ''): Promise<ApiKey[]> { return (await this.request<{ items: ApiKey[] }>(projectId ? `/v1/keys?project_id=${encodeURIComponent(projectId)}` : '/v1/keys')).items; }
   createKey(key: KeyInput): Promise<IssuedKey> { return this.request('/v1/keys', 'POST', key); }
   /** The old key keeps working for `graceSeconds` (0 stops it at once); the new one is valid for `days`. */
   rotateKey(keyId: string, graceSeconds: number, days: number): Promise<IssuedKey> {
     return this.request(`/v1/keys/${encodeURIComponent(keyId)}/rotate`, 'POST', { grace_seconds: graceSeconds, ttl_days: days });
   }
   revokeKey(keyId: string): Promise<{ id: string; revoked: boolean }> { return this.request(`/v1/keys/${encodeURIComponent(keyId)}`, 'DELETE'); }
+  async members(projectId: string): Promise<ProjectMember[]> { return (await this.request<{ items: ProjectMember[] }>(`/v1/projects/${encodeURIComponent(projectId)}/members`)).items; }
+  /** The only person with exactly this e-mail or username; `user_not_found` (404) without one. */
+  lookupUser(who: string): Promise<{ actor_id: string; username: string }> { return this.request(`/v1/users/lookup?q=${encodeURIComponent(who)}`); }
+  /** Replaces the level this person had; `admin`, if it has it, stays. */
+  setMember(projectId: string, actorId: string, level: ShareLevel): Promise<ProjectMember> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(actorId)}`, 'PUT', { level }); }
+  removeMember(projectId: string, actorId: string): Promise<{ removed: boolean }> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(actorId)}`, 'DELETE'); }
+  /** The project changes hands only when `actorId` accepts it. */
+  offerProject(projectId: string, actorId: string): Promise<unknown> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner`, 'PUT', { actor_id: actorId }); }
+  withdrawOffer(projectId: string): Promise<void> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/offer`, 'DELETE'); }
+  acceptProject(projectId: string): Promise<unknown> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/accept`, 'POST'); }
+  declineProject(projectId: string): Promise<void> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/owner/decline`, 'POST'); }
+  capturePolicy(projectId: string, signal?: AbortSignal): Promise<CapturePolicy> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/capture-policy`, 'GET', undefined, signal); }
+  /** The extractions that stopped while the server did not extract go back to the queue. */
+  reprocessExtraction(projectId: string): Promise<{ reprocessed: number }> { return this.request(`/v1/projects/${encodeURIComponent(projectId)}/extraction/reprocess`, 'POST'); }
 }
 
 /** One line is one value: commas, quotes, Unicode and internal spaces are data. */
@@ -263,6 +310,8 @@ export class ActivitySubscription {
   private cursor = '';
   private disposed = false;
   private seen = new Set<string>();
+  /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
+  private before?: number;
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
@@ -276,8 +325,10 @@ export class ActivitySubscription {
   }
   private async read(signal: AbortSignal): Promise<void> {
     try {
-      const body = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
+      const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
       if (signal.aborted) { await body.cancel(); return; }
+      // The first connection only. The view was read at about the same time: ten seconds say again, rather than hide, what was written between the two.
+      this.before ??= this.cursor ? NaN : at - 10_000;
       this.options.state('live');
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
@@ -313,6 +364,7 @@ export class ActivitySubscription {
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
+    if (Date.parse(String(value.created_at)) < this.before!) return;
     this.options.receive({ event_id: value.event_id, project_id: value.project_id,
       event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
       ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });
@@ -325,7 +377,7 @@ export class ActivitySubscription {
 }
 
 export function mergePages<T extends Record<string, unknown>>(current: T[], incoming: T[], collection: string): T[] {
-  const identity = (row: T): string => `${String(row.project_id ?? '')}:${String(collection === 'history' ? row.event_id ?? row.id : collection === 'sessions' ? row.session_id ?? row.id : row.item_id ?? row.id ?? row.job_id ?? row.event_id)}`;
+  const identity = (row: T): string => `${String(row.project_id ?? '')}:${String(collection === 'history' || collection === 'activity-log' ? row.event_id ?? row.id : collection === 'sessions' ? row.session_id ?? row.id : collection === 'documents' ? row.document_id : row.item_id ?? row.id ?? row.job_id ?? row.event_id)}`;
   const result = new Map(current.map(row => [identity(row), row]));
   for (const row of incoming) {
     const key = identity(row); const old = result.get(key);

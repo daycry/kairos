@@ -11,6 +11,8 @@ El stack de Docker del paquete rápido expone los mismos contratos MCP y REST a 
 | `mcp-tool-permissions.json` | El permiso de proyecto que pide cada una de las 34 herramientas (`read`, `write`, `publish`, `validate`; `none` para una herramienta sin proyecto), leído del código del servidor y exportado por el mismo script; un permiso que depende de los argumentos es una entrada `conditional` con su `when`. `kairos-mem` lo compara con `key.scopes` y `capabilities` de `/v1/auth/me` |
 | `mcp-write-tools.json` | Nombres ordenados que `memory_platform.limits.MCP_TOOL_CLASSES` clasifica como escrituras para el ritmo y la cuota |
 | `fixtures/kairos-mem/index.json` y los ficheros que lista | Eventos de referencia que pertenecen a `daycry/kairos-mem`, fijados por commit y SHA-256 |
+| `fixtures/extracted-memory.json` | Qué cambios de una memoria conservan lo que Kairos extrajo de ella y cuáles lo retiran: casos que comparten el servidor y el portal |
+| `fixtures/mcp-refusals.json` | La respuesta de una herramienta rechazada con `forbidden` y con `capture_disabled`, con el código en `_meta` y sin él, como la da la 0.7.0. Una prueba los compara con los dos servidores MCP |
 | `redaction-cases.json` | Entradas de privacidad compartidas y la salida saneada que se espera |
 | `observation.v1.schema.json` | JSON Schema 2020-12 de una observación estructurada |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 de un resumen de sesión estructurado |

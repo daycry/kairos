@@ -3,6 +3,7 @@ WORKDIR /app
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-# The contract tests of memory-api.test.mjs read the exported OpenAPI from ../../docs/contracts.
+# The contract tests of memory-api.test.mjs read the exported OpenAPI from ../../docs/contracts, and memory-card.test.mjs the cases it shares with the server.
 COPY docs/contracts/memory-platform.openapi.json /docs/contracts/memory-platform.openapi.json
+COPY docs/contracts/fixtures/extracted-memory.json /docs/contracts/fixtures/extracted-memory.json
 RUN npm test && npm run build

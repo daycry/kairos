@@ -6,12 +6,11 @@ const item = { id: 'i1', email: 'new@example.com', grants: [{ project_id: 'alpha
   created_at: '2026-12-01T10:00Z', expires_at: '2034-03-10T12:30Z' };
 const capabilities = { ...admin, actions: [...admin.actions, 'invites.manage'], projects: { alpha: { permissions: ['read'], share: ['read', 'write', 'read_write'] }, beta: { permissions: ['read'] } } };
 async function open(handler, granted = capabilities) {
-  const app = await portal({ route: '?view=settings', capabilities: granted, handler: (path, body, options) => {
+  const app = await portal({ route: '?view=diagnostics&tab=users', capabilities: granted, handler: (path, body, options) => {
     const answer = handler?.(path, body, options);
     if (answer !== undefined) return answer;
     if (path === '/v1/invitations') return { items: [item] };
   } });
-  await app.click('Usuarios');
   return app;
 }
 const writes = app => app.calls.filter(c => c.options.method !== 'GET').map(c => [c.options.method, c.path, c.body]);
@@ -26,6 +25,7 @@ test('the link is shown once, and the e-mail and the accesses are optional', asy
   const url = 'https://kairos.example.com/app/invite#kinv_fixture';
   const app = await open((path, body) => path === '/v1/invitations' && body ? { id: 'i2', url, expires_at: item.expires_at } : undefined);
   assert.equal(app.mount.querySelectorAll('[name="invite-level"]').length, 1, 'only the projects the administrator may share');
+  assert.deepEqual(app.named('invite-level').children.map(o => o.textContent), ['Sin acceso', 'Lectura', 'Escritura', 'Lectura y escritura'], 'the names of Compartir and Claves'); assert.match(app.mount.textContent, /alpha: Lectura/);
   await app.click('Crear invitación');
   const shown = app.named('invite-link'); assert.equal(shown.value, url);
   assert.equal(app.mount.textContent.includes('kinv_'), false);

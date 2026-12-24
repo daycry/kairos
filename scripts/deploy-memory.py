@@ -32,6 +32,8 @@ from urllib.parse import urlsplit
 import urllib.request
 import uuid
 
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
+
 try:  # the operating-system lock of the deployment (DeployLock): one of them exists on every platform this script runs on
     import fcntl
 except ImportError:
@@ -1978,7 +1980,7 @@ class CliBridge:
         import shutil
         import threading
         cli = shutil.which('kairos')
-        if not cli:
+        if not cli or not os.path.isabs(cli):  # a place relative to the current folder is not the PATH
             raise DeploymentError('The round trip needs the kairos CLI on PATH')
         error = 'The round trip requires a kairos CLI advertising mcp --url and --key-file in kairos --help'
         try:

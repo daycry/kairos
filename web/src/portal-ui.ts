@@ -1,5 +1,5 @@
 import { MemoryApiError } from './memory-api.ts';
-import type { Identity, WebSession } from './memory-types.ts';
+import type { Identity, Row, WebSession } from './memory-types.ts';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -29,6 +29,28 @@ export function formatError(error: unknown): string {
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
 }
 
+/** The change is made, and what follows it, reading the page again, is what failed. */
+export const doneUnread = 'Hecho, pero no se pudo actualizar la página. Vuelve a cargarla.';
+
+const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En curso', succeeded: 'Verificado', success: 'Verificado',
+  failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
+  accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };
+export function statusName(value: string): string { return statuses[value] ?? value; }
+export function badge(value: string, prefix = ''): HTMLElement {
+  const span = el('span', 'badge', prefix + statusName(value)); span.dataset.status = value; return span;
+}
+export function empty(target: HTMLElement, title: string, message: string): void {
+  const box = el('div', 'state empty'); box.append(el('span', 'empty-symbol', '◌'), el('h3', '', title), el('p', '', message)); target.append(box);
+}
+/** Reads of a row of the server, whose shape changes with each collection. */
+export function text(value: unknown, fallback = ''): string { return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback; }
+export function list(value: unknown): string[] { return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []; }
+export function payload(row: Row): Row {
+  const body = row.body && typeof row.body === 'object' ? { ...row, ...row.body as Row } : row;
+  return body.payload && typeof body.payload === 'object' ? { ...body, ...body.payload as Row } : body;
+}
+export function rows(result: { items: Row[] }): Row[] { if (!Array.isArray(result.items)) throw new MemoryApiError(502, 'invalid_response'); return result.items; }
+
 export function panel(title: string, description?: string): HTMLElement {
   const p = el('section', 'panel'); p.append(el('h2', '', title)); if (description) p.append(el('p', 'muted', description)); return p;
 }
@@ -56,12 +78,27 @@ export function formError(form: HTMLElement): HTMLElement { const p = el('p', 'f
 export function isolated(text: string): HTMLElement { return el('bdi', '', text); }
 
 export type Sentence = string | (string | HTMLElement)[];
+/** `target` says only this. */
+export function put(target: HTMLElement, sentence: Sentence): void {
+  target.replaceChildren(...[sentence].flat().map(part => typeof part === 'string' ? el('span', '', part) : part));
+}
+export function paragraph(className: string, sentence: Sentence): HTMLElement { const p = el('p', className); put(p, sentence); return p; }
+
+/** «Ana te ofrece el proyecto «», up to the name of the project. An older server does not say who. */
+export function offering(offer: { by_username?: string | null }): Sentence[number][] { return offer.by_username ? ['«', isolated(offer.by_username), '» te ofrece el proyecto «'] : ['Te ofrecen el proyecto «']; }
+/** With all the projects in view, a tab that is about one lets the person say which. The first is shown at once. */
+export function projectChoice(target: HTMLElement, name: string, projects: { id: string; title: string }[], show: (id: string) => void): void {
+  const selector = field(target, 'Proyecto', { name, value: projects[0].id, choices: projects.map(project => [project.id, project.title]) });
+  selector.addEventListener('change', () => show(selector.value)); show(selector.value);
+}
 
 export function dialog(title: string, subtitle?: Sentence): { dialog: HTMLDialogElement; body: HTMLElement; status: HTMLElement } {
-  const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
+  const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.tabIndex = -1; heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
   top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) { const text = el('p', 'muted'); text.append(...[subtitle].flat().map(part => typeof part === 'string' ? el('span', '', part) : part)); body.append(text); } const status = el('p', 'form-status'); status.setAttribute('role', 'status');
   d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
-  d.addEventListener('close', () => { d.remove(); trigger?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
+  // The browser gives the focus back at `close()` and says `close` later: by then, whoever closed this may have put it in its place. Only a lost focus is looked after here.
+  // What is behind may have been read again, without the button that opened this: then, the dialog below, or the page.
+  d.addEventListener('close', () => { d.remove(); if (document.activeElement && document.activeElement !== document.body) return; (trigger?.isConnected ? trigger : [...document.querySelectorAll('dialog')].filter(other => other.open).at(-1)?.querySelector('h2') ?? document.querySelector<HTMLElement>('#main'))?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
 }
 
 export function fieldError(input: HTMLElement, error: HTMLElement): (message?: string) => void {

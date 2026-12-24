@@ -1,6 +1,8 @@
 """Checks for the standalone distribution, without connecting to any services."""
 from pathlib import Path
 import importlib.util
+import json
+import sys
 import unittest
 import tempfile
 from unittest.mock import patch
@@ -9,6 +11,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT/'server'))  # first_run.py and inference.py import memory_platform.generation, which their images have
 
 
 def module(name):
@@ -54,7 +57,7 @@ class StandaloneTest(unittest.TestCase):
         self.assertNotIn('ollama', services)
         for name, service in services.items():
             self.assertFalse({'build','secrets'} & set(service))
-            self.assertEqual('profiles' in service, name == 'configure-google')
+            self.assertEqual('profiles' in service, name in ('configure-google', 'reconfigure'))
             self.assertEqual(service['pull_policy'], 'never')
             self.assertTrue(all(v.split(':')[0] in stack['volumes'] for v in service.get('volumes', [])))
         for role in ('worker','api','migrate'):
@@ -172,8 +175,25 @@ class StandaloneTest(unittest.TestCase):
             self.assertEqual(error.status_code, 429)
             self.assertEqual(error.headers['Retry-After'], '60')
             self.assertNotIn('private response', error.text)
-            self.assertEqual(client.post('/api/chat', json=dict(body, model='another')).status_code, 403)
+            self.assertEqual(client.post('/api/chat', json=dict(body, model='another')).status_code, 503, 'a worker that has not restarted yet after `reconfigure` tries its job again')
             self.assertEqual(post.await_count, 2)
+
+    def test_inference_takes_the_provider_that_the_settings_name(self):
+        # CA-76: while `reconfigure` writes, generation.json holds the provider in use and the next one; the rename of installed.json changes from one to the other.
+        old = {'model': 'old', 'provider': 'openai', 'key': 'fixture-old', 'endpoint': ''}
+        new = {'model': 'new', 'provider': 'local', 'key': '', 'endpoint': 'http://llm.example.com/v1', 'id': 'g2'}
+        for settings, model, url, other in (({}, 'old', 'https://api.openai.com/v1/chat/completions', 'new'), ({'MEMORY_GENERATION': 'g2'}, 'new', 'http://llm.example.com/v1/chat/completions', 'old')):
+            files = {'installed.json': json.dumps(settings), 'generation.json': json.dumps({**old, 'next': new})}
+            with (self.subTest(model=model), patch.object(Path, 'exists', return_value=True), patch.object(Path, 'read_text', lambda path, **_: files[path.name]),
+                  patch.object(httpx.AsyncClient, 'post') as post):
+                post.return_value = httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': '{}'}}]})
+                client = TestClient(self.inference.app)
+                body = {'format': {'type': 'object'}, 'messages': [{'role': 'user', 'content': 'Fixture'}]}
+                self.assertEqual(client.post('/api/chat', json={**body, 'model': other}).status_code, 503)
+                post.assert_not_awaited()
+                self.assertEqual(client.post('/api/chat', json={**body, 'model': model}).status_code, 200)
+                self.assertEqual(post.await_args.args[0], url)
+                self.assertEqual('fixture-old' in str(post.await_args), model == 'old', 'the key never goes to the other provider')
 
     def test_generation_contract(self):
         anthropic={'stop_reason':'tool_use','content':[{'type':'tool_use','name':'submit_result','input':{'answer':'ok'}}],

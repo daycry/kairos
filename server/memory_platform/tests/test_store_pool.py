@@ -418,7 +418,7 @@ class TcpSettingsTests(unittest.TestCase):
 class SessionStateTests(unittest.TestCase):
     """Fix1, gap 6: the pool resets a connection with `RESET ALL`, which undoes session SETTINGS (GUCs) and nothing else (not `SET ROLE`, `SET SESSION AUTHORIZATION`, temporary tables, `PREPARE`,
     session advisory locks, `LISTEN`). The manual promises only what `RESET ALL` delivers; this fails if the service code starts using anything it does not undo, until the pool resets with `DISCARD ALL`."""
-    FORBIDDEN = (r'\bSET\s+ROLE\b', r'\bSET\s+SESSION\b', r'\bLISTEN\b', r'\bPREPARE\b', r'\bCREATE\s+(GLOBAL\s+|LOCAL\s+)?TEMP(ORARY)?\b', r'\bpg_advisory_lock\s*\(', r'\bpg_try_advisory_lock\s*\(')
+    FORBIDDEN = (r'\bSET\s+ROLE\b', r'\bSET\s+SESSION\b', r'\bLISTEN\b', r'\bPREPARE\s+\S', r'\bCREATE\s+(GLOBAL\s+|LOCAL\s+)?TEMP(ORARY)?\b', r'\bpg_advisory_lock\s*\(', r'\bpg_try_advisory_lock\s*\(')
     SKIPPED = {'admin.py', 'initialize.py'}  # connect directly, never through the pool
 
     def test_the_service_code_uses_no_session_state_that_reset_all_does_not_undo(self):

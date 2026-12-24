@@ -10,6 +10,8 @@ from fastapi import FastAPI, HTTPException, Request
 import httpx
 import uvicorn
 
+from memory_platform.generation import in_use
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 lock = threading.Lock()
 MODEL = os.environ.get('KAIROS_ENCODER', 'multilingual-e5-small')
@@ -79,7 +81,9 @@ async def embed(request: Request):
 
 def generation_request(body, config):
     provider = config['provider']
-    if provider == 'off' or config['model'] != body.get('model'):
+    if config['model'] != body.get('model'):
+        raise HTTPException(503)  # after `reconfigure`, until the worker restarts with the new model: its job is tried again instead of failing for good
+    if provider == 'off':
         raise HTTPException(403)
     messages = body['messages']
     schema = body['format']
@@ -139,7 +143,7 @@ async def chat(request: Request):
     if not Path('/state/installed.json').exists():
         raise HTTPException(403)
     try:
-        config = json.loads(Path('/provider/generation.json').read_text())
+        config = in_use(json.loads(Path('/provider/generation.json').read_text()), json.loads(Path('/state/installed.json').read_text()))
         url, headers, payload = generation_request(await request.json(), config)
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=165) as client:
             response = await client.post(url, headers=headers, json=payload)

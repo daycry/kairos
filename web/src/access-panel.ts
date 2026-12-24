@@ -1,8 +1,8 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
-import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope, ShareLevel } from './memory-types.ts';
+import { canOpenDiagnostics, type ApiKey, type Capabilities, type IssuedKey, type ListedUser, type Project, type ProjectGrant, type Scope, type ShareLevel } from './memory-types.ts';
 import { keyKind, keyOrigin, levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
-import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
   target: HTMLElement;
@@ -12,52 +12,28 @@ interface AccessPanel {
   actorId: string;
   projects: Project[];
   projectId: string;
-  projectSettings: (area: HTMLElement, allowed: Project[], canCreate: boolean) => void;
   signedOut: () => void;
   protectNavigation: (busy: boolean) => void;
+  /** Only this credential, the one a notice speaks of, and the way back to all. */
+  only?: string; showAll?: () => void;
+  /** Leaves the chosen project: the credentials of all of them. */
+  everywhere?: () => void;
 }
-type Section = 'projects' | 'keys' | 'users';
 
-export function mountAccessPanel(options: AccessPanel): void {
-  const { target, signal, capabilities, projectSettings } = options;
-  const tabs = el('nav', 'settings-tabs'); tabs.setAttribute('aria-label', 'Configuración');
-  const sections: [Section, string][] = [];
-  const canCreate = capabilities.actions.includes('projects.create');
-  const policies = options.projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
-  if (canCreate || policies.length) sections.push(['projects', 'Proyectos y políticas']);
-  if (Object.keys(capabilities.delegate_keys).length) sections.push(['keys', 'Tokens y claves']);
-  if (capabilities.actions.includes('users.list')) sections.push(['users', 'Usuarios']);
-  const initial = sections[0]?.[0];
-  if (!initial) target.append(panel('Configuración administrada', 'Pide a un administrador los cambios de política o acceso.'));
-  // Losing the last project does not remove a person's existing inventory.
-  // Keep the read opt-in and separate from the ability to issue new tokens.
-  if (!Object.keys(capabilities.delegate_keys).length && capabilities.actions.includes('account.sessions')) {
-    sections.push(['keys', 'Mis tokens y claves']);
-  }
-  if (!sections.length) return;
-  const area = el('div');
-  const progress = formError(target);
-  function setIssuing(busy: boolean) {
+/** «Proyecto › Claves»: the credentials of this person and, for whoever may, a new one. */
+export function mountKeys(options: AccessPanel): void { mountDirectory(guarded(options), 'keys'); }
+/** «Diagnóstico › Usuarios»: the people of the instance and their invitations. */
+export function mountUsers(options: AccessPanel): void { mountDirectory(guarded(options), 'users'); }
+
+/** While a one-time token is being made nothing may take the page away from it. */
+function guarded(options: AccessPanel): DirectoryOptions {
+  const area = el('div'); const progress = formError(options.target); options.target.append(area);
+  return { ...options, target: area, setIssuing(busy) {
     options.protectNavigation(busy);
-    for (const tab of tabs.querySelectorAll('button')) tab.disabled = busy;
     area.inert = busy;
     area.setAttribute('aria-busy', String(busy));
     progress.textContent = busy ? 'Creando el token. Espera a guardarlo antes de cambiar de vista.' : '';
-  }
-  let visit: AbortController;
-  signal.addEventListener('abort', () => visit?.abort(), { once: true });
-  function show(section: Section) {
-    if (area.inert || area.dataset.current === section) return;
-    visit?.abort(); visit = new AbortController();
-    area.replaceChildren(); area.dataset.current = section;
-    for (const child of tabs.querySelectorAll('button')) child.setAttribute('aria-current', child.dataset.section === section ? 'page' : 'false');
-    if (section === 'projects') projectSettings(area, policies, canCreate);
-    else mountDirectory({ ...options, target: area, signal: visit.signal, setIssuing }, section);
-  }
-  for (const [id, title] of sections) {
-    const tab = button(title, () => show(id), 'button secondary'); tab.dataset.section = id; tabs.append(tab);
-  }
-  target.append(tabs, area); if (initial) show(initial);
+  } };
 }
 
 function permissions(parent: HTMLElement, name: string, allowed: Scope[], selected: Scope[]) {
@@ -85,20 +61,6 @@ function projectSelection(form: HTMLFormElement, options: AccessPanel) {
   return { group, selected: () => boxes.filter(box => box.checked).map(box => box.value) };
 }
 
-function gatewayPanel(): HTMLElement {
-  const onboarding = panel('Conectar un agente', 'Basta con la dirección de la plataforma: al conectarse, el programa abre el navegador y tú decides a qué proyectos llega. Solo una automatización sin navegador necesita un token.');
-  const gateway = location.origin;
-  const endpoint = field(onboarding, 'Dirección de la plataforma', { name: 'agent-endpoint', value: gateway, hint: 'Usa una dirección HTTPS accesible desde el equipo del agente.' }) as HTMLInputElement;
-  endpoint.readOnly = true;
-  onboarding.append(el('p', 'hint', 'Conecta el cliente MCP a /mcp/ y la API HTTP a /v1 en esta dirección. La captura se activa por proyecto y cliente.'));
-  const status = formError(onboarding);
-  onboarding.append(button('Copiar dirección', async () => {
-    try { await navigator.clipboard.writeText(gateway); status.textContent = 'Dirección copiada.'; }
-    catch { endpoint.select(); status.textContent = 'Dirección seleccionada. Usa Copiar en el navegador.'; }
-  }, 'button secondary'));
-  return onboarding;
-}
-
 interface DirectoryOptions extends AccessPanel {
   setIssuing: (busy: boolean) => void;
 }
@@ -106,14 +68,17 @@ interface DirectoryOptions extends AccessPanel {
 function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   const { api, target, signal, capabilities } = options;
   const keys = section === 'keys';
-  const creates = keys && Object.keys(capabilities.delegate_keys).length > 0;
-  if (creates) target.append(gatewayPanel());
+  const only = keys ? options.only : undefined; const creates = keys && !only && Object.keys(capabilities.delegate_keys).length > 0;
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   if (!keys && capabilities.actions.includes('invites.manage')) {
     const invitations = el('div', 'settings-grid access-grid'); target.prepend(invitations);
     mountInvitations({ ...options, target: invitations });
   }
   const listing = panel(keys ? 'Tokens y claves emitidos' : 'Usuarios de la instancia');
+  const chosen = keys && !only ? options.projectId : '';
+  if (chosen) listing.append(paragraph('', ['Los que llegan a «', isolated(options.projects.find(project => project.id === chosen)?.title ?? chosen), '».']));
+  if (keys && !only) listing.append(el('p', 'hint', canOpenDiagnostics(capabilities) ? 'Como administras Kairos, ves los de todas las personas.'
+    : 'Solo ves los tuyos. Para cortar el acceso de otra persona, quítaselo en Compartir si administras el proyecto.'));
   const list = el('div'); const status = formError(listing);
   const directoryView = { options, status, refresh };
   let generation = 0;
@@ -121,16 +86,23 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
     if (signal.aborted) return;
     const id = ++generation;
     try {
-      const items = keys ? await api.keys() : await api.users();
+      const items = keys ? (await api.keys(chosen)).filter(key => !only || key.id === only) : await api.users();
       if (signal.aborted || generation !== id) return;
       list.replaceChildren();
-      if (!items.length) list.append(el('p', 'hint', keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
-      for (const item of items) list.append('username' in item ? userRow(directoryView, item) : keyRow(directoryView, item));
+      if (!items.length) list.append(el('p', 'hint', only ? 'Esa credencial ya no está.' : keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
+      const ended = el('details', 'ended-keys'); // what no longer enters is there to be checked, not in the way
+      for (const item of items) {
+        if ('username' in item) list.append(userRow(directoryView, item));
+        else (item.revoked_at && !only ? ended : list).append(keyRow(directoryView, item));
+      }
+      if (ended.childNodes.length) { ended.prepend(el('summary', '', `Revocados (${ended.childNodes.length})`)); list.append(ended); }
     } catch (error) {
       if (!signal.aborted && generation === id) list.replaceChildren(el('p', 'field-error', formatError(error)));
     }
   }
-  listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
+  if (only && options.showAll) listing.append(button('Ver todas las claves', options.showAll, 'button secondary'));
+  const bar = el('div', 'card-actions'); if (chosen && options.everywhere) bar.append(button('Ver los de todos los proyectos', options.everywhere, 'button secondary'));
+  bar.append(button('Actualizar lista', () => void refresh(), 'button secondary')); listing.append(bar, list);
   void refresh();
   if (creates) {
     const create = panel('Crear un token para una automatización', 'Para un proceso de CI o un servidor sin navegador. El token se muestra una sola vez y caduca. Dale solo los proyectos y permisos que necesita.');

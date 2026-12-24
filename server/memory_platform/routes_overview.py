@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field
 from . import models as m
 from .errors import Forbidden, NotFound
 from .oauth_routes import CHALLENGE
-from .portal_store import JOB_STATES, VALIDATION_STATUSES
+from .portal_store import AGENT_EVENTS, JOB_STATES, RETRYABLE, VALIDATION_STATUSES
 from .store_auth import key_alerts
 from .store_graph import DOCUMENT_REF
 
@@ -30,19 +30,24 @@ async def validation_filter(
 
 
 async def job_filters(state: Annotated[Literal['pending', 'running', 'succeeded', 'failed', 'unknown'] | None, Query(description='Only the jobs in this state, filtered in the server before the page.')] = None,
+                      retryable: Annotated[bool | None, Query(description='With `true`, only the failed jobs that trying again may fix: not `superseded`, `destination_retired` nor `extraction_disabled`.')] = None,
                       recent: dict = Depends(recent_filters)):
-    return {'state': state, **recent}
+    return {'state': state, 'retryable': retryable or None, **recent}
 
 
 async def note_filters(validation: dict = Depends(validation_filter), recent: dict = Depends(recent_filters)):
     return {**validation, **recent}
 
 
+async def session_filters(agent_id: Annotated[str | None, Query(max_length=200, description='Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.')] = None, recent: dict = Depends(recent_filters)):
+    return {'agent_id': agent_id or None, **recent}
+
+
 async def no_filters():
     return {}
 
 
-COLLECTION_FILTERS = {'notes': note_filters, 'rules': validation_filter, 'jobs': job_filters, 'sessions': recent_filters, 'activity-log': recent_filters, 'history': recent_filters}
+COLLECTION_FILTERS = {'notes': note_filters, 'rules': validation_filter, 'jobs': job_filters, 'sessions': session_filters, 'activity-log': recent_filters, 'history': recent_filters}
 
 
 def collection_filters(kind):
@@ -56,7 +61,7 @@ OVERVIEW_PROJECTS = 100  # as many as `GET /v1/projects` lists
 JOBS_CAP = 500  # jobs counted per project and state; from here on the count means «this many or more»
 MEMORY_WINDOW, MEMORY_BUDGET = 5000, 20_000  # the newest live memories counted per project, and in the whole answer (shared among its projects)
 FACTS_SCAN = 10_000  # memories older than the ones counted that are looked at, in the whole answer, for facts nobody draws
-EVENT_WINDOW, EVENT_BUDGET = 2000, 10_000  # the same for the events since `since`
+EVENT_WINDOW, EVENT_BUDGET = AGENT_EVENTS, 10_000  # the same for the events since `since`; `GET /v1/sessions?agent_id=` looks at no fewer
 WORK_LISTS, WORK_BUDGET = 50, 500  # the newest lists read per project (of the team, and of the caller), and in the whole answer: one list may hold 128 KB
 WORK_ITEMS = 10  # entries of work shown per project (the counts are of all of them)
 OVERVIEW_AGENTS = 20  # agents shown per project
@@ -69,6 +74,9 @@ EVENT_TYPES = ('note', 'summary', 'learning', 'correction', 'session_start', 'se
 JOBS_SQL = """SELECT p.id AS project_id,s.state,n.n,n.oldest FROM unnest(%s::text[]) AS p(id) CROSS JOIN unnest(%s::text[]) AS s(state)
     CROSS JOIN LATERAL (SELECT count(*) AS n,min(b.created_at) AS oldest FROM (
         SELECT j.created_at FROM memory.jobs j WHERE j.project_id=p.id AND j.state=s.state ORDER BY j.created_at,j.id LIMIT %s) b) n"""
+# The failures that trying again may fix, which are the ones the alert counts. Index `jobs_failed_retryable`: the other failures, which only grow, are never read.
+RETRYABLE_SQL = f"""SELECT p.id AS project_id,n.n FROM unnest(%s::text[]) AS p(id) CROSS JOIN LATERAL (
+        SELECT count(*) AS n FROM (SELECT 1 FROM memory.jobs j WHERE j.project_id=p.id AND {RETRYABLE} ORDER BY j.created_at,j.id LIMIT %s) b) n WHERE n.n>0"""
 # Which of these projects hold a fact among the memories that follow the ones counted: it stops at the first. Index `memory_items_occurred`.
 OLDER_FACTS_SQL = """SELECT p.id FROM unnest(%s::text[]) AS p(id) WHERE EXISTS (SELECT 1 FROM (
         SELECT m.payload FROM memory.memory_items m WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC OFFSET %s LIMIT %s) i
@@ -103,9 +111,10 @@ WORK_SQL = """WITH lists AS (
         WHERE l.nth<=%(lists)s AND COALESCE(l.state->'fields'->>'status','') NOT IN ('done','dropped') AND COALESCE(e.fields->>'status','') NOT IN ('done','dropped')
     ), ranked AS (
         SELECT entries.*,count(*) FILTER (WHERE doing) OVER (PARTITION BY project_id) AS total_doing,count(*) FILTER (WHERE needs_input) OVER (PARTITION BY project_id) AS total_needs_input,
+            count(*) FILTER (WHERE doing AND scope='own') OVER (PARTITION BY project_id) AS own_doing,count(*) FILTER (WHERE needs_input AND scope='own') OVER (PARTITION BY project_id) AS own_needs_input,
             row_number() OVER (PARTITION BY project_id ORDER BY needs_input DESC,updated_at DESC,name,task NULLS FIRST) AS place
         FROM entries WHERE doing OR needs_input
-    ) SELECT b.project_id,b.more,r.scope,r.name,r.task,r.updated_at,r.needs_input,r.total_doing,r.total_needs_input,r.place
+    ) SELECT b.project_id,b.more,r.scope,r.name,r.task,r.updated_at,r.needs_input,r.total_doing,r.total_needs_input,r.own_doing,r.own_needs_input,r.place
     FROM (SELECT project_id,bool_or(nth>%(lists)s) AS more FROM lists GROUP BY project_id) b LEFT JOIN ranked r ON r.project_id=b.project_id AND r.place<=%(items)s
     WHERE b.more OR r.place IS NOT NULL ORDER BY b.project_id,r.place"""
 
@@ -158,7 +167,7 @@ def overview(store, actor, project_ids=None, since=None):
                               'temporal_projection': bool(visible[project_id]['policy'].get('temporal_projection')),
                               'jobs': {'counts': dict.fromkeys(JOB_STATES, 0), 'capped': [], 'oldest_pending_at': None},
                               'memories': {'counts': dict.fromkeys(VALIDATION_STATUSES, 0), 'rules': dict.fromkeys(VALIDATION_STATUSES, 0), 'truncated': False},
-                              'work': {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
+                              'work': {'needs_input': 0, 'doing': 0, 'own': {'needs_input': 0, 'doing': 0}, 'items': [], 'truncated': False}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
         if ids:
             c.execute('SET LOCAL jit=off')  # the estimates of many projects would compile for longer than the bounded reads take
             for row in c.execute(JOBS_SQL, (ids, list(JOB_STATES), JOBS_CAP+1)):
@@ -168,6 +177,7 @@ def overview(store, actor, project_ids=None, since=None):
                     jobs['capped'].append(row['state'])
                 if row['state'] == 'pending':
                     jobs['oldest_pending_at'] = row['oldest']
+            retryable = {row['project_id']: row['n'] for row in c.execute(RETRYABLE_SQL, (ids, JOBS_CAP+1))}
             with_facts, window = Counter(), max(1, min(MEMORY_WINDOW, MEMORY_BUDGET//len(ids)))
             for row in c.execute(MEMORIES_SQL, (window, window, window, ids, window+1)):
                 memories = found[row['project_id']]['memories']
@@ -192,15 +202,15 @@ def overview(store, actor, project_ids=None, since=None):
                 work['truncated'] = row['more']
                 if row['place'] is None:  # nothing open among the lists that were read
                     continue
-                work.update(needs_input=row['total_needs_input'], doing=row['total_doing'])
+                work.update(needs_input=row['total_needs_input'], doing=row['total_doing'], own={'needs_input': row['own_needs_input'], 'doing': row['own_doing']})
                 work['items'].append({name: row[column] for name, column in (('scope', 'scope'), ('list', 'name'), ('task', 'task'), ('needs_input', 'needs_input'), ('updated_at', 'updated_at'))})
         for project_id, project in found.items():
             agents = project['activity']['agents']
             agents.sort(key=lambda agent: (-agent['events'], agent['agent_id']))
             project['activity']['truncated'] |= len(agents) > OVERVIEW_AGENTS
             del agents[OVERVIEW_AGENTS:]
-            if project['jobs']['counts']['failed']:
-                alerts['jobs_failed'].append({'kind': 'jobs_failed', 'project_id': project_id, 'count': project['jobs']['counts']['failed'], 'capped': 'failed' in project['jobs']['capped'] or None,
+            if project_id in retryable:
+                alerts['jobs_failed'].append({'kind': 'jobs_failed', 'project_id': project_id, 'count': min(retryable[project_id], JOBS_CAP), 'capped': retryable[project_id] > JOBS_CAP or None,
                                               'action': 'retry' if _may(store, c, actor, project_id, 'write') else 'review'})
             if _may(store, c, actor, project_id, 'admin'):  # who can turn them on; for anyone else they are fields of the project, not something to do
                 if project['capture_mode'] == 'off':
@@ -321,6 +331,9 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
             raise NotFound()
         rows = c.execute('SELECT version,canonical_hash,body FROM memory.item_versions WHERE project_id=%s AND item_id=%s AND version<%s ORDER BY version DESC LIMIT %s',
                          (project_id, item_id, before or 2147483647, limit+1)).fetchall()
+        # index `memory_item_parent`
+        derived = c.execute("SELECT count(*) AS total,count(*) FILTER (WHERE payload->>'validation_status'='validated') AS validated FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s AND NOT deleted AND superseded_by IS NULL",
+                            (project_id, item_id)).fetchone()
         chain = c.execute(CHAIN_SQL, {'project': project_id, 'item': item_id, 'depth': CHAIN_DEPTH, 'items': CHAIN_ITEMS}).fetchall()
     versions, size = [], 0
     for row in rows[:limit]:
@@ -332,6 +345,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
                          'occurred_at': body['occurred_at'], 'title': payload.get('title', ''), 'content': payload.get('content', ''), 'category': payload.get('category'),
                          'tags': payload.get('tags') or [], 'validation_status': payload.get('validation_status') or 'observed', 'canonical_hash': row['canonical_hash']})
     return {'project_id': project_id, 'item_id': item_id, 'superseded_by': current['superseded_by'], 'versions': versions, 'has_more': len(rows) > len(versions),
+            'derived': {'total': derived['total'], 'validated': derived['validated']},
             'chain': [{'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'event_type': row['event_type'], 'agent_id': row['agent_id'], 'occurred_at': row['occurred_at'],
                        'validation_status': row['validation_status'], 'relation': 'newer' if row['depth'] > 0 else 'older', 'distance': abs(row['depth']),
                        'ref': f"episodic:{project_id}:{row['id']}:{row['version']}"} for row in chain]}

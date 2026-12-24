@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE_PROJECTS = {'h1': 'kairos-oauth-h1', 'h2': 'kairos-oauth-h2', 'h3': 'kairos-oauth-h3'}

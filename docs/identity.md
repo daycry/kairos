@@ -28,13 +28,13 @@ The portal is in Spanish. This page writes its labels as they appear, with a tra
 
 ## Members of a project
 
-Only the administrators of a project can list its members. A username can be an e-mail address when the person was invited with it. Any user with an open session can look up another person by exact username or address, and see their username.
+Only the administrators of a project can list its members. A username can be an e-mail address when the person was invited with it. Any user with an open session can look up another person by exact username or address, and see their username. Whoever reads a project also sees the username of the last person who edited each team list, but only that person and the administrators of the project see the name of the application, token or key they used.
 
 When you change the access level of a member with `PUT`, the member keeps the `admin` permission if they already had it. Check the `admin` field in the answer or in the list. To remove every permission on the project, `admin` included, use `DELETE` on that member.
 
 ## Preparation
 
-Choose one way. In the portal, open **Configuración** (Settings). For the API, use a private Python 3 console with `httpx` installed, and keep the variables between blocks.
+Choose one way. In the portal, open **Proyecto** (Project). For the API, use a private Python 3 console with `httpx` installed, and keep the variables between blocks.
 
 Start from an [installed server](server-install.md) with the [Google client configured](configuration.md#google-setup-in-memory-api). Run the console commands on the server, from the Kairos folder. Replace the `example.com` addresses with the real ones. If the installation is remote, replace the local origin with the HTTPS origin that it accepts. Give a directory that already exists, outside the repository, that only your account can open. On Windows check its access permissions before you go on.
 
@@ -68,7 +68,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-To use the API as a person, first enter the portal with Google and copy the value of the `memory_session` cookie from the browser tools. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, so reload the portal tab before you use it again.
+To use the API as a person, first enter the portal with Google and copy the value of the `memory_session` cookie from the browser tools. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, and the portal renews it too when it needs it. If the console then answers 403, read `GET /v1/auth/me` again.
 
 Each client keeps its own cookie and CSRF header. If you call `GET /v1/auth/me` again with a session, update `X-CSRF-Token` with the new `csrf_token`. Keys and invitation links are shown only when you create them. If you lose the answer, or the file cannot be written, check the inventory and revoke the unsaved one before you repeat. Do not print the answers of the creation calls.
 
@@ -94,7 +94,7 @@ general = entrar("administrador general")
 
 Nobody signs up alone. The general administrator creates a single-use link and sends it through a private channel; Kairos sends no e-mail. With an address, the link only works for the Google account that has it verified. Without one, it works for whoever receives the link. It expires after 72 hours, and you can revoke it while nobody has accepted it. Registration with a password was removed: `POST /v1/users` answers 410 `use_invitation`.
 
-**Portal.** Open **Usuarios → Invitar a una persona** (Users → Invite a person), fill in **Correo de Google** (Google address), choose the access to existing projects, press **Crear invitación** (Create invitation) and copy the link.
+**Portal.** Open **Diagnóstico → Usuarios → Invitar a una persona** (Diagnostics → Users → Invite a person), fill in **Correo de Google** (Google address), choose the access to existing projects, press **Crear invitación** (Create invitation) and copy the link.
 
 **API.** Each link goes to a private file. If the person must already have access to a project, add `"grants": [{"project_id": "id", "level": "read"}]` with the level `read`, `write` or `read_write`. Send each person their link, then delete both files.
 
@@ -120,7 +120,7 @@ From here on, each person uses their own session in their own terminal. If you u
 
 ## 3. Own and shared project
 
-**Portal.** As Lucía, create the project in **Configuración**. A general administrator can then give Marta access in **Usuarios → Editar permisos** (Users → Edit permissions). An owner who is not a general administrator has no screen for it yet: use the API.
+**Portal.** As Lucía, create the project in **Proyecto → Captura** (Project → Capture). Then open **Proyecto → Compartir** (Project → Share), write Marta's exact email, choose the level and press **Dar acceso** (Give access). From the same page you change her level or remove her access.
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 
@@ -134,7 +134,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 ## 4. Add a machine
 
-**Portal.** As Lucía, open **Tokens y claves** (Tokens and keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
+**Portal.** As Lucía, open **Proyecto → Claves** (Project → Keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
 
 **API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
 
@@ -144,7 +144,7 @@ equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "
 
 ## 5. Add an integration
 
-**Portal.** In **Tokens y claves**, type `custom-agents`, choose `equipo-datos`, the permissions **Lectura y escritura** and the expiry. Press **Crear token** and save the value in the store of the integration.
+**Portal.** In **Proyecto → Claves**, type `custom-agents`, choose `equipo-datos`, the permissions **Lectura y escritura** and the expiry. Press **Crear token** and save the value in the store of the integration.
 
 **API.** Give the file in `integracion_ruta` only to the integration.
 
@@ -165,11 +165,11 @@ To check the MCP connection, call `projects` with `{}` and then `capture_policy`
 
 Only write a code that a program you have just started gave you. If somebody sent you the link or the code, refuse it: with your approval, their computer would enter with your account. The code is good for 10 minutes. After five wrong codes you have to wait up to 15 minutes to write another one; the rest of the portal goes on working. Only `kairos-mem` can connect this way.
 
-**Connected applications.** In **Mi cuenta** (My account), **Aplicaciones conectadas** shows everything that enters Kairos with your account: applications, CI tokens and earlier keys, with their type, how they start, projects, permissions, creation, expiry and last use. If you use the same program on several machines, compare **Empieza por** (Starts with) with the token that each one keeps. Press **Revocar** (Revoke) and confirm to cut one off: its next request gets a 401. You only see your own. The owner of a project **does not see the applications of the other members**; to cut their access, remove the person from the project. The general administrator sees and revokes those of everybody in **Configuración → Tokens y claves**, with the user of each one. Connecting an application again does not revoke its earlier token: revoke it here.
+**Connected applications.** In **Mi cuenta** (My account), **Aplicaciones conectadas** shows everything that enters Kairos with your account: applications, CI tokens and earlier keys, with their type, how they start, projects, permissions, creation, expiry and last use. If you use the same program on several machines, compare **Empieza por** (Starts with) with the token that each one keeps. Press **Revocar** (Revoke) and confirm to cut one off: its next request gets a 401. You only see your own. The owner of a project **does not see the applications of the other members**; to cut their access, remove the person from the project. The general administrator sees and revokes those of everybody in **Proyecto → Claves**, with the user of each one. Connecting an application again does not revoke its earlier token: revoke it here.
 
 ## 6. Rotation
 
-**Portal.** In **Tokens y claves**, find the key by name and prefix. Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token). For an immediate cut, type 0 seconds and press **Confirmar** (Confirm) when asked. Save the new token and replace the file that the client uses.
+**Portal.** In **Proyecto → Claves**, find the key by name and prefix. Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token). For an immediate cut, type 0 seconds and press **Confirmar** (Confirm) when asked. Save the new token and replace the file that the client uses.
 
 **API.** The example cuts the old access at the next request. For a planned change choose between 1 and 604800 seconds; the default is 86400. The result is always a CI token, valid for `ttl_days` days (90, 180 or 365; 90 if you do not say), with the same owner, name, projects, permissions and limits. The token of an application, the key of a service and a key with `admin` cannot be rotated: they answer 409.
 
@@ -186,7 +186,7 @@ The last line replaces the file of step 4 in the same private directory. Keep th
 
 From another trusted machine, use a session of the owner and the identifier of the lost laptop. Include any earlier key that is still in its grace period.
 
-**Portal.** Press **Revocar** (Revoke) in **Tokens y claves** and confirm. In **Mi cuenta** (My account), press **Cerrar las demás sesiones** (Close the other sessions). If Lucía cannot enter, the general administrator can revoke the key and press **Cerrar sesiones** (Close sessions) in **Usuarios**. If you do not know how much was exposed, disable the account for a while.
+**Portal.** Press **Revocar** (Revoke) in **Proyecto → Claves** and confirm. In **Mi cuenta** (My account), press **Cerrar las demás sesiones** (Close the other sessions). If Lucía cannot enter, the general administrator can revoke the key and press **Cerrar sesiones** (Close sessions) in **Diagnóstico → Usuarios**. If you do not know how much was exposed, disable the account for a while.
 
 **API.** With the owner connected from the trusted machine, replace `equipo_id` with the identifier you wrote down and run the three steps: the last one issues the key of the new machine. You do not need the lost file.
 
@@ -200,7 +200,7 @@ If the access to the Google account was lost too, recover it with Google and rev
 
 ## 8. Retire a machine
 
-**Portal.** In **Tokens y claves**, select the key of the machine, press **Revocar** and confirm. Repeat with the earlier ones that are still in their grace period.
+**Portal.** In **Proyecto → Claves**, select the key of the machine, press **Revocar** and confirm. Repeat with the earlier ones that are still in their grace period.
 
 **API.** As the owner, retire the active key. A later request with that key receives 401. Check that the integration still works, and remove the file from the machine.
 
@@ -237,11 +237,11 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin unlink-ide
 
 `set-admin --username U` makes another person a general administrator, and `set-admin --username U --off` takes the role away. Neither that command nor `unlink-identity` can leave the instance without an active administrator who can enter: they end with `conflict` and change nothing. Always keep two general administrators.
 
-If the account is disabled, enable it before you link it: another general administrator presses **Rehabilitar** (Enable) in **Usuarios**, or the operator uses `enable-user`. `POST /v1/auth/password` and `admin set-password` were removed: they answer `password_auth_removed` and change nothing.
+If the account is disabled, enable it before you link it: another general administrator presses **Rehabilitar** (Enable) in **Diagnóstico → Usuarios**, or the operator uses `enable-user`. `POST /v1/auth/password` and `admin set-password` were removed: they answer `password_auth_removed` and change nothing.
 
 ## 10. Remove a person
 
-**Portal.** As the general administrator, open **Usuarios → Usuarios de la instancia** (Users → Users of the instance), find Lucía, press **Deshabilitar** (Disable) and confirm. In **Tokens y claves**, revoke the remaining keys of her inventory if the departure is final. Her projects are still hers: [transfer them](#transfer-the-ownership-of-a-project) if someone must go on with them.
+**Portal.** As the general administrator, open **Diagnóstico → Usuarios** (Diagnostics → Users), find Lucía, press **Deshabilitar** (Disable) and confirm. In **Proyecto → Claves**, revoke the remaining keys of her inventory if the departure is final. Her projects are still hers: [transfer them](#transfer-the-ownership-of-a-project) if someone must go on with them.
 
 Kairos answers 409 if you disable the last active administrator, or the only one with a linked Google account. Let another administrator enter first (`link-identity` and a first login).
 
@@ -295,6 +295,9 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See the invitations | `GET /v1/invitations` | `invites.manage` | — |
 | Invite a person | `POST /v1/invitations` | `invites.manage` | — |
 | Revoke an invitation | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
+| See the text generation in use | `GET /v1/generation` | General administrator, with a session | `admin generation-status` |
+| Ask for a change of the text generation | `POST /v1/generation/requests` | General administrator, with a session | `admin generation-request` |
+| Withdraw the change that waits | `DELETE /v1/generation/requests/{request_id}` | General administrator, with a session | `admin generation-cancel` |
 | See the sessions of a user | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Close their sessions | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | List applications, tokens and keys, with their last use (`?project_id=` filters) | `GET /v1/keys` | Your own, or all of them in the general administration | — |
@@ -305,26 +308,43 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
 | Save the policy | `PUT /v1/projects/{project_id}/policy` | Project administration | — |
+| See who may enter a project | `GET /v1/projects/{project_id}/members` | Project administration, with a session | — |
+| Find a person by their exact email or username | `GET /v1/users/lookup` | Session | — |
+| Give access or change the level | `PUT /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session | — |
+| Remove an access, or leave | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Project administration, with a session. To leave, the person itself with its session, if it is not the owner | — |
+| Offer the project to another person | `PUT /v1/projects/{project_id}/owner` | Owner or general administration, with a session | — |
+| Withdraw the offer | `DELETE /v1/projects/{project_id}/owner/offer` | Owner or general administration, with a session | — |
+| Accept a project | `POST /v1/projects/{project_id}/owner/accept` | Session of whoever receives the offer | — |
+| Decline a project | `POST /v1/projects/{project_id}/owner/decline` | Session of whoever receives the offer | — |
+| See whether the server extracts facts | `GET /v1/projects/{project_id}/capture-policy` | Read (the portal shows it to administrators) | — |
+| Extract what stopped while it was off | `POST /v1/projects/{project_id}/extraction/reprocess` | Project administration | — |
+| See what is pending and what is new (Inicio) | `GET /v1/overview` | Read | — |
 | Search | `POST /v1/search` | Read | — |
 | Ask for context | `POST /v1/context` | Read | — |
 | See the detail | `POST /v1/details` | Read | — |
 | Explore the map | `POST /v1/graph` | Read | — |
 | Save memory | `POST /v1/events` | Write and the capture policy | — |
 | Read notes | `GET /v1/notes` | Read | — |
-| Read observations | `GET /v1/observations` | Read | — |
+| Open the card of a memory, with its history | `GET /v1/notes/{item_id}/versions` | Read | — |
+| Read a memory whole, to validate or correct it | `POST /v1/projects/{project_id}/observations/get` | Read | — |
 | See the rules | `GET /v1/rules` | Read | — |
 | See work sessions | `GET /v1/sessions` | Read | — |
+| See what a session did | `GET /v1/sessions/{session_id}/summary` | Read | — |
 | See the history | `GET /v1/history` | Read | — |
 | Follow the activity | `GET /v1/activity` | Read | — |
 | See the activity log | `GET /v1/activity-log` | Read | — |
 | See the operations | `GET /v1/jobs` | Read | — |
 | Retry an operation | `POST /v1/jobs/{job_id}/retry` | Write | — |
+| See the queue and its workers | `GET /v1/queue` | General administration, with a session | — |
+| See the documents in force | `GET /v1/projects/{project_id}/manifest` | Read | — |
 | Publish a document | `POST /v1/projects/{project_id}/documents` | Publish and validate | — |
 | Retire a document | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publish and, for validated documents, validate | — |
 | Read own work | `GET /v1/projects/{project_id}/work-state` | Read | — |
 | Save own work | `POST /v1/projects/{project_id}/work-state` | Read and write | — |
+| Archive an own list or bring it back | `POST /v1/projects/{project_id}/work-state/archive` | Read and write | — |
 | Read team work | `GET /v1/projects/{project_id}/team-work` | Read | — |
 | Save team work | `POST /v1/projects/{project_id}/team-work` | Read and write | — |
+| Archive a list of the team or bring it back | `POST /v1/projects/{project_id}/team-work/archive` | Read and write | — |
 | See the corpora | `GET /v1/projects/{project_id}/corpora` | Read | — |
 | Create a corpus | `POST /v1/projects/{project_id}/corpora` | Read and write | — |
 | Prepare or restart a conversation | `POST /v1/projects/{project_id}/corpora/{name}/prime` | Read and write | — |
@@ -340,9 +360,11 @@ The portal calls `GET /v1/users/directory` to show the exact state and permissio
 
 ## Transfer the ownership of a project
 
+**Portal.** In **Proyecto → Compartir** (Project → Share), choose one of the people with access and press **Ofrecer el proyecto** (Offer the project). They see the offer in **Inicio** (Home) and accept or decline it. Until then nothing changes, and you can press **Retirar la oferta** (Withdraw the offer). Removing the access of a person also withdraws an offer made to them, from the portal and with the API.
+
 The owner or the general administrator can offer a non-personal project with `PUT /v1/projects/{id}/owner` and the body `{"actor_id":"id-of-the-receiver"}`. If the receiver already owns it, the server answers 409 `offer_to_owner`, keeps the earlier offer and records no event. If it accepts the offer, it answers 202 and replaces the earlier one. Until the receiver accepts, the project keeps its owner, its permissions and its place in the quota.
 
-The session of the receiver only sees a valid offer in `capabilities.projects.<id>.owner_offer`, even though they have no access to the content yet. They can accept with `POST /v1/projects/{id}/owner/accept` or decline with `POST /v1/projects/{id}/owner/decline`. Keys and the bootstrap access cannot answer. Whoever may transfer the project can withdraw the offer with `DELETE /v1/projects/{id}/owner/offer`.
+The session of the receiver only sees a valid offer in `capabilities.projects.<id>.owner_offer`, even though they have no access to the content yet. They can accept with `POST /v1/projects/{id}/owner/accept` or decline with `POST /v1/projects/{id}/owner/decline`. Keys and the bootstrap access cannot answer. Whoever may transfer the project can withdraw the offer with `DELETE /v1/projects/{id}/owner/offer`. Kairos withdraws it too when the receiver loses the access to the project or their account is disabled. A lower level does not withdraw it.
 
 On acceptance the server checks again the authority of the sender and the quota of the receiver. If there is no room, the offer stays pending. The new owner gets `admin`, and the former one keeps their permissions. Disabling the receiver withdraws all their pending offers. Enabling them again does not bring the offers back.
 

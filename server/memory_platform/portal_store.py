@@ -3,6 +3,7 @@ import base64
 from datetime import datetime, timezone
 import json
 from .errors import MemoryError
+from .session_headings import headed
 from .store import clean, digest
 from .store_common import fts_inline, item_columns
 
@@ -19,6 +20,13 @@ ALIASES = {'sessions': 's', 'jobs': 'j', 'history': 'e', 'activity-log': 'e'}  #
 RECENT_DATES = {'notes': 'occurred_at', 'sessions': 'started_at', 'jobs': 'created_at', 'activity-log': 'created_at', 'history': 'created_at'}
 VALIDATION_STATUSES = ('observed', 'unverified', 'validated')
 JOB_STATES = ('pending', 'running', 'succeeded', 'failed', 'unknown')
+# The failed jobs that trying again may fix. Not the ones of a version that is no longer the current one, nor of a destination that no longer exists, nor the extractions of a server that does not
+# extract (`POST /v1/projects/{id}/extraction/reprocess` revives those). Literal, as the condition of the index `jobs_failed_retryable` (schema version 19) that serves it.
+RETRYABLE = "j.state='failed' AND COALESCE(j.error_code,'') NOT IN ('destination_retired','extraction_disabled','superseded')"
+AGENT_EVENTS = 2000  # the newest events of the project that say in which sessions an agent worked, as many as the overview counts
+# A session keeps the agent that opened it; its events say who else worked in it. Index `memory_events_activity`. Read once for each page, before the sessions.
+AGENT_SESSIONS = """(s.agent_id=%s OR s.id=ANY(ARRAY(SELECT e.body->>'session_id' FROM (SELECT v.body FROM memory.events v WHERE v.project_id=%s ORDER BY v.created_at DESC,v.id DESC LIMIT %s) e
+                        WHERE e.body->>'agent_id'=%s)))"""
 VALIDATION_KINDS = ('notes', 'rules')
 VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the status `Store._item` shows
 
@@ -26,7 +34,7 @@ VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the statu
 VALIDATION_SCAN = 10_000
 
 
-def added_filters(kind, order, since, validation_status, state):
+def added_filters(kind, order, since, validation_status, state, retryable=None, agent_id=None):
     """The filters of A2 and A3 that were asked for (CA-62, CA-64), checked. Only those that are present: without them the binding of a cursor, and so the answer, is the one of before."""
     found = {}
     if order is not None:
@@ -50,6 +58,14 @@ def added_filters(kind, order, since, validation_status, state):
         if state not in JOB_STATES or kind != 'jobs':
             raise MemoryError('invalid_filter', 'Unsupported job state filter', 422)
         found['state'] = state
+    if retryable:
+        if kind != 'jobs':
+            raise MemoryError('invalid_filter', 'Unsupported retryable filter', 422)
+        found['retryable'] = True
+    if agent_id:
+        if kind != 'sessions' or not isinstance(agent_id, str) or len(agent_id) > 200:
+            raise MemoryError('invalid_filter', 'Unsupported agent filter', 422)
+        found['agent_id'] = agent_id
     return found
 
 
@@ -95,7 +111,7 @@ class PortalStore:
     def __init__(self, store):
         self.store = store
 
-    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None):
+    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None, agent_id=None):
         if kind not in ('notes', 'observations', 'rules', 'activity-log', 'sessions', 'jobs', 'history'):
             raise MemoryError('invalid_collection', 'Unknown portal collection', 422)
         if not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -104,12 +120,14 @@ class PortalStore:
         for key, maximum in (('category', 200), ('session_id', 200), ('query', 4000)):
             if not isinstance(filters[key], str) or len(filters[key]) > maximum:
                 raise MemoryError('invalid_filter', 'Collection filter exceeds its bound', 422)
-        added = added_filters(kind, order, since, validation_status, state)
+        added = added_filters(kind, order, since, validation_status, state, retryable, agent_id)
         filters.update(added)
         binding = digest(filters)
         date, anchor = cursor_anchor(cursor, binding, 'order' in filters)
         seek, place, ordering = page_order(kind, filters, date, anchor)
         by_state, state_value = ('AND j.state=%s', (state,)) if 'state' in filters else ('', ())
+        if 'retryable' in filters:
+            by_state = f'{by_state} AND {RETRYABLE}'
         by_validation, validation_value = (f'AND {VALIDATION}=%s', (validation_status,)) if 'validation_status' in filters else ('', ())
         edge = None
         with self.store.transaction() as c:
@@ -124,13 +142,14 @@ class PortalStore:
                     stop, last = ('(i.occurred_at,i.id)>=(%s,%s)', (edge['occurred_at'], edge['id'])) if 'order' in filters else ('i.id<=%s', (edge['id'],))
                     by_validation, validation_value = f'{by_validation} AND {stop}', (*validation_value, *last)
             if kind == 'sessions':
+                by_agent, agent = ('AND '+AGENT_SESSIONS, (agent_id, project, AGENT_EVENTS, agent_id)) if 'agent_id' in filters else ('', ())
                 records = c.execute(f"""SELECT s.* FROM memory.sessions s WHERE s.project_id=%s
-                    AND {seek} AND (%s='' OR s.id=%s)
+                    AND {seek} {by_agent} AND (%s='' OR s.id=%s)
                     AND (%s='' OR EXISTS(SELECT 1 FROM memory.memory_items i WHERE i.project_id=s.project_id AND i.session_id=s.id
                         AND NOT i.deleted AND i.superseded_by IS NULL AND i.payload->>'category'=%s))
                     AND (%s='' OR {fts_inline(SESSION_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
-                items = clean(records[:limit])
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, *agent, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
+                items = headed(c, project, clean(records[:limit]))
             elif kind == 'jobs':
                 records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at
                     FROM memory.jobs j LEFT JOIN memory.memory_items i ON i.project_id=j.project_id AND i.id=j.item_id

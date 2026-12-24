@@ -50,6 +50,10 @@ def stack(model, dimensions):
                                         user='0:0', networks=['memory-data'], cap_add=['CHOWN', 'DAC_OVERRIDE'],
                                         entrypoint=['python', '-m', 'first_run', 'configure-google'], environment={'MEMORY_DSN_FILE': '/database/dsn'},
                                         volumes=['settings:/state', 'provider:/provider:ro', 'identity:/identity', 'api-dsn:/database:ro'])
+    # `docker compose run --rm reconfigure`: the provider, the model and the key of the text generation (first_run.configure_generation, CA-76), in the same conditions. The Google secret is only read,
+    # to check the seal.
+    services['reconfigure'] = dict(copy.deepcopy(services['configure-google']), entrypoint=['python', '-m', 'first_run', 'reconfigure'],
+                                   volumes=['settings:/state', 'provider:/provider', 'identity:/identity:ro', 'api-dsn:/database:ro'])
     pg = services['memory-postgres']
     pg['environment']['POSTGRES_PASSWORD_FILE'] = '/pg/password'
     pg['volumes'].append('db-password:/pg:ro')

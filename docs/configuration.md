@@ -60,7 +60,7 @@ The script reads `.env` and then `.private/memory-platform.env`. If the secrets 
 
 ### Access from the portal
 
-The [identity guide](identity.md) explains how to manage people, projects and keys. The portal gets the available actions and the permissions you can delegate from `GET /v1/auth/me`. To configure a key in an external client, use the origin that **Tokens y claves** (Tokens and keys) copies. The web entry sends `/mcp/` to kairos-mcp and `/v1/` to the API.
+The [identity guide](identity.md) explains how to manage people, projects and keys. The portal gets the available actions and the permissions you can delegate from `GET /v1/auth/me`. To configure a key in an external client, use the origin that **Proyecto → Conectar agente** (Project → Connect an agent) copies. The web entry sends `/mcp/` to kairos-mcp and `/v1/` to the API.
 
 <a id="configuración-de-google-en-memory-api"></a>
 
@@ -146,6 +146,8 @@ By default the server only uses the embeddings model: it neither extracts nor ge
 - **`MEMORY_LLM_MODEL` without a value.** You only need it if you turn on one of the other two: without it, `memory-api` and `memory-worker` do not start, and the message names the variable.
 
 If you turn on either function, also set `OLLAMA_ALLOW_CHAT=1`: without it the internal proxy answers 403 to `/api/chat`. Any value that is not accepted stops the start.
+
+The portal shows these values, read only, in **Diagnóstico → Salud** (Diagnostics → Health). To change them, edit `.env` and deploy again. In the quick package they are not variables: an administrator asks for the change in that panel and [`reconfigure`](../packaging/standalone/README.md#change-it-after-the-setup) applies it.
 
 ## Process options
 
@@ -488,7 +490,7 @@ No threshold meets both goals (correct ≥ 70 % and false ≤ 5 %), so the model
 
 ## Projects, categories and permissions
 
-You manage them from **Configuración** (Settings) in the portal, with the administration permission.
+Whoever has `admin` on a project manages it in **Proyecto** (Project): **Captura** (Capture) and **Compartir** (Share). The categories come from the content.
 
 - **Capture policy.** `off` accepts no new captures, `summary` accepts summaries, and `full` requires explicit consent for the full content. Changing it does not delete records or pending queues.
 - **Permissions.** `read`, `write`, `publish`, `validate` and `admin`, limited to the projects of the key. Use one key per integration with the fewest permissions. An agent key does not open the portal.

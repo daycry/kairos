@@ -10,7 +10,7 @@ It requires **Node.js 20.12 or later**. It has no npm dependencies, needs no Pyt
 
 ## Distribution status
 
-- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.7.0 server.
+- Its name is `@daycry/kairos`, version `0.4.2`, and the executable is `kairos`. It works with the 0.8.0 server.
 - **It is not published on npm.** A similar name in the registry is not this project. `npx @daycry/kairos install` will only work when it is published.
 - **The repository does not contain the package**: `artifacts/` is in `.gitignore`, so you have to build it.
 
@@ -25,7 +25,7 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos --versi
 ## Preparation
 
 1. If you have just installed the server, complete the wizard and create the project.
-2. In the portal, open **Configuración → Tokens y claves** (Settings → Tokens and keys) and create a token limited to the projects you need, with the permissions **Lectura y escritura** (Read and write) if the agent also saves memory. With a 0.7.0 server or earlier, the page is called **Claves para agentes** and creates a key.
+2. In the portal, open **Proyecto → Claves** (Project → Keys) and create a token limited to the projects you need, with the permissions **Lectura y escritura** (Read and write) if the agent also saves memory. With a 0.7.0 server the page is **Configuración → Tokens y claves** (Settings → Tokens and keys). With 0.6.0 or earlier it is called **Claves para agentes** (Keys for agents) and creates a key.
 3. Save only the value of the key in a private file **outside the project**, for example `C:\Private\kairos-agent.key`. Do not use the portal cookie.
 4. Write down the base URL and the project ID. On the same computer the URL is `http://127.0.0.1:5173`; from another one, the HTTPS address of the server.
 5. If you are going to capture memory, turn on the policy of the project in the server. The basic installation captures nothing, and the installer does not change an `off` policy.

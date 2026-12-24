@@ -723,6 +723,17 @@ El contrato va en `docs/contracts/kairos-oauth-clients.md`, con estado «borrado
   - **K8-b: `kairos-mem login`.** Va tras H3, porque necesita K4 y K5. Cierra CA-47 y la parte de cliente de CA-55.
   - **Publicación conjunta:** `kairos-mem` 1.0.0 y custom-agents 5.0.0 salen con Kairos 0.5.0, en H4.
 
+**DC-18 · Cambiar la generación de texto después del alta: trabajo `reconfigure` (CA-76, T-106).**
+
+- **Quién escribe.** Los volúmenes `settings` y `provider` siguen sellados: la API solo los lee. El portal guarda una **petición** y la aplica quien tiene Docker en el servidor, con `docker compose run --rm reconfigure`. Es un trabajo de root, como `configure-google`. Ningún contenedor recibe el socket de Docker.
+- **Dónde vive la petición.** En `memory.audit_events` (`generation.requested`, `generation.cancelled` y `generation.applied`), sin migración. Cada cierre anota la última petición que había visto (`seen`): una posterior sigue pendiente. La pide o la retira el administrador general, con su fila bloqueada (`FOR SHARE`) y el rol comprobado otra vez en la misma transacción.
+- **Por qué la clave no pasa por el portal.** Quedaría en la base de datos y en sus copias. La pide el trabajo por la terminal o por la entrada estándar, nunca en argumentos ni variables. La clave en uso se conserva solo si no cambian el proveedor ni la dirección: una sesión robada no puede enviarla a otro sitio.
+- **Un solo paso.** `generation.json` guarda primero el proveedor en uso y el siguiente (`next`); el renombrado de `installed.json`, que lo nombra en `MEMORY_GENERATION`, es lo único que cambia la instalación; después queda solo el nuevo. Si se corta, al repetir el trabajo (o al arrancar, en `seal`) se termina o se descarta, y el trabajo dice cuál de las dos cosas.
+- **Sellado.** Cada fichero se escribe nuevo, de root y en solo lectura, y se renombra. La marca `sealed` no se quita en ningún momento.
+- **Aplicar.** API y worker vigilan `MEMORY_GENERATION` y terminan solos; `restart: unless-stopped` los arranca con lo nuevo. Con un flujo abierto, el portal tarda medio minuto o algo más.
+- **Una sola validación**, `memory_platform/generation.py`, para el asistente, el trabajo, la API y la consola. En el despliegue avanzado manda `.env` y el panel solo lee.
+- **Límites.** No se comprueba a qué resuelve un nombre público. Una clave sin prefijo conocido y de menos de 32 caracteres seguidos no se distingue de un modelo. La poda de auditoría (365 días) borra una petición tan antigua.
+
 ### O1 — Servidor de autorización propio dentro de `memory-api`
 
 El protocolo se escribe en módulos nuevos y pequeños de `memory-api`, sin marco OAuth:
@@ -945,6 +956,7 @@ Fuera de este repositorio, en `kairos-mem` (K8): manifiestos de plugin de los tr
 
 | Fecha | Cambio |
 |---|---|
+| 2026-12-24 | DC-18: cambiar la generación de texto después del alta con el trabajo `reconfigure` (T-106, CA-76) |
 | 2026-12-23 | Reglas R15 a R34 del dispositivo, los tokens de CI y la lista de aplicaciones, escritas antes de programar la fase 18. Decisiones de producto tomadas con la recomendación del revisor: textos de R21, un Bearer ya no rota claves (R25), 409 al rotar una clave con `admin` (R28), el propietario de un proyecto no ve las aplicaciones de los miembros (R32) y 90 días para olvidar tokens terminados (R33) |
 | 2026-12-23 | Reglas R1 a R14 de la autorización, escritas antes de programar la fase 17 a partir de una revisión de seguridad del diseño |
 | 2026-12-23 | Consentimiento y emisión `oauth` siguen CA-34: bastan los permisos del nivel en el proyecto, sin `admin`. Los tokens `ci` siguen exigiendo `admin` (`_delegate`) |

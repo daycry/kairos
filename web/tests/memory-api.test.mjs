@@ -54,6 +54,35 @@ test('too many wrong codes of a device are an error without a wait: nothing else
   assert.equal(calls.length, 4);
 });
 
+test('another page of the same session renews its CSRF token: what this one sends reads the new one and goes through, once', async () => {
+  // The server keeps one token for each session, and every page that opens renews it.
+  const page = ({ who = 'user', refuse = false, me = 200 } = {}) => {
+    const server = { token: 't0', reads: 0, sent: [], who: 'user', me: 200 };
+    const api = new MemoryApi(async (url, options) => {
+      if (url.endsWith('/auth/me')) { if (server.me !== 200) return json({ error: { code: 'unauthorized' } }, server.me); server.token = `t${++server.reads}`; return json({ ...auth, actor: { ...auth.actor, id: server.who }, csrf_token: server.token }); }
+      if (options.method === 'GET') return json({ error: { code: 'forbidden' } }, 403);
+      const token = options.headers['X-CSRF-Token']; server.sent.push([url.replace('/memory-api', ''), token, options.body]);
+      return refuse || token !== server.token ? json({ error: { code: 'forbidden' } }, 403) : json({ saved: true });
+    });
+    return { api, server, async leave() { await api.authenticate(); server.token = 'of another page'; server.who = who; server.me = me; } };
+  };
+  const one = page(); await one.leave();
+  assert.deepEqual(await one.api.request('/v1/events', 'POST', { event_id: 'e' }), { saved: true });
+  assert.deepEqual(one.server.sent, [['/v1/events', 't1', '{"event_id":"e"}'], ['/v1/events', 't2', '{"event_id":"e"}']], 'the same event, not another one');
+  await one.api.request('/v1/events', 'POST', {}); assert.equal(one.server.reads, 2, 'the new one is kept');
+  // Two at once share the new token: the second does not leave the first without it.
+  const two = page(); await two.leave(); await Promise.all([two.api.request('/v1/events', 'POST', {}), two.api.request('/v1/search', 'POST', {})]); assert.equal(two.server.reads, 2);
+  // A permission that is missing is still missing: it is asked once more, not for ever.
+  const without = page({ refuse: true }); await without.leave(); await assert.rejects(without.api.request('/v1/events', 'POST', {}), { status: 403 }); assert.equal(without.server.sent.length, 2);
+  // Another account entered in the other page: nothing of this one is sent in its name, neither now nor later.
+  const other = page({ who: 'somebody-else' }); await other.leave();
+  for (let turn = 0; turn < 2; turn++) await assert.rejects(other.api.request('/v1/events', 'POST', {}), { status: 403 }); assert.deepEqual(other.server.sent.map(([, token]) => token), ['t1', 't1']);
+  const closed = page({ me: 401 }); await closed.leave(); await assert.rejects(closed.api.request('/v1/events', 'POST', {}), { status: 403 }); assert.equal(closed.server.sent.length, 1);
+  // What a person decides about an application is read again before it is sent again (`connect-page.ts`); a read has no token.
+  const decision = page(); await decision.leave(); await assert.rejects(decision.api.decideOAuthRequest('r', { approve: false }), { status: 403 }); await assert.rejects(decision.api.request('/v1/projects'), { status: 403 });
+  assert.equal(decision.server.sent.length, 1); assert.equal(decision.server.reads, 1);
+});
+
 test('stream saturation confines the wait to activity', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   const calls = [];
@@ -204,6 +233,10 @@ test('abort stays an abort so canceled navigation cannot become a visible networ
   await assert.rejects(api.request('/v1/projects', 'GET', undefined, abort.signal), error => error.name === 'AbortError');
 });
 
+test('what is not found says that it is gone or no longer shared, and does not ask to try again', () => {
+  assert.equal(new MemoryApiError(404, 'not_found').message, 'No se encuentra: ya no existe, o ya no tienes acceso.'); assert.match(new MemoryApiError(500, 'x').message, /volver a intentarlo/);
+});
+
 test('only absolute http(s) source links are clickable and tag punctuation survives round trip', () => {
   for (const input of ['javascript:alert(1)', 'data:text/html,<script>', 'file:///C:/private', '//remote.test/path', '/local', 'not a URL']) assert.equal(safeHttpUrl(input), null);
   assert.equal(safeHttpUrl('https://example.test/fuente?q=%22sí%22'), 'https://example.test/fuente?q=%22s%C3%AD%22');
@@ -237,6 +270,24 @@ test('activity owns one credentialed connection, filters project metadata and cl
   await flushActivity();
   assert.equal(received.length, 1); assert.equal(received[0].body, undefined); assert.equal(received[0].title, undefined); assert.equal(saved.includes('foreign-cursor'), false);
   controller.abort(); assert.equal(sources[1].closed, 1); feed.connect(); assert.equal(sources.length, 2);
+});
+test('the first connection without a cursor receives the whole history of the project, and what was there before the view opened is not new', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opened = Date.parse('2026-12-24T10:00:00Z'); const ago = seconds => new Date(opened - seconds * 1000).toISOString();
+  const follow = async (initialCursor, date) => {
+    const sources = []; const received = []; const saved = [];
+    const api = new MemoryApi(async (url, init) => { const source = activityFixture(url, init); if (date) source.response.headers.set('Date', new Date(date + sources.length * 60_000).toUTCString()); sources.push(source); return source.response; });
+    const feed = new ActivitySubscription({ api, projectId: 'alpha', signal: new AbortController().signal, initialCursor, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event.event_id), saveCursor: cursor => saved.push(cursor) });
+    t.after(() => feed.dispose()); feed.connect(); await flushActivity(); return { sources, received, saved };
+  };
+  const first = await follow(undefined, opened);
+  first.sources[0].emit('activity', { event_id: 'old', project_id: 'alpha', created_at: ago(3600) }, 'c1'); first.sources[0].emit('activity', { event_id: 'just', project_id: 'alpha', created_at: ago(2) }, 'c2');
+  await flushActivity(); assert.deepEqual(first.received, ['just'], 'the view may have been read before it was written'); assert.deepEqual(first.saved, ['c1', 'c2'], 'the next connection goes on from here');
+  // Nothing had been written when it opened: what is written before the second connection, a minute later, is new.
+  const empty = await follow(undefined, opened); empty.sources[0].emit('end', { reason: 'reconnect' }); await flushActivity(); t.mock.timers.tick(3000); await flushActivity();
+  empty.sources[1].emit('activity', { event_id: 'meanwhile', project_id: 'alpha', created_at: ago(-20) }, 'c1'); await flushActivity(); assert.deepEqual(empty.received, ['meanwhile']);
+  // With a cursor all that comes is later than what was seen; without the time of the server, nothing is hidden.
+  for (const [cursor, date] of [['seen', opened], [undefined, undefined]]) { const { sources, received } = await follow(cursor, date); sources[0].emit('activity', { event_id: 'old', project_id: 'alpha', created_at: ago(3600) }, 'c1'); await flushActivity(); assert.deepEqual(received, ['old']); }
 });
 test('normal SSE end reconnects with the cursor while errors stop and check identity once', async t => {
   const sources = []; const states = []; let checks = 0;

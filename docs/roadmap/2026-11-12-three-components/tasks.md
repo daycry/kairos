@@ -2451,7 +2451,7 @@ RED: `server/memory_platform/tests/test_versions.py::ComponentVersionTests` fall
 - **Archivos**: `docs/roadmap/2026-11-12-three-components/review.md`, `docs/roadmap/2026-11-12-three-components/tasks.md`, `docs/roadmap/2026-11-12-three-components/spec.md`, `docs/roadmap/README.md`, `scripts/deploy-memory.py`, `scripts/tests/test_rehearsal_three_components.py`
 - **Cubre (tests)**: —
 - **Verificación**:
-  - `python "C:/Users/46066917X/.claude/plugins/cache/daycry/custom-agents/3.3.0/agent-kits/shared/ledger-lint.py" docs/roadmap/2026-11-12-three-components/tasks.md` → exit 0
+  - `python "~/.claude/plugins/cache/daycry/custom-agents/3.3.0/agent-kits/shared/ledger-lint.py" docs/roadmap/2026-11-12-three-components/tasks.md` → exit 0
   - lectura: `review.md`, sección «Final», sin hallazgos Critical/Important abiertos
   - Evidencia (2026-11-14): `review.md` sección «Final»; 2 intentos. Intento 1: lente A sobre `23ced03...HEAD` (CA-01…CA-31 ✓, CA-32 ✗ por el README; restricciones ✓) y B+C+D sobre la Fase 8; 2 Important (README de CA-32; T-05/T-65 sin PR) y 8 Minor. fix1 (85386fa, 151ff34, 9e10203, 9d4ed81, 557b2b3, 038eeef) y PR #3 (https://github.com/daycry/kairos/pull/3), run 43643750902, evento `pull_request` sobre 038eeef: los seis trabajos en verde cierran los Important. Intento 2 (A+B+C): todo lo corregido ✓; los 2 Minor nuevos (consola con más de 100 proyectos, test de la protección del logout) los corrigió el orquestador en el commit de cierre, con rojo comprobado (sin la protección del logout: 1 FAIL). `scripts/tests` 134 OK. Suite del servidor 764, 0 omitidos, `llm_chat_calls` 0 (CI 43634349203 y 43643750902). `ledger-lint` exit 0; T-01..T-74 `completado`.
 

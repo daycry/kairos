@@ -8,6 +8,7 @@ from datetime import datetime
 from .errors import Conflict, MemoryError, NotFound
 from .privacy import has_sensitive
 from .auth_scope import invalidate_auth, savepoint
+from .session_headings import headed
 from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted
 
 
@@ -247,7 +248,7 @@ class DocumentsMixin:
     def list_sessions(self,actor,project_id,limit=20,cursor=None):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            return clean(c.execute('SELECT * FROM memory.sessions WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall())
+            return headed(c,project_id,clean(c.execute('SELECT * FROM memory.sessions WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()))
 
     def list_jobs(self,actor,project_id,limit=20,cursor=None):
         with self.transaction() as c:
@@ -294,7 +295,7 @@ class DocumentsMixin:
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
             size=min(max(limit,1),100)
-            rows=c.execute("SELECT id AS document_id,version,canonical_hash,deleted,body->'source' AS source,body->'source'->>'sha256' AS source_sha256 FROM memory.documents WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s",(project_id,cursor,cursor,size+1)).fetchall()
+            rows=c.execute("SELECT id AS document_id,version,canonical_hash,deleted,body->'source' AS source,body->'source'->>'sha256' AS source_sha256,CASE WHEN NOT deleted THEN body->>'title' END AS title,CASE WHEN NOT deleted THEN body->>'category' END AS category FROM memory.documents WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s",(project_id,cursor,cursor,size+1)).fetchall()
             items,more=rows[:size],len(rows)>size
             return {'items':items,'next_cursor':items[-1]['document_id'] if more else None,'has_more':more}
 

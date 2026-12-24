@@ -47,6 +47,7 @@ class OwnerOffer(Model):
     to: str
     by: str
     at: str
+    by_username: str | None = Field(default=None, description='The username of whoever makes the offer, for the person who receives it. It may be an e-mail address.')
 
 class PendingOwner(Model):
     project_id: str
@@ -122,6 +123,19 @@ class WorkStateChange(Model):
     fields: Annotated[dict[str, Any], Field(min_length=1, max_length=32)]
     request_id: Annotated[str, Field(min_length=1, max_length=200)]
     expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
+
+class WorkListArchive(Model):
+    """`archived: false` brings the list back. `expected_version` refuses it when the list changed meanwhile."""
+    list: Annotated[str, Field(min_length=1, max_length=200)]
+    archived: bool = True
+    expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
+
+class WorkListArchived(Model):
+    """`archived_at`: null when the list is back."""
+    project: str
+    list: str
+    version: int
+    archived_at: AwareDatetime | None
 
 class CorpusSelection(Model):
     name: Annotated[str, Field(min_length=1, max_length=200)]
@@ -205,6 +219,7 @@ class ProjectCapabilities(Model):
     owner: bool = False
     owner_offer: OwnerOffer | None = None
     can_accept_owner_offer: bool = False
+    leave: bool = Field(default=False, description='The person may leave the project: `DELETE .../members/{actor_id}` with its own id. Only a session has it, and never the owner. Absent means no.')
 
 class ProjectQuota(Model):
     """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""
@@ -615,11 +630,16 @@ class OverviewWorkItem(Model):
     needs_input: bool
     updated_at: AwareDatetime
 
-class OverviewWork(Model):
-    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.
-    `truncated`: the project has more lists, and only the newest were read."""
+class OverviewOwnWork(Model):
     needs_input: COUNT
     doing: COUNT
+
+class OverviewWork(Model):
+    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.
+    `own`: how many of them are of the caller, in private lists. `truncated`: the project has more lists, and only the newest were read."""
+    needs_input: COUNT
+    doing: COUNT
+    own: OverviewOwnWork
     items: list[OverviewWorkItem]
     truncated: bool
 
@@ -646,7 +666,7 @@ class OverviewProject(Model):
     activity: OverviewActivity
 
 class Attention(Model):
-    """Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
+    """Something the caller can act on. `jobs_failed`: `count` failed jobs that trying again may fix, as `GET /v1/jobs?retryable=true` lists them (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of
     `count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`."""
     kind: Annotated[Literal['jobs_failed', 'token_expiring', 'capture_off', 'facts_off', 'token_unused'], Field(json_schema_extra=OPEN)]
     action: Annotated[Literal['retry', 'review', 'rotate', 'revoke', 'enable'], Field(json_schema_extra=OPEN)]
@@ -741,6 +761,12 @@ class ChainedNote(Model):
     distance: Annotated[int, Field(ge=1)]
     ref: str
 
+class DerivedNotes(Model):
+    """The live memories extracted from one, without the ones another replaced. A new version keeps them if the only changes are its validation, its category, and more evidence or tags; any other change,
+    or its removal, withdraws them."""
+    total: COUNT
+    validated: COUNT
+
 class NoteVersions(Model):
     """`GET /v1/notes/{id}/versions` (A6). With `has_more`, ask again with `before` = the last `version` received."""
     project_id: str
@@ -749,6 +775,7 @@ class NoteVersions(Model):
     versions: list[NoteVersion]
     has_more: bool
     chain: list[ChainedNote]
+    derived: DerivedNotes
 
 class QueueDepth(Model):
     state: str
@@ -775,3 +802,36 @@ class QueueHealth(Model):
     failed: list[QueueFailure]
     workers: list[QueueWorker]
     idle_workers_visible: bool
+
+class GenerationInput(Model):
+    """`POST /v1/generation/requests` (CA-76). Without a field for a key on purpose: the job `reconfigure` asks for it in the terminal. `endpoint` only counts for `local`."""
+    provider: Literal['off', 'local', 'openai', 'anthropic', 'opencode']
+    model: Annotated[str, Field(max_length=160)] = ''
+    endpoint: Annotated[str, Field(max_length=500)] = ''
+    extraction: bool = False
+    answers: bool = False
+
+class GenerationRequest(Model):
+    """A change that waits for the job. `requested_by` is null when the console asked for it."""
+    id: str
+    provider: Annotated[Literal['off', 'local', 'openai', 'anthropic', 'opencode'], Field(json_schema_extra=OPEN)]
+    model: str | None = None
+    endpoint: str | None = None
+    extraction: bool
+    answers: bool
+    requested_by: str | None = None
+    requested_at: AwareDatetime
+
+class Generation(Model):
+    """`GET /v1/generation` (CA-76), for the global administrator. `managed`: `package` (the job of `command` applies a change) or `environment` (read only: the provider and the key are not known
+    here). `key_configured` says only whether there is a key. `applied` is false while this process still runs with the settings from before the last change: it restarts by itself."""
+    managed: Annotated[Literal['package', 'environment'], Field(json_schema_extra=OPEN)]
+    provider: Annotated[Literal['off', 'local', 'openai', 'anthropic', 'opencode'], Field(json_schema_extra=OPEN)] | None = None
+    model: str | None = None
+    endpoint: str | None = None
+    extraction: bool
+    answers: bool
+    key_configured: bool | None = None
+    applied: bool
+    pending: GenerationRequest | None = None
+    command: str | None = None

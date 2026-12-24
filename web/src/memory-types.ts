@@ -9,10 +9,18 @@ export interface Features {
   projects?: Record<string, { temporal_projection: boolean }> | null; tool_profiles?: string[];
 }
 export interface ProjectQuota { used: number; limit: number }
+/** A project offered to somebody (`to`, `by`: ids of users; `by_username`: who offers it, for whoever receives it). Until it is accepted nothing changes. */
+export interface OwnerOffer { to: string; by: string; at: string; by_username?: string | null }
 export interface ProjectCapabilities {
   permissions: ('read' | 'write' | 'publish' | 'validate')[];
+  /** The levels this person may hand on: only whoever administers the project has any. */
   share?: ShareLevel[];
+  /** It may offer the project to somebody else. */
   owner?: boolean;
+  owner_offer?: OwnerOffer | null;
+  can_accept_owner_offer?: boolean;
+  /** It may take its own access away: never the owner. */
+  leave?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
  *  `delegate` per project for the grants of a user, `delegate_keys` for a new token. */
@@ -26,6 +34,15 @@ export interface Capabilities {
 }
 export function canOpenAccount({ actions }: Capabilities): boolean {
   return actions.includes('account.sessions');
+}
+/** Only the global administrator with a session gets `users.list` (`_capabilities` of the server): its routes answer 403 to anyone else. */
+export function canOpenDiagnostics({ actions }: Capabilities): boolean {
+  return actions.includes('users.list');
+}
+/** The projects that wait for this person to accept them, also the ones it cannot enter yet. */
+export function offersTo({ projects }: Capabilities, actorId: string): { id: string; offer: OwnerOffer; fits: boolean }[] {
+  return Object.entries(projects ?? {}).flatMap(([id, { owner_offer, can_accept_owner_offer }]) =>
+    owner_offer?.to === actorId ? [{ id, offer: owner_offer, fits: !!can_accept_owner_offer }] : []);
 }
 /** How a key was issued; a newer server may send others. */
 export type KeyKind = 'legacy' | 'oauth' | 'ci' | 'service' | (string & {});
@@ -57,6 +74,8 @@ export interface OAuthRequest {
 export type OAuthDecision = { approve: false } | { approve: true; project_ids: string[]; level: ShareLevel; ttl_days: number };
 export interface OAuthDecided { status: 'approved' | 'denied'; redirect_to: string | null }
 export interface ProjectGrant { project_id: string; permissions: Scope[] }
+/** Who may enter a project. `level` is null when the permissions are not those of a level. */
+export interface ProjectMember { actor_id: string; username: string; level?: ShareLevel | null; permissions: Scope[]; owner: boolean; admin: boolean }
 export interface User { id: string; username: string; project_ids: string[]; scopes: Scope[] }
 export interface ListedUser extends User { disabled: boolean; grants: ProjectGrant[] }
 export interface UserState { id: string; username: string; disabled: boolean; sessions_revoked: number }
@@ -69,6 +88,8 @@ export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: 
 export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
+/** `GET /v1/projects/{id}/capture-policy`. `disabled_jobs`: the extractions that stopped because the server does not extract. */
+export interface CapturePolicy { capture_mode: Policy['capture_mode']; capture_allowed: boolean; extraction?: { server_enabled: boolean; pending_jobs: number; disabled_jobs: number } }
 export interface Source { uri: string; label?: string; sha256?: string }
 export interface Hit {
   ref: string; layer: Layer; project_id: string; item_id: string; title: string;
@@ -82,11 +103,53 @@ export interface ContextResult extends SearchResult { context?: string; warnings
 export interface Payload {
   title: string; content: string; category?: string; tags?: string[]; source?: Source;
   problem?: string; correction?: string; evidence?: string[];
-  validation_status?: string; supersedes?: string;
+  validation_status?: string; supersedes?: string; facts?: unknown[]; structured?: unknown;
 }
+export interface NoteVersion { version: number; current: boolean; event_type: string; agent_id: string; session_id: string; occurred_at: string; title: string; content: string; category?: string | null; tags: string[]; validation_status: string }
+/** `GET /v1/notes/{id}/versions`, the newest first. `chain`: the memories this one replaced (`older`) or that replaced it (`newer`). */
+export interface NoteVersions {
+  project_id: string; item_id: string; superseded_by?: string | null; has_more: boolean; versions: NoteVersion[]; /** The live memories extracted from this one. */ derived?: { total: number; validated: number };
+  chain: { item_id: string; title: string; version: number; relation: 'newer' | 'older'; distance: number; validation_status: string }[];
+}
+export interface OverviewWorkItem { scope: 'team' | 'own'; list: string; task?: string; needs_input: boolean; updated_at: string }
+export interface OverviewAgent { agent_id: string; events: number; sessions: number; last_at: string; by_type: Record<string, number> }
+export interface OverviewProject {
+  project_id: string; title: string; capture_mode: string; temporal_projection: boolean; jobs?: { counts: Record<string, number>; capped: string[] };
+  /** The rules are counted among the memories too. `truncated`: there are more than the count says. */
+  memories: { counts: Record<string, number>; rules: Record<string, number>; truncated: boolean };
+  work: { needs_input: number; doing: number; own?: { needs_input: number; doing: number }; items: OverviewWorkItem[]; truncated: boolean };
+  activity: { agents: OverviewAgent[]; truncated: boolean };
+}
+/** Something the person can act on. The server may add kinds and actions: what is not known is left out. */
+export interface Attention { kind: string; action: string; project_id?: string; credential_id?: string; name?: string; count?: number; capped?: boolean; expires_at?: string; last_used_at?: string }
+/** `GET /v1/overview`: all Inicio needs, in one answer. */
+export interface Overview { projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
 export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;
 }
 export interface Receipt { event_id: string; item_id: string; version: number; status: 'accepted' | 'duplicate' | 'superseded'; jobs: string[]; redacted?: boolean }
+export type GenerationProvider = 'off' | 'local' | 'openai' | 'anthropic' | 'opencode';
+export interface GenerationInput { provider: GenerationProvider; model: string; endpoint: string; extraction: boolean; answers: boolean }
+/** A change of the text generation that waits for the job of the server. `requested_by` is null when the console asked for it. */
+export interface GenerationRequest {
+  id: string; provider: GenerationProvider | (string & {}); model: string | null; endpoint: string | null; extraction: boolean; answers: boolean; requested_by: string | null; requested_at: string;
+}
+/** `key_configured` says only whether there is a key. In the `environment` deployment the provider and the key are not known (null). `applied` is false until the server restarts with the last change. */
+export interface Generation {
+  managed: 'package' | 'environment' | (string & {}); provider: GenerationRequest['provider'] | null; model: string | null; endpoint: string | null;
+  extraction: boolean; answers: boolean; key_configured: boolean | null; applied: boolean; pending: GenerationRequest | null; command: string | null;
+}
 export type Row = Record<string, unknown>;
+/** `GET /v1/sessions/{id}/summary`. `technical_events` are counted and not listed; `truncated`: there is more than what came. */
+export interface SessionSummary {
+  memories: { total: number }; technical_events: number; tools: { tool: string; uses: number; failures: number }[];
+  touched: { kind: 'initiative' | 'task' | 'artifact' | (string & {}); name: string; memories: number }[];
+  documents: { document_id: string; title: string; version: number; ref: string; memories: number }[]; truncated: boolean;
+}
+/** `GET /v1/queue`: a worker without a job leaves no trace, so only the busy ones come. */
+export interface QueueHealth {
+  generated_at: string; depth: { state: string; destination: string; count: number }[]; oldest_pending_at?: string | null;
+  failed: { destination: string; error_code?: string | null; count: number }[];
+  workers: { worker_id?: string | null; running: number; lease_until?: string | null; lease_expired: boolean }[]; idle_workers_visible: boolean;
+}

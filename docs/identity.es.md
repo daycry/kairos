@@ -26,13 +26,13 @@ En este ejemplo **Lucía es la propietaria del proyecto** `equipo-datos`, lo com
 
 ## Miembros de un proyecto
 
-Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario.
+Solo los administradores del proyecto pueden listar sus miembros. El nombre de usuario puede ser un correo si la persona fue invitada con esa dirección. Cualquier usuario con sesión iniciada puede buscar a otra persona por su nombre o correo exacto y ver su nombre de usuario. Quien lee un proyecto ve además el nombre de usuario de la última persona que editó cada lista del equipo, pero solo esa persona y los administradores del proyecto ven el nombre de la aplicación, el token o la clave que usó.
 
 Al cambiar el nivel de acceso de un miembro con `PUT`, se conserva el permiso `admin` si ya lo tenía. Comprueba el campo `admin` en la respuesta o en el listado. Para retirar todos sus permisos sobre el proyecto, incluido `admin`, usa `DELETE` sobre ese miembro.
 
 ## Preparación
 
-Elige una vía. En el portal abre **Configuración**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte de un [servidor instalado](server-install.es.md) con el [cliente de Google configurado](configuration.es.md#configuración-de-google-en-memory-api). Los comandos de consola se ejecutan en el servidor, desde la carpeta de Kairos. Cambia las direcciones `example.com` por las reales. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.
+Elige una vía. En el portal abre **Proyecto**. En la API usa una consola privada de Python 3 con `httpx` instalado y conserva las variables entre bloques. Parte de un [servidor instalado](server-install.es.md) con el [cliente de Google configurado](configuration.es.md#configuración-de-google-en-memory-api). Los comandos de consola se ejecutan en el servidor, desde la carpeta de Kairos. Cambia las direcciones `example.com` por las reales. Sustituye el origen local por el origen HTTPS admitido por tu instalación si es remota. Indica un directorio ya creado, fuera del repositorio y accesible solo por tu cuenta. En Windows comprueba sus permisos de acceso antes de continuar.
 
 ```python
 import os
@@ -64,7 +64,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, así que recarga la pestaña del portal antes de seguir usándola.
+Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, y el portal también lo renueva cuando lo necesita. Si la consola contesta entonces 403, vuelve a consultar `GET /v1/auth/me`.
 
 Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves y los enlaces de invitación se muestran solo al crearlos. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 
@@ -90,7 +90,7 @@ general = entrar("administrador general")
 
 Nadie se da de alta por su cuenta: el administrador general crea un enlace de un solo uso y se lo envía por un canal privado. Kairos no manda correos. Con una dirección, solo sirve a la cuenta de Google que la tenga verificada; sin ella, sirve a quien reciba el enlace. Caduca a las 72 horas y se puede revocar mientras nadie lo acepte. Las altas con contraseña se retiraron: `POST /v1/users` responde 410 `use_invitation`.
 
-**Portal.** Abre **Usuarios → Invitar a una persona**, indica el **Correo de Google**, elige los accesos a proyectos existentes, pulsa **Crear invitación** y copia el enlace.
+**Portal.** Abre **Diagnóstico → Usuarios → Invitar a una persona**, indica el **Correo de Google**, elige los accesos a proyectos existentes, pulsa **Crear invitación** y copia el enlace.
 
 **API.** Cada enlace queda en un fichero privado. Si la persona debe entrar ya con acceso a un proyecto, añade `"grants": [{"project_id": "id", "level": "read"}]` con el nivel `read`, `write` o `read_write`. Envía a cada una su enlace y borra después los dos ficheros.
 
@@ -116,7 +116,7 @@ A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis 
 
 ## 3. Proyecto propio y compartido
 
-**Portal.** Como Lucía, crea el proyecto en **Configuración**. Un administrador general puede dar acceso después a Marta en **Usuarios → Editar permisos**. Un propietario que no es administrador general todavía no tiene pantalla para hacerlo: usa la API.
+**Portal.** Como Lucía, crea el proyecto en **Proyecto → Captura**. Después abre **Proyecto → Compartir**, escribe el correo exacto de Marta, elige el nivel y pulsa **Dar acceso**. En la misma página cambias su nivel o le quitas el acceso.
 
 **API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
 
@@ -130,7 +130,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 ## 4. Alta de máquina
 
-**Portal.** Como Lucía, abre **Tokens y claves**, pon `lucia-portatil`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad **90 días**. Pulsa **Crear token**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Tokens y claves emitidos**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
+**Portal.** Como Lucía, abre **Proyecto → Claves**, pon `lucia-portatil`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad **90 días**. Pulsa **Crear token**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Tokens y claves emitidos**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
 
 **API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
 
@@ -140,7 +140,7 @@ equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "
 
 ## 5. Alta de integración
 
-**Portal.** En **Tokens y claves**, pon `custom-agents`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad. Pulsa **Crear token** y guarda el valor en el almacén de la integración.
+**Portal.** En **Proyecto → Claves**, pon `custom-agents`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad. Pulsa **Crear token** y guarda el valor en el almacén de la integración.
 
 **API.** Entrega el fichero de `integracion_ruta` únicamente a la integración.
 
@@ -161,11 +161,11 @@ Para comprobar la conexión MCP, llama a `projects` con `{}` y después a `captu
 
 Escribe solo un código que te haya dado un programa que acabas de iniciar tú. Si alguien te ha enviado el enlace o el código, recházalo: con tu aprobación, su equipo entraría con tu cuenta. El código vale 10 minutos. Tras cinco códigos erróneos hay que esperar hasta 15 minutos para escribir otro; el resto del portal sigue funcionando. Solo `kairos-mem` puede conectarse así.
 
-**Aplicaciones conectadas.** En **Mi cuenta** ves todo lo que entra en Kairos con tu cuenta: aplicaciones, tokens de CI y claves anteriores, con su tipo, cómo empiezan, proyectos, permisos, creación, caducidad y último uso. Si usas el mismo programa en varios equipos, compara **Empieza por** con el token que guarda cada uno. Pulsa **Revocar** y confirma para cortar uno: su siguiente petición recibe 401. Solo ves lo tuyo. El propietario de un proyecto **no ve las aplicaciones de los demás miembros**; para cortar su acceso, quita a la persona del proyecto. El administrador general ve y revoca las de todos en **Configuración → Tokens y claves**, con el usuario de cada una. Volver a conectar una aplicación no revoca su token anterior: revócalo aquí.
+**Aplicaciones conectadas.** En **Mi cuenta** ves todo lo que entra en Kairos con tu cuenta: aplicaciones, tokens de CI y claves anteriores, con su tipo, cómo empiezan, proyectos, permisos, creación, caducidad y último uso. Si usas el mismo programa en varios equipos, compara **Empieza por** con el token que guarda cada uno. Pulsa **Revocar** y confirma para cortar uno: su siguiente petición recibe 401. Solo ves lo tuyo. El propietario de un proyecto **no ve las aplicaciones de los demás miembros**; para cortar su acceso, quita a la persona del proyecto. El administrador general ve y revoca las de todos en **Proyecto → Claves**, con el usuario de cada una. Volver a conectar una aplicación no revoca su token anterior: revócalo aquí.
 
 ## 6. Rotación
 
-**Portal.** En **Tokens y claves**, localiza la clave por nombre y prefijo. Ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. Para un corte inmediato indica 0 segundos y pulsa **Confirmar** cuando se solicite. Guarda el token nuevo y sustituye el fichero configurado en el cliente.
+**Portal.** En **Proyecto → Claves**, localiza la clave por nombre y prefijo. Ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. Para un corte inmediato indica 0 segundos y pulsa **Confirmar** cuando se solicite. Guarda el token nuevo y sustituye el fichero configurado en el cliente.
 
 **API.** El ejemplo corta el acceso anterior en la siguiente petición. Para una transición programada elige entre 1 y 604800 segundos. El valor predeterminado es 86400. El resultado es siempre un token de CI, que vale `ttl_days` días (90, 180 o 365; si no lo indicas, 90) y conserva titular, nombre, proyectos, permisos y límites. No se pueden rotar el token de una aplicación, la clave de un servicio ni una clave con `admin`: responden 409.
 
@@ -182,7 +182,7 @@ La última línea sustituye el fichero del paso 4 en el mismo directorio privado
 
 Desde otro equipo de confianza, usa una sesión del titular y el identificador del portátil perdido. Incluye cualquier clave anterior aún en gracia.
 
-**Portal.** Pulsa **Revocar** en **Tokens y claves** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
+**Portal.** Pulsa **Revocar** en **Proyecto → Claves** y confirma. En **Mi cuenta**, pulsa **Cerrar las demás sesiones**. Si Lucía no puede entrar, el administrador general puede revocar la clave y pulsar **Cerrar sesiones** en **Diagnóstico → Usuarios**. Si el alcance de la pérdida es incierto, deshabilita temporalmente la cuenta.
 
 **API.** Con el titular conectado desde el equipo de confianza, sustituye `equipo_id` por el identificador registrado y ejecuta los tres pasos: el último emite la clave del equipo nuevo. No hace falta recuperar el fichero perdido.
 
@@ -196,7 +196,7 @@ Si también se perdió el acceso a la cuenta de Google, recupérala con Google y
 
 ## 8. Baja de máquina
 
-**Portal.** En **Tokens y claves**, selecciona la clave del equipo, pulsa **Revocar** y confirma. Repite con las anteriores que aún estén en gracia.
+**Portal.** En **Proyecto → Claves**, selecciona la clave del equipo, pulsa **Revocar** y confirma. Repite con las anteriores que aún estén en gracia.
 
 **API.** Como titular, retira la clave activa. Una petición posterior con esa clave recibe 401. Verifica que la integración sigue operativa y retira el fichero de la máquina.
 
@@ -231,11 +231,11 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin unlink-ide
 
 `set-admin --username U` convierte a otra persona en administradora general y `set-admin --username U --off` le retira la función. Ni ese comando ni `unlink-identity` dejan la instancia sin un administrador activo que pueda entrar: terminan con `conflict` y no cambian nada. Ten siempre dos administradores generales.
 
-Si la cuenta está deshabilitada, otro administrador general pulsa **Rehabilitar** en **Usuarios**, o el operador usa `enable-user`, antes de vincularla. `POST /v1/auth/password` y `admin set-password` se retiraron: responden `password_auth_removed`, sin cambiar nada.
+Si la cuenta está deshabilitada, otro administrador general pulsa **Rehabilitar** en **Diagnóstico → Usuarios**, o el operador usa `enable-user`, antes de vincularla. `POST /v1/auth/password` y `admin set-password` se retiraron: responden `password_auth_removed`, sin cambiar nada.
 
 ## 10. Baja de persona
 
-**Portal.** Como administrador general, abre **Usuarios → Usuarios de la instancia**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Tokens y claves**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
+**Portal.** Como administrador general, abre **Diagnóstico → Usuarios**, localiza a Lucía, pulsa **Deshabilitar** y confirma. En **Proyecto → Claves**, revoca las claves restantes de su inventario si la baja es definitiva. Sus proyectos siguen siendo suyos: [transfiérelos](#transferir-la-propiedad-de-un-proyecto) si alguien debe continuar con ellos.
 
 Kairos responde 409 si deshabilitas al último administrador activo o al único con una cuenta de Google vinculada. Antes, otro administrador tiene que poder entrar (`link-identity` y un primer acceso).
 
@@ -289,6 +289,9 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver las invitaciones | `GET /v1/invitations` | `invites.manage` | — |
 | Invitar a una persona | `POST /v1/invitations` | `invites.manage` | — |
 | Revocar una invitación | `DELETE /v1/invitations/{invitation_id}` | `invites.manage` | — |
+| Ver la generación de texto en uso | `GET /v1/generation` | Administrador general, con sesión | `admin generation-status` |
+| Pedir un cambio de la generación de texto | `POST /v1/generation/requests` | Administrador general, con sesión | `admin generation-request` |
+| Retirar el cambio pendiente | `DELETE /v1/generation/requests/{request_id}` | Administrador general, con sesión | `admin generation-cancel` |
 | Ver sesiones de un usuario | `GET /v1/users/{user_id}/sessions` | `users.manage` | — |
 | Cerrar sus sesiones | `POST /v1/users/{user_id}/sessions/revoke` | `users.manage` | — |
 | Listar aplicaciones, tokens y claves, con su último uso (`?project_id=` filtra) | `GET /v1/keys` | Lo propio, o todo en la administración general | — |
@@ -299,26 +302,43 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |
 | Consultar política | `GET /v1/projects/{project_id}/policy` | Lectura (el portal la muestra al administrar) | — |
 | Guardar política | `PUT /v1/projects/{project_id}/policy` | Administración del proyecto | — |
+| Ver quién puede entrar en un proyecto | `GET /v1/projects/{project_id}/members` | Administración del proyecto, con sesión | — |
+| Buscar a una persona por su correo o usuario exacto | `GET /v1/users/lookup` | Sesión | — |
+| Dar acceso o cambiar el nivel | `PUT /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
+| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión. Para salir, la propia persona con su sesión, si no es la propietaria | — |
+| Ofrecer el proyecto a otra persona | `PUT /v1/projects/{project_id}/owner` | Propietario o administración general, con sesión | — |
+| Retirar la oferta | `DELETE /v1/projects/{project_id}/owner/offer` | Propietario o administración general, con sesión | — |
+| Aceptar un proyecto | `POST /v1/projects/{project_id}/owner/accept` | Sesión de quien recibe la oferta | — |
+| Rechazar un proyecto | `POST /v1/projects/{project_id}/owner/decline` | Sesión de quien recibe la oferta | — |
+| Ver si el servidor extrae hechos | `GET /v1/projects/{project_id}/capture-policy` | Lectura (el portal la muestra al administrar) | — |
+| Extraer lo que se quedó parado al estar apagada | `POST /v1/projects/{project_id}/extraction/reprocess` | Administración del proyecto | — |
+| Ver lo pendiente y lo nuevo (Inicio) | `GET /v1/overview` | Lectura | — |
 | Buscar | `POST /v1/search` | Lectura | — |
 | Pedir contexto | `POST /v1/context` | Lectura | — |
 | Ver detalle | `POST /v1/details` | Lectura | — |
 | Explorar mapa | `POST /v1/graph` | Lectura | — |
 | Guardar memoria | `POST /v1/events` | Escritura y política de captura | — |
 | Leer notas | `GET /v1/notes` | Lectura | — |
-| Leer observaciones | `GET /v1/observations` | Lectura | — |
+| Abrir la ficha de una memoria, con su historial | `GET /v1/notes/{item_id}/versions` | Lectura | — |
+| Leer una memoria completa, para validarla o corregirla | `POST /v1/projects/{project_id}/observations/get` | Lectura | — |
 | Ver reglas | `GET /v1/rules` | Lectura | — |
 | Ver sesiones de trabajo | `GET /v1/sessions` | Lectura | — |
+| Ver qué hizo una sesión | `GET /v1/sessions/{session_id}/summary` | Lectura | — |
 | Ver historial | `GET /v1/history` | Lectura | — |
 | Seguir actividad | `GET /v1/activity` | Lectura | — |
 | Consultar actividad | `GET /v1/activity-log` | Lectura | — |
 | Consultar operaciones | `GET /v1/jobs` | Lectura | — |
 | Reintentar una operación | `POST /v1/jobs/{job_id}/retry` | Escritura | — |
+| Ver la cola y sus procesos | `GET /v1/queue` | Administración general, con sesión | — |
+| Ver los documentos vigentes | `GET /v1/projects/{project_id}/manifest` | Lectura | — |
 | Publicar documento | `POST /v1/projects/{project_id}/documents` | Publicación y validación | — |
 | Retirar documento | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publicación y, para documentos validados, validación | — |
 | Leer trabajo propio | `GET /v1/projects/{project_id}/work-state` | Lectura | — |
 | Guardar trabajo propio | `POST /v1/projects/{project_id}/work-state` | Lectura y escritura | — |
+| Archivar una lista propia o recuperarla | `POST /v1/projects/{project_id}/work-state/archive` | Lectura y escritura | — |
 | Leer trabajo de equipo | `GET /v1/projects/{project_id}/team-work` | Lectura | — |
 | Guardar trabajo de equipo | `POST /v1/projects/{project_id}/team-work` | Lectura y escritura | — |
+| Archivar una lista del equipo o recuperarla | `POST /v1/projects/{project_id}/team-work/archive` | Lectura y escritura | — |
 | Ver corpus | `GET /v1/projects/{project_id}/corpora` | Lectura | — |
 | Crear corpus | `POST /v1/projects/{project_id}/corpora` | Lectura y escritura | — |
 | Preparar o reiniciar conversación | `POST /v1/projects/{project_id}/corpora/{name}/prime` | Lectura y escritura | — |
@@ -332,9 +352,11 @@ El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos e
 
 ## Transferir la propiedad de un proyecto
 
+**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona retira también la oferta que tuviera, desde el portal y con la API.
+
 El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
 
-La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`.
+La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`. Kairos también la retira cuando el receptor pierde el acceso al proyecto o se desactiva su cuenta. Bajarle el nivel no la retira.
 
 Al aceptar, el servidor comprueba de nuevo la autoridad del remitente y la cuota del receptor. Si falta espacio, la oferta sigue pendiente. El nuevo propietario obtiene `admin` y el anterior conserva sus permisos. Si se deshabilita al receptor, se retiran todas sus ofertas pendientes. Rehabilitarlo no las recupera.
 

@@ -5,7 +5,7 @@ from .auth_scope import invalidate_auth
 from .config import CHUNK_MAX_LIMIT
 from .errors import Conflict, MemoryError, NotFound
 from .store_common import canonical, digest, clean
-from .store_ingest import _prepare_extract
+from .store_ingest import _prepare_extract, keeps_extracted
 
 CHUNK_INSERT_BATCH = 50  # fragments per `executemany` of `complete_job` (each one is its own wait, so its own client-side plazo)
 DEFAULT_MAX_ATTEMPTS = 3  # the cap of `claim_job` when nobody told the store otherwise; the worker passes MEMORY_MAX_ATTEMPTS (`store.max_attempts`)
@@ -117,6 +117,24 @@ def reprocess_extraction(store,actor,project_id):
         return {'project_id':project_id,'reprocessed':len(rows)}
 
 
+CARRIED_VERSIONS = 50  # the versions after the one of the job that are read, whole, to know whether it still serves; with more of them it does not
+# The version of a job and the ones after it. Primary key of `item_versions`.
+VERSIONS_SINCE = """SELECT version,canonical_hash,body->'payload' AS payload,COALESCE(body->>'generate','false')<>'false' AS generate FROM memory.item_versions
+    WHERE project_id=%s AND item_id=%s AND version BETWEEN %s AND %s ORDER BY version"""
+
+
+def carried_extraction(c,row,current):
+    """Whether an `extract` job of an earlier version still serves the current one (T-90): no version since then asked for an extraction, and each one keeps what was extracted from the one
+    before (`keeps_extracted`), because the model read the version that was current when the job was claimed, which may be any of them. Validating a memory must not lose the extraction that was
+    waiting or running, as it does not withdraw one that had ended. A module function, not a Store method: `store_surface.json` does not change."""
+    later=current['version']-row['version']
+    if row['destination']!='extract' or row['resource_type']=='document' or not 0<later<=CARRIED_VERSIONS:
+        return False
+    versions=c.execute(VERSIONS_SINCE,(row['project_id'],row['item_id'],row['version'],current['version'])).fetchall()
+    return len(versions)==later+1 and versions[0]['canonical_hash']==row['canonical_hash'] and all(
+        not after['generate'] and keeps_extracted(before['payload'],after['payload']) for before,after in zip(versions,versions[1:]))
+
+
 class JobsMixin:
     def retry_job(self,actor,job_id):
         with self.transaction() as c:
@@ -166,7 +184,8 @@ class JobsMixin:
                 table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
                 extra=',NULL::text AS superseded_by' if row['resource_type']=='document' else ',superseded_by'
                 current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
-                if current and current['version']==row['version'] and current['canonical_hash']==row['canonical_hash'] and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete'):
+                if current and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete') and (
+                        (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
                     break
                 c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))
             needs_reconciliation=row['state']=='unknown' or row['state']=='running' or row['attempts']>0
@@ -189,7 +208,7 @@ class JobsMixin:
         if live and current.get('parent_item_id'):
             parent=c.execute('SELECT version,canonical_hash,deleted,superseded_by FROM memory.memory_items WHERE project_id=%s AND id=%s',(row['project_id'],current['parent_item_id'])).fetchone()
             live=bool(parent and not parent['deleted'] and not parent['superseded_by'] and parent['version']==current['parent_version'] and parent['canonical_hash']==current['parent_hash'])
-        if not live or current['version']!=row['version'] or current['canonical_hash']!=row['canonical_hash']:
+        if not live or ((current['version']!=row['version'] or current['canonical_hash']!=row['canonical_hash']) and not carried_extraction(c,row,current)):
             c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(job_id,))
             return None
         return row

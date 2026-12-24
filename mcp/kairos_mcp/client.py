@@ -46,7 +46,8 @@ def fail(status, body):
     message = error['message']
     if error['code'] == 'capture_disabled':
         message += ' [code=capture_disabled]'
-    raise ToolError(message)
+    # Arguments that do not fit have one code in a tool, whoever refuses them: the schema of the contract, the API or its store (`invalid_agent_input`). The internal MCP does the same.
+    raise ToolError(message, 'invalid_request' if error['code'] == 'invalid_agent_input' else error['code'])
 
 
 class ApiClient:

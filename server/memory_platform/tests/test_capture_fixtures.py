@@ -31,7 +31,9 @@ class CaptureFixtureTests(unittest.TestCase):
                 receipt = Store.ingest_event(store, {}, Event.model_validate(event))
                 self.assertEqual(receipt['status'], 'accepted')
                 self.assertEqual(receipt['event_id'], event['event_id'])
-                current[event['item_id']] = {'version': receipt['version'], 'deleted': event['event_type'] == 'delete'}
+                # The columns of the row that the ingestion reads: the whole row in PostgreSQL.
+                current[event['item_id']] = {'version': receipt['version'], 'deleted': event['event_type'] == 'delete',
+                                             'payload': event['payload'], 'canonical_hash': 'a' * 64}
 
     def test_pinned_corpus(self):
         index = json.loads((FOLDER / 'index.json').read_bytes())

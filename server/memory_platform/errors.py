@@ -144,6 +144,21 @@ def public_store_failure(exc):
     return None
 
 
+def refused_text(exc):
+    """The 422 for a NUL in any text of a request (a filter, an id of the path, a field of a body), or None for any other error: PostgreSQL holds none, so it is the request that is wrong. The
+    driver says it before sending a text parameter (no SQLSTATE) and the server for an escaped one inside a jsonb. The API and the internal MCP answer it. Nothing was stored, so the write goes
+    back to the quota as in a refusal of the redaction (`limits.redaction_refusal`)."""
+    try:
+        import psycopg
+    except ImportError:
+        return None
+    if not isinstance(exc, psycopg.DataError) or not (_sqlstate(exc) == '22P05' or (_sqlstate(exc) is None and 'NUL (0x00)' in str(exc))):
+        return None
+    refusal = MemoryError('invalid_request', 'Request does not match the API contract', 422)
+    refusal.redaction = True
+    return refusal
+
+
 def is_store_error(exc):
     """True for an error the database ANSWERED with (any driver error that is not an outage, see `is_store_unavailable`): not the provider's failure either."""
     try:

@@ -58,13 +58,15 @@ class ToolPermissionsTest(unittest.TestCase):
         self.assertEqual(tools['projects'], {'scope': 'none', 'requires': [], 'conditional': [], 'probed': []})
         self.assertEqual([c['permission'] for c in tools['remember']['conditional']], ['validate'])
         self.assertEqual(tools['capture_policy']['probed'], ['write'])
+        for name in ('team_brief', 'team_search', 'team_work_read'):  # who does not administer reads them too, without the names of the credentials of the others
+            self.assertEqual((tools[name]['requires'], tools[name]['probed']), (['read'], ['admin']), name)
 
     def test_mutant_a_permission_changed_in_the_code_changes_the_map(self):
-        # the four read checks of the team tools and `get_tool_uses` become `admin`
-        read = mutated('extended_store', "self._require(c, actor, project, 'read')", "self._require(c, actor, project, 'admin')")
+        # the four read checks of the team tools and `get_tool_uses` become `validate`, which none of them looks at
+        read = mutated('extended_store', "self._require(c, actor, project, 'read')", "self._require(c, actor, project, 'validate')")
         tools = tp.build(read)['tools']
         for name in ('team_search', 'team_brief', 'team_work_read', 'get_tool_uses'):
-            self.assertEqual(tools[name]['requires'], ['admin'], name)
+            self.assertEqual(tools[name]['requires'], ['validate'], name)
         self.assertEqual(tp.build()['tools']['team_search']['requires'], ['read'])
         self.assertNotEqual(tp.build(read), tp.build())
 

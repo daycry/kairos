@@ -10,7 +10,7 @@ Requiere **Node.js 20.12 o posterior**. No tiene dependencias npm, no necesita P
 
 ## Estado de distribución
 
-- Se llama `@daycry/kairos`, versión `0.4.2`, con el ejecutable `kairos`. Funciona con el servidor 0.7.0.
+- Se llama `@daycry/kairos`, versión `0.4.2`, con el ejecutable `kairos`. Funciona con el servidor 0.8.0.
 - **No está publicado en npm.** Un nombre parecido en el registro no es este proyecto. `npx @daycry/kairos install` solo servirá cuando se publique.
 - **El repositorio no contiene el paquete**: `artifacts/` está en `.gitignore`, así que tienes que generarlo.
 
@@ -25,7 +25,7 @@ npx --offline --yes --package ./artifacts/daycry-kairos-0.4.2.tgz kairos --versi
 ## Preparación
 
 1. Si acabas de instalar el servidor, completa el asistente y crea el proyecto.
-2. En el portal, abre **Configuración → Tokens y claves** y crea un token limitado a los proyectos necesarios, con los permisos **Lectura y escritura** si el agente también guarda memoria. Con un servidor 0.7.0 o anterior, la pantalla se llama **Claves para agentes** y crea una clave.
+2. En el portal, abre **Proyecto → Claves** y crea un token limitado a los proyectos necesarios, con los permisos **Lectura y escritura** si el agente también guarda memoria. Con un servidor 0.7.0 la página es **Configuración → Tokens y claves**. Con la 0.6.0 o anterior se llama **Claves para agentes** y crea una clave.
 3. Guarda solo el valor de la clave en un archivo privado **fuera del proyecto**, por ejemplo `C:\Private\kairos-agent.key`. No uses la cookie del portal.
 4. Anota la URL base y el ID del proyecto. En local la URL es `http://127.0.0.1:5173`; desde otro ordenador, la dirección HTTPS del servidor.
 5. Si vas a capturar memoria, activa la política del proyecto en el servidor. La instalación básica no captura nada, y el instalador no cambia una política `off`.

@@ -2,7 +2,7 @@
 
 # kairos-mcp
 
-The MCP server of Kairos (version 0.7.0). It publishes the **34 tools** of the contract [`docs/contracts/kairos-mcp.json`](../docs/contracts/kairos-mcp.json) and turns each call into a `/v1` request of the REST API with **the credential of the caller**. It does not reach the database, keeps no credential of its own, decides no permission and imports no code of the server: it only speaks HTTP with `KAIROS_API_URL`.
+The MCP server of Kairos (version 0.8.0). It publishes the **34 tools** of the contract [`docs/contracts/kairos-mcp.json`](../docs/contracts/kairos-mcp.json) and turns each call into a `/v1` request of the REST API with **the credential of the caller**. It does not reach the database, keeps no credential of its own, decides no permission and imports no code of the server: it only speaks HTTP with `KAIROS_API_URL`.
 
 ```mermaid
 flowchart LR
@@ -86,7 +86,7 @@ In Codex, add `http_headers = { "X-Kairos-Tool-Profile" = "agent" }` to `[mcp_se
 | `important_workflow` | Fixed text | `{"result": "<text>"}` |
 | The other 21 | Compact JSON | The fields of the object, plus `result` with the text |
 
-A failure is a result with `isError` and the text `Error executing tool <name>: <message>`.
+A failure is a result with `isError` and the text `Error executing tool <name>: <message>`. `_meta["kairos/code"]` has the stable code of the refusal ([the list](../docs/integration.md#codes-of-a-refused-tool)).
 
 **Byte limit.** `NORMAL_BYTES` (32,768) applies to private work, corpora and the search of observations. `DETAIL_BYTES` (262,144) applies to `get_observations`, `observation_add`, `observation_record_event`, `get_tool_uses`, team work, corpus answers and the 12 basic tools (which have no limit in the internal MCP).
 
@@ -99,7 +99,7 @@ A failure is a result with `isError` and the text `Error executing tool <name>: 
 
 | Situation | Result |
 |---|---|
-| `/v1` answers 4xx with `{"error": {"code", "message"}}` | Failure of the tool with that `message` |
+| `/v1` answers 4xx with `{"error": {"code", "message"}}` | Failure of the tool with that `message` and that `code` |
 | 429 from a limit | The message ends with `[code=… retry_after=N]`. See [Retry after a 429](../docs/integration.md#retry-after-a-429) |
 | 5xx that is a domain error of the server (for example `semantic_deadline_exceeded`) | Its message |
 | Another 5xx, a timeout, a lost connection, a redirect or an answer over 64 MiB | `Memory service temporarily unavailable` and a log event without content or credentials |

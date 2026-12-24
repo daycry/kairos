@@ -277,7 +277,8 @@ class RecentOrderTests(unittest.TestCase):
                              ('notes', {'order': 'recent', 'since': '0001-01-01T00:00:00+14:00'})):
             with self.subTest(path=path, params=params):
                 self.assertEqual(client.get('/v1/'+path, params={'project_id': self.project, **params}).status_code, 422)
-        for arguments in ({'kind': 'rules', 'order': 'recent'}, {'kind': 'notes', 'state': 'failed'}, {'kind': 'jobs', 'validation_status': 'validated'}, {'kind': 'jobs', 'state': 'broken'}, {'kind': 'notes', 'order': 'oldest'}):
+        self.assertEqual(client.get('/v1/jobs', params={'project_id': self.project, 'retryable': 'maybe'}).status_code, 422)
+        for arguments in ({'kind': 'notes', 'retryable': True}, {'kind': 'notes', 'agent_id': 'claude'}, {'kind': 'rules', 'order': 'recent'}, {'kind': 'notes', 'state': 'failed'}, {'kind': 'jobs', 'validation_status': 'validated'}, {'kind': 'jobs', 'state': 'broken'}, {'kind': 'notes', 'order': 'oldest'}):
             with self.subTest(arguments=arguments), self.assertRaises(MemoryError):
                 self.service.page(self.actor, self.project, **arguments)
 
@@ -294,6 +295,49 @@ class RecentOrderTests(unittest.TestCase):
                 page = client.get('/v1/jobs', params={'project_id': self.project, 'limit': 30, 'state': 'failed', **order}).json()
                 self.assertEqual([item['id'] for item in page['items']], [target])
                 self.assertFalse(page['has_more'])
+
+    def test_the_sessions_of_an_agent_are_all_of_them_and_only_its_own(self):
+        seed_recent(self.store, self.project, 120)
+        with self.store.transaction() as c:
+            oldest = c.execute('SELECT id FROM memory.sessions WHERE project_id=%s ORDER BY started_at,id LIMIT 1', (self.project,)).fetchone()['id']
+            c.execute("UPDATE memory.sessions SET agent_id='claude-code' WHERE project_id=%s", (self.project,))
+            c.execute("UPDATE memory.sessions SET agent_id='claude' WHERE project_id=%s AND id=%s", (self.project, oldest))
+        client = self.client()
+        self.assertEqual(self.walk(client, 'sessions', order='recent', agent_id='claude'), [oldest])
+        self.assertEqual(len(self.walk(client, 'sessions', order='recent', agent_id='claude-code')), 119)
+        self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'x'*201}).status_code, 422)
+        self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'nul\0'}).status_code, 422)
+
+    def test_the_sessions_an_agent_worked_in_come_from_a_bounded_read_of_the_newest_events(self):
+        seed_recent(self.store, self.project, 120)
+        with self.store.transaction() as c:
+            visited, old = (row['id'] for row in c.execute('SELECT id FROM memory.sessions WHERE project_id=%s ORDER BY started_at,id LIMIT 2', (self.project,)).fetchall())
+            newest, oldest = (c.execute('SELECT id FROM memory.events WHERE project_id=%s ORDER BY created_at '+way+',id LIMIT 1', (self.project,)).fetchone()['id'] for way in ('DESC', 'ASC'))
+            for identity, session in ((newest, visited), (oldest, old)):
+                c.execute("UPDATE memory.events SET body=body||jsonb_build_object('agent_id','visitor','session_id',%s::text) WHERE id=%s", (session, identity))
+            c.execute('ANALYZE memory.events')
+        plans = []
+        with explained(self.store, plans), patch('memory_platform.portal_store.AGENT_EVENTS', 50):
+            page = self.service.page(self.actor, self.project, 'sessions', limit=30, order='recent', agent_id='visitor')
+        self.assertEqual([item['id'] for item in page['items']], [visited], 'the oldest event is out of the ones that are read')
+        self.assertIn('memory_events_activity', plans[0])
+        self.assertEqual({item['id'] for item in self.service.page(self.actor, self.project, 'sessions', order='recent', agent_id='visitor')['items']}, {visited, old})
+
+    def test_an_old_failure_that_can_be_retried_is_in_the_first_page_behind_hundreds_that_cannot(self):
+        seed_recent(self.store, self.project, 300)
+        client = self.client()
+        target = self.walk(client, 'jobs', order='recent')[-1]
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded' WHERE project_id=%s", (self.project,))
+            c.execute("UPDATE memory.jobs SET error_code='provider_error' WHERE id=%s", (target,))
+            c.execute('ANALYZE memory.jobs')
+        plans = []
+        with explained(self.store, plans):
+            page = self.service.page(self.actor, self.project, 'jobs', limit=30, order='recent', state='failed', retryable=True)
+        self.assertEqual([item['id'] for item in page['items']], [target])
+        self.assertIn('jobs_failed_retryable', plans[0])  # its own index: the cost does not grow with the failures that cannot be retried
+        self.assertNotIn('Sort', plans[0])
+        self.assertEqual(len(client.get('/v1/jobs', params={'project_id': self.project, 'limit': 100, 'state': 'failed', 'retryable': 'false'}).json()['items']), 100)
 
     def test_validation_status_filters_notes_and_rules_by_the_status_they_show(self):
         statuses = {'validated': {'validation_status': 'validated', 'evidence': ['fixture://review']}, 'unverified': {'validation_status': 'unverified'}, 'observed': {'validation_status': 'observed'}, 'unset': {}}

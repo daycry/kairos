@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -160,10 +160,11 @@ Solo te afectan las versiones que faltan:
 | 11 y 12 | Índices de la cola de trabajos | Escrituras en `jobs` |
 | 13, 14 y 15 | Datos de claves, sesiones e intentos de acceso | Uso de claves, sesiones e intentos de acceso; tablas pequeñas |
 | 18 | Índice de memorias por sesión | Escrituras en `memory_items` |
+| 19 | Índice de los trabajos fallidos que se pueden reintentar | Escrituras en `jobs` |
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 va antes que la 16.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 
@@ -250,7 +251,7 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 - No tiene `/oauth/revoke`: una aplicación no puede terminar su propio token.
 - No los oculta en los registros ni en las memorias que guarda.
 
-Como administrador general, revócalos en **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
+Como administrador general, revócalos en **Proyecto → Claves**, con **Ver los de todos los proyectos**. En la 0.7.0 la página es **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com

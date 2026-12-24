@@ -151,6 +151,17 @@ class OverviewTests(OverviewFixture):
                          {'claude': (3, 2, {'note': 3}), 'codex': (4, 1, {'correction': 1, 'note': 3})})
         self.assertFalse(project['jobs']['capped'] or project['memories']['truncated'] or project['activity']['truncated'])
 
+    def test_the_sessions_an_agent_worked_in_are_the_ones_its_figure_leads_to(self):
+        self.fill('p1')
+        self.ingest('p1', agent_id='reviewer', session_id='s1')  # a session that another agent opened
+        self.ingest('p1', agent_id='reviewer', session_id='s3')
+        headers = self.bearer()
+        agents = self.get('/v1/overview', headers, since=SINCE)['projects'][0]['activity']['agents']
+        self.assertEqual({agent['agent_id']: agent['sessions'] for agent in agents}, {'claude': 2, 'codex': 1, 'reviewer': 2})
+        for agent in agents:
+            with self.subTest(agent=agent['agent_id']):
+                self.assertEqual(len(self.listed('/v1/sessions', headers, 'p1', order='recent', agent_id=agent['agent_id'])), agent['sessions'])
+
     def test_the_open_work_is_the_one_of_the_team_and_of_the_caller_as_the_boards_show_it(self):
         self.fill('p1')
         headers = self.session('root-user')
@@ -165,6 +176,12 @@ class OverviewTests(OverviewFixture):
         # ana reads the project and its team work, never the private list of the administrator
         self.assertEqual({item['scope'] for item in self.get('/v1/overview', self.session('ana'))['projects'][0]['work']['items']}, {'team'})
         self.assertNotIn('Review', json.dumps(self.get('/v1/overview', self.session('ana'))))
+
+    def test_the_open_work_says_how_much_of_it_is_of_the_caller(self):
+        self.fill('p1')
+        work = self.get('/v1/overview', self.session('root-user'), project_id='p1')['projects'][0]['work']
+        self.assertEqual((work['needs_input'], work['doing'], work['own']), (2, 2, {'needs_input': 1, 'doing': 1}))
+        self.assertEqual(self.get('/v1/overview', self.session('ana'), project_id='p1')['projects'][0]['work']['own'], {'needs_input': 0, 'doing': 0})
 
     def test_only_the_projects_the_credential_reads_are_in_any_figure(self):
         for project in ('p1', 'p2', 'p3'):
@@ -207,6 +224,21 @@ class OverviewTests(OverviewFixture):
         # what the alert offers is what the route admits
         project = self.get('/v1/overview', self.session('ana'))['projects'][0]
         self.assertEqual((project['capture_mode'], project['temporal_projection']), ('off', False), 'a reader sees the state of the project, not something to do')
+
+    def test_the_jobs_that_trying_again_does_not_fix_raise_no_alert_and_the_figure_is_the_length_of_the_listing_it_leads_to(self):
+        def alerts():
+            return [(alert['count'], alert.get('capped')) for alert in self.get('/v1/overview', self.session('bea'))['attention'] if alert['kind'] == 'jobs_failed' and alert['project_id'] == 'p1']
+        for index, code in enumerate(('superseded', 'destination_retired', 'extraction_disabled')*3):
+            self.job('p1', 'failed', NOW-timedelta(minutes=index), error_code=code)
+        self.assertEqual(alerts(), [])
+        old = [self.job('p1', 'failed', NOW-timedelta(days=400)), self.job('p1', 'failed', NOW-timedelta(days=300), error_code='provider_error')]
+        self.assertEqual(alerts(), [(2, None)])
+        listed = self.listed('/v1/jobs', self.bearer(), 'p1', state='failed', retryable='true', order='recent')
+        self.assertEqual([job['id'] for job in listed], old[::-1])
+        everything = self.listed('/v1/jobs', self.bearer(), 'p1', state='failed')
+        self.assertEqual(len(everything), 11, 'Diagnostics still shows every failure')
+        project = next(project for project in self.get('/v1/overview', self.session('bea'))['projects'] if project['project_id'] == 'p1')
+        self.assertEqual(project['jobs']['counts']['failed'], 11)
 
     def test_the_alerts_of_tokens_are_only_of_the_credentials_the_caller_sees(self):
         def age(key, **columns):
@@ -276,7 +308,7 @@ class OverviewTests(OverviewFixture):
         self.assertEqual({(item['scope'], item['list']) for item in self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work']['items']}, {('own', 'Mine')})
         with self.store.transaction() as c:
             c.execute("UPDATE memory.agent_work_lists SET archived_at=now() WHERE project_id='p1'")
-        self.assertEqual(self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work'], {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False})
+        self.assertEqual(self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work'], {'needs_input': 0, 'doing': 0, 'own': {'needs_input': 0, 'doing': 0}, 'items': [], 'truncated': False})
 
     def test_only_the_newest_work_lists_of_a_project_are_read_and_the_answer_says_it(self):
         team = ExtendedStore(self.store)
@@ -548,6 +580,16 @@ class NoteVersionTests(OverviewFixture):
             cut = self.get(path, self.bearer(), project_id='p1')
         self.assertEqual(([row['version'] for row in cut['versions']], cut['has_more']), ([3], True))
         self.assertEqual(self.get(path.replace(item['item_id'], item['item_id'].upper()), self.bearer(), project_id='p1')['item_id'], item['item_id'])
+
+    def test_the_answer_counts_the_live_memories_extracted_from_it_and_not_the_ones_another_replaced(self):
+        item = self.ingest()
+        path = f"/v1/notes/{item['item_id']}/versions"
+        self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 0, 'validated': 0})
+        for status, deleted, replaced in (('unverified', False, None), ('validated', False, None), ('validated', True, None), ('validated', False, 'another')):
+            child = self.ingest(payload={'validation_status': status, 'evidence': ['fixture://review']})
+            with self.store.transaction() as c:
+                c.execute('UPDATE memory.memory_items SET parent_item_id=%s,parent_version=1,deleted=%s,superseded_by=%s WHERE project_id=%s AND id=%s', (item['item_id'], deleted, replaced, 'p1', child['item_id']))
+        self.assertEqual(self.get(path, self.bearer(), project_id='p1')['derived'], {'total': 2, 'validated': 1})
 
     def test_the_chain_goes_both_ways_and_a_cycle_ends(self):
         oldest = self.ingest(payload={'title': 'Oldest'})

@@ -93,7 +93,12 @@ for a new list, or the observed version for an update. If another actor has
 already changed it, Kairos returns a conflict; reread, review and issue a new
 request. Reuse the same `request_id` and exact content for transport retries.
 Request identity is scoped to actor and project, while the list and version are
-shared across actors. Receipts include `updated_by`; the immutable entry also
+shared across actors. Reads include `updated_by_username` and `updated_with`, who
+edited the list last and with what: `{"kind": "session", "name": null}` from the
+portal, or the kind and the name of the credential (`oauth`, `ci`, `legacy`); it
+is null for an edit made before this version. The name is null unless the edit is
+yours or you administer the project.
+Receipts include `updated_by`; the immutable entry also
 retains its actor. The last writer cannot impersonate another actor by setting a
 field in the state.
 
@@ -103,6 +108,14 @@ search over list names and open task fields. `team_brief(project, limit=20)` giv
 a bounded view of current shared work. These are evidence views, not generated
 reports or validated knowledge. Completed and dropped tasks are hidden by default.
 Use `include_closed` to inspect them in a selected list.
+
+A list that is no longer needed is archived from the portal, or with
+`POST /v1/projects/{project_id}/team-work/archive` and
+`{ "list": "release", "expected_version": 3 }` (`work-state/archive` for an own
+one). It leaves the reads, the search and the brief, but nothing is deleted: it
+still counts in the quotas. To see it, ask for it by name or use
+`include_archived=true` in REST; it carries `archived_at`. It comes back with
+`"archived": false`, or when another task is saved in it.
 
 REST uses `GET /v1/projects/{project_id}/team-work` and `POST` at the same path.
 The POST body is `{ "list": "release", "fields": { "task": "Review sources",

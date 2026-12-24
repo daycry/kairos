@@ -14,7 +14,7 @@ from pydantic import ValidationError, create_model
 from . import __version__, tool_profiles
 from .auth import credential_refused, current_authorization
 from .client import CHECK_SECONDS
-from .errors import UNAVAILABLE, ToolError
+from .errors import CODE_KEY, UNAVAILABLE, ToolError
 from .logs import log_event
 
 # No keyword of the validator may consume more than this many errors of an invalid input: `iter_errors` is lazy, but jsonschema 4.26 materializes the
@@ -80,9 +80,14 @@ def listing(contract):
     return tools
 
 
-def error_result(name, message):
+def refused(text, code):
+    """A failed call: its text for a person or a model, and its code for a program."""
+    return types.CallToolResult(content=[types.TextContent(type='text', text=text)], isError=True, _meta={CODE_KEY: code})
+
+
+def error_result(name, message, code='service_unavailable'):
     """A failed call, worded as FastMCP words the failure of the internal MCP: `Error executing tool <name>: <message>`."""
-    return types.CallToolResult(content=[types.TextContent(type='text', text='Error executing tool %s: %s' % (name, message))], isError=True)
+    return refused('Error executing tool %s: %s' % (name, message), code)
 
 
 def branches(schema):
@@ -236,20 +241,20 @@ def build_server(contract, executor, validation_threads=1, queue_seconds=QUEUE_S
     @server.call_tool(validate_input=False)  # the precompiled `checks` validate; the SDK would compile the schema again on every call
     async def call_tool(name, arguments):
         if name not in known:
-            return await wrong(error_result(name, 'Unknown tool: ' + name))
+            return await wrong(error_result(name, 'Unknown tool: ' + name, 'unknown_tool'))
         outcome = await checked(name, arguments)
         if outcome is None:
             log_event('validation_busy', 'warning', tool=name, reason='queue_timeout')
             return error_result(name, UNAVAILABLE)
         refusal, arguments, failure = outcome
         if refusal:
-            return await wrong(types.CallToolResult(content=[types.TextContent(type='text', text=refusal)], isError=True))
+            return await wrong(refused(refusal, 'invalid_request'))
         if failure:
-            return await wrong(error_result(name, failure))
+            return await wrong(error_result(name, failure, 'invalid_request'))
         try:
             return await executor(name, arguments, current_authorization())
         except ToolError as exc:
-            return error_result(name, str(exc))
+            return error_result(name, str(exc), exc.code)
         except Exception as exc:  # a bug here, or an answer of the API that does not have the shape of the contract: the type is logged, never its text
             log_event('tool_failed', 'error', tool=name, reason=type(exc).__name__)
             return error_result(name, UNAVAILABLE)

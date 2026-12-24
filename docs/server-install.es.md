@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.7.0](#actualizar-desde-la-070), [desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -46,7 +46,7 @@ Abre [el portal en el host Docker](http://127.0.0.1:5173/). En un servidor remot
 4. Copia en el asistente el ID y el secreto del cliente, y escribe tu correo de Google.
 5. En **Memoria**, deja la generación desactivada o selecciona las funciones y el proveedor. Revisa la dirección y pulsa **Instalar Kairos**.
 
-Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.es.md) si el portal no vuelve a estar disponible.
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Proyecto → Captura** para crear tu primer proyecto. El código desaparece tras el alta. Consulta [operación](operations.es.md) si el portal no vuelve a estar disponible.
 
 Si se pasan las 72 horas, o escribiste mal el correo, prepara otro vínculo con el correcto. Con el ZIP, omite `-f kairos-compose.yaml`:
 
@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.7.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.7.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
 
@@ -91,6 +91,20 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 ### Completar el alta
 
 Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
+
+## Actualizar desde la 0.7.0
+
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`.
+
+### Volver a la 0.7.0
+
+Si ejecutaste `reconfigure` para cambiar el modelo de lenguaje y se cortó a medias, **ejecútalo otra vez antes de volver**, o arranca de nuevo el Compose nuevo con `up -d`. La 0.7.0 no sabe terminar ese cambio, y la extracción de aprendizajes fallaría. Después, desde la misma carpeta y con el mismo `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
+```
+
+La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-070) tiene los detalles, también para el ZIP y Portainer.
 
 ## Actualizar desde la 0.6.0
 
@@ -150,6 +164,10 @@ gh release upload v<versión> kairos-compose.yaml kairos-compose.yaml.sha256 --r
 ```
 
 Para generarlos a mano, guarda en `digests.txt` las cinco líneas `imagen@sha256:…` del resumen del workflow y ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Los dos quedan en `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generarlos.
+
+### Cambiar la versión recomendada de kairos-mem
+
+El portal da la orden que instala `kairos-mem` con una versión fija. Después de **cada** versión de `kairos-mem`, cambia `recommendedKairosMem` en `web/src/agent-panel.ts`: es el único sitio. Comprueba antes que el paquete de esa versión ya está adjunto a su release, porque la orden lo descarga. El cambio llega a la gente con la siguiente versión de Kairos.
 
 ## Despliegue avanzado desde el repositorio
 
@@ -226,7 +244,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin link-ident
 
 En Windows restringe los permisos NTFS de la carpeta privada al operador y al acceso que necesite Docker Desktop. La [guía de identidad](identity.es.md) explica cómo invitar a otras personas.
 
-Desde **Configuración** crea el proyecto, asigna permisos y decide su política de captura. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Crea una clave limitada al proyecto y sigue [instalación de clientes](install.es.md) para conectar Claude Code, Codex u OpenCode.
+En **Proyecto → Captura** crea el proyecto y decide su política de captura. En **Proyecto → Compartir** da acceso a otras personas. La instalación no importa repositorios, conversaciones ni candidatos pendientes. La captura empieza desactivada en proyectos nuevos. Para conectar Claude Code, Codex, OpenCode o Cursor, copia las órdenes de **Proyecto → Conectar agente**: no necesitas ninguna clave. En [instalación de clientes](install.es.md) están los demás casos.
 
 Prueba una memoria sintética, comprueba su recibo y procesamiento y recupérala por su proyecto y procedencia. El [manual de usuario](manual.es.md) explica las vistas, filtros, reglas, trabajo y consultas.
 
@@ -262,7 +280,7 @@ En una instalación existente, trae el código de la versión nueva como en [Act
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.7.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.8.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py

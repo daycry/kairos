@@ -197,6 +197,14 @@ class StaticTests(unittest.TestCase):
         self.assertNotIn('admin.py', MIGRATION_SOURCES)
         self.assertIn('DELETE FROM memory.', (PACKAGE / 'admin.py').read_text(encoding='utf-8'))  # the delete lives there, outside the migration sources
 
+    def test_version_19_is_built_before_version_16_and_its_condition_is_the_one_the_portal_asks(self):
+        """The planner uses a partial index only if the query says its condition: the list of codes of the schema and the one of the portal are the same."""
+        from memory_platform.portal_store import RETRYABLE
+        text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+        self.assertRegex(text, r"SET LOCAL lock_timeout = '5s';\nDO \$retryablejobs\$")
+        self.assertIn('jobs_failed_retryable ON memory.jobs(project_id, created_at, id) WHERE '+RETRYABLE.replace('j.', '')+';', text)
+        self.assertLess(text.index('jobs_failed_retryable ON memory.jobs'), text.index('ALTER TABLE memory.projects ADD COLUMN IF NOT EXISTS owner_actor_id'))
+
     def test_every_registration_of_a_version_leaves_an_existing_one_alone(self):
         """Versions 8 to 12 register themselves inside `DO` blocks after a `RETURN` that a migrated database never passes, so no behavioural test reaches them
         on a repeated migrate: the statement itself is checked, in every migration source (a bare INSERT would collide, a DO UPDATE would rewrite the date)."""
@@ -679,6 +687,70 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(c.execute(definition).fetchone()[0], self.V18_INDEX)
 
+    V19_INDEX = ("CREATE INDEX jobs_failed_retryable ON memory.jobs USING btree (project_id, created_at, id) WHERE ((state = 'failed'::text) AND "
+                 "(COALESCE(error_code, ''::text) <> ALL (ARRAY['destination_retired'::text, 'extraction_disabled'::text, 'superseded'::text])))")
+
+    def test_version_19_adds_one_index_once_and_takes_no_strong_lock_behind_its_guard(self):
+        store = Store(self.dsn)
+        store.migrate()
+        definition = "SELECT indexdef FROM pg_indexes WHERE schemaname='memory' AND indexname='jobs_failed_retryable'"
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V19_INDEX)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=19').fetchone()[0], 1)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'retryablejobs').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'retryablejobs', guarded=False).get('jobs', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('DROP INDEX memory.jobs_failed_retryable')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(c.execute(definition).fetchone()[0], self.V19_INDEX)
+
+    def test_version_20_adds_one_nullable_column_once_and_keeps_every_list(self):
+        self.seed_release_041()
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by) VALUES('p1','Release',3,'h','{}'::jsonb,'u1')")
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute('SELECT name,version,updated_by,updated_credential FROM memory.team_work_lists').fetchall(), [('Release', 3, 'u1', None)])
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=20').fetchone()[0], 1)
+
+    def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:  # as version 19 left it
+            c.execute('ALTER TABLE memory.team_work_lists DROP COLUMN updated_credential')
+            c.execute('DELETE FROM memory.schema_versions WHERE version=20')
+            c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana','x')")
+            c.execute("INSERT INTO memory.projects(id,title,owner_actor_id) VALUES('p1','P1','u1')")
+            c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES('u1','p1','read')")
+            c.execute("INSERT INTO memory.team_work_lists(project_id,name,version,canonical_hash,state,updated_by,archived_at) VALUES"
+                      "('p1','Closed',2,'h2','{\"fields\":{},\"tasks\":{}}','u1',now()),('p1','Release',3,'h3','{\"fields\":{\"status\":\"doing\"},\"tasks\":{}}','u1',NULL)")
+            c.execute("INSERT INTO memory.team_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt) VALUES('p1','u1','Release','r1','h','{}','{}')")
+        with self.psycopg.connect(self.dsn) as c:
+            assert_contiguous_versions(self, c, 19)
+            before = self.full_catalog(c)
+            kept = {table: c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall() for table in ('actors', 'projects', 'project_grants', 'team_work_lists', 'team_work_entries')}
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            assert_contiguous_versions(self, c, 20)
+            before['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
+            before['versions'] = before['versions'] | {20}
+            self.assertEqual(self.full_catalog(c), before)
+            for table, rows in kept.items():
+                now = [row for (row,) in c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall()]
+                if table == 'team_work_lists':
+                    self.assertEqual([row.pop('updated_credential') for row in now], [None, None])
+                self.assertCountEqual(now, [row for (row,) in rows], table)
+
     def test_a_migration_with_an_open_write_gives_up_in_seconds_leaves_nothing_and_can_be_repeated(self):
         """The first statements of `schema.sql` lock `memory_items` too (`CREATE INDEX IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`): without a limit of their own they waited for ever."""
         store = Store(self.dsn)
@@ -789,8 +861,10 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19, 20}  # version 14 only updates data
+        expected['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
         expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
+        expected['indexes'][('jobs', 'jobs_failed_retryable')] = self.V19_INDEX
         for column in ('offer_to', 'offer_by'):
             expected['columns'][('projects', column)] = ('text', 'YES', None)
         expected['columns'][('projects', 'offer_at')] = ('timestamp with time zone', 'YES', None)

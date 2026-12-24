@@ -43,6 +43,20 @@ def generation_event_id(project_id, parent_item_id, parent_version):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
 
 
+# An extraction reads the whole payload of a memory. Of what it read, these may change and what was extracted stays (`validated_by` is written here, with the validation)...
+MAY_CHANGE = {'validation_status', 'validated_by', 'category'}
+MAY_GROW = {'evidence', 'tags'}  # ...these may only gain entries, and any other field, a new one too, may not change
+CAPTURE_TAGS = {'capture:full', 'capture:summary'}  # the marks of an automatic capture: the version a person signs does not carry them, and they say nothing of the memory
+
+
+def keeps_extracted(before, after):
+    """Whether what was extracted from a memory with the payload `before` stays when the next version has `after` (T-90). Something removed or changed may be what must not be kept, and the model
+    read it. The only definition in the server; the notice of the portal repeats it (`web/src/memory-card.ts`) and both answer `docs/contracts/fixtures/extracted-memory.json`."""
+    if any((before.get(name) or None) != (after.get(name) or None) for name in (before.keys() | after.keys())-MAY_CHANGE-MAY_GROW):
+        return False
+    return all(entry in (after.get(name) or ()) or (name == 'tags' and entry in CAPTURE_TAGS) for name in MAY_GROW for entry in before.get(name) or ())
+
+
 def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
     if scanned is None:
         scanned = set()
@@ -116,6 +130,7 @@ class IngestMixin:
         self._validate_facts(payload,'\n'.join(source.get(name,'') for name in ('content','problem','correction')),False)
         payload.pop('structured',None)  # the client's document is validated on ingest; a model's is never stored
         payload['source']=source.get('source',{'uri':f"memory://{row['project_id']}/{row['item_id']}"})
+        # The provenance keeps the version the model read; the link below is the version of now, which may be a later one that took nothing away (`carried_extraction`).
         payload['provenance']={'parent_item_id':row['item_id'],'parent_version':row['version'],'parent_hash':row['canonical_hash'],'input_hash':receipt.get('input_hash'),'model':receipt.get('model'),'prompt_version':receipt.get('prompt_version')}
         derived_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'memory-extract:'+row['project_id']+':'+row['item_id']))
         old=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR UPDATE',(row['project_id'],derived_id)).fetchone()
@@ -128,7 +143,7 @@ class IngestMixin:
         body={'item_id':derived_id,'project_id':row['project_id'],'version':version,'event_type':'learning','session_id':parent['session_id'],'agent_id':parent['agent_id'],'occurred_at':clean(parent['occurred_at']),'payload':payload}
         content_hash=digest(body)
         heading=payload['title']+' '+payload.get('problem','')+' '+payload.get('correction','')  # weight A; the content weighs B
-        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],row['version'],row['canonical_hash']))
+        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],parent['version'],parent['canonical_hash']))
         c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)',(row['project_id'],derived_id,version,content_hash,canonical(body)))
         jobs=self._jobs(c,row['project_id'],derived_id,version,content_hash,'item',[],'upsert')
         generation_id=generation_event_id(row['project_id'], row['item_id'], row['version'])
@@ -160,7 +175,7 @@ class IngestMixin:
             if capture.get('fingerprint') != expected or capture.get('mode') not in {'summary','full'}:
                 raise MemoryError('invalid_capture_fingerprint', 'Automatic capture identity differs from its content', 422)
             auto_mode = capture['mode']
-        legacy_modes = {tag.removeprefix('capture:') for tag in event['payload'].get('tags', []) if tag in {'capture:full','capture:summary'}}
+        legacy_modes = {tag.removeprefix('capture:') for tag in event['payload'].get('tags', []) if tag in CAPTURE_TAGS}
         if len(legacy_modes)>1 or auto_mode and legacy_modes and legacy_modes != {auto_mode}:
             raise MemoryError('invalid_capture_mode', 'Automatic capture mode is ambiguous', 422)
         auto_mode = auto_mode or next(iter(legacy_modes),None)
@@ -242,7 +257,13 @@ class IngestMixin:
                 c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,supersedes))
             deleted = event['event_type'] == 'delete'
             self._validate_facts(payload,payload.get('content',''))
-            c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,iid))
+            if current and not deleted and not event['generate'] and keeps_extracted(current['payload'],payload):
+                # The new version takes nothing away (a validation, one evidence more): what was extracted is still true of it and moves to it in this transaction, so every reader that compares the
+                # link (vectors, jobs, backfill) finds it current. Anything else withdraws it: the old version may have been corrected because it held something that must not stay.
+                c.execute('UPDATE memory.memory_items SET parent_version=%s,parent_hash=%s WHERE project_id=%s AND parent_item_id=%s AND NOT deleted AND parent_version=%s AND parent_hash=%s',
+                          (event['version'],content_hash,pid,iid,current['version'],current['canonical_hash']))
+            else:
+                c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,iid))
             c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s)) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,session_id=EXCLUDED.session_id,agent_id=EXCLUDED.agent_id,occurred_at=EXCLUDED.occurred_at,deleted=EXCLUDED.deleted,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en", (pid,iid,event['version'],content_hash,event['event_type'],canonical(payload),event['session_id'],event['agent_id'],occurred,deleted,payload.get('title',''),payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''),*2*(payload.get('title','')+' '+payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''))))
             c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
             c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))

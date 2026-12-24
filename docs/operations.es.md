@@ -24,6 +24,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Medir la calidad de la búsqueda | [`retrieval-eval`](operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) |
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
+| Cambiar el modelo que genera texto | Paquete rápido: [cambiarla después del alta](../packaging/standalone/README.es.md#cambiarla-después-del-alta). Avanzado: [servidor sin modelo de lenguaje](configuration.es.md#servidor-sin-modelo-de-lenguaje) |
 | Conocer todas las variables | [Configuración](configuration.es.md) |
 
 ## Qué instalación tienes
@@ -61,6 +62,32 @@ docker compose -p kairos start
 | `prepare` dice que falta `installed.json` | No crees volúmenes nuevos. Restaura el [conjunto original](operations-backup.es.md#copiar-el-paquete-rápido) |
 
 Sus volúmenes contienen claves y contraseñas. Consérvalos juntos y protege las copias.
+
+### Cambiar la generación de texto
+
+Un administrador pide el cambio en **Diagnóstico → Salud**. Aplícalo en el servidor:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
+```
+
+Muestra el cambio, pide que lo confirmes y, si hace falta, pide la clave. Después la API y el trabajador se reinician solos; la API deja de responder entre 30 y 65 segundos, medidos con el equipo cargado. [Todos los pasos](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
+
+Desde la consola puedes ver qué está en uso, dejar un cambio o retirarlo. Ninguna opción acepta una clave:
+
+```sh
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-status
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-request --provider openai --model id-del-modelo --extraction
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-cancel
+```
+
+| Síntoma | Qué hacer |
+|---|---|
+| El panel sigue diciendo **Pendiente** | Nadie ha ejecutado `reconfigure`, o se cortó antes de acabar. Ejecútalo otra vez: suele decir si el intento anterior se terminó o se descartó. Si no dice nada, mira [qué hacer](../packaging/standalone/README.es.md#cambiarla-después-del-alta) |
+| El cambio está aplicado pero sigue en uso el modelo anterior | Reinicia `memory-api` y `memory-worker` con `docker compose -p kairos restart memory-api memory-worker` |
+| `reconfigure` dice que la configuración no está sellada | Ejecuta `docker compose -p kairos up -d`, espera a que termine `seal` y repite |
+
+La auditoría guarda quién pidió cada cambio y cuándo se aplicó (`generation.requested`, `generation.cancelled` y `generation.applied`), sin la clave. En el despliegue avanzado el panel es de solo lectura: [cámbialo en `.env`](configuration.es.md#servidor-sin-modelo-de-lenguaje).
 
 ## Servicios del despliegue avanzado
 
@@ -103,9 +130,9 @@ Después de instalar, actualizar o volver atrás:
 1. `docker compose ps`: todos los servicios sanos.
 2. Entra al portal con Google y mira que están tus proyectos.
 3. Busca algo que sabes que existe y abre su detalle.
-4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Operaciones** la muestre como «Verificado» y búscala con otras palabras.
+4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Diagnóstico → Operaciones** la muestre como «Verificado» y búscala con otras palabras.
 5. Desde un equipo con un agente, ejecuta `kairos doctor --online`.
-6. Revisa en **Operaciones** si hay trabajos fallidos.
+6. Revisa en **Diagnóstico → Operaciones** si hay trabajos fallidos.
 
 `admin probe` hace automáticamente el [recorrido del paso 4](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola). Que `/health/ready` responda no basta: no comprueba el trabajador ni el modelo.
 

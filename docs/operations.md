@@ -24,6 +24,7 @@ This is the entry to the operations guide: what to look at, what to do and where
 | <a id="medir-la-calidad-de-recuperación-retrieval-eval"></a>Measure the quality of the search | [`retrieval-eval`](operations-tuning.md#measure-retrieval-quality-retrieval-eval) |
 | <a id="diagnosticar-los-429-de-trabajo"></a><a id="el-worker-sin-base-de-datos-y-los-trabajos-agotados"></a><a id="recuperar-operaciones-de-memoria"></a>Understand an error or a warning | [Troubleshooting](operations-troubleshooting.md) |
 | <a id="redacción-en-rutas-de-escritura"></a>Know which text is stored and which is hidden | [Redaction](operations-troubleshooting.md#redaction-on-write-routes) |
+| Change the model that writes text | Quick package: [change it after the setup](../packaging/standalone/README.md#change-it-after-the-setup). Advanced: [server without a language model](configuration.md#server-without-a-language-model) |
 | Know all the variables | [Configuration](configuration.md) |
 
 ## Which installation you have
@@ -61,6 +62,32 @@ docker compose -p kairos start
 | `prepare` says that `installed.json` is missing | Do not create new volumes. Restore the [original set](operations-backup.md#copy-the-quick-package) |
 
 Its volumes hold keys and passwords. Keep them together and protect the copies.
+
+### Change the text generation
+
+An administrator asks for the change in **Diagnóstico → Salud** (Diagnostics → Health). Apply it on the server:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
+```
+
+It shows the change, asks you to confirm it and, if needed, asks for the key. The API and the worker then restart by themselves; the API stops answering for between 30 and 65 seconds, measured on a busy computer. [All the steps](../packaging/standalone/README.md#change-it-after-the-setup).
+
+From the console you can see what is in use, leave a change or withdraw it. No option takes a key:
+
+```sh
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-status
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-request --provider openai --model model-id --extraction
+docker compose -p kairos exec memory-api python -m memory_platform.admin generation-cancel
+```
+
+| Symptom | What to do |
+|---|---|
+| The panel still says **Pendiente** (Pending) | Nobody has run `reconfigure`, or it was cut before the end. Run it again: it usually says whether the earlier attempt was finished or discarded. If it says nothing, look at [what to do](../packaging/standalone/README.md#change-it-after-the-setup) |
+| The change is applied but the earlier model is still in use | Restart `memory-api` and `memory-worker` with `docker compose -p kairos restart memory-api memory-worker` |
+| `reconfigure` says that the settings are not sealed | Run `docker compose -p kairos up -d`, wait for `seal` to end and repeat |
+
+The audit keeps who asked for each change and when it was applied (`generation.requested`, `generation.cancelled` and `generation.applied`), without the key. In the advanced deployment the panel is read only: [change it in `.env`](configuration.md#server-without-a-language-model).
 
 ## Services of the advanced deployment
 
@@ -103,9 +130,9 @@ After you install, update or go back:
 1. `docker compose ps`: all the services healthy.
 2. Enter the portal with Google and see that your projects are there.
 3. Search for something that you know exists and open its detail.
-4. In a test project with capture on, store a memory. Wait until **Operaciones** (Operations) shows it as "Verificado" (Verified) and find it with other words.
+4. In a test project with capture on, store a memory. Wait until **Diagnóstico → Operaciones** (Diagnostics → Operations) shows it as "Verificado" (Verified) and find it with other words.
 5. From a machine with an agent, run `kairos doctor --online`.
-6. Look in **Operaciones** for failed jobs.
+6. Look in **Diagnóstico → Operaciones** for failed jobs.
 
 `admin probe` makes the [path of step 4](operations-monitoring.md#round-trip-probe-and-queue) automatically. An answer from `/health/ready` is not enough: it checks neither the worker nor the model.
 

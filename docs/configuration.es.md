@@ -58,7 +58,7 @@ El script lee `.env` y después `.private/memory-platform.env`. Si el directorio
 
 ### Acceso desde el portal
 
-La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Tokens y claves**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
+La [guía de identidad](identity.es.md) explica cómo gestionar personas, proyectos y claves. El portal obtiene de `GET /v1/auth/me` las acciones disponibles y los permisos que puedes delegar. Para configurar una clave en un cliente externo, usa el origen que copia **Proyecto → Conectar agente**. La entrada web dirige `/mcp/` a kairos-mcp y `/v1/` a la API.
 
 ## Configuración de Google en `memory-api`
 
@@ -140,6 +140,8 @@ Por defecto el servidor solo usa el modelo de embeddings: ni extrae ni genera te
 - **`MEMORY_LLM_MODEL` sin valor.** Es obligatorio solo si activas una de las dos anteriores: sin él, `memory-api` y `memory-worker` no arrancan y el mensaje nombra la variable.
 
 Si activas alguna de las dos funciones, pon también `OLLAMA_ALLOW_CHAT=1`: sin ello el proxy interno responde 403 a `/api/chat`. Un valor distinto de los admitidos impide arrancar.
+
+El portal muestra estos valores, en solo lectura, en **Diagnóstico → Salud**. Para cambiarlos, edita `.env` y vuelve a desplegar. En el paquete rápido no son variables: un administrador pide el cambio en ese panel y lo aplica [`reconfigure`](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
 
 ## Opciones avanzadas de los procesos
 
@@ -470,7 +472,7 @@ Ningún umbral cumple las dos metas (correcta ≥ 70 % y falsa ≤ 5 %), así qu
 
 ## Proyectos, categorías y permisos
 
-Se gestionan desde **Configuración** en el portal, con permiso de administración.
+Quien tiene `admin` en un proyecto lo gestiona en **Proyecto**: **Captura** y **Compartir**. Las categorías salen del contenido.
 
 - **Política de captura.** `off` no admite capturas nuevas, `summary` admite resúmenes y `full` exige consentimiento explícito para el contenido completo. Cambiarla no borra registros ni colas pendientes.
 - **Permisos.** `read`, `write`, `publish`, `validate` y `admin`, limitados a los proyectos de la clave. Usa una clave por integración con los permisos mínimos. Una clave de agente no abre el portal.

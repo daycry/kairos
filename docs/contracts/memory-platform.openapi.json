@@ -54,7 +54,7 @@
       },
       "Attention": {
         "additionalProperties": false,
-        "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
+        "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs that trying again may fix, as `GET /v1/jobs?retryable=true` lists them (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
         "properties": {
           "action": {
             "enum": [
@@ -786,6 +786,28 @@
         "title": "Degraded",
         "type": "object"
       },
+      "DerivedNotes": {
+        "additionalProperties": false,
+        "description": "The live memories extracted from one, without the ones another replaced. A new version keeps them if the only changes are its validation, its category, and more evidence or tags; any other change,\nor its removal, withdraws them.",
+        "properties": {
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "validated": {
+            "minimum": 0,
+            "title": "Validated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "validated"
+        ],
+        "title": "DerivedNotes",
+        "type": "object"
+      },
       "Details": {
         "additionalProperties": false,
         "properties": {
@@ -1224,6 +1246,235 @@
           "observation_state"
         ],
         "title": "Features",
+        "type": "object"
+      },
+      "Generation": {
+        "additionalProperties": false,
+        "description": "`GET /v1/generation` (CA-76), for the global administrator. `managed`: `package` (the job of `command` applies a change) or `environment` (read only: the provider and the key are not known\nhere). `key_configured` says only whether there is a key. `applied` is false while this process still runs with the settings from before the last change: it restarts by itself.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "boolean"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "extraction": {
+            "title": "Extraction",
+            "type": "boolean"
+          },
+          "key_configured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Configured"
+          },
+          "managed": {
+            "enum": [
+              "package",
+              "environment"
+            ],
+            "title": "Managed",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "local",
+                  "openai",
+                  "anthropic",
+                  "opencode"
+                ],
+                "type": "string",
+                "x-kairos-open-enum": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "managed",
+          "extraction",
+          "answers",
+          "applied"
+        ],
+        "title": "Generation",
+        "type": "object"
+      },
+      "GenerationInput": {
+        "additionalProperties": false,
+        "description": "`POST /v1/generation/requests` (CA-76). Without a field for a key on purpose: the job `reconfigure` asks for it in the terminal. `endpoint` only counts for `local`.",
+        "properties": {
+          "answers": {
+            "default": false,
+            "title": "Answers",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "extraction": {
+            "default": false,
+            "title": "Extraction",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "off",
+              "local",
+              "openai",
+              "anthropic",
+              "opencode"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "GenerationInput",
+        "type": "object"
+      },
+      "GenerationRequest": {
+        "additionalProperties": false,
+        "description": "A change that waits for the job. `requested_by` is null when the console asked for it.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "extraction": {
+            "title": "Extraction",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "enum": [
+              "off",
+              "local",
+              "openai",
+              "anthropic",
+              "opencode"
+            ],
+            "title": "Provider",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "extraction",
+          "answers",
+          "requested_at"
+        ],
+        "title": "GenerationRequest",
         "type": "object"
       },
       "GoogleAuthorize": {
@@ -2429,6 +2680,9 @@
             "title": "Chain",
             "type": "array"
           },
+          "derived": {
+            "$ref": "#/components/schemas/DerivedNotes"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -2465,7 +2719,8 @@
           "item_id",
           "versions",
           "has_more",
-          "chain"
+          "chain",
+          "derived"
         ],
         "title": "NoteVersions",
         "type": "object"
@@ -2983,6 +3238,27 @@
         "title": "OverviewMemories",
         "type": "object"
       },
+      "OverviewOwnWork": {
+        "additionalProperties": false,
+        "properties": {
+          "doing": {
+            "minimum": 0,
+            "title": "Doing",
+            "type": "integer"
+          },
+          "needs_input": {
+            "minimum": 0,
+            "title": "Needs Input",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_input",
+          "doing"
+        ],
+        "title": "OverviewOwnWork",
+        "type": "object"
+      },
       "OverviewProject": {
         "additionalProperties": false,
         "properties": {
@@ -3035,7 +3311,7 @@
       },
       "OverviewWork": {
         "additionalProperties": false,
-        "description": "Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.\n`truncated`: the project has more lists, and only the newest were read.",
+        "description": "Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.\n`own`: how many of them are of the caller, in private lists. `truncated`: the project has more lists, and only the newest were read.",
         "properties": {
           "doing": {
             "minimum": 0,
@@ -3054,6 +3330,9 @@
             "title": "Needs Input",
             "type": "integer"
           },
+          "own": {
+            "$ref": "#/components/schemas/OverviewOwnWork"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -3062,6 +3341,7 @@
         "required": [
           "needs_input",
           "doing",
+          "own",
           "items",
           "truncated"
         ],
@@ -3124,6 +3404,18 @@
           "by": {
             "title": "By",
             "type": "string"
+          },
+          "by_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The username of whoever makes the offer, for the person who receives it. It may be an e-mail address.",
+            "title": "By Username"
           },
           "to": {
             "title": "To",
@@ -3356,6 +3648,12 @@
           "can_accept_owner_offer": {
             "default": false,
             "title": "Can Accept Owner Offer",
+            "type": "boolean"
+          },
+          "leave": {
+            "default": false,
+            "description": "The person may leave the project: `DELETE .../members/{actor_id}` with its own id. Only a session has it, and never the owner. Absent means no.",
+            "title": "Leave",
             "type": "boolean"
           },
           "owner": {
@@ -4773,6 +5071,79 @@
         "title": "WebSessions",
         "type": "object"
       },
+      "WorkListArchive": {
+        "additionalProperties": false,
+        "description": "`archived: false` brings the list back. `expected_version` refuses it when the list changed meanwhile.",
+        "properties": {
+          "archived": {
+            "default": true,
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483646.0,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "list": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "List",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "title": "WorkListArchive",
+        "type": "object"
+      },
+      "WorkListArchived": {
+        "additionalProperties": false,
+        "description": "`archived_at`: null when the list is back.",
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "list": {
+            "title": "List",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "list",
+          "version",
+          "archived_at"
+        ],
+        "title": "WorkListArchived",
+        "type": "object"
+      },
       "WorkStateChange": {
         "additionalProperties": false,
         "properties": {
@@ -5850,6 +6221,272 @@
         "summary": "Event Receipt"
       }
     },
+    "/v1/generation": {
+      "get": {
+        "operationId": "kairos_generation",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the global administrator, with a session and, to change something, its CSRF token; never a key"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Generation State"
+      }
+    },
+    "/v1/generation/requests": {
+      "post": {
+        "operationId": "kairos_generation_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the global administrator, with a session and, to change something, its CSRF token; never a key"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "generation_managed_by_environment: this deployment sets it in its environment (MEMORY_LLM_MODEL and the two switches)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "invalid_generation_model, invalid_generation_endpoint, invalid_generation_functions, or invalid_request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Generation Request"
+      }
+    },
+    "/v1/generation/requests/{request_id}": {
+      "delete": {
+        "operationId": "kairos_generation_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Only the global administrator, with a session and, to change something, its CSRF token; never a key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "It is not the change that waits: another one replaced it, or it was applied or withdrawn"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "generation_managed_by_environment: this deployment sets it in its environment (MEMORY_LLM_MODEL and the two switches)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Generation Cancel"
+      }
+    },
     "/v1/graph": {
       "post": {
         "operationId": "memory_graph",
@@ -6433,6 +7070,24 @@
               ],
               "description": "Only the jobs in this state, filtered in the server before the page.",
               "title": "State"
+            }
+          },
+          {
+            "description": "With `true`, only the failed jobs that trying again may fix: not `superseded`, `destination_retired` nor `extraction_disabled`.",
+            "in": "query",
+            "name": "retryable",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `true`, only the failed jobs that trying again may fix: not `superseded`, `destination_retired` nor `extraction_disabled`.",
+              "title": "Retryable"
             }
           },
           {
@@ -9199,6 +9854,7 @@
     },
     "/v1/projects/{project_id}/members/{actor_id}": {
       "delete": {
+        "description": "An administrator of the project removes a member. A member that is not the owner may also remove itself, with a user session, when `capabilities.projects.<id>.leave` is true.\nIf the project was offered to that member, the offer is withdrawn too.",
         "operationId": "memory_remove_member",
         "parameters": [
           {
@@ -10365,6 +11021,16 @@
               "title": "Include Closed",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10473,6 +11139,75 @@
         "summary": "Write Team Work"
       }
     },
+    "/v1/projects/{project_id}/team-work/archive": {
+      "post": {
+        "description": "Archives a list of the team, or brings it back. Nothing is deleted; writing in the list brings it back as well.",
+        "operationId": "kairos_team_work_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkListArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkListArchived"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Archive Team Work"
+      }
+    },
     "/v1/projects/{project_id}/work-state": {
       "get": {
         "operationId": "kairos_work_state_read",
@@ -10510,6 +11245,16 @@
             "schema": {
               "default": false,
               "title": "Include Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
               "type": "boolean"
             }
           }
@@ -10618,6 +11363,75 @@
           }
         },
         "summary": "Write Work State"
+      }
+    },
+    "/v1/projects/{project_id}/work-state/archive": {
+      "post": {
+        "description": "Archives an own list, or brings it back. Nothing is deleted; writing in the list brings it back as well.",
+        "operationId": "kairos_work_state_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkListArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkListArchived"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Archive Work State"
       }
     },
     "/v1/queue": {
@@ -10954,6 +11768,25 @@
               "maxLength": 4000,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.",
+              "title": "Agent Id"
             }
           },
           {

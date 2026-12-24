@@ -7,7 +7,7 @@ import signal
 import socket
 import time
 import uuid
-from . import observability
+from . import generation, observability
 from .config import DEFAULT_BACKOFF_MAX, Settings, embedding_job_timeout
 from .store import Store
 from .store_pool import attach_pool, close_pool
@@ -446,6 +446,7 @@ async def serve():
     store = Store(settings.dsn, settings.project_maps, embedding_enabled=getattr(settings, 'embed_enabled', True))
     store.extraction_enabled = getattr(settings, 'extract_enabled', False)
     attach_pool(store, settings, 'worker')
+    generation.watch()
     worker = Worker(store, settings, heartbeat_file=HEARTBEAT_FILE)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

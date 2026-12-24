@@ -43,7 +43,7 @@ Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS
 3. **Memoria.** Deja la generación de texto desactivada o elige proveedor y funciones.
 4. **Confirmación.** Revisa la dirección y pulsa **Instalar Kairos**.
 
-Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** y crea tu primer proyecto.
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Proyecto → Captura** y crea tu primer proyecto.
 
 Si se pasan las 72 horas, o escribiste mal el correo, prepara otro vínculo con el correcto. Con el ZIP, omite `-f kairos-compose.yaml`; con Portainer, ejecuta en la consola de `memory-api` la parte que empieza por `python`:
 
@@ -53,17 +53,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión para verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.7.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.7.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva y elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional. La búsqueda y los agentes funcionan sin conexión; para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
@@ -86,6 +86,27 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
 
+## Actualizar desde la 0.7.0
+
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`. Los programas que conectaste con OAuth siguen conectados.
+
+### Volver a la 0.7.0
+
+**Si ejecutaste `reconfigure` y se cortó a medias, termínalo antes.** La 0.7.0 no sabe terminar ese cambio: podría usar el modelo nuevo con el proveedor anterior, y la extracción de aprendizajes fallaría. Con la versión nueva todavía puesta, haz una de estas dos cosas:
+
+- Ejecuta otra vez [`reconfigure`](#cambiarla-después-del-alta).
+- O arranca de nuevo el Compose nuevo, que termina el cambio solo: `docker compose -p kairos -f kairos-compose.yaml up -d`.
+
+Después arranca el Compose de la 0.7.0, con el mismo `.env`. Usa el que renombraste, o guarda con ese nombre [el publicado](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-compose.yaml):
+
+```sh
+docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
+```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.7.0 sin `-f kairos-compose-0.7.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.7.0.
+
+Se conservan los datos, las claves, los programas conectados y el modelo en uso. La 0.7.0 no conoce las listas de trabajo archivadas, así que las enseña otra vez con las demás. Al volver a actualizar quedan archivadas de nuevo, también las que editaste en la 0.7.0: búscalas en **Trabajo**, con el estado **Archivadas**. Si allí ya falla la extracción, vuelve a la versión nueva, ejecuta `reconfigure` y repite.
+
 ## Actualizar desde la 0.6.0
 
 Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para [cambiarlo](#cambiar-de-cliente-de-correo-o-de-dirección).
@@ -107,7 +128,7 @@ El portal puede tardar dos o tres minutos en volver. Las personas y los agentes 
 
 ### Volver a la 0.6.0
 
-Revoca antes los tokens `mpo_` que hayas creado (aplicaciones conectadas y CI). La 0.6.0 [los deja entrar hasta que caducan, sin sus protecciones](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#volver-a-la-060). Hazlo en **Configuración → Tokens y claves**, o revoca todo lo de una persona, **incluidas sus claves `mp_`**:
+Revoca antes los tokens `mpo_` que hayas creado (aplicaciones conectadas y CI). La 0.6.0 [los deja entrar hasta que caducan, sin sus protecciones](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#volver-a-la-060). Hazlo en **Proyecto → Claves**, o revoca todo lo de una persona, **incluidas sus claves `mp_`**:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
@@ -190,7 +211,7 @@ Get-Content -Raw google.json | docker compose -p kairos -f kairos-compose.yaml r
 
 ## Cuentas
 
-Invita a otras personas desde **Configuración → Usuarios**. Para un usuario que ya existía en la 0.5.0, prepara el vínculo desde la consola. Dura 72 horas:
+Invita a otras personas desde **Diagnóstico → Usuarios**. Para un usuario que ya existía en la 0.5.0, prepara el vínculo desde la consola. Dura 72 horas:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username lucia --email lucia@example.com
@@ -236,18 +257,62 @@ En **Memoria** elige **OpenCode Cloud**, introduce una clave de API de OpenCode 
 
 Para un servidor compatible en el host, indica la URL base, por ejemplo `http://host.docker.internal:8080/v1`. Usa HTTPS si requiere clave. El nombre del modelo debe existir en el proveedor. Las credenciales de las aplicaciones de escritorio no se utilizan.
 
+Kairos rechaza las direcciones que apuntan a sí mismo: `localhost`, sus propios servicios y la dirección de metadatos de una nube. No comprueba a qué resuelve un nombre público: usa solo servidores de confianza.
+
+No escribas nunca una clave en el modelo ni en la dirección. Kairos rechaza lo que parece una, pero no puede reconocerlas todas: una corta y sin prefijo conocido quedaría en la auditoría y se vería en el panel. Si te pasa, revócala en el proveedor.
+
+### Cambiarla después del alta
+
+Puedes activar o apagar la generación de texto, o cambiar el proveedor, el modelo o la clave, en cualquier momento. Un administrador prepara el cambio en el portal y lo aplica quien tiene Docker en el servidor:
+
+1. En el portal, abre **Diagnóstico → Salud**, rellena el cambio y pulsa **Pedir el cambio**. Queda como **Pendiente**: todavía no ha cambiado nada.
+2. En el servidor, ejecuta la orden que muestra el panel. Con el ZIP, quita `-f kairos-compose.yaml`:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
+   ```
+
+3. La orden muestra el cambio. Comprueba la dirección y responde `s`. Si hace falta una clave, escríbela ahí: no se muestra.
+4. `memory-api` y `memory-worker` se reinician solos. La API deja de responder entre 30 y 65 segundos, medidos con el equipo cargado, porque antes termina las conexiones abiertas. Durante ese tiempo no funcionan ni el portal ni los agentes. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
+
+La clave nunca pasa por el portal: no está en la base de datos, la auditoría, la orden ni las variables. El panel solo dice si hay una. Si cambia el proveedor o la dirección, la orden vuelve a pedir la clave: la anterior nunca se envía a otro sitio.
+
+Sin el portal, la misma orden pregunta todos los datos. Usa `--manual` para saltarte un cambio pendiente: al aplicar otro, el pendiente se descarta. Para automatizarla, dale un objeto JSON por la entrada estándar y borra ese fichero al terminar:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure < generation.json
+```
+
+En PowerShell:
+
+```powershell
+Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure
+```
+
+```json
+{"provider": "openai", "model": "id-del-modelo", "extraction": true, "answers": false, "key": "tu-clave"}
+```
+
+`provider` es `off`, `local`, `openai`, `anthropic` u `opencode`; `local` necesita además `endpoint`. Sin `key` se conserva la clave en uso si el destino es el mismo.
+
+Para quitar la clave de un servidor propio con `https://`, escribe `-` cuando la orden la pida, o envía `"key": ""` en el JSON.
+
+**Si se corta a medias, repítela.** Queda entera la configuración anterior o la nueva. La orden suele decir si el intento anterior se terminó o se descartó. Si no dice nada, se cortó al principio del todo o al final del todo: mira **En uso** en **Diagnóstico → Salud** para saber cuál tienes. Si es la nueva, sal de la orden con Ctrl+C: no cambia nada hasta que confirmas.
+
+Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
+
 ## Dónde se guardan los secretos
 
 El secreto del cliente de Google y la clave del proveedor de IA se guardan en ficheros de dos volúmenes privados, `identity` y `provider`, fuera del YAML, de las variables de entorno y de `docker inspect`. El motor de inferencia no monta el de Google. Kairos no cifra estos volúmenes: protege el acceso al host y las copias de seguridad.
 
-Solo el asistente los escribe. En cuanto termina el alta, el trabajo `seal` pasa a root y deja en solo lectura esos dos volúmenes y el de configuración (`settings`), que guarda las opciones del alta. La API no empieza a servir hasta que los tres están sellados.
+Solo los escriben el asistente y dos órdenes del servidor: `configure-google` y `reconfigure`. En cuanto termina el alta, el trabajo `seal` pasa a root y deja en solo lectura esos dos volúmenes y el de configuración (`settings`), que guarda las opciones del alta. La API no empieza a servir hasta que los tres están sellados.
 
 - **Antes de sellar** comprueba que cada volumen contiene solo los ficheros normales que escribe el asistente. Si encuentra un enlace, una carpeta o cualquier otra entrada, se detiene sin sustituir ningún fichero, con los volúmenes ya cerrados a la API, que no arranca hasta que lo revises.
 - **Al sellar**, root no cambia el dueño y el modo de cada fichero en su sitio: escribe una copia en un fichero nuevo y la renombra sobre el original. Un descriptor de escritura que la API hubiera abierto antes ya no alcanza lo sellado.
 - **Al acabar** deja la marca `sealed`. La API solo da el sellado por bueno con esa marca y con todos los ficheros de root y en solo lectura.
-- **Al arrancar**, la API y el trabajador solo aplican las opciones que escribe el asistente e ignoran, con un aviso en el registro, cualquier otra variable del fichero.
+- **Al arrancar**, la API y el trabajador solo aplican las opciones que escriben el asistente y las dos órdenes, e ignoran, con un aviso en el registro, cualquier otra variable del fichero.
 
-`configure-google` escribe como root los ficheros ya sellados y nunca devuelve los volúmenes a la API. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`.
+`configure-google` y `reconfigure` escriben como root los ficheros ya sellados y nunca devuelven los volúmenes a la API. Ningún contenedor tiene el socket de Docker: una página del portal solo puede pedir un cambio. Si `seal` falla, la API no arranca; revisa su registro con `docker compose -p kairos logs seal`.
 
 ## Operación
 
