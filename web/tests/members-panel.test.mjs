@@ -156,6 +156,28 @@ test('Compartir is not there for whoever has nothing to do in it, and another pr
   const all = await open({}, { route: '?view=project&tab=share' }); assert.deepEqual(all.named('share-project').children.map(option => option.value), ['alpha']); assert.ok(all.row('bea@example.com'));
 });
 
+test('what was done is said as done when the page cannot be read again, and it cannot be sent twice', async () => {
+  const waiting = () => ({ projects: ['beta'], shares: [], offer: { ...offer('ana-id', 'bea-id'), id: 'gamma' }, accepts: true }); const mine = { ...ana, owner: false };
+  for (const [state, press, sent] of [
+    [{}, async app => { await app.click('Ofrecer el proyecto'); await app.confirm('Confirmar'); }, 'PUT /v1/projects/alpha/owner'],
+    [{ offer: offer('bea-id') }, app => app.click('Retirar la oferta'), 'DELETE /v1/projects/alpha/owner/offer'],
+    [{ offer: offer('bea-id') }, async app => { await app.press(app.row('bea@example.com'), 'Quitar acceso'); await app.confirm('Confirmar'); }, 'DELETE /v1/projects/alpha/members/bea-id'],
+    [{ owns: false, members: [mine, member('bea-id', 'bea@example.com', 'read', { owner: true, admin: true })] }, async app => { await app.press(app.row('Ana'), 'Salir del proyecto'); await app.confirm('Confirmar'); }, 'DELETE /v1/projects/alpha/members/ana-id'],
+    [waiting(), app => app.click('Aceptar el proyecto'), 'POST /v1/projects/gamma/owner/accept'], [waiting(), app => app.click('Rechazar'), 'POST /v1/projects/gamma/owner/decline'],
+  ]) {
+    let done = false; const app = await open(state, { route: `?view=project&tab=share${state.accepts ? '' : '&project=alpha'}`, handler: (path, _body, { method }) => { if (method !== 'GET') done = true; else if (done && path === '/v1/auth/me') return failed(503, 'service_unavailable'); } });
+    await press(app); assert.deepEqual(app.writes().map(([method, path]) => `${method} ${path}`), [sent]);
+    assert.match(words(app.mount), /Hecho, pero no se pudo actualizar la página/, sent); assert.doesNotMatch(words(app.mount), /no está disponible|no responde/, sent);
+    const [label] = { 'PUT /v1/projects/alpha/owner': ['Ofrecer el proyecto'], 'POST /v1/projects/gamma/owner/accept': ['Aceptar el proyecto'], 'POST /v1/projects/gamma/owner/decline': ['Rechazar'] }[sent] ?? [];
+    if (label) assert.equal(app.find(node => node.textContent === label && node.tagName === 'button').disabled, true, sent);
+  }
+});
+
+test('taking away an access does not promise what is not so for whoever administers Kairos', async () => {
+  const app = await open(); await app.press(app.row('bea@example.com'), 'Quitar acceso'); assert.match(words(app.dialog()), /dejará de ver.*Alfa.*salvo que administre Kairos/); await app.confirm('Cerrar');
+  app.row('bea@example.com').querySelector('select').value = 'read'; await app.press(app.row('bea@example.com'), 'Cambiar nivel'); assert.match(words(app.dialog()), /dejará de guardar.*Alfa.*salvo que administre Kairos/);
+});
+
 test('a name of somebody else is only text, wherever it is said', async () => {
   const hostile = '\u202E<b>bea</b>'; const app = await open({ members: [ana, member('bea-id', hostile, 'read')] });
   assert.equal(app.row(hostile).querySelector('h3').querySelector('bdi').textContent, hostile);

@@ -105,9 +105,10 @@ test('no list of memories is in two places', async () => {
 
 test('only Inicio and Memoria offer to write, and Buscar has no counters', async () => {
   const writes = async route => labels(await portal({ route })).filter(text => /Nueva|Publicar/.test(text));
-  assert.deepEqual(await writes(''), ['Publicar documento', '＋ Nueva memoria']);
-  assert.deepEqual(await writes('?view=memory'), ['＋ Nueva memoria']); assert.deepEqual(await writes('?view=memory&tab=documents'), ['Publicar documento']);
-  assert.deepEqual(await writes('?view=memory&tab=rules'), ['＋ Nueva regla']);
+  assert.deepEqual(await writes(''), ['Publicar documento', '+ Nueva memoria']);
+  assert.deepEqual(await writes('?view=memory'), ['+ Nueva memoria']); assert.deepEqual(await writes('?view=memory&tab=documents'), ['Publicar documento']);
+  assert.deepEqual(await writes('?view=memory&tab=rules'), ['+ Nueva regla']);
+  const add = (await portal({ route: '?view=memory' })).find(n => n.tagName === 'button' && /Nueva memoria/.test(n.textContent)); assert.equal(add.children[0].textContent, '+'); assert.equal(add.children[0].getAttribute('aria-hidden'), 'true', 'its name is «Nueva memoria»');
   for (const view of ['search', 'work', 'sessions', 'project', 'diagnostics', 'account']) assert.deepEqual(await writes('?view=' + view), [], view);
   const counted = await portal({ route: '?view=search', handler: path => path === '/v1/projects' ? { projects: [{ id: 'alpha', title: 'alpha', counts: { notes: 7421, documents: 1, sessions: 1, jobs: 1 } }] } : undefined });
   assert.doesNotMatch(counted.mount.textContent, /7\.?421/);
@@ -128,15 +129,15 @@ test('every control comes from the permissions the server publishes for that pro
   const offered = async title => { await app.click(title); const text = app.dialog().textContent; await app.confirm('Cerrar'); return text; };
   assert.match(await offered('De beta'), /Corregir.*Retirar/); assert.doesNotMatch(await offered('De alfa'), /Validar|Corregir|Retirar/);
   assert.equal(labels(app).includes('Publicar documento'), false);
-  await app.click('＋ Nueva memoria');
+  await app.click('+ Nueva memoria');
   assert.deepEqual(app.named('project').children.map(o => o.value), ['beta'], 'only where this person may write');
-  assert.equal(labels(await open('?view=memory&project=alpha', permissions(['read'], ['read', 'write']))).includes('＋ Nueva memoria'), false, 'not in the project that is chosen');
+  assert.equal(labels(await open('?view=memory&project=alpha', permissions(['read'], ['read', 'write']))).includes('+ Nueva memoria'), false, 'not in the project that is chosen');
 });
 
 test('«Validado» is offered only while the chosen project lets this person validate', async () => {
   const app = await portal({ route: '?view=memory', capabilities: { ...session, projects: { alpha: { permissions: ['read', 'write'] }, beta: { permissions: ['read', 'validate', 'write'] } } },
     handler: path => path === '/v1/projects' ? { projects: ['alpha', 'beta'].map(id => ({ id, title: id, capture_mode: 'summary' })) } : undefined });
-  await app.click('＋ Nueva memoria');
+  await app.click('+ Nueva memoria');
   const offered = () => app.named('validation_status').children.map(o => o.value);
   assert.deepEqual(offered(), ['unverified', 'observed']);
   const choose = async id => { app.named('project').value = id; app.named('project').dispatchEvent(new Event('change')); };
@@ -148,7 +149,7 @@ test('«Validado» is offered only while the chosen project lets this person val
 test('after saving, the way to the operations is only for whoever can open them', async () => {
   for (const [capabilities, expected] of [[admin, true], [session, false]]) {
     const app = await portal({ route: '?view=memory&project=alpha', capabilities, handler: (path, event) => path === '/v1/events' ? { event_id: event.event_id, item_id: event.item_id, version: 1, status: 'accepted', jobs: ['j'] } : undefined });
-    await app.click('＋ Nueva memoria'); app.named('title').value = 'T'; app.named('content').value = 'C'; app.named('session_id').value = 's'; await app.submit('title');
+    await app.click('+ Nueva memoria'); app.named('title').value = 'T'; app.named('content').value = 'C'; app.named('session_id').value = 's'; await app.submit('title');
     assert.match(app.body.textContent, /Recibido/);
     assert.equal(app.body.querySelectorAll('button').some(b => b.textContent === 'Ver operaciones'), expected);
     assert.equal(/Diagnóstico › Operaciones/.test(app.dialog().textContent), expected);

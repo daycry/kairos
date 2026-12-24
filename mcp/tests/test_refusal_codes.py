@@ -24,6 +24,11 @@ class RefusalCodeTests(unittest.TestCase):
                 self.assertEqual(result.raw['_meta'], {CODE_KEY: code})
                 self.assertEqual(result.text, 'Error executing tool search: No' + (' [code=capture_disabled]' if code == 'capture_disabled' else ''))
 
+    def test_the_code_of_the_api_for_arguments_that_do_not_fit_is_the_one_of_the_tools(self):
+        with Harness({SEARCH: refusal(422, 'invalid_agent_input', 'q must be bounded UTF-8 text')}) as harness:
+            result = harness.call('search', GOOD)
+        self.assertEqual((result.raw['_meta'], result.text), ({CODE_KEY: 'invalid_request'}, 'Error executing tool search: q must be bounded UTF-8 text'))
+
     def test_a_missing_permission_is_forbidden_whatever_else_the_text_says(self):
         me = 200, {'actor': {'id': 'a', 'scopes': ['write'], 'project_ids': [PROJECT]}, 'key': {'id': 'k', 'kind': 'oauth', 'scopes': ['write'], 'project_ids': [PROJECT]}}
         with Harness({SEARCH: refusal(403, 'forbidden'), ('GET', '/v1/auth/me'): me}) as harness:

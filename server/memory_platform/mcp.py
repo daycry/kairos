@@ -9,7 +9,7 @@ from pydantic import Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-from .errors import MemoryError, Unauthorized, public_store_failure
+from .errors import MemoryError, Unauthorized, public_store_failure, refused_text
 from .observability import LIMIT_REJECTIONS, enforce_logging, log_event, log_failure
 from . import limits
 from . import mcp_aliases
@@ -44,10 +44,10 @@ class Refused(ValueError):
 
 def refusal_code(error):
     """The code of a failed call: the one of the refusal, `invalid_request` for arguments that do not validate, and `service_unavailable` for anything else, as the HTTP API says it.
-    FastMCP raises its own error with the one of the tool as its cause."""
+    FastMCP raises its own error with the one of the tool as its cause. The `invalid_agent_input` of the store is `invalid_request` too: kairos-mcp gives that one for what the API refuses before the store."""
     for each in (error, error.__cause__):
         if isinstance(each, (MemoryError, Refused)):
-            return each.code
+            return 'invalid_request' if each.code == 'invalid_agent_input' else each.code
         if isinstance(each, ValidationError):
             return 'invalid_request'
     return 'service_unavailable'
@@ -93,6 +93,10 @@ def create_mcp(retrieval, allowed_origins=(), store=None, settings=None):
             message = f'{exc.message} [code={exc.code}]' if exc.code == 'capture_disabled' else exc.message
             raise Refused(message, exc.code) from None
         except Exception as exc:
+            if refusal := refused_text(exc):
+                if refund := _refund.get():
+                    refund(refusal)
+                raise Refused(refusal.message, refusal.code) from None
             failure = public_store_failure(exc)  # a plazo of the database (`store_busy`, `store_timeout`) says so, with its fixed message; anything else stays generic
             log_failure('mcp_tool_failed', exc, 'warning' if failure else 'error')
             raise Refused(*(failure[::-1] if failure else ('Memory service temporarily unavailable', 'service_unavailable'))) from None

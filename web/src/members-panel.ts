@@ -1,8 +1,8 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, offersTo, type Capabilities, type Project, type ProjectMember, type ShareLevel } from './memory-types.ts';
-import { adminHelp, levelHelp, levelNames, levelScopes, permissionNames } from './credentials.ts';
+import { adminHelp, levelHelp, levelName, levelNames, levelScopes, permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, confirmAction, date, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
+import { button, confirmAction, date, doneUnread, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
 
 interface MembersPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; actorId: string; projects: Project[]; projectId: string;
@@ -13,7 +13,6 @@ interface MembersPanel {
   go: (view: View, tab?: string) => void;
 }
 
-const levelName = (level: ShareLevel) => levelNames.find(([id]) => id === level)![1];
 const refused = (error: unknown, code: string) => error instanceof MemoryApiError && error.code === code;
 
 /** «Proyecto › Compartir»: who may enter a project, with which level, and handing the project on. Only for whoever administers one, or has been offered one. */
@@ -26,17 +25,25 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
   /** Said where the person is: the button it pressed may no longer exist. */
   const say = (message: Sentence) => { put(status, message); status.focus(); };
 
-  /** One change at a time on these controls. A refusal leaves them as they were. */
-  async function act(controls: { disabled: boolean }[], run: () => Promise<void>): Promise<void> {
+  /** One change at a time on these controls. A refusal leaves them as they were. `after` reads and says how things are now: if it fails, the change is still made. What `change` returns is
+   * the reason why there was nothing to change. */
+  async function act(controls: { disabled: boolean }[], change: () => Promise<string | void>, after: (instead: string | void) => Promise<void>): Promise<void> {
     if (controls.some(control => control.disabled)) return;
-    controls.forEach(control => { control.disabled = true; });
-    try { await run(); }
+    controls.forEach(control => { control.disabled = true; }); let instead: string | void;
+    try { instead = await change(); }
     catch (error) {
       if (signal.aborted) return;
       controls.forEach(control => { control.disabled = false; });
       const gone = refused(error, 'user_not_found'); if (gone) await load();
       if (!signal.aborted) say(gone ? 'Esa persona ya no está en el proyecto o su cuenta está desactivada.' : formatError(error));
+      return;
     }
+    if (signal.aborted) return;
+    try { await after(instead); } catch { if (!signal.aborted) say(instead ?? doneUnread); }
+  }
+  /** An answer to an offer that is not there any more: said, and nothing else to do. */
+  async function onOffer(change: () => Promise<unknown>): Promise<string | void> {
+    try { await change(); } catch (error) { if (!refused(error, 'invalid_owner_offer')) throw error; return formatError(error); }
   }
   /** The offers are in what this person may do: asked again, and drawn. */
   async function refresh(message: Sentence): Promise<void> {
@@ -54,12 +61,8 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
       const quota = capabilities.project_quota; const accept = button('Aceptar el proyecto', () => void answer(true), 'button primary'); const decline = button('Rechazar', () => void answer(false), 'button secondary');
       box.append(el('p', 'hint', fits ? 'Si no lo esperabas, recházalo: no cambia nada.' : quota ? `Tienes ${quota.used} de ${quota.limit} proyectos: no cabe otro. Pasa antes uno tuyo a otra persona.` : 'Ahora no puedes aceptarlo.'));
       const bar = el('div', 'card-actions'); bar.append(...(fits ? [accept] : []), decline); box.append(bar);
-      const answer = (yes: boolean) => act([accept, decline], async () => {
-        try { await (yes ? api.acceptProject(id) : api.declineProject(id)); }
-        catch (error) { if (!refused(error, 'invalid_owner_offer') || signal.aborted) throw error; await refresh(formatError(error)); return; }
-        if (signal.aborted) return;
-        if (yes) await moved(id, ['El proyecto «', title(id), '» ya es tuyo.']); else await refresh('Oferta rechazada.');
-      });
+      const answer = (yes: boolean) => act([accept, decline], () => onOffer(() => yes ? api.acceptProject(id) : api.declineProject(id)),
+        instead => yes && !instead ? moved(id, ['El proyecto «', title(id), '» ya es tuyo.']) : refresh(instead ?? 'Oferta rechazada.'));
       return box;
     }));
   }
@@ -99,10 +102,10 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
         event.preventDefault(); const level = wanted.value as ShareLevel | '';
         if (!level || level === member.level) { feedback.textContent = level ? 'Ya tiene ese nivel.' : 'Elige un nivel.'; return; }
         feedback.textContent = ''; const lost = member.permissions.filter(permission => !levelScopes[level].includes(permission));
-        const change = () => act(controls, async () => { await api.setMember(id, member.actor_id, level); if (signal.aborted) return; await load(); if (!signal.aborted) say(['«', name(), `» tiene ahora: ${levelName(level)}.`]); });
+        const change = () => act(controls, async () => { await api.setMember(id, member.actor_id, level); }, async () => { await load(); if (!signal.aborted) say(['«', name(), `» tiene ahora: ${levelName(level)}.`]); });
         if (!lost.length) { void change(); return; }
         const less = [lost.includes('read') ? 'de leer y buscar' : '', lost.some(permission => permission !== 'read') ? 'de guardar, validar y publicar' : ''].filter(Boolean).join(' y ');
-        confirmAction(signal, 'Cambiar el nivel', ['«', name(), `» dejará ${less} en «`, title(id), '». Vale también para sus agentes y tokens, desde su próxima petición. Lo guardado no se borra.'], () => void change());
+        confirmAction(signal, 'Cambiar el nivel', ['«', name(), `» dejará ${less} en «`, title(id), '», salvo que administre Kairos. Vale también para sus agentes y tokens, desde su próxima petición. Lo guardado no se borra.'], () => void change());
       });
     }
     const end = button(me ? 'Salir del proyecto' : 'Quitar acceso', me ? leave : remove, 'button danger quiet'); end.setAttribute('aria-describedby', heading.id); controls.push(end); form.append(end, feedback); box.append(form);
@@ -110,8 +113,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
 
     function remove(): void {
       const offered = capabilities.projects?.[id]?.owner_offer?.to === member.actor_id;
-      confirmAction(signal, 'Quitar el acceso', ['«', name(), '» dejará de ver «', title(id), '» en su próxima petición, y sus agentes y tokens también. Lo que ha guardado se queda. Si vuelves a darle acceso, sus tokens vigentes volverán a servir.', ...(offered ? [' También se retira la oferta de pasarle el proyecto.'] : [])], () => void act(controls, async () => {
-        await api.removeMember(id, member.actor_id); if (signal.aborted) return;
+      confirmAction(signal, 'Quitar el acceso', ['«', name(), '» dejará de ver «', title(id), '» en su próxima petición, y sus agentes y tokens también, salvo que administre Kairos. Lo que ha guardado se queda. Si vuelves a darle acceso, sus tokens vigentes volverán a servir.', ...(offered ? [' También se retira la oferta de pasarle el proyecto.'] : [])], () => void act(controls, async () => { await api.removeMember(id, member.actor_id); }, async () => {
         const said: Sentence = ['Acceso quitado a «', name(), '».']; if (offered) await refresh(said); else { await load(); if (!signal.aborted) say(said); }
       }));
     }
@@ -119,7 +121,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
       const alone = !members.some(other => other.admin && other !== member); const stays = canOpenDiagnostics(capabilities);
       confirmAction(signal, 'Salir del proyecto', stays ? ['Dejarás de estar en la lista de «', title(id), '», pero seguirás entrando, porque administras Kairos. Tus agentes y tokens también seguirán llegando.']
         : ['Dejarás de ver «', title(id), '» en tu próxima petición, y tus agentes y tokens también. Lo que has guardado se queda. Para volver, alguien que lo administre tendrá que darte acceso.', ...(alone ? [' Nadie más lo administra: después solo podrá hacerlo quien administra Kairos.'] : [])],
-      () => void act(controls, async () => { await api.removeMember(id, actorId); if (!signal.aborted) await moved(stays ? id : '', ['Has salido de «', title(id), '».']); }));
+      () => void act(controls, async () => { await api.removeMember(id, actorId); }, () => moved(stays ? id : '', ['Has salido de «', title(id), '».'])));
     }
   }
 
@@ -158,10 +160,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
       const receiver = members.find(member => member.actor_id === offer.to);
       if (offer.to === actorId) { box.append(el('p', 'hint', 'Te lo han ofrecido: responde al principio de esta página.')); return; }
       box.append(paragraph('', ['Ofrecido a ', ...(receiver ? ['«', isolated(receiver.username), '»'] : ['una persona que no está en la lista']), ` el ${date(offer.at)}. Está esperando su respuesta: hasta que acepte no cambia nada.`]));
-      const back = button('Retirar la oferta', () => void act([back], async () => {
-        let said = 'Oferta retirada.'; try { await api.withdrawOffer(id); } catch (error) { if (!refused(error, 'invalid_owner_offer')) throw error; said = formatError(error); }
-        if (!signal.aborted) await refresh(said);
-      }), 'button secondary'); box.append(back); return;
+      const back = button('Retirar la oferta', () => void act([back], () => onOffer(() => api.withdrawOffer(id)), instead => refresh(instead ?? 'Oferta retirada.')), 'button secondary'); box.append(back); return;
     }
     const choices = members.filter(member => !member.owner && member.actor_id !== actorId).map((member): [string, string] => [member.actor_id, member.username]);
     if (canOpenDiagnostics(capabilities) && owner?.actor_id !== actorId) choices.push([actorId, 'Yo']);
@@ -171,7 +170,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
     form.addEventListener('submit', event => {
       event.preventDefault(); const receiver = to.value; const name = () => receiver === actorId ? ['aceptes'] : ['«', isolated(choices.find(([key]) => key === receiver)![1]), '» acepte'];
       confirmAction(signal, 'Pasar el proyecto', ['Cuando ', ...name(), ', «', title(id), receiver === actorId ? '» será tuyo.' : '» será suyo, y podrá quitarte el acceso.', ' Hasta entonces no cambia nada. ', owner?.actor_id === actorId ? 'Tú seguirás administrándolo.' : owner ? 'Quien lo tiene ahora conserva sus permisos.' : ''],
-        () => void act([to, send], async () => { await api.offerProject(id, receiver); if (!signal.aborted) await refresh(receiver === actorId ? 'Hecho. Ahora acéptalo.' : 'Oferta enviada. La verá al abrir Kairos.'); }));
+        () => void act([to, send], async () => { await api.offerProject(id, receiver); }, () => refresh(receiver === actorId ? 'Hecho. Ahora acéptalo.' : 'Oferta enviada. La verá al abrir Kairos.')));
     });
   }
 

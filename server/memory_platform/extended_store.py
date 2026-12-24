@@ -39,7 +39,7 @@ INSERT INTO memory.schema_versions(version) VALUES (6) ON CONFLICT DO NOTHING;
 
 
 LAST_EDIT_SCHEMA = """
--- schema version 20 (CA-08): with what the last edit was made, as {"kind","name"} at that moment: the token of an application is deleted 90 days after it expires. NULL: an edit from before.
+-- schema version 20 (CA-08): with what the last edit was made, as {"kind","name","version"} at that moment, `version` the one of the list (`last_edit`): the token of an application is deleted 90 days after it expires. NULL: an edit from before.
 DO $lastedit$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'memory' AND table_name = 'team_work_lists' AND column_name = 'updated_credential') THEN
@@ -82,7 +82,10 @@ def credential_used(c, actor):
 
 
 def last_edit(row):
-    return {'updated_by': row['updated_by'], 'updated_by_username': row['username'], 'updated_with': row['updated_credential'], 'updated_at': row['updated_at']}
+    """The credential is the one of this edit only if it was kept with this version: a server of 0.7.0 edits the list and leaves the column as it was."""
+    used = row['updated_credential'] or {}
+    return {'updated_by': row['updated_by'], 'updated_by_username': row['username'], 'updated_at': row['updated_at'],
+            'updated_with': {'kind': used['kind'], 'name': used['name']} if used.get('version') == row['version'] else None}
 
 
 class ExtendedStore:
@@ -184,6 +187,10 @@ class ExtendedStore:
         request_id, expected_version = text(request_id, 'request_id', 200), revision(expected_version)
         request_hash = digest({'list': name, 'fields': values, 'expected_version': expected_version})
         with self.store.transaction() as c:
+            for permission in ('read', 'write'):
+                self.store._require(c, actor, project, permission)  # before any lock: who may not write makes nobody wait
+            # The project before the person, as every writer of members and offers (`store_access._lock_member`): the other way round, the two wait for each other.
+            policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project,)).fetchone()['policy']
             self._require(c, actor, project, 'read')
             self._require(c, actor, project, 'write')
             # Project serialization bounds aggregate quotas and first-list creation.
@@ -193,7 +200,6 @@ class ExtendedStore:
                 if old['request_hash'] != request_hash:
                     raise Conflict('request_id was already used with different fields')
                 return old['receipt']
-            policy = c.execute('SELECT policy FROM memory.projects WHERE id=%s FOR SHARE', (project,)).fetchone()['policy']
             if policy['capture_mode'] == 'off':
                 raise CaptureDisabled()
             current = c.execute('SELECT * FROM memory.team_work_lists WHERE project_id=%s AND name=%s FOR UPDATE', (project, name)).fetchone()
@@ -211,7 +217,7 @@ class ExtendedStore:
               VALUES(%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb) ON CONFLICT(project_id,name) DO UPDATE SET
               version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,state=EXCLUDED.state,
               updated_by=EXCLUDED.updated_by,updated_credential=EXCLUDED.updated_credential,updated_at=clock_timestamp(),archived_at=NULL''',
-                      (project, name, version+1, checksum, canonical(state), actor['id'], canonical(used) if (used := credential_used(c, actor)) else None))
+                      (project, name, version+1, checksum, canonical(state), actor['id'], canonical({**used, 'version': version+1}) if (used := credential_used(c, actor)) else None))
             receipt = {'scope': 'team', 'project': project, 'list': name, 'version': version+1,
                        'hash': checksum, 'request_id': request_id, 'updated_by': actor['id'], 'state': visible_state(state)}
             c.execute('''INSERT INTO memory.team_work_entries(project_id,actor_id,list_name,request_id,request_hash,fields,receipt)
@@ -230,10 +236,11 @@ class ExtendedStore:
             row = archive_row(row, archived, expected_version, lambda date: c.execute(
                 f'UPDATE memory.team_work_lists SET archived_at={date} WHERE project_id=%s AND name=%s RETURNING name,version,archived_at', (project, name)).fetchone(),
                 lambda done: self.store._audit(c, actor, 'team.work.' + done, project, name))
-            return clean({'scope': 'team', 'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
+            return clean({'project': project, 'list': name, 'version': row['version'], 'archived_at': row['archived_at']})
 
     def team_read(self, actor, project, name=None, include_closed=False, include_archived=False):
-        """The archived lists stay out, except with `include_archived` or when one is asked for by its name: who writes in it needs its version."""
+        """The archived lists stay out, except with `include_archived` or when one is asked for by its name: who writes in it needs its version. They come last: the byte
+        budget cuts the answer (`truncated`), and an old list must not leave out one in use."""
         if name is not None:
             text(name, 'list')
         if not isinstance(include_closed, bool):
@@ -242,7 +249,7 @@ class ExtendedStore:
             self._require(c, actor, project, 'read')
             rows = c.execute('''SELECT t.name,t.version,t.canonical_hash,t.state,t.updated_by,a.username,t.updated_credential,t.updated_at,t.archived_at
               FROM memory.team_work_lists t JOIN memory.actors a ON a.id=t.updated_by WHERE t.project_id=%s AND (%s::text IS NULL OR t.name=%s) AND (%s OR t.archived_at IS NULL)
-              ORDER BY t.name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
+              ORDER BY t.archived_at IS NOT NULL,t.name LIMIT 100''', (project, name, name, include_archived or name is not None)).fetchall()
             result, size, truncated = [], 0, False
             for row in rows:
                 state = visible_state(row['state'], include_closed)

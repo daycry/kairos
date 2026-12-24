@@ -246,8 +246,8 @@ EXPECTED = {
 ALL_FOUR = PROJECT_PERMISSIONS
 PROJECTS = {
     'global administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}, 'p2': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}},
-    'project administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS}},
-    'user': {'p1': {'permissions': ['read']}},
+    'project administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'leave': True}},  # a session that is not the owner may leave (T-92)
+    'user': {'p1': {'permissions': ['read'], 'leave': True}},
     'key of the global administrator': {'p1': {'permissions': ALL_FOUR}},
     'key of a project administrator': {'p1': {'permissions': ALL_FOUR}},  # `admin` in the key implies every permission there
     'read key of a project administrator': {'p1': {'permissions': ['read']}},
@@ -271,7 +271,7 @@ class CapabilitiesTests(CapabilitiesFixture):
                 self.assertFalse(set(NOT_YET_PUBLISHED) & set(capabilities['actions']))
                 if username is None:
                     self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions', 'apps.manage', 'tokens.ci'} & set(capabilities['actions']))
-                    self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
+                    self.assertFalse([p for p in capabilities['projects'].values() if {'share', 'owner', 'leave'} & set(p)], 'a key never shares, transfers nor leaves')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
         order = ('tokens.ci', 'invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions', 'apps.manage')

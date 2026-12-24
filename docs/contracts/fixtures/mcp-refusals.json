@@ -1,0 +1,10 @@
+{
+  "schema": "kairos/mcp-refusals/v1",
+  "about": "The `result` of a refused `tools/call`. `coded`: with the code in `_meta`, as kairos-mcp and the internal MCP answer; without it, as a server up to 0.7.0 does. A program reads the code and, without one, treats the refusal as one of unknown cause.",
+  "cases": [
+    {"code": "forbidden", "coded": true, "result": {"_meta": {"kairos/code": "forbidden"}, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "isError": true}},
+    {"code": "forbidden", "coded": false, "result": {"content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "isError": true}},
+    {"code": "capture_disabled", "coded": true, "result": {"_meta": {"kairos/code": "capture_disabled"}, "content": [{"type": "text", "text": "Error executing tool remember: Capture is disabled for this project [code=capture_disabled]"}], "isError": true}},
+    {"code": "capture_disabled", "coded": false, "result": {"content": [{"type": "text", "text": "Error executing tool remember: Capture is disabled for this project [code=capture_disabled]"}], "isError": true}}
+  ]
+}

@@ -77,7 +77,7 @@ test('quota-exceeded submission stays visible and a retry keeps the original eve
       { status: 429, headers: { 'Retry-After': '7200' } });
     return { event_id: body.event_id, item_id: body.item_id, version: 1, status: 'accepted', jobs: [] };
   } });
-  await app.click('＋ Nueva memoria'); app.named('title').value = 'Cuota'; app.named('content').value = 'Fixture';
+  await app.click('+ Nueva memoria'); app.named('title').value = 'Cuota'; app.named('content').value = 'Fixture';
   app.named('session_id').value = 'synthetic-session'; await app.submit('title');
   assert.match(app.body.textContent, /cuota diaria de escrituras/i);
   await app.submit('title');
@@ -177,7 +177,7 @@ test('real job state/destination fields expose unknown reconciliation and real r
 test('lost event response locks the draft and retries the original body with no duplicate IDs', async () => {
   let sends = 0;
   const app = await portal({ route: '?view=memory', handler: (path, event) => { if (path === '/v1/events') { if (++sends === 1) throw new TypeError('lost response'); return { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'duplicate', jobs: [] }; } } });
-  await app.click('＋ Nueva memoria'); app.named('title').value = 'Decisión'; app.named('content').value = '<script>captured</script>'; app.named('session_id').value = 'session-1'; await app.submit('title');
+  await app.click('+ Nueva memoria'); app.named('title').value = 'Decisión'; app.named('content').value = '<script>captured</script>'; app.named('session_id').value = 'session-1'; await app.submit('title');
   assert.match(app.body.textContent, /Se conserva el envío/); assert.equal(app.named('title').parent.parent.disabled, true);
   await app.click('Reintentar el mismo envío');
   const sent = app.calls.filter(c => c.path === '/v1/events'); assert.equal(sent.length, 2); assert.deepEqual(sent[0].body, sent[1].body);
@@ -186,7 +186,7 @@ test('lost event response locks the draft and retries the original body with no 
 
 test('read-only users see no mutation control and cannot open admin settings', async () => {
   const app = await portal({ route: '?view=memory', scopes: ['read'], capabilities: session });
-  assert.equal(app.find(n => n.textContent === '＋ Nueva memoria'), undefined);
+  assert.equal(app.find(n => n.textContent === '+ Nueva memoria'), undefined);
   await app.click('⚙ Proyecto');
   assert.match(app.mount.textContent, /Qué se guarda.*Tu acceso: Lectura/); assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
 });
@@ -319,7 +319,7 @@ test('background SSE after a failed read preserves the manual retry and its visi
 
 test('private marker guidance remains text and redacted receipt clears sensitive draft fields', async () => {
   const app = await portal({ route: '?view=memory', handler: (path, event) => path === '/v1/events' ? { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'accepted', jobs: [], redacted: true } : undefined });
-  await app.click('＋ Nueva memoria'); assert.match(app.body.textContent, /<private>…<\/private>/);
+  await app.click('+ Nueva memoria'); assert.match(app.body.textContent, /<private>…<\/private>/);
   app.named('title').value = 'Nota sensible'; app.named('content').value = '<private>MY_PRIVATE_TEXT</private>'; app.named('session_id').value = 'session';
   await app.submit('title'); assert.match(app.body.textContent, /Memoria guardada con datos privados ocultos/);
   assert.equal(app.named('content').value, ''); assert.equal(app.named('title').value, '');
@@ -337,7 +337,7 @@ test('rules and memories use authorized project and category before pagination',
 
 test('new rule is a scoped unverified note with explicit rule tag and preserved punctuation', async () => {
   const app = await portal({route:'?view=rules&project=alpha',handler:(path,event)=>path==='/v1/events'?{event_id:event.event_id,item_id:event.item_id,version:1,status:'accepted',jobs:[]}:undefined});
-  await app.click('＋ Nueva regla');app.named('title').value='Regla: "área", árbol 🌳';app.named('content').value='Verificar evidencia antes de usar.';app.named('session_id').value='rule-session';app.named('tags').value='nota:uno,dos\ndijo:"sí"';await app.submit('title');
+  await app.click('+ Nueva regla');app.named('title').value='Regla: "área", árbol 🌳';app.named('content').value='Verificar evidencia antes de usar.';app.named('session_id').value='rule-session';app.named('tags').value='nota:uno,dos\ndijo:"sí"';await app.submit('title');
   const sent = app.calls.find(c=>c.path==='/v1/events').body;
   assert.equal(sent.project_id,'alpha');assert.deepEqual(sent.payload.tags,['nota:uno,dos','dijo:"sí"','kairos:rule']);assert.equal(sent.payload.validation_status,'unverified');
 });
@@ -357,7 +357,7 @@ test('the deliveries render only their metadata even when the server accidentall
   const app=await portal({route:'?view=diagnostics&tab=deliveries&project=alpha',scopes:['read'],handler:path=>path.startsWith('/v1/activity-log?')?{items:[{event_id:'delivery-1',project_id:'alpha',event_type:'note',ref:'episodic:alpha:<img>:1',created_at:'2026-11-06T10:00:00Z',body:'PRIVATE BODY NEVER DISPLAY',content:'PRIVATE CONTENT NEVER DISPLAY'}]}:undefined});
   assert.match(app.body.textContent,/Entrega delivery-1/);assert.match(app.body.textContent,/no implica extracción terminada/);assert.doesNotMatch(app.body.textContent,/PRIVATE (BODY|CONTENT)/);
   const card=app.find(n=>n.className.includes('activity-card'));assert.ok(card);assert.equal(all(card).some(n=>n.tagName==='img'),false);
-  assert.equal(app.find(n=>n.textContent==='＋ Nueva memoria'),undefined);assert.ok(app.calls.every(c=>c.options.method==='GET'));
+  assert.equal(app.find(n=>n.textContent==='+ Nueva memoria'),undefined);assert.ok(app.calls.every(c=>c.options.method==='GET'));
 });
 
 test('a stale project URL cannot query an unauthorized scope', async () => {
@@ -391,7 +391,9 @@ test('operations: the state is asked to the server and starts from its first pag
 
 test('an operation is retried only by whoever may write in its project', async () => {
   const app = await portal({ route: '?view=diagnostics', capabilities: { ...admin, projects: { alpha: { permissions: ['read'] } } }, handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'job-1', state: 'failed', project_id: 'alpha' }] } : undefined });
-  assert.match(app.mount.textContent, /Operación: job-1/); assert.doesNotMatch(app.mount.textContent, /Reintentar pendientes/);
+  assert.match(app.mount.textContent, /Operación: job-1/); assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Reintentar'), undefined);
+  const writer = await portal({ route: '?view=diagnostics', handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'job-1', state: 'failed', project_id: 'alpha' }] } : undefined });
+  await writer.click('Reintentar'); assert.ok(writer.calls.some(c => c.path === '/v1/jobs/job-1/retry' && c.options.method === 'POST'), 'it is one operation');
 });
 
 test('a session tells what it did and its deliveries only when it is asked', async () => {

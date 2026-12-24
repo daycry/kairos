@@ -23,7 +23,7 @@ from . import schemas
 from .auth import Auth, save_write_quota
 from . import generation, limits, store_jobs
 from .config import Settings, trusted_proxies
-from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
+from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure, refused_text
 from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
 from .tool_profiles import TOOL_PROFILES
@@ -383,14 +383,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.add_exception_handler(pg_errors.QueryCanceled, store_failure)
 
     @app.exception_handler(pg_errors.DataError)
-    async def refused_text(request, exc):
-        # A NUL in any text of a request (a filter, an id of the path, a field of a body): PostgreSQL holds none, so it is the request that is wrong. The driver says it before sending a text parameter
-        # (no SQLSTATE) and the server for an escaped one inside a jsonb. Any other data error is a failure of the service, as before.
-        if exc.sqlstate == '22P05' or (exc.sqlstate is None and 'NUL (0x00)' in str(exc)):
-            if charged := getattr(request.state, 'quota_charged', None):
-                app.state.limits.quota.refund(*charged)  # nothing was stored, as in a refusal of the redaction
-            return error(request, 'invalid_request', 'Request does not match the API contract', 422)
-        raise exc
+    async def data_error(request, exc):
+        if refusal := refused_text(exc):
+            return await domain_error(request, refusal)
+        raise exc  # any other data error is a failure of the service
 
     @app.exception_handler(HTTPException)
     async def no_route(request, exc):

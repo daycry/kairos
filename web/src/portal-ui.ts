@@ -29,6 +29,9 @@ export function formatError(error: unknown): string {
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
 }
 
+/** The change is made, and what follows it, reading the page again, is what failed. */
+export const doneUnread = 'Hecho, pero no se pudo actualizar la página. Vuelve a cargarla.';
+
 const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En curso', succeeded: 'Verificado', success: 'Verificado',
   failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
   accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };

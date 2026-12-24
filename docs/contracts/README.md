@@ -12,6 +12,7 @@ The standalone Docker stack exposes the same MCP and REST contracts through the 
 | `mcp-write-tools.json` | Sorted names classified as writes by `memory_platform.limits.MCP_TOOL_CLASSES` for rate and quota handling |
 | `fixtures/kairos-mem/index.json` and the listed files | Reference events owned by `daycry/kairos-mem`, pinned by commit and SHA-256 |
 | `fixtures/extracted-memory.json` | Which changes of a memory keep what Kairos extracted from it and which withdraw it: cases shared by the server and the portal |
+| `fixtures/mcp-refusals.json` | The answer of a tool refused with `forbidden` and with `capture_disabled`, with the code in `_meta` and without it, as 0.7.0 gives it. A test compares them with both MCP servers |
 | `redaction-cases.json` | Shared privacy inputs and expected sanitized output |
 | `observation.v1.schema.json` | JSON Schema 2020-12 of a structured observation |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 of a structured session summary |

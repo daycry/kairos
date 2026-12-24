@@ -48,7 +48,7 @@ test('work cards use persisted Unicode state, explicit counters and safe text', 
   assert.match(app.target.textContent, /1 de 1 listas · 2 tareas guardadas/);
   assert.match(app.target.textContent, /<img src=x onerror=alert\(1\)>/);
   assert.equal(app.find(node => node.tagName === 'img'), undefined);
-  assert.equal(app.calls[0].path, '/v1/projects/alpha/work-state?include_closed=true&include_archived=true');
+  assert.equal(app.calls[0].path, '/v1/projects/alpha/work-state?include_closed=true');
 });
 
 test('search and status filter the loaded work without another API request', async () => {
@@ -87,7 +87,7 @@ test('leaving a view prevents a late response from rendering its cards', async (
 
 test('team work uses its own read and write endpoint and shows attribution as text', async () => {
   const app=await fixture({visibility:'team',handler(path){if(path.includes('/team-work'))return{...sample(),lists:sample().lists.map(row=>({...row,updated_by:'an-id',updated_by_username:'Ana: <img src=x> 🌳'}))};}});
-  assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true&include_archived=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
+  assert.deepEqual(app.calls.map(c=>c.path),['/v1/projects/alpha/team-work?include_closed=true']);assert.match(app.target.textContent,/Última edición: Ana: <img src=x> 🌳/);assert.equal(app.find(n=>n.tagName==='img'),undefined);
   await app.click('Completar');const write=app.calls.find(c=>c.method==='POST');assert.equal(write.path,'/v1/projects/alpha/team-work');assert.equal(write.body.expected_version,3);
 });
 
@@ -99,7 +99,7 @@ test('selected category only shows work explicitly categorized on list or task',
 
 test('manual tasks fence existing and new list versions and preserve Unicode assignment/category', async () => {
   for(const [name,version] of [['Revisión: "Árbol" 🌳',3],['Lista nueva',0]]){
-    const app=await fixture({category:'Diseño'});app.find(n=>n.name==='work-list').value=name;app.find(n=>n.name==='work-task').value='Tarea: "sí", árbol 🌳';app.find(n=>n.name==='work-owner').value='Inés';
+    const app=await fixture({category:'Diseño'});assert.match(app.target.textContent,/Si la lista no existe, se crea/);assert.doesNotMatch(app.target.textContent,/exige su versión/,'the portal gives it');app.find(n=>n.name==='work-list').value=name;app.find(n=>n.name==='work-task').value='Tarea: "sí", árbol 🌳';app.find(n=>n.name==='work-owner').value='Inés';
     app.find(n=>n.tagName==='form').dispatchEvent(new Event('submit',{cancelable:true}));await tick();
     const sent=app.calls.find(c=>c.method==='POST');assert.equal(sent.path,'/v1/projects/alpha/work-state');assert.equal(sent.body.expected_version,version);assert.equal(sent.body.fields.category,'Diseño');assert.equal(sent.body.fields.assignee,'Inés');assert.equal(sent.body.fields.task,'Tarea: "sí", árbol 🌳');
   }
@@ -182,15 +182,35 @@ test('a list is archived with its version, leaves the board without leaving the 
   let archived = null;
   const app = await fixture({ visibility: 'team', handler(path, method, body) {
     if (path.endsWith('/team-work/archive')) { archived = body.archived ? '2026-12-24T10:00:00Z' : null; return { project: 'alpha', list: body.list, version: 3, archived_at: archived }; }
-    const now = sample(); if (archived) now.lists[0].archived_at = archived; return now;
+    const now = sample(); if (archived) now.lists = path.includes('include_archived=true') ? [{ ...now.lists[0], archived_at: archived }] : []; return now;
   } });
   await app.click('Archivar');
   assert.deepEqual(app.calls.find(call => call.method === 'POST').body, { list: 'Revisión: "Árbol" 🌳', archived: true, expected_version: 3 });
   assert.doesNotMatch(app.target.textContent, /Conservar nota/); assert.match(app.target.textContent, /0 de 0 listas/); assert.match(app.messages.at(-1), /archivada.*Archivadas/);
   const state = app.find(node => node.tagName === 'select'); assert.equal(app.document.activeElement, state, 'the button is gone: the keyboard goes where the list can be found');
-  state.value = 'archived'; state.dispatchEvent(new Event('change')); assert.match(app.target.textContent, /Conservar nota.*Archivada el /); assert.equal(app.find(node => node.textContent === 'Completar'), undefined, 'first it comes back');
+  state.value = 'archived'; state.dispatchEvent(new Event('change')); assert.doesNotMatch(app.target.textContent, /No hay listas archivadas/, 'not said until it is known'); await tick(); assert.match(app.target.textContent, /Conservar nota.*Archivada el /); assert.equal(app.find(node => node.textContent === 'Completar'), undefined, 'first it comes back');
   await app.click('Recuperar'); assert.equal(app.calls.filter(call => call.method === 'POST').at(-1).body.archived, false); assert.match(app.target.textContent, /No hay listas archivadas/);
-  state.value = 'all'; state.dispatchEvent(new Event('change')); assert.match(app.target.textContent, /Conservar nota/);
+  state.value = 'all'; state.dispatchEvent(new Event('change')); await tick(); assert.match(app.target.textContent, /Conservar nota/);
+});
+
+test('the archived lists are only read when they are asked for, and a list that did not fit is told', async () => {
+  const reads = app => app.calls.map(call => call.path.split('?')[1]); let full = false;
+  const app = await fixture({ visibility: 'team', handler: () => ({ ...sample(), truncated: full }) }); const state = app.find(node => node.tagName === 'select');
+  const choose = async value => { state.value = value; state.dispatchEvent(new Event('change')); await tick(); };
+  await choose('doing'); assert.deepEqual(reads(app), ['include_closed=true']); assert.doesNotMatch(app.target.textContent, /faltan algunas/);
+  full = true; await choose('archived'); assert.equal(reads(app).at(-1), 'include_closed=true&include_archived=true'); assert.match(app.target.textContent, /Proyecto Ágil: no caben todas las listas archivadas y faltan algunas/);
+  await choose('all'); assert.equal(reads(app).at(-1), 'include_closed=true'); assert.match(app.target.textContent, /Proyecto Ágil: no caben todas las listas y faltan algunas\. Archiva/);
+});
+
+test('a task for a list that is not on the board gives the version it has, archived or not', async () => {
+  const save = async handler => {
+    const app = await fixture({ visibility: 'team', handler }); app.find(node => node.name === 'work-list').value = 'Guardada & cerrada'; app.find(node => node.name === 'work-task').value = 'Otra';
+    app.find(node => node.tagName === 'form').dispatchEvent(new Event('submit', { cancelable: true })); await tick(); return app;
+  };
+  const app = await save(path => path.includes('&list=') ? { project: 'alpha', lists: [{ ...sample().lists[0], list: 'Guardada & cerrada', version: 7, archived_at: '2026-12-24T10:00:00Z' }] } : undefined);
+  assert.equal(app.calls[1].path, '/v1/projects/alpha/team-work?include_closed=true&list=Guardada%20%26%20cerrada'); assert.equal(app.calls.find(call => call.method === 'POST').body.expected_version, 7);
+  const lost = await save(path => { if (path.includes('&list=')) throw new Error('lost'); }); assert.equal(lost.calls.some(call => call.method === 'POST'), false);
+  assert.match(lost.target.textContent, /No se ha guardado nada/); assert.deepEqual(lost.holds, [true, false]); assert.ok(lost.find(node => node.textContent === 'Guardar tarea'));
 });
 
 test('whoever only reads has no way to archive, and a list that changed meanwhile is read again and not archived', async () => {

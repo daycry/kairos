@@ -376,7 +376,7 @@ def run_browser(store,admin):
             expect(failed).to_have_count(0)
             state.select_option('failed')
             expect(failed.first).to_be_visible()
-            expect(root.get_by_role('button',name='Reintentar pendientes',exact=True).first).to_be_visible()
+            expect(root.get_by_role('button',name='Reintentar',exact=True).first).to_be_visible()
         check('E2E-05-real-pg-failed-job',operations,root)
         def visitor(user,view='home'):
             """Another person, in a browser of their own."""
@@ -589,7 +589,7 @@ def run_feature_views(store, admin):
 
         def rules():
             page.goto(BASE+'/portal.html?project=project-a&view=rules')
-            page.get_by_role('button', name='＋ Nueva regla', exact=True).click()
+            page.get_by_role('button', name='Nueva regla', exact=True).click()
             page.get_by_label('Título', exact=True).fill('Asterion rule: "sí", árbol 🌳')
             page.get_by_label('Contenido y contexto aplicable', exact=True).fill('Text <script>must stay text</script>')
             page.get_by_label('Sesión de origen', exact=True).fill('asterion-rules')
@@ -974,7 +974,7 @@ def member_exit_flow(page, other, _client):
     mine = other.request.get(API + '/auth/me').json()
     assert 'exit-e2e' not in mine['capabilities']['projects']
     late = other.request.post(API + '/projects/exit-e2e/owner/accept', headers={'Origin': BASE, 'X-CSRF-Token': mine['csrf_token']})
-    assert late.status in (403, 404, 409), 'the offer went away with the access'
+    assert (late.status, late.json()['error']['code']) == (409, 'invalid_owner_offer'), 'the offer went away with the access: ' + late.text()
 
 
 def applications_flow(page, other, client):

@@ -635,6 +635,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
+    ('extended_store.py', 'credential_used'): ({'api_keys'}, False, 'reads the name of the credential of an edit `_require` already admitted, only to show it next to the list (T-92)'),
     ('store_identity.py', 'IdentityMixin.list_invitations'): ({'is_admin'}, False, 'shows whether whoever made an invitation still administers (`suspended`) to someone `_global_admin` already admitted'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),
     ('store_auth.py', 'key_alerts'): ({'api_keys'}, False, 'reads the keys `list_keys` already showed to the caller as resources (T-84): which have a successor, and which `_delegate` lets it rotate; it only words an alert'),

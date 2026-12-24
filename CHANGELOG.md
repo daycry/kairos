@@ -9,7 +9,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 ### Added
 
 - **Change the text generation after the setup.** An administrator asks for another provider or model in the portal, and `reconfigure` applies it on the server, asks for the key there and leaves the settings sealed again. The key never goes through the portal. In the advanced deployment the panel is read only. [How to change it](packaging/standalone/README.md#change-it-after-the-setup).
-- **A refused MCP tool says why with a stable code.** The result carries it in `_meta`, under `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… They are the codes of the HTTP API, and the texts do not change. [The list](docs/integration.md#codes-of-a-refused-tool).
+- **A refused MCP tool says why with a stable code.** The result carries it in `_meta`, under `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… They are the codes of the HTTP API, except that wrong arguments are always `invalid_request`, and the texts do not change. [The list](docs/integration.md#codes-of-a-refused-tool).
 
 ### Changed — Portal (identity-oauth, milestone H4)
 
@@ -40,6 +40,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 ### Fixed
 
 - **Validating a memory no longer deletes what Kairos extracted from it.** What was extracted stays, with its validation, if you only change the validation or the category, or add evidence or tags. If you change or remove anything else, or retire the memory, it is retired as before, and the portal tells you before saving. `GET /v1/notes/{id}/versions` says how many there are in `derived`.
+- **Trabajo (Work) tells you when the lists of a team do not all fit.** Before, some were missing without a word. The invitations name the levels as the rest of the portal: Lectura (Read), Escritura (Write), Lectura y escritura (Read and write).
 
 ### Security
 

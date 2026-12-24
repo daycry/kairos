@@ -170,7 +170,7 @@ Un resultado con `isError` lleva además un código estable en `_meta`, con la c
 {"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
 ```
 
-Un programa decide con el código; el texto es para las personas y puede ser más largo. El código es el `error.code` que da la API HTTP para el mismo rechazo:
+Un programa decide con el código; el texto es para las personas y puede ser más largo. El código es el `error.code` que da la API HTTP para el mismo rechazo, salvo uno: el `invalid_agent_input` de la API es `invalid_request` en una herramienta.
 
 | Código | Significado |
 |---|---|
@@ -178,13 +178,13 @@ Un programa decide con el código; el texto es para las personas y puede ser má
 | `capture_disabled` | La captura del proyecto está desactivada |
 | `not_found` | No existe, o esta credencial no lo ve |
 | `conflict` | Ya hay otra versión u otro contenido |
-| `invalid_request` | Los argumentos no encajan con la herramienta |
+| `invalid_request` | Los argumentos no encajan con la herramienta, o una lista de trabajo o un corpus lleva un texto con aspecto de secreto: no lo reintentes sin corregirlos |
 | `rate_limited`, `quota_exceeded`, `too_many_streams` | [Un límite](#reintentar-tras-un-429); la espera está en el texto |
 | `store_busy`, `store_timeout` | La base de datos está ocupada: reinténtalo en un momento |
 | `service_unavailable` | Kairos no ha podido responder: reinténtalo más tarde |
 | `unknown_tool` | No hay ninguna herramienta con ese nombre (solo en MCP) |
 
-La lista crece: trata un código que no conozcas como un rechazo sin causa conocida. Un resultado sin `isError` no lleva código, ni tampoco el de un servidor anterior a esta versión. Las respuestas HTTP, como el 401 de una credencial rechazada, conservan el código en su cuerpo.
+La lista crece: trata un código que no conozcas como un rechazo sin causa conocida. Un resultado sin `isError` no lleva código, ni tampoco el de un servidor anterior a esta versión ([ejemplos de los dos](contracts/fixtures/mcp-refusals.json)). Las respuestas HTTP, como el 401 de una credencial rechazada, conservan el código en su cuerpo.
 
 ### Lista corta de herramientas para agentes
 
@@ -299,7 +299,7 @@ El servidor quita datos sensibles antes de guardar. Cuando no puede hacerlo con 
 | `redaction_budget_exceeded` | El texto cuesta más trabajo del que la redacción admite |
 | `invalid_agent_input` con `… requires privacy review` | Un texto sensible en `work-state`, `team-work` o un corpus |
 
-En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remember: Serialized privacy input is too deeply nested`. La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
+En MCP llega el mensaje, por ejemplo `Error executing tool remember: Serialized privacy input is too deeply nested`, y el código en [`_meta`](#códigos-de-una-herramienta-rechazada). La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
