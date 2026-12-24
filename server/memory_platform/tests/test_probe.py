@@ -1330,7 +1330,7 @@ class DocumentationTests(unittest.TestCase):
                     'MEMORY_PROBE_KEY_FILE': '`%s`' % probe.DEFAULT_KEY_FILE, 'MEMORY_PROBE_METRICS_FILE': '`%s`' % probe.DEFAULT_METRICS_FILE}
         for page, text in self.configurations.items():
             for name, default in defaults.items():
-                row = next((line for line in text.splitlines() if line.startswith('| `%s`' % name)), None)
+                row = next((line for line in text.splitlines() if line.startswith('| `%s` |' % name)), None)
                 with self.subTest(name, page=page):
                     self.assertIsNotNone(row, name + ' is not in docs/' + page)
                     self.assertIn(default, row)
