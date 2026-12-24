@@ -1,4 +1,5 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
+import { mountGenerationPanel } from './generation-panel.ts';
 import { mountList } from './list-panel.ts';
 import type { Project, QueueHealth, Row } from './memory-types.ts';
 import { badge, button, date, el, empty, formatError, list, panel, payload, statusName, text } from './portal-ui.ts';
@@ -48,7 +49,7 @@ function eventCard(raw: Row): HTMLElement {
   card.append(detail); return card;
 }
 
-/** The queue of jobs and its workers (A9), and below it the place of what else describes the server. */
+/** The queue of jobs and its workers (A9), and below it the text generation of the instance. */
 export function mountHealth({ target, api, signal }: Pick<DiagnosticsPanel, 'target' | 'api' | 'signal'>): void {
   const box = panel('Cola de trabajos', 'Lo que espera, lo que ha fallado y quién lo está haciendo ahora.'); const area = el('div'); area.setAttribute('aria-live', 'polite');
   let generation = 0;
@@ -71,7 +72,5 @@ export function mountHealth({ target, api, signal }: Pick<DiagnosticsPanel, 'tar
     const ul = el('ul', 'evidence'); for (const item of items) ul.append(el('li', '', item)); area.append(ul);
   }
   box.append(button('Comprobar ahora', () => void read(), 'button secondary'), area);
-  // «Generación de texto» (T-106) is mounted here: mountGenerationPanel({ target: generationArea, api, signal, … }).
-  const generationArea = el('div'); generationArea.dataset.slot = 'text-generation';
-  target.append(box, generationArea); void read();
+  target.append(box); mountGenerationPanel({ target, api, signal }); void read();
 }

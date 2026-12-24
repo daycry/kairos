@@ -408,10 +408,10 @@ test('a session tells what it did and its deliveries only when it is asked', asy
 
 test('Salud says what waits, what failed and who is working, and what it cannot see', async () => {
   let broken = false;
-  const app = await portal({ route: '?view=diagnostics&tab=health', handler: path => path !== '/v1/queue' ? undefined : broken ? new Response('{}', { status: 503 }) : { generated_at: '2026-12-24T10:00:00Z',
+  const app = await portal({ route: '?view=diagnostics&tab=health', handler: path => path === '/v1/generation' ? { managed: 'environment', provider: null, model: 'llm-x', endpoint: null, extraction: true, answers: false, key_configured: null, applied: true, pending: null, command: null } : path !== '/v1/queue' ? undefined : broken ? new Response('{}', { status: 503 }) : { generated_at: '2026-12-24T10:00:00Z',
     depth: [{ state: 'pending', destination: 'graph', count: 7 }], oldest_pending_at: '2026-12-24T09:00:00Z', failed: [{ destination: 'embed', error_code: 'timeout', count: 2 }],
     workers: [{ worker_id: 'w-1', running: 1, lease_until: '2026-12-24T10:05:00Z', lease_expired: true }], idle_workers_visible: false } });
   for (const said of [/Pendiente · graph: 7/, /embed · timeout: 2/, /w-1: 1 en curso · plazo vencido/, /más antiguo espera desde/, /no significa que esté parado/]) assert.match(app.mount.textContent, said);
-  assert.ok(app.find(n => n.dataset.slot === 'text-generation'), 'the place of the panel of T-106');
-  broken = true; await app.click('Comprobar ahora'); assert.match(app.mount.textContent, /No se pudo comprobar la cola/); assert.doesNotMatch(app.mount.textContent, /graph: 7/);
+  assert.match(app.mount.textContent, /Generación de texto/); assert.match(app.mount.textContent, /llm-x/);
+  broken = true; await app.click('Comprobar ahora'); assert.match(app.mount.textContent, /No se pudo comprobar la cola/); assert.doesNotMatch(app.mount.textContent, /graph: 7/); assert.match(app.mount.textContent, /llm-x/, 'one block that fails leaves the other');
 });

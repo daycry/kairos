@@ -8,6 +8,7 @@ from io import StringIO
 from secrets import token_hex
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import agent_store, auth, corpus_answers, store_auth, store_documents, store_ingest
+from memory_platform import agent_store, auth, corpus_answers, generation, privacy, store_auth, store_documents, store_ingest
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
 from memory_platform.config import Settings
@@ -67,6 +68,8 @@ TEXT_WRITES = {
     ('POST', '/v1/projects'): ('`id`, `title`', ADMIN_POLICY),
     ('POST', '/v1/keys'): ('`name`', ADMIN_POLICY),
     ('POST', '/oauth/register'): ('`client_name`, `redirect_uris`', 'Rechaza (400 `invalid_client_metadata`), también si el JSON no se puede escanear.'),
+    ('POST', '/v1/generation/requests'): (
+        '`model`, `endpoint`', 'Rechaza (422 `invalid_generation_model` o `invalid_generation_endpoint`), también una cadena larga sin separadores en `model`.'),
 }
 FAMILY_TESTS = {
     ('POST', '/v1/events'): 'test_events_redact_capture',
@@ -81,6 +84,7 @@ FAMILY_TESTS = {
     ('POST', '/v1/projects'): 'test_admin_writes_reject_secrets_in_names',
     ('POST', '/v1/keys'): 'test_admin_writes_reject_secrets_in_names',
     ('POST', '/oauth/register'): 'test_a_registration_rejects_secrets',
+    ('POST', '/v1/generation/requests'): 'test_a_change_of_the_text_generation_rejects_secrets',
 }
 # The remaining operations persist no caller-provided free text.
 NO_TEXT_WRITES = {
@@ -120,6 +124,7 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/jobs/{job_id}/retry'),
     ('DELETE', '/v1/keys/{key_id}'),
     ('DELETE', PROJECT + '/documents/{document_id}'),
+    ('DELETE', '/v1/generation/requests/{request_id}'),  # the id is a UUID or 422, and only one that this server made is kept
 }
 # Forms of the RFCs, not in the OpenAPI: they have no model to walk.
 FORMS = {
@@ -324,7 +329,7 @@ class RedactionRouteTests(unittest.TestCase):
             (store_ingest, 'sanitize_payload'), (store_ingest, 'has_sensitive'),
             (store_documents, 'has_sensitive'), (agent_store, 'has_sensitive'),
             (corpus_answers, 'has_sensitive'), (store_auth, 'has_sensitive'),
-            (auth, 'login_name_digest'),
+            (auth, 'login_name_digest'), (privacy, 'has_sensitive'),  # generation.py takes it from its module
         ):
             self.enterContext(patch.object(module, name, self.record_privacy(getattr(module, name))))
         app = self.tracked_app(settings)
@@ -554,6 +559,25 @@ class RedactionRouteTests(unittest.TestCase):
                     self.assertNotIn(self.secret, response.text)
                     self.assert_secret_absent()
             self.assertEqual(web.post('/oauth/register', json=good).status_code, 201)
+
+    def test_a_change_of_the_text_generation_rejects_secrets(self):
+        """T-106: the model and the address are kept in the audit and shown in the panel. The answer, the log and every table stay without what was pasted there."""
+        with TemporaryDirectory() as folder, patch.object(generation, 'INSTALLED', Path(folder) / 'installed.json'), patch.object(generation, 'PROVIDER', Path(folder) / 'generation.json'), \
+                TestClient(self.tracked_app(Settings(self.store.dsn, mount_mcp=False, allowed_origins=(self.origin,))), headers={'Origin': self.origin}) as admin, capture_server_logs() as stream:
+            generation.INSTALLED.write_text('{}')
+            generation.PROVIDER.write_text('{"provider": "off", "key": "", "endpoint": "", "model": ""}')
+            login = sign_in(auth.Auth(self.store), self.project)
+            admin.cookies.set('memory_session', login['session_token'])
+            admin.headers['X-CSRF-Token'] = login['csrf_token']
+            good = {'provider': 'local', 'model': 'fixture', 'endpoint': 'https://llm.example.com/v1', 'extraction': True, 'answers': False}
+            for self.secret in ('mp_' + token_hex(24), 'sk-proj-' + token_hex(24), 'gsk_' + token_hex(26), 'AKIA' + token_hex(8).upper(), token_hex(32)):
+                with self.subTest(secret=self.secret[:4]):
+                    self.assert_rejected('/v1/generation/requests', {**good, 'model': self.secret}, 'invalid_generation_model', admin)
+                    if len(self.secret) != 64:  # without a prefix it cannot be told from the identifier of an account
+                        self.assert_rejected('/v1/generation/requests', {**good, 'endpoint': 'https://llm.example.com/' + self.secret}, 'invalid_generation_endpoint', admin)
+                    self.assert_rejected('/v1/generation/requests', {**good, 'key': self.secret}, 'invalid_request', admin)
+                    self.assertNotIn(self.secret, stream.getvalue())
+            self.assertEqual(admin.post('/v1/generation/requests', json=good).status_code, 202)
 
     def test_embedded_token_keys_are_redacted_before_persistence(self):
         content = json.dumps({self.secret: 1, 'note': REDACTED}).replace('m', r'\u006d', 1)

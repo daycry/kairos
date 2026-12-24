@@ -12,7 +12,7 @@ import tempfile
 import time
 import hashlib
 
-from . import observability
+from . import generation, observability
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
@@ -375,6 +375,14 @@ IDENTITY_COMMANDS = {
 }
 
 
+# The text generation of the quick package (CA-76): the same change as the panel; the job `reconfigure` applies it. No option takes a key.
+GENERATION_COMMANDS = {
+    'generation-status': ('generation', lambda store, settings, args: generation.operator_state(store, settings)),
+    'generation-request': ('generation_requested', lambda store, settings, args: generation.operator_request(store, settings, {name: getattr(args, name) for name in generation.FIELDS})),
+    'generation-cancel': ('generation_cancelled', lambda store, settings, args: generation.operator_cancel(store, settings)),
+}
+
+
 def whole_number(highest):
     """An argparse type: a whole number from 0 to `highest` (a limit of `set-key-limits`)."""
     def parse(text):
@@ -422,6 +430,14 @@ def main(argv=None):
     for name, highest in KEY_LIMITS.items():
         key_limits.add_argument('--' + name.replace('_', '-'), dest=name, type=whole_number(highest), metavar='N', help=f'0 to {highest}')
     key_limits.add_argument('--clear', action='store_true')
+    commands.add_parser('generation-status', help='The provider and the model that write text, whether there is a key (never the key) and the change that waits')
+    ask = commands.add_parser('generation-request', help='Leave a change of the text generation for the job `reconfigure` of the quick package, which applies it and asks for the key')
+    ask.add_argument('--provider', required=True, choices=generation.PROVIDERS)
+    ask.add_argument('--model', default='')
+    ask.add_argument('--endpoint', default='', help='Base URL of a compatible server, only with --provider local')
+    ask.add_argument('--extraction', action='store_true', help='Extract learnings from the captures')
+    ask.add_argument('--answers', action='store_true', help='Generated answers over a corpus')
+    commands.add_parser('generation-cancel', help='Withdraw the change that waits')
     backfill = commands.add_parser('backfill-chunks', help='Queue embed jobs for current resources without fragments (idempotent, resumable)')
     backfill.add_argument('--batch', type=int, default=200, help='Jobs queued per transaction (1..5000)')
     backfill.add_argument('--max-jobs', type=int, default=None, help='Stop after queueing this many jobs; run again to continue')
@@ -614,6 +630,13 @@ def main(argv=None):
         status, change = IDENTITY_COMMANDS[args.command]
         try:
             result = change(store, args)
+        except MemoryError as error:
+            raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
+        print(json.dumps({'status': status, **result}, sort_keys=True))
+    elif args.command in GENERATION_COMMANDS:
+        status, change = GENERATION_COMMANDS[args.command]
+        try:
+            result = change(store, settings, args)
         except MemoryError as error:
             raise SystemExit(f"{args.command.replace('-', '_')}_failed: {error.code}") from None
         print(json.dumps({'status': status, **result}, sort_keys=True))

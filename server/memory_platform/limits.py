@@ -63,7 +63,7 @@ ROUTE_CLASSES = {
     'kairos_event_status': 'read', 'memory_job': 'read', 'memory_document_status': 'read', 'memory_document_manifest': 'read', 'memory_search': 'read', 'memory_details': 'read',
     'memory_context': 'read', 'memory_graph': 'read', 'memory_timeline': 'read', 'memory_sessions': 'read', 'memory_notes': 'read', 'memory_jobs': 'read', 'memory_history': 'read',
     'kairos_observations': 'read', 'kairos_rules': 'read', 'kairos_activity_log': 'read', 'memory_stats': 'read',
-    'kairos_overview': 'read', 'kairos_session_summary': 'read', 'kairos_note_versions': 'read', 'kairos_queue': 'read',
+    'kairos_overview': 'read', 'kairos_session_summary': 'read', 'kairos_note_versions': 'read', 'kairos_queue': 'read', 'kairos_generation': 'read',
     # writes: they store something (memory, documents, work, corpora, jobs) or change who may do what
     'memory_oauth_decision': 'write', 'memory_oauth_device_verify': 'write',
     'memory_ingest_event': 'write', 'kairos_observation_add': 'write', 'kairos_observation_event': 'write', 'memory_publish_document': 'write', 'memory_delete_document': 'write',
@@ -73,6 +73,7 @@ ROUTE_CLASSES = {
     'memory_revoke_user_sessions': 'write', 'memory_revoke_other_sessions': 'write', 'memory_change_password': 'write', 'memory_transfer_project': 'write',
     'memory_accept_owner': 'write', 'memory_decline_owner': 'write', 'memory_withdraw_owner': 'write',
     'memory_set_member': 'write', 'memory_remove_member': 'write', 'memory_create_invitation': 'write', 'memory_revoke_invitation': 'write',
+    'kairos_generation_request': 'write', 'kairos_generation_cancel': 'write',
 }
 # The tools of the internal MCP: the class of the route that does the same work (the MCP is not a cheaper door to it).
 MCP_TOOL_CLASSES = {

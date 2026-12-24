@@ -6,6 +6,10 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Cambiar la generación de texto después del alta.** Un administrador pide otro proveedor o modelo en el portal, y `reconfigure` lo aplica en el servidor, pide allí la clave y vuelve a dejar la configuración sellada. La clave nunca pasa por el portal. En el despliegue avanzado el panel es de solo lectura. [Cómo cambiarla](packaging/standalone/README.es.md#cambiarla-después-del-alta).
+
 ### Cambiado — Portal (identity-oauth, hito H4)
 
 - **Un menú de siete entradas.** Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico. Cada lista está en un solo sitio. Tus enlaces guardados siguen valiendo: una dirección antigua abre su casa nueva, con su proyecto y su categoría.
@@ -17,6 +21,10 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones ni el historial de eventos. Si puede escribir, reintenta los trabajos fallidos desde Inicio. La API les responde igual que antes.
 - **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
+
+### Seguridad
+
+- **Se comprueba la dirección de tu propio servidor de generación de texto.** El asistente y `reconfigure` rechazan `localhost`, los servicios de Kairos y la dirección de metadatos de una nube.
 
 ## [0.7.0] - 2026-12-24
 

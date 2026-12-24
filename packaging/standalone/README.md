@@ -238,18 +238,60 @@ In **Memoria** (Memory) choose **OpenCode Cloud**, and type an API key of OpenCo
 
 For a compatible server on the host, give the base URL, for example `http://host.docker.internal:8080/v1`. Use HTTPS if it needs a key. The model name must exist at the provider. The credentials of desktop applications are not used.
 
+Kairos refuses the addresses that point to itself: `localhost`, its own services and the metadata address of a cloud. It does not check what a public name resolves to: use only servers you trust.
+
+Never type a key in the model or in the address. Kairos refuses what looks like one, but it cannot recognise every key: a short one without a known prefix would stay in the audit and be seen in the panel. If that happens, revoke it at the provider.
+
+### Change it after the setup
+
+You can turn text generation on or off, or change the provider, the model or the key, at any time. An administrator prepares the change in the portal, and whoever has Docker on the server applies it:
+
+1. In the portal, open **Diagnóstico → Generación de texto** (Diagnostics → Text generation), fill in the change and press **Pedir el cambio** (Request the change). It stays as **Pendiente** (Pending): nothing has changed yet.
+2. On the server, run the command that the panel shows. With the ZIP, leave out `-f kairos-compose.yaml`:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
+   ```
+
+3. The command shows the change. Check the address and answer `s` (yes). If it needs a key, type it there: it is not shown.
+4. `memory-api` and `memory-worker` restart by themselves. The portal can take half a minute, or a little more, to come back: the API first ends the connections that are open. If a long job is running, the worker ends it first.
+
+The key never goes through the portal: it is not in the database, the audit, the command or the variables. The panel only says whether there is one. If the provider or the address changes, the command asks for a key again: the earlier one is never sent to another place.
+
+Without the portal, the same command asks for everything. Use `--manual` to skip a pending change: once you apply another one, the pending one is discarded. To automate it, give it a JSON object on the standard input, and delete that file when you finish:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure < generation.json
+```
+
+In PowerShell:
+
+```powershell
+Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.yaml run --rm -T reconfigure
+```
+
+```json
+{"provider": "openai", "model": "model-id", "extraction": true, "answers": false, "key": "your-key"}
+```
+
+`provider` is `off`, `local`, `openai`, `anthropic` or `opencode`; `local` also needs `endpoint`. Without `key`, the one in use is kept if the destination is the same.
+
+To remove the key of your own `https://` server, type `-` when the command asks for it, or send `"key": ""` in the JSON.
+
+If it is cut halfway, repeat it: either the earlier configuration or the new one stays, whole, and the command says which one. Portainer cannot ask the questions: run the command in a terminal of the host, with the same file and the name of your stack in `-p`.
+
 ## Where the secrets are kept
 
 The secret of the Google client and the key of the AI provider are kept in files of two private volumes, `identity` and `provider`, outside the YAML, the environment variables and `docker inspect`. The inference engine does not mount the one of Google. Kairos does not encrypt these volumes: protect the access to the host and the backups.
 
-Only the assistant writes them. As soon as the setup ends, the `seal` job gives root those two volumes and the one with the settings (`settings`), which holds the options of the setup, and leaves them read-only. The API does not start serving until the three are sealed.
+Only the assistant and two commands of the server write them: `configure-google` and `reconfigure`. As soon as the setup ends, the `seal` job gives root those two volumes and the one with the settings (`settings`), which holds the options of the setup, and leaves them read-only. The API does not start serving until the three are sealed.
 
 - **Before it seals**, it checks that each volume holds only the regular files that the assistant writes. If it finds a link, a folder or any other entry, it stops without replacing any file, with the volumes already closed to the API, which does not start until you review them.
 - **When it seals**, root does not change the owner and the mode of each file in place: it writes a copy in a new file and renames it over the original. A write descriptor that the API had opened before no longer reaches what is sealed.
 - **When it ends**, it leaves the mark `sealed`. The API accepts the seal only with that mark and with every file owned by root and read-only.
-- **At every start**, the API and the worker apply only the options that the assistant writes, and ignore any other variable of the file, with a warning in the log.
+- **At every start**, the API and the worker apply only the options that the assistant and the two commands write, and ignore any other variable of the file, with a warning in the log.
 
-`configure-google` writes the files as root, already sealed, and never hands the volumes back to the API. If `seal` fails, the API does not start; read its log with `docker compose -p kairos logs seal`.
+`configure-google` and `reconfigure` write the files as root, already sealed, and never hand the volumes back to the API. No container has the Docker socket: a page of the portal can only ask for a change. If `seal` fails, the API does not start; read its log with `docker compose -p kairos logs seal`.
 
 ## Operation
 

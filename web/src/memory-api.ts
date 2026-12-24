@@ -1,4 +1,4 @@
-import type { ApiKey, Auth, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
+import type { ApiKey, Auth, Generation, GenerationInput, Identity, Invitation, InvitationInput, IssuedInvitation, IssuedKey, KeyInput, MemoryEvent, Payload, ListedUser, OAuthDecided, OAuthDecision, OAuthRequest, ProjectGrant, Receipt, UserGrants, UserState, WebSession } from './memory-types.ts';
 
 const messages: Record<string, string> = {
   unauthorized: 'La sesión ha caducado. Vuelve a entrar.',
@@ -8,6 +8,10 @@ const messages: Record<string, string> = {
   conflict: 'La versión o el identificador ya cambió. Revisa el elemento antes de crear otra versión.',
   corpus_answer_budget_exceeded: 'Se ha alcanzado el presupuesto de admisión de este corpus. Reiniciar la conversación no restablece ese presupuesto.',
   corpus_answer_input_budget: 'La selección y el historial superan el tamaño admitido. Acota las fuentes o empieza una conversación nueva.',
+  generation_managed_by_environment: 'Esta instalación configura la generación de texto con variables de entorno.',
+  invalid_generation_model: 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. No puede parecer una clave: esa la pide la orden que aplica el cambio. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
+  invalid_generation_endpoint: 'Comprueba la dirección del servidor: la URL base, http:// o https://, sin usuario ni parámetros. No puede ser un servicio de Kairos ni una dirección interna del contenedor.',
+  invalid_generation_functions: 'Activa la extracción, las respuestas o las dos. Para apagar la generación de texto, elige «Apagada».',
   validation_error: 'Revisa los campos y sus límites antes de volver a enviar.',
   sensitive_source_requires_review: 'Esta corrección o fuente validada contiene datos sensibles. Revisa y retira esos datos antes de crear un nuevo envío.',
   invalid_email: 'Revisa el correo: no es una dirección válida.',
@@ -157,6 +161,10 @@ export class MemoryApi {
   replaceGrants(userId: string, grants: ProjectGrant[]): Promise<UserGrants> { return this.request(`/v1/users/${encodeURIComponent(userId)}/grants`, 'PUT', { grants }); }
   async userSessions(userId: string): Promise<WebSession[]> { return (await this.request<{ items: WebSession[] }>(`/v1/users/${encodeURIComponent(userId)}/sessions`)).items; }
   revokeUserSessions(userId: string): Promise<{ id: string; revoked: number }> { return this.request(`/v1/users/${encodeURIComponent(userId)}/sessions/revoke`, 'POST'); }
+  /** The text generation of the instance (CA-76): never the key. A change waits until the job `reconfigure` applies it in the server. */
+  generation(): Promise<Generation> { return this.request('/v1/generation'); }
+  requestGeneration(change: GenerationInput): Promise<Generation> { return this.request('/v1/generation/requests', 'POST', change); }
+  cancelGeneration(id: string): Promise<Generation> { return this.request(`/v1/generation/requests/${encodeURIComponent(id)}`, 'DELETE'); }
   async invitations(): Promise<Invitation[]> { return (await this.request<{ items: Invitation[] }>('/v1/invitations')).items; }
   /** The answer carries the link, once. Kairos sends no e-mail. */
   createInvitation(invitation: InvitationInput): Promise<IssuedInvitation> { return this.request('/v1/invitations', 'POST', invitation); }

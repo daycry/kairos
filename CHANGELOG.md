@@ -6,6 +6,10 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
+### Added
+
+- **Change the text generation after the setup.** An administrator asks for another provider or model in the portal, and `reconfigure` applies it on the server, asks for the key there and leaves the settings sealed again. The key never goes through the portal. In the advanced deployment the panel is read only. [How to change it](packaging/standalone/README.md#change-it-after-the-setup).
+
 ### Changed — Portal (identity-oauth, milestone H4)
 
 - **A menu of seven entries.** Inicio (Home), Buscar (Search), Memoria (Memory), Trabajo (Work), Sesiones (Sessions), Proyecto (Project) and Diagnóstico (Diagnostics). Each list lives in one place only. Your saved links still work: an old address opens its new home, with its project and its category.
@@ -17,6 +21,10 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **What changes for the rest.** Whoever is not a global administrator no longer sees the operations or the history of events in the portal. If they can write, they retry the failed jobs from Inicio. The API answers them as before.
 - **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
+
+### Security
+
+- **The address of your own text generation server is checked.** The setup and `reconfigure` refuse `localhost`, the services of Kairos and the metadata address of a cloud.
 
 ## [0.7.0] - 2026-12-24
 

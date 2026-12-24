@@ -775,3 +775,36 @@ class QueueHealth(Model):
     failed: list[QueueFailure]
     workers: list[QueueWorker]
     idle_workers_visible: bool
+
+class GenerationInput(Model):
+    """`POST /v1/generation/requests` (CA-76). Without a field for a key on purpose: the job `reconfigure` asks for it in the terminal. `endpoint` only counts for `local`."""
+    provider: Literal['off', 'local', 'openai', 'anthropic', 'opencode']
+    model: Annotated[str, Field(max_length=160)] = ''
+    endpoint: Annotated[str, Field(max_length=500)] = ''
+    extraction: bool = False
+    answers: bool = False
+
+class GenerationRequest(Model):
+    """A change that waits for the job. `requested_by` is null when the console asked for it."""
+    id: str
+    provider: Annotated[Literal['off', 'local', 'openai', 'anthropic', 'opencode'], Field(json_schema_extra=OPEN)]
+    model: str | None = None
+    endpoint: str | None = None
+    extraction: bool
+    answers: bool
+    requested_by: str | None = None
+    requested_at: AwareDatetime
+
+class Generation(Model):
+    """`GET /v1/generation` (CA-76), for the global administrator. `managed`: `package` (the job of `command` applies a change) or `environment` (read only: the provider and the key are not known
+    here). `key_configured` says only whether there is a key. `applied` is false while this process still runs with the settings from before the last change: it restarts by itself."""
+    managed: Annotated[Literal['package', 'environment'], Field(json_schema_extra=OPEN)]
+    provider: Annotated[Literal['off', 'local', 'openai', 'anthropic', 'opencode'], Field(json_schema_extra=OPEN)] | None = None
+    model: str | None = None
+    endpoint: str | None = None
+    extraction: bool
+    answers: bool
+    key_configured: bool | None = None
+    applied: bool
+    pending: GenerationRequest | None = None
+    command: str | None = None

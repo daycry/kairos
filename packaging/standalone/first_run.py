@@ -1,4 +1,4 @@
-"""First start on a fresh set of Compose volumes, the seal of what it leaves, and `configure-google` for an installation that is already sealed."""
+"""First start on a fresh set of Compose volumes, the seal of what it leaves, and `configure-google` and `reconfigure` for an installation that is already sealed."""
 import argparse
 from contextlib import contextmanager, suppress
 import hmac
@@ -12,6 +12,8 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+from memory_platform import generation  # standard library only: the check of the text generation, one for the setup, the job and the API
+
 STATE = Path('/state')
 PRIVATE = Path('/provider')
 IDENTITY = Path('/identity')  # the secret of the Google client: only the API and the root jobs mount it, never the service that talks to the providers
@@ -21,12 +23,11 @@ RUNTIME = 10001  # the uid and gid of memory-api, memory-worker and inference
 READY = STATE / 'installed.json'
 PENDING = STATE / 'installing.json'
 CODE = Path('/tmp/kairos-setup-code')
-MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9./:_-]{0,159}')
-LOCK_WAIT = 30  # seconds a start waits for another job that changes the installation: a write takes less than one; the rest is somebody answering the questions of `configure-google`
+LOCK_WAIT = 30  # seconds a start waits for another job that changes the installation: a write takes less than one; the rest is somebody answering the questions of `configure-google` or `reconfigure`
 SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and its restart policy tries again)
-# The only settings the setup writes to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
+# The only settings that the setup, `configure-google` and `reconfigure` write to installed.json and the only ones `main` turns into the environment of api and worker (T-100 S2-1).
 SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
-            'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE')
+            'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', generation.SETTING)
 SEAL_MARK = 'sealed'  # written by root in the settings volume as the last step of `seal_state` (fix2 of T-100)
 
 
@@ -203,6 +204,28 @@ def _drop_unused():
             entry.unlink()
 
 
+def _write_provider(private):
+    """Root replaces generation.json, already sealed."""
+    copy = PRIVATE / (PROVIDER_NAME + SEALING)
+    copy.unlink(missing_ok=True)  # a previous run that was cut
+    _replace(copy, PRIVATE / PROVIDER_NAME, json.dumps(private).encode(), 0o440)
+
+
+def _settle_provider():
+    """End a `reconfigure` that was cut: only the provider that installed.json names stays, without the key of the other one.
+    'finished' when the change that was cut is the one in use, 'discarded' when it never got to be, None when there was nothing to do."""
+    try:
+        private = json.loads((PRIVATE / PROVIDER_NAME).read_text())
+        if not isinstance(private, dict) or 'next' not in private:
+            return None
+        installed = json.loads(READY.read_text())
+    except (OSError, ValueError):
+        return None
+    used = generation.in_use(private, installed)
+    _write_provider(used)
+    return 'finished' if used == private['next'] else 'discarded'
+
+
 def _state_entries():
     """Every entry of the settings volume, in order; SystemExit, naming it, for the first one that is not a single regular file (a link, a hard link or a folder)."""
     entries = []
@@ -265,6 +288,7 @@ def seal():
         _reseal(client, 0o440)
     _seal_state_files(entries)
     _drop_unused()
+    _settle_provider()
 
 
 def _sealed(folder):
@@ -286,8 +310,8 @@ def sealed():
         names = os.listdir(STATE)
         files = [STATE / name for name in names]
         provider = os.listdir(PRIVATE)
-        if any(name != PROVIDER_NAME for name in provider):
-            return False  # fix3 of T-100: nothing but generation.json lives in the provider volume
+        if any(name not in (PROVIDER_NAME, PROVIDER_NAME + SEALING) for name in provider):
+            return False  # fix3 of T-100: nothing but generation.json lives in the provider volume, or the copy that a cut `reconfigure` left, which must be of root like the rest
         clients = os.listdir(IDENTITY)
         if not all(SECRET_NAME.fullmatch(name) for name in clients):
             return False
@@ -380,31 +404,17 @@ def configuration(data, origin):
     """Only store a closed set of non-sensitive settings in the shared state."""
     if public_origin(origin) != origin:
         raise Invalid('origin')
-    provider = data['provider']
-    if provider not in ('off', 'local', 'openai', 'anthropic', 'opencode'):
-        raise ValueError('provider')
-    extract = provider != 'off' and data.get('extract') == 'on'
-    answer = provider != 'off' and data.get('answers') == 'on'
-    model = data['model'].strip() if provider != 'off' else ''
-    key = data.get('key', '').strip() if provider != 'off' else ''
-    if provider != 'off' and (not MODEL.fullmatch(model) or not (extract or answer)):
-        raise ValueError('model')
-    if provider in ('openai', 'anthropic', 'opencode') and not key:
-        raise ValueError('key')
-    if provider == 'opencode' and (model.endswith('-free') or '/' in model):
-        raise ValueError('model')
-    if key and not re.fullmatch(r'[!-~]{1,2048}', key):
-        raise ValueError('key')
-    endpoint = ''
-    if provider == 'local':
-        endpoint = data['endpoint'].rstrip('/')
-        url = urlsplit(endpoint)
-        if (url.scheme not in ('http', 'https') or not url.hostname or url.username is not None
-                or url.password is not None or url.query or url.fragment or url.port == 0
-                or len(endpoint) > 500 or (key and url.scheme != 'https')):
-            raise ValueError('endpoint')
-    settings = {**public_settings(origin), 'MEMORY_LLM_MODEL': model, 'MEMORY_EXTRACT_ENABLED': str(int(extract)), 'MEMORY_CORPUS_ANSWER': 'on' if answer else 'off'}
-    return settings, {'provider': provider, 'key': key, 'endpoint': endpoint, 'model': model}
+    chosen = generation.choice(data['provider'], data.get('model', ''), data.get('endpoint', ''), data.get('extract') == 'on', data.get('answers') == 'on')
+    key = generation.check_key(chosen, data.get('key', ''))
+    return {**public_settings(origin), **generation_settings(chosen)}, private_settings(chosen, key)
+
+
+def generation_settings(chosen):
+    return {'MEMORY_LLM_MODEL': chosen['model'], 'MEMORY_EXTRACT_ENABLED': str(int(chosen['extraction'])), 'MEMORY_CORPUS_ANSWER': 'on' if chosen['answers'] else 'off'}
+
+
+def private_settings(chosen, key):
+    return {'provider': chosen['provider'], 'key': key, 'endpoint': chosen['endpoint'], 'model': chosen['model']}
 
 
 def publish():
@@ -518,7 +528,7 @@ def seal_installed():
     except Busy:
         if not sealed():
             raise SystemExit('Another job is changing the settings and the volumes are not sealed yet. Nothing was changed: wait for it to end and run `docker compose up -d` again.') from None
-    print('Another job (configure-google) is changing the settings. The volumes are already sealed: the start goes on without touching them.')
+    print('Another job (configure-google or reconfigure) is changing the settings. The volumes are already sealed: the start goes on without touching them.')
 
 
 def reconfigure(changes, private=()):
@@ -526,7 +536,7 @@ def reconfigure(changes, private=()):
 
     `private`: (path, text) of what the services read as a file. Each one goes to a NEW name that a setting of `changes` names. The rename of installed.json is the one step that
     changes the installation: cut before it, everything is as it was (what is left over is not used by anything); after it, everything is new. Repeating it cleans up and finishes.
-    Another job (a change of provider) can use it in the same way, inside `only_one`: a file with a new name in its volume and the setting that names it."""
+    `configure_generation` uses it in the same way, inside `only_one`, with its own file: there the setting names one of the two providers that generation.json holds."""
     for name in os.listdir(STATE):
         if name.endswith(SEALING):
             (STATE / name).unlink()  # a previous run that was cut
@@ -536,7 +546,8 @@ def reconfigure(changes, private=()):
         _sync(path.parent)
     for path, text in ((READY, json.dumps(config)), (STATE / 'origin', config['MEMORY_ALLOWED_ORIGINS'] + '\n')):  # memory-mcp reads the second one
         _replace(path.with_name(f'{path.name}.{secrets.token_hex(8)}{SEALING}'), path, text.encode(), 0o444)
-    _drop_unused()
+    if 'MEMORY_OIDC_GOOGLE_CLIENT_ID' in changes:
+        _drop_unused()
     if json.loads(READY.read_text()) != config or not all(path.exists() for path, _ in private) or not sealed():
         raise SystemExit('Otro proceso ha cambiado la configuración a la vez. Repite el comando.')
 
@@ -618,6 +629,158 @@ def configure_google(store, username, ask):
           f'    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web\n\nSi tu proyecto o tu fichero Compose se llaman de otra forma, usa esos nombres.\n\nDespués abre {origin}/ y pulsa «Entrar con Google».')
 
 
+GENERATION_ERRORS = {
+    'provider': 'Elige uno de los proveedores: off, local, openai, anthropic u opencode.',
+    'model': 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. No puede parecer una clave. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
+    'functions': 'Activa la extracción, las respuestas o las dos. Para apagar la generación de texto, elige off.',
+    'endpoint': 'Comprueba la dirección del servidor: la URL base, http:// o https://, sin usuario ni parámetros. No puede ser este mismo contenedor, un servicio de Kairos ni la dirección de metadatos de una nube.',
+    'key': 'Comprueba la clave de API: cópiala entera, sin espacios. OpenAI, Anthropic y OpenCode la necesitan, y al cambiar de proveedor o de dirección no se conserva la anterior.',
+    'key_http': 'Una clave solo puede viajar por HTTPS: usa una dirección https:// o deja el servidor sin clave.',
+}
+PROVIDER_NAMES = {'off': 'Apagada', 'local': 'Servidor compatible con OpenAI', 'openai': 'OpenAI', 'anthropic': 'Anthropic', 'opencode': 'OpenCode Cloud'}
+
+
+def _describe_generation(chosen):
+    lines = [f"  Proveedor:   {PROVIDER_NAMES.get(chosen['provider'], 'Desconocido')}"]
+    if chosen['provider'] != 'off':
+        lines += [f"  Modelo:      {chosen['model']}", *([f"  Dirección:   {chosen['endpoint']}"] if chosen['endpoint'] else []),
+                  f"  Extracción:  {'sí' if chosen['extraction'] else 'no'}", f"  Respuestas:  {'sí' if chosen['answers'] else 'no'}"]
+    return '\n'.join(lines)
+
+
+def ask_generation(private, pending):
+    """What `reconfigure` applies: (choice, key), with None as the key to keep the one in use. From the terminal, or as JSON on the standard input when there is none. The key never comes from
+    arguments, variables or the database: the first two are seen with `docker inspect`, and the third one stays in its copies."""
+    if not sys.stdin.isatty():
+        try:
+            data = json.loads(sys.stdin.read(16384).removeprefix('\ufeff'))
+            texts, switches = {'provider', 'model', 'endpoint', 'key'}, {'extraction', 'answers'}
+            if not isinstance(data, dict) or 'provider' not in data or not data.keys() <= texts | switches or not all(isinstance(value, str if name in texts else bool) for name, value in data.items()):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise SystemExit('Se esperaba en la entrada un objeto JSON con provider, model, endpoint, extraction, answers y, si cambia, key. No se ha cambiado nada.') from None
+        key = data.pop('key', None)
+        return generation.choice(**data), key
+    from getpass import getpass
+
+    def question(text, check, read=input):
+        while True:
+            try:
+                return check(read(text))
+            except ValueError as wrong:
+                print(GENERATION_ERRORS[str(wrong)])
+
+    def yes(text):
+        return input(text + ' [s/N]: ').strip().lower() in ('s', 'si', 'sí')
+
+    if pending:
+        who = ''.join(letter for letter in pending['requested_by'] or 'la consola' if letter.isprintable())
+        print(f"\nCambio pedido por «{who}» el {pending['requested_at'][:16].replace('T', ' ')} (UTC):\n\n{_describe_generation(pending)}\n")
+        if not yes('¿Aplicar este cambio?'):
+            raise SystemExit('No se ha cambiado nada. El cambio sigue pendiente: retíralo en el portal, o usa --manual para escribir otros datos.')
+        chosen = {name: pending[name] for name in generation.FIELDS}
+    else:
+        names = list(PROVIDER_NAMES)
+        print('\nProveedor de generación de texto:\n' + '\n'.join(f'  {number}. {PROVIDER_NAMES[name]}' for number, name in enumerate(names, 1)))
+
+        def provider_of(answer):
+            answer = answer.strip().lower()
+            name = names[int(answer) - 1] if answer in map(str, range(1, len(names) + 1)) else answer
+            if name not in names:
+                raise ValueError('provider')
+            return name
+        provider = question('Número o nombre: ', provider_of)
+        endpoint = question('Dirección base del servidor, por ejemplo http://host.docker.internal:8080/v1: ', generation.check_endpoint) if provider == 'local' else ''
+        address = endpoint or 'https://unused.example.com'
+        model = '' if provider == 'off' else question('ID del modelo: ', lambda answer: generation.choice(provider, answer, address, True)['model'])
+        while True:
+            extraction, answers = (False, False) if provider == 'off' else (yes('¿Extraer aprendizajes de las capturas?'), yes('¿Generar respuestas sobre un corpus?'))
+            try:
+                chosen = generation.choice(provider, model, endpoint, extraction, answers)
+                break
+            except ValueError as wrong:
+                print(GENERATION_ERRORS[str(wrong)])
+    if chosen['provider'] == 'off' or chosen['provider'] == 'local' and not chosen['endpoint'].startswith('https:'):
+        return chosen, ''
+    kept = generation.same_destination(private, chosen) and private.get('key')
+    removable = kept and chosen['provider'] == 'local'  # the others need one
+    hint = ' (Intro para conservar la actual, - para quitarla)' if removable else ' (Intro para conservar la actual)' if kept else ' (Intro si no la necesita)' if chosen['provider'] == 'local' else ''
+
+    def key_of(answer):
+        if kept and not answer.strip():
+            return None
+        if answer.strip() == '-':
+            answer = ''
+        return generation.check_key(chosen, answer)
+    return chosen, question(f'Clave de API, no se muestra al escribirla{hint}: ', key_of, getpass)
+
+
+def configure_generation(store, manual=False):
+    """CA-76: change the text generation of a sealed installation. Only who can start containers can run it. The change that an administrator left in the portal is only a proposal: it is checked
+    again, shown whole and confirmed here, and it never carries a key.
+
+    generation.json first gains the `next` provider beside the one in use; the rename of installed.json (`reconfigure`), which names it, is the one step that changes the installation; and then only
+    the new one stays. Cut before the rename, everything is as it was; after it, everything is new. The file keeps its name, so an earlier release still starts with it."""
+    if not READY.exists():
+        raise SystemExit('Kairos todavía no está instalado: termina el asistente en el portal, que ya pregunta por la generación de texto.')
+    if not sealed():
+        raise SystemExit('La configuración no está sellada. Ejecuta antes `docker compose up -d` con el Compose nuevo, espera a que termine y repite este comando.')
+
+    def waiting():
+        try:
+            return generation.waiting(store)
+        except ValueError:
+            raise SystemExit('El cambio pendiente no es válido y no se puede aplicar. Retíralo con `python -m memory_platform.admin generation-cancel` en memory-api. No se ha cambiado nada.') from None
+        except Exception as failure:
+            raise SystemExit(f'No se pudo consultar la base de datos ({type(failure).__name__}). Comprueba que la instalación esté en marcha. No se ha cambiado nada.') from None
+    pending = None if manual else waiting()
+    ended = _settle_provider()
+    try:
+        generation.note_in_use(store)  # a change that was cut once in use, also one that `seal` ended, has no event yet
+        seen = pending['seen'] if pending else generation.last_request(store)
+    except Exception as failure:
+        seen = 0
+        print(f'No se pudo consultar la auditoría ({type(failure).__name__}).')
+    if ended == 'finished':
+        print('Se ha terminado un cambio que se cortó: ya es la configuración en uso.')
+        if not pending and not manual and sys.stdin.isatty():
+            print('Para hacer otro, repite el comando.')
+            return
+    elif ended:
+        print('Un cambio anterior se cortó y no llegó a aplicarse: se ha descartado y sigue en uso la configuración de antes.')
+    try:
+        private = json.loads((PRIVATE / PROVIDER_NAME).read_text())
+    except (OSError, ValueError):
+        private = {}
+    if not sys.stdin.isatty():
+        pending = None  # the answers of the input are the change
+    try:
+        chosen, key = ask_generation(private, pending)
+        if key is None:
+            key = private.get('key', '') if generation.same_destination(private, chosen) else ''
+        key = generation.check_key(chosen, key)
+    except ValueError as wrong:
+        raise SystemExit(f'{GENERATION_ERRORS[str(wrong)]} No se ha cambiado nada.') from None
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit('\nCancelado. No se ha cambiado nada.') from None
+    if pending and (waiting() or {}).get('id') != pending['id']:
+        raise SystemExit('El cambio pedido en el portal ha cambiado mientras respondías. Repite el comando. No se ha cambiado nada.')
+    change = pending['id'] if pending else secrets.token_hex(16)
+    following = {'id': change, **private_settings(chosen, key)}
+    _write_provider({**private, 'next': following})
+    reconfigure({**generation_settings(chosen), generation.SETTING: change})
+    _write_provider(following)
+    if not sealed():
+        raise SystemExit('Otro proceso ha cambiado la configuración a la vez. Repite el comando.')
+    try:
+        generation.applied(store, change, chosen, key != private.get('key', ''), seen)
+    except Exception as failure:
+        print(f'El cambio está hecho, pero no se pudo anotar en la auditoría ({type(failure).__name__}).')
+    print(f'\nConfiguración guardada y sellada:\n\n{_describe_generation(chosen)}\n\nmemory-api y memory-worker se reinician solos para aplicarla. El portal puede tardar en volver medio minuto o algo más.\n'
+          'Si no lo hacen, reinícialos en el mismo `docker compose`:\n\n    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-worker\n\n'
+          'Si tu proyecto o tu fichero Compose se llaman de otra forma, usa esos nombres.')
+
+
 def open_store():
     from memory_platform.config import Settings
     from memory_platform.store import Store
@@ -636,6 +799,12 @@ def main(role, arguments=()):
         username = parser.parse_args(arguments).username
         with only_one():
             return configure_google(open_store() if READY.exists() else None, username, ask_google)
+    if role == 'reconfigure':
+        parser = argparse.ArgumentParser(prog='reconfigure', description='Aplica el cambio de la generación de texto pedido en el portal, o pide los datos por la terminal. La clave se escribe aquí.', allow_abbrev=False)
+        parser.add_argument('--manual', action='store_true', help='Pide los datos en vez de usar el cambio pedido en el portal')
+        manual = parser.parse_args(arguments).manual
+        with only_one():
+            return configure_generation(open_store() if READY.exists() else None, manual)
     if role == 'api' and not READY.exists():
         setup(open_store())
     while not READY.exists():
