@@ -1232,6 +1232,8 @@ class ReconfigureTests(Volumes):
             self.addCleanup(patcher.stop)
         self.applied = patch.object(self.generation, 'applied').start()
         self.waiting = patch.object(self.generation, 'waiting', return_value=None).start()
+        patch.object(self.generation, 'last_request', return_value=41).start()
+        self.noted = patch.object(self.generation, 'note_in_use').start()
         self.addCleanup(patch.stopall)
         self.store = MagicMock()
         self.install()
@@ -1284,7 +1286,7 @@ class ReconfigureTests(Volumes):
         return json.loads((self.path('PRIVATE')/'generation.json').read_text())
 
     def request(self, **change):
-        self.waiting.return_value = {'id': 'g7', **self.OPENAI, 'requested_by': 'ana\x1b[2J', 'requested_at': '2026-12-24T10:00:00+00:00', **change}
+        self.waiting.return_value = {'id': 'g7', 'seen': 7, **self.OPENAI, 'requested_by': 'ana\x1b[2J', 'requested_at': '2026-12-24T10:00:00+00:00', **change}
 
     def test_it_turns_extraction_on_after_the_setup_and_leaves_everything_sealed(self):
         out = self.pipe({**self.LOCAL})
@@ -1296,7 +1298,7 @@ class ReconfigureTests(Volumes):
         self.assertEqual({call[1:] for call in self.file_calls() if call[0] == 'fchown'}, {(0, 10001)})
         self.assertEqual([call[1] for call in self.file_calls() if call[0] == 'fchmod'], [0o440, 0o444, 0o444, 0o440])
         self.assertTrue((self.path('STATE')/self.first_run.SEAL_MARK).exists())
-        self.applied.assert_called_once_with(self.store, change, self.LOCAL, True)
+        self.applied.assert_called_once_with(self.store, change, self.LOCAL, True, 41)
         self.assertIn('restart memory-api memory-worker', out, 'what to do if they do not restart by themselves')
 
     def test_off_removes_the_key_and_every_switch(self):
@@ -1339,7 +1341,7 @@ class ReconfigureTests(Volumes):
             self.assertIn(text, out)
         self.assertNotIn('\x1b', out, 'a name cannot write on the terminal')
         self.assertEqual((self.installed()['MEMORY_GENERATION'], self.installed()['MEMORY_LLM_MODEL'], self.provider()['key']), ('g7', 'model-b', self.KEY))
-        self.applied.assert_called_once_with(self.store, 'g7', self.OPENAI, False)
+        self.applied.assert_called_once_with(self.store, 'g7', self.OPENAI, False, 7)
 
     def test_another_provider_asks_for_its_key_without_showing_it_until_it_is_good(self):
         self.request(provider='anthropic')
@@ -1420,6 +1422,61 @@ class ReconfigureTests(Volumes):
                 self.path('READY').write_text(json.dumps({**self.config, **({'MEMORY_GENERATION': change} if change else {})}))
                 self.first_run.seal()
                 self.assertEqual(self.provider(), expected)
+
+    def cut_before_the_rename(self, *arguments, **options):
+        with patch.object(self.first_run, 'reconfigure', side_effect=OSError(28, 'No space left on device')), self.assertRaises(OSError):
+            self.terminal(*arguments, **options)
+        self.assertIn('next', self.provider())
+
+    def test_a_change_that_was_cut_before_it_was_in_use_is_said_to_be_discarded_and_the_questions_follow(self):
+        self.cut_before_the_rename(['off'])
+        out = self.terminal(['off'])
+        self.assertIn('no llegó a aplicarse', out)
+        self.assertNotIn('Se ha terminado', out)
+        self.assertEqual((self.provider()['provider'], self.installed()['MEMORY_LLM_MODEL']), ('off', ''), 'the repeat turns it off for good')
+        self.install()
+        self.request()
+        self.cut_before_the_rename(['s'], [''])
+        self.assertIn('no llegó a aplicarse', self.terminal(['s'], ['']))
+        self.assertEqual(self.installed()['MEMORY_GENERATION'], 'g7')
+
+    def test_a_change_that_was_cut_after_it_was_in_use_is_said_to_be_finished_and_is_noted(self):
+        self.terminal(['off'])
+        self.install()
+        new = {'id': 'g2', 'provider': 'openai', 'model': 'model-b', 'endpoint': '', 'key': self.NEW_KEY}
+        (self.path('PRIVATE')/'generation.json').write_text(json.dumps({**self.private, 'next': new}))
+        self.path('READY').write_text(json.dumps({**self.config, 'MEMORY_LLM_MODEL': 'model-b', 'MEMORY_GENERATION': 'g2'}))
+        self.noted.reset_mock()
+        out = self.terminal([])
+        self.assertIn('Se ha terminado', out)
+        self.assertNotIn('no llegó', out)
+        self.assertEqual(self.provider(), new)
+        self.noted.assert_called_once_with(self.store)
+
+    def test_the_change_in_use_is_noted_before_another_one_and_a_failure_of_that_stops_nothing(self):
+        self.noted.side_effect = RuntimeError('password=x')
+        self.assertNotIn('password', self.pipe(self.LOCAL))
+        self.assertEqual(self.provider()['provider'], 'local')
+
+    def test_the_key_of_a_server_of_ones_own_can_be_removed_in_the_terminal(self):
+        address = 'https://llm.example.com/v1'
+        for answer, expected in (('', self.KEY), ('-', '')):
+            with self.subTest(answer=answer):
+                self.install()
+                (self.path('PRIVATE')/'generation.json').write_text(json.dumps({'provider': 'local', 'key': self.KEY, 'endpoint': address, 'model': 'model-a'}))
+                self.request(provider='local', endpoint=address)
+                with patch('getpass.getpass', side_effect=[answer]) as asked, patch('builtins.input', return_value='s'), patch.object(sys, 'stdin', SimpleNamespace(isatty=lambda: True)), contextlib.redirect_stdout(io.StringIO()):
+                    self.first_run.configure_generation(self.store)
+                self.assertIn('- para quitarla', asked.call_args.args[0])
+                self.assertEqual(self.provider()['key'], expected)
+        self.install()
+        self.request()
+        self.terminal(['s'], ['-', self.NEW_KEY])  # OpenAI needs one: `-` is refused and it asks again
+
+    def test_the_names_that_the_address_filter_knows_are_the_services_of_the_package(self):
+        services = module('stack').stack('multilingual-e5-small', 384)['services']
+        aliases = {alias for service in services.values() if isinstance(service.get('networks'), dict) for network in service['networks'].values() for alias in (network or {}).get('aliases', ())}
+        self.assertEqual(set(self.generation.SERVICES), set(services) | aliases)
 
     def test_the_setup_and_the_job_share_one_check(self):
         with patch.object(self.generation, 'choice', side_effect=ValueError('model')) as check:

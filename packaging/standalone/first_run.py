@@ -212,16 +212,18 @@ def _write_provider(private):
 
 
 def _settle_provider():
-    """End a `reconfigure` that was cut: only the provider that installed.json names stays, without the key of the other one. True when there was something to do."""
+    """End a `reconfigure` that was cut: only the provider that installed.json names stays, without the key of the other one.
+    'finished' when the change that was cut is the one in use, 'discarded' when it never got to be, None when there was nothing to do."""
     try:
         private = json.loads((PRIVATE / PROVIDER_NAME).read_text())
         if not isinstance(private, dict) or 'next' not in private:
-            return False
+            return None
         installed = json.loads(READY.read_text())
     except (OSError, ValueError):
-        return False
-    _write_provider(generation.in_use(private, installed))
-    return True
+        return None
+    used = generation.in_use(private, installed)
+    _write_provider(used)
+    return 'finished' if used == private['next'] else 'discarded'
 
 
 def _state_entries():
@@ -629,7 +631,7 @@ def configure_google(store, username, ask):
 
 GENERATION_ERRORS = {
     'provider': 'Elige uno de los proveedores: off, local, openai, anthropic u opencode.',
-    'model': 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
+    'model': 'Comprueba el ID del modelo: letras, números y los signos . / : _ -. No puede parecer una clave. En OpenCode va sin prefijo y no puede ser uno de los gratuitos.',
     'functions': 'Activa la extracción, las respuestas o las dos. Para apagar la generación de texto, elige off.',
     'endpoint': 'Comprueba la dirección del servidor: la URL base, http:// o https://, sin usuario ni parámetros. No puede ser este mismo contenedor, un servicio de Kairos ni la dirección de metadatos de una nube.',
     'key': 'Comprueba la clave de API: cópiala entera, sin espacios. OpenAI, Anthropic y OpenCode la necesitan, y al cambiar de proveedor o de dirección no se conserva la anterior.',
@@ -701,8 +703,16 @@ def ask_generation(private, pending):
     if chosen['provider'] == 'off' or chosen['provider'] == 'local' and not chosen['endpoint'].startswith('https:'):
         return chosen, ''
     kept = generation.same_destination(private, chosen) and private.get('key')
-    hint = ' (Intro para conservar la actual)' if kept else ' (Intro si no la necesita)' if chosen['provider'] == 'local' else ''
-    return chosen, question(f'Clave de API, no se muestra al escribirla{hint}: ', lambda answer: None if kept and not answer.strip() else generation.check_key(chosen, answer), getpass)
+    removable = kept and chosen['provider'] == 'local'  # the others need one
+    hint = ' (Intro para conservar la actual, - para quitarla)' if removable else ' (Intro para conservar la actual)' if kept else ' (Intro si no la necesita)' if chosen['provider'] == 'local' else ''
+
+    def key_of(answer):
+        if kept and not answer.strip():
+            return None
+        if answer.strip() == '-':
+            answer = ''
+        return generation.check_key(chosen, answer)
+    return chosen, question(f'Clave de API, no se muestra al escribirla{hint}: ', key_of, getpass)
 
 
 def configure_generation(store, manual=False):
@@ -725,9 +735,19 @@ def configure_generation(store, manual=False):
             raise SystemExit(f'No se pudo consultar la base de datos ({type(failure).__name__}). Comprueba que la instalación esté en marcha. No se ha cambiado nada.') from None
     pending = None if manual else waiting()
     ended = _settle_provider()
-    if ended and not pending and not manual and sys.stdin.isatty():
-        print('Se ha terminado un cambio que se cortó. Para hacer otro, repite el comando.')
-        return
+    try:
+        generation.note_in_use(store)  # a change that was cut once in use, also one that `seal` ended, has no event yet
+        seen = pending['seen'] if pending else generation.last_request(store)
+    except Exception as failure:
+        seen = 0
+        print(f'No se pudo consultar la auditoría ({type(failure).__name__}).')
+    if ended == 'finished':
+        print('Se ha terminado un cambio que se cortó: ya es la configuración en uso.')
+        if not pending and not manual and sys.stdin.isatty():
+            print('Para hacer otro, repite el comando.')
+            return
+    elif ended:
+        print('Un cambio anterior se cortó y no llegó a aplicarse: se ha descartado y sigue en uso la configuración de antes.')
     try:
         private = json.loads((PRIVATE / PROVIDER_NAME).read_text())
     except (OSError, ValueError):
@@ -753,10 +773,10 @@ def configure_generation(store, manual=False):
     if not sealed():
         raise SystemExit('Otro proceso ha cambiado la configuración a la vez. Repite el comando.')
     try:
-        generation.applied(store, change, chosen, key != private.get('key', ''))
+        generation.applied(store, change, chosen, key != private.get('key', ''), seen)
     except Exception as failure:
         print(f'El cambio está hecho, pero no se pudo anotar en la auditoría ({type(failure).__name__}).')
-    print(f'\nConfiguración guardada y sellada:\n\n{_describe_generation(chosen)}\n\nmemory-api y memory-worker se reinician solos en unos segundos para aplicarla; el portal tarda un poco en volver.\n'
+    print(f'\nConfiguración guardada y sellada:\n\n{_describe_generation(chosen)}\n\nmemory-api y memory-worker se reinician solos para aplicarla. El portal puede tardar en volver medio minuto o algo más.\n'
           'Si no lo hacen, reinícialos en el mismo `docker compose`:\n\n    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-worker\n\n'
           'Si tu proyecto o tu fichero Compose se llaman de otra forma, usa esos nombres.')
 
