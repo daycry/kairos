@@ -19,11 +19,14 @@ import time
 import traceback
 from urllib.parse import parse_qsl, urlencode, urlsplit
 import uuid
+from datetime import datetime, timedelta, timezone
 from playwright.sync_api import sync_playwright, expect
 from memory_platform.tests.e2e_fixture import start, BASE
 
 OUT=Path('/qa')
 results=[]
+running='start'  # the case in course: whose are the messages of the console
+console=[]
 GOOGLE = None  # the simulated provider of the fixture (`oidc_stub.GoogleStub`), set by `main`
 
 def snapshot(page, name):
@@ -36,14 +39,27 @@ def snapshot(page, name):
     return path.name
 
 
+def watched(context):
+    """A context whose pages keep what the browser says: an error of a script, or a line of the console that is an error or a warning."""
+    def said(kind, text, url=''):
+        console.append({'case': running, 'kind': kind, 'text': text[:600], 'url': url})
+    context.on('weberror', lambda failure: said('pageerror', str(failure.error)))
+    context.on('console', lambda message: said(message.type, message.text, (message.location or {}).get('url', '')) if message.type in ('error', 'warning') else None)
+    return context
+
+
 def check(name, function, page):
+    global running
+    running = name
     try:
         function()
         result={'title':name,'status':'passed'}
     except Exception as exc:
         result={'title':name,'status':'failed','error':str(exc)[:1600]}
-        print(traceback.format_exc()[:1800],flush=True)
-    result['screenshot'] = snapshot(page, name)
+        ours=[line for frame in traceback.extract_tb(exc.__traceback__) if frame.filename==__file__ for line in (f'{frame.name}:{frame.lineno}: {frame.line}',)]
+        print('QA_FAILED '+name+'\n'+'\n'.join(ours)+'\n'+str(exc)[:2400],flush=True)
+    if page:
+        result['screenshot'] = snapshot(page, name)
     results.append(result)
     print('QA_CASE '+json.dumps({k:v for k,v in result.items() if k!='error'},ensure_ascii=False),flush=True)
 
@@ -66,11 +82,9 @@ def login(page,user='alice', *, keyboard=False):
 def run_browser(store,admin):
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
-        context=browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid')
+        context=watched(browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid'))
         context.tracing.start(screenshots=True,snapshots=True,sources=True)
         page=context.new_page()
-        errors=[]
-        page.on('pageerror',lambda e:errors.append(str(e)))
         requests=[]
         page.on('request',lambda r:requests.append(r.url))
         def public_site():
@@ -122,7 +136,7 @@ def run_browser(store,admin):
             expect(page.get_by_role('heading',name='Inicio',exact=True)).to_be_visible()
             page.get_by_role('button',name='Salir',exact=True).click()
         check('E2E-10-home-login-home-default',public_login,page)
-        root=browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid').new_page()
+        root=watched(browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid')).new_page()
         def as_admin(view):
             """«Diagnóstico» of the global administrator, in its own browser."""
             if root.url=='about:blank':
@@ -145,12 +159,12 @@ def run_browser(store,admin):
             expect(page.get_by_role('button',name='Salir',exact=True)).to_be_visible()
         check('E2E-01-auth-acl-reload',auth,page)
         def portal_menu():
-            menu=lambda target:target.locator('.navigation .nav-item span:last-child').all_inner_texts()
+            menu=lambda target,names:expect(target.locator('.navigation .nav-item span:last-child')).to_have_text(names)
             shown=lambda target,view,tab=None:expect(target.locator('[data-tab][aria-current=page]' if tab else f'[data-view={view}][aria-current=page]')).to_have_attribute('data-tab' if tab else 'data-view',tab or view)
             entries=['Inicio','Buscar','Memoria','Trabajo','Sesiones','Proyecto']
             page.goto(BASE+'/portal.html?project=project-a&view=memory')
             shown(page,'memory')
-            assert menu(page)==entries
+            menu(page,entries)
             for old,view,tab in [('observations','memory','memories'),('memory','memory','memories'),('rules','memory','rules'),('history','memory','memories'),('activity','sessions',None),
                                  ('corpora','search','ask'),('map','search','map'),('settings','project','capture'),('account','account',None),('operations','home',None)]:
                 page.goto(BASE+f'/portal.html?view={old}&project=project-a#main')
@@ -173,7 +187,7 @@ def run_browser(store,admin):
             shown(page,'sessions')
             # On a phone: every view of the administrator fits, and the menu closes when one opens.
             as_admin('home')
-            assert menu(root)==entries+['Diagnóstico']
+            menu(root,entries+['Diagnóstico'])
             root.set_viewport_size({'width':375,'height':812})
             for view in ('home','search','memory','work','sessions','project','diagnostics'):
                 button(root,'Menú').click()
@@ -229,7 +243,7 @@ def run_browser(store,admin):
             d.get_by_label('Etiquetas',exact=True).fill('coma, conservada\nUnicode ñ')
             d.get_by_label('Categoría',exact=True).fill('Arquitectura')
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.get_by_role('status')).to_contain_text('Recibido')
+            expect(d.locator('.form-status')).to_contain_text('Recibido')
             page.keyboard.press('Escape')
             expect(d).not_to_be_visible()
             page.locator('[data-view=memory]').click()
@@ -250,7 +264,7 @@ def run_browser(store,admin):
             listener=lambda request:submitted.append(request.url) if request.url.endswith('/v1/events') else None
             page.on('request',listener)
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.get_by_role('status')).to_contain_text('captura está desactivada')
+            expect(d.locator('.form-status')).to_contain_text('captura está desactivada')
             assert submitted==[]
             page.remove_listener('request',listener)
             page.keyboard.press('Escape')
@@ -273,7 +287,7 @@ def run_browser(store,admin):
             d.get_by_label('Elemento que corrige (opcional)',exact=True).fill(original['item_id'])
             assert 'validated' not in d.get_by_label('Estado de validación',exact=True).evaluate('(s)=>Array.from(s.options).map(o=>o.value)')
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.get_by_role('status')).to_contain_text('Recibido')
+            expect(d.locator('.form-status')).to_contain_text('Recibido')
             page.keyboard.press('Escape')
             page.reload()
             current=page.get_by_role('article').filter(has=page.get_by_role('heading',name='Corrección vigente QA',exact=True))
@@ -380,7 +394,7 @@ def run_browser(store,admin):
         check('E2E-05-real-pg-failed-job',operations,root)
         def visitor(user,view='home'):
             """Another person, in a browser of their own."""
-            target=browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid').new_page()
+            target=watched(browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid')).new_page()
             login(target,user)
             target.goto(BASE+'/portal.html?project=project-a&view='+view)
             return target
@@ -436,15 +450,19 @@ def run_browser(store,admin):
             snapshot(page,'E2E-07-home-phone')
             page.set_viewport_size({'width':1280,'height':900})
         check('E2E-07-home-notices',home,page)
+        def written_before():
+            """What the cases wrote until now was there before the next page opens: it is not new for whoever opens it."""
+            with store.transaction() as c:
+                c.execute("UPDATE memory.events SET created_at=created_at-interval '1 minute' WHERE project_id='project-a'")
         def pagination():
             from memory_platform.tests.test_store import event
             for index in range(55):
                 store.ingest_event(admin,event('project-a',generate=False,payload={'title':f'Página sintética {index:02d}','content':'Contenido sintético para cursor real'}))
+            written_before()
             expected=len(store.list_notes(admin,'project-a',100))
             page.goto(BASE+'/portal.html?project=project-a&view=memory')
             activity=page.get_by_role('region',name='Actividad en vivo',exact=True)
-            # Let initial durable SSE history finish its automatic refresh.
-            expect(activity.get_by_text('Memoria actualizada con la actividad recibida',exact=True)).to_be_visible(timeout=15000)
+            expect(activity.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible(timeout=10000)
             expect(page.get_by_role('article')).to_have_count(50)
             more=page.get_by_role('button',name='Cargar más',exact=True)
             expect(more).to_be_visible()
@@ -456,6 +474,9 @@ def run_browser(store,admin):
         check('E2E-06-real-pg-pagination',pagination,page)
         def activity_live():
             from memory_platform.tests.test_store import event
+            written_before()
+            reads=[]
+            page.on('request',lambda r:reads.append(r.url) if '/v1/notes?' in r.url else None)
             page.goto(BASE+'/portal.html?project=project-a&view=memory')
             activity=page.get_by_role('region',name='Actividad en vivo',exact=True)
             expect(activity.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible(timeout=10000)
@@ -464,11 +485,25 @@ def run_browser(store,admin):
             store.ingest_event(admin,event('project-a',occurred_at='2026-11-05T10:00:00Z',generate=False,payload={'title':'Nueva memoria recibida por SSE','content':'Actualización automática desde PostgreSQL real'}))
             expect(page.get_by_role('heading',name='Nueva memoria recibida por SSE',exact=True)).to_be_visible(timeout=15000)
             expect(activity.get_by_text('Memoria actualizada con la actividad recibida',exact=True)).to_be_visible()
+            # The connection starts with the whole history of the project, which the list already had: only what was written later reads it again.
+            assert len(reads)==2,reads
+            # Inicio waits for the person, and says that there is something new only when there is.
+            written_before()
+            page.goto(BASE+'/portal.html?project=project-a&view=home')
+            expect(activity.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible(timeout=10000)
+            expect(page.get_by_role('heading',name='Pendiente de ti',exact=True)).to_be_visible()
+            expect(activity.get_by_role('button',name='Actualizar vista',exact=True)).not_to_be_visible()
+            store.ingest_event(admin,event('project-a',occurred_at='2026-11-05T11:00:00Z',generate=False,payload={'title':'Otra recibida por SSE','content':'Aviso en Inicio'}))
+            expect(activity.get_by_text('Hay actividad nueva',exact=True)).to_be_visible(timeout=15000)
+            activity.get_by_role('button',name='Actualizar vista',exact=True).click()
+            expect(activity.get_by_text('Hay actividad nueva',exact=True)).to_have_count(0)
         check('E2E-07-real-sse-memory-refresh',activity_live,page)
         def one_card():
             from memory_platform.tests.test_store import event
             title='Ficha única QA'
-            written=[event('project-a',generate=False,session_id='qa-ficha',event_type='learning',occurred_at=f'2026-11-0{5+version}T10:00:00Z',
+            # The newest of the project, the ones written in the portal today included: the review starts with it.
+            now=datetime.now(timezone.utc)
+            written=[event('project-a',generate=False,session_id='qa-ficha',event_type='learning',occurred_at=(now-timedelta(seconds=3-version)).isoformat(),
                            payload={'title':title,'content':f'Texto de la versión {version} <b>literal</b>','evidence':['fixture://ficha'],'validation_status':'unverified'}) for version in (1,2,3)]
             for version,value in enumerate(written,1):
                 store.ingest_event(admin,{**value,'item_id':written[0]['item_id'],'version':version})
@@ -529,6 +564,7 @@ def run_browser(store,admin):
             validating.context.close()
         check('E2E-09-one-memory-card',one_card,page)
         def logout():
+            page.goto(BASE+'/app/')
             page.get_by_role('button',name='Salir',exact=True).click()
             expect(page.get_by_role('button',name='Entrar con Google',exact=True)).to_be_visible()
             page.reload()
@@ -541,7 +577,6 @@ def run_browser(store,admin):
             from memory_platform.tests.test_store import event
             assert context.request.post(BASE+'/memory-api/v1/events',data=event('project-a',generate=False),headers=headers).status==403
         check('E2E-01-logout-readonly-ui',logout,page)
-        (OUT/'browser-errors.json').write_text(json.dumps(errors,ensure_ascii=False))
         context.tracing.stop(path=str(OUT/'trace.zip'))
         browser.close()
 
@@ -554,7 +589,7 @@ def run_feature_views(store, admin):
     store.ingest_event(admin, source)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
-        context = browser.new_context(viewport={'width': 1280, 'height': 900}, locale='es-ES')
+        context = watched(browser.new_context(viewport={'width': 1280, 'height': 900}, locale='es-ES'))
         context.tracing.start(screenshots=True, snapshots=True, sources=False)
         page = context.new_page(); login(page)
 
@@ -594,7 +629,8 @@ def run_feature_views(store, admin):
             page.get_by_label('Contenido y contexto aplicable', exact=True).fill('Text <script>must stay text</script>')
             page.get_by_label('Sesión de origen', exact=True).fill('asterion-rules')
             page.get_by_role('button', name='Guardar memoria', exact=True).click()
-            expect(page.get_by_text('Memoria recibida. Las proyecciones se verifican por separado.', exact=True)).to_be_visible()
+            # The receipt stays in the dialog; the announcement gives way to the one of the list, read again behind it.
+            expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido · Versión 1')
             page.get_by_role('button', name='Cerrar', exact=True).click()
             page.get_by_role('button', name='Actualizar', exact=True).click()
             expect(page.get_by_role('heading', name='Asterion rule: "sí", árbol 🌳', exact=True)).to_be_visible()
@@ -814,6 +850,8 @@ def sharing_flow(page, other, _client):
     login(page, 'share-owner', keyboard=True)
     activate(page.locator('[data-view=project]'))
     expect(page.locator('[data-tab=share]')).to_have_count(0)  # nothing to administer yet
+    type_field(page.locator('input[name=id]'), 'No válido')
+    assert not page.locator('input[name=id]').evaluate('field => field.validity.valid'), 'the browser checks it before it is sent'
     type_field(page.locator('input[name=id]'), 'shared-e2e')
     type_field(page.locator('input[name=title]'), 'Compartido')
     activate(button(page, 'Crear proyecto'))
@@ -870,6 +908,59 @@ def sharing_flow(page, other, _client):
     owner = page.request.get(API + '/users/lookup?q=share-member').json()['actor_id']
     refused = page.request.delete(API + '/projects/shared-e2e/members/' + owner, headers={'Origin': BASE, 'X-CSRF-Token': me['csrf_token']})
     assert (refused.status, refused.json()['error']['code']) == (409, 'project_owner')
+
+    # Both work in it: what one saves, the other one reads. The reads above renewed the CSRF token of this session: the page asks for the new one.
+    activate(page.locator('[data-tab=capture]'))
+    mode = page.locator('select[name=capture_mode]')
+    choose(mode, 'Resúmenes y aprendizajes')
+    activate(button(page, 'Guardar política'))
+    expect(page.locator('main')).to_contain_text('Política guardada.')
+    other.goto(BASE + '/portal.html?project=shared-e2e&view=memory')
+    activate(other.get_by_role('button', name='Nueva memoria'))
+    form = other.locator('.memory-form')
+    type_field(form.get_by_label('Título', exact=True), 'Acuerdo del equipo')
+    type_field(form.get_by_label('Contenido y contexto aplicable', exact=True), 'Lo que decide el nuevo propietario')
+    type_field(form.get_by_label('Sesión de origen', exact=True), 'qa-shared')
+    activate(button(form, 'Guardar memoria'))
+    expect(other.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+    activate(button(other.get_by_role('dialog'), 'Cerrar'))
+    activate(page.locator('[data-view=memory]'))
+    expect(page.get_by_role('button', name='Acuerdo del equipo', exact=True)).to_be_visible()
+
+    # Offered back and refused: it stays where it was.
+    open_tab(other, 'project', 'share')
+    activate(button(other, 'Ofrecer el proyecto'))
+    confirm(other)
+    expect(button(other, 'Retirar la oferta')).to_be_visible()
+    page.set_viewport_size({'width': 375, 'height': 812})
+    page.goto(BASE + '/app/')
+    activate(button(page, 'Ver la oferta'))
+    decline = button(page, 'Rechazar')
+    expect(decline).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    snapshot(page, 'E2E-06-offered-back-phone')
+    activate(decline)
+    expect(page.locator('main')).to_contain_text('Oferta rechazada.')
+    expect(page.locator('main :focus')).to_have_count(1)
+    assert access(other)['owner'] and not access(page).get('owner')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+
+    # The new owner takes the former one out, who has the project open: the next thing it does says so, and the project is gone.
+    page.goto(BASE + '/portal.html?project=shared-e2e&view=project&tab=share')
+    expect(access_row(page, 'share-owner')).to_contain_text('Tú')
+    activate(button(other, 'Actualizar la lista'))
+    former = access_row(other, 'share-owner')
+    expect(former).to_contain_text('Administra')
+    activate(button(former, 'Quitar acceso'))
+    confirm(other)
+    expect(former).to_have_count(0)
+    expect(other.locator('main')).to_contain_text('Acceso quitado a «share-owner».')
+    assert access(page) is None
+    activate(button(page, 'Actualizar la lista'))
+    expect(page.locator('.project-list')).not_to_contain_text('Compartido')
+    expect(page.locator('[data-tab=share]')).to_have_count(0)
+    assert page.request.get(API + '/notes?project_id=shared-e2e').status == 404
+    snapshot(page, 'E2E-06-taken-out')
 
 
 def connect_agent_flow(page, _other, _client):
@@ -1441,14 +1532,386 @@ def heading_of(page, name):
     return page.get_by_role('heading', name=name, exact=True)
 
 
+# ---- two people who review the memory of a project (T-93): each case has a project of its own ----
+
+REVIEWERS = ('reviewer-one', 'reviewer-two')
+
+
+def review_project(store, admin, pid, title):
+    """A project that captures, where both reviewers may read, write and validate."""
+    from memory_platform.tests.accounts import link
+    store.create_project(admin, {'id': pid, 'title': title})
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': True})
+    with store.transaction() as c:
+        known = {row['username']: row['id'] for row in c.execute('SELECT id,username FROM memory.actors WHERE username=ANY(%s)', (list(REVIEWERS),)).fetchall()}
+    for username in REVIEWERS:
+        if username not in known:
+            known[username] = store.create_user(admin, {'username': username, 'project_ids': [pid], 'scopes': ['read', 'write', 'publish', 'validate']})['id']
+            link(store, username)
+        else:
+            with store.transaction() as c:
+                for permission in ('read', 'write', 'publish', 'validate'):
+                    c.execute('INSERT INTO memory.project_grants VALUES(%s,%s,%s) ON CONFLICT DO NOTHING', (known[username], pid, permission))
+
+
+def kept(store, admin, pid, item):
+    """The memory as the server has it, or nothing when it was withdrawn."""
+    from memory_platform.errors import NotFound
+    try:
+        return store.get_item(admin, pid, item)
+    except NotFound:
+        return None
+
+
+def open_memory(page, title):
+    """Its card, from the list of the view, with the keyboard."""
+    activate(page.get_by_role('button', name=title, exact=True))
+    card = page.get_by_role('dialog')
+    expect(card.locator('.memory-actions')).to_be_visible()
+    return card
+
+
+def focus_is_inside(dialog):
+    """Nothing that is pressed may leave the keyboard outside of what is open: the next Tab would start again from the top of the page."""
+    expect(dialog.locator(':focus')).to_have_count(1)
+
+
+def fits(page):
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'the page is wider than the window'
+    for dialog in page.get_by_role('dialog').all():
+        assert dialog.evaluate('node => node.scrollWidth <= node.clientWidth'), 'the dialog is wider than its box'
+
+
+def extracted_flow(page, _other, store, admin):
+    """CA-61: validating a memory keeps what Kairos extracted from it, and says nothing of it; another text withdraws it, and says so before."""
+    from memory_platform.tests.test_store import event, extraction_receipt
+    pid = 'extracted-e2e'
+    review_project(store, admin, pid, 'Con extraídas')
+    parent = event(pid, session_id='qa-extracted', payload={'title': 'Bloqueo de la proyección', 'content': 'Use fencing before projection', 'validation_status': 'unverified'})
+    store.extraction_enabled = True
+    try:
+        job = store.ingest_event(admin, parent)['jobs'][0]
+    finally:
+        store.extraction_enabled = False
+    with store.transaction() as c:
+        c.execute("UPDATE memory.jobs SET state='running',fence=7,lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,))
+    assert store.complete_job(job, 7, extraction_receipt())
+    with store.transaction() as c:
+        child = c.execute('SELECT id FROM memory.memory_items WHERE project_id=%s AND parent_item_id=%s', (pid, parent['item_id'])).fetchone()['id']
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, 'Bloqueo de la proyección')
+    focus_is_inside(card)
+    activate(button(card, 'Validar'))
+    asked = card.locator('.memory-ask')
+    expect(asked).to_contain_text('Se guarda como versión 2, validada con tu nombre. El texto no cambia.')
+    expect(asked).not_to_contain_text('se retira')
+    expect(asked.locator('textarea')).to_be_focused()
+    activate(button(card, 'Confirmar validación'))
+    expect(card.get_by_text('Indica en qué te basas para validarla.')).to_be_visible()  # it has no evidence yet
+    assert kept(store, admin, pid, parent['item_id'])['version'] == 1
+    type_field(asked.locator('textarea'), 'fixture://prueba-93')
+    activate(button(card, 'Confirmar validación'))
+    expect(card.get_by_text('Validada. Ahora es la versión 2.')).to_be_visible()
+    expect(card.locator('.memory-versions button')).to_have_text(['v2', 'v1'])
+    focus_is_inside(card)
+    assert kept(store, admin, pid, child), 'what was extracted survives the validation'
+    snapshot(page, 'E2E-09-extracted-kept')
+
+    activate(button(card, 'Corregir'))
+    form = page.locator('.memory-form')
+    notice = form.locator('.text-change')
+    expect(notice).to_have_text('')
+    expect(button(form, 'Guardar siguiente versión')).to_be_visible()
+    type_field(form.get_by_label('Contenido y contexto aplicable', exact=True), 'La proyección usa leases')
+    expect(notice).to_contain_text('Al cambiar el texto se retira la memoria que Kairos extrajo de ella.')
+    snapshot(page, 'E2E-09-extracted-notice')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    activate(button(form, 'Guardar y retirar lo extraído'))
+    expect(form).to_have_count(0)
+    expect(card.locator('.memory-versions button')).to_have_text(['v3', 'v2', 'v1'])
+    expect(card.locator('.memory-text')).to_contain_text('La proyección usa leases')
+    focus_is_inside(card)
+    assert kept(store, admin, pid, child) is None, 'and it goes with the text it was taken from'
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(page.get_by_role('button', name='Structured learning', exact=True)).to_have_count(0)
+    expect(page.locator('#main :focus, #main:focus')).to_have_count(1)
+
+
+def conflict_flow(page, other, store, admin):
+    """Two people correct the same memory at once: the second one is told, loses nothing of its own and undoes nothing of the other's."""
+    from memory_platform.tests.test_store import event
+    pid, title = 'conflict-e2e', 'Tamaño de la tanda'
+    review_project(store, admin, pid, 'A la vez')
+    memory = event(pid, generate=False, session_id='qa-conflict', payload={'title': title, 'content': 'Tandas de 10', 'category': 'Datos', 'tags': ['cola'], 'evidence': ['fixture://medida'], 'validation_status': 'unverified'})
+    store.ingest_event(admin, memory)
+    login(page, 'reviewer-one', keyboard=True)
+    login(other, 'reviewer-two', keyboard=True)
+    cards, forms = [], []
+    for person in (page, other):
+        person.goto(BASE + f'/portal.html?project={pid}&view=memory')
+        cards.append(open_memory(person, title))
+        activate(button(cards[-1], 'Corregir'))
+        forms.append(person.locator('.memory-form'))
+        expect(forms[-1]).to_be_visible()
+    mine, theirs = forms
+    type_field(theirs.get_by_label('Contenido y contexto aplicable', exact=True), 'Tandas de 50')
+    type_field(theirs.get_by_label('Categoría', exact=True), 'Operación')
+    activate(button(theirs, 'Guardar siguiente versión'))
+    expect(theirs).to_have_count(0)
+    expect(other.locator('.memory-versions button')).to_have_text(['v2', 'v1'])
+
+    type_field(mine.get_by_label('Título', exact=True), 'Tamaño de cada tanda')
+    type_field(mine.get_by_label('Categoría', exact=True), 'Rendimiento')
+    activate(button(mine, 'Guardar siguiente versión'))
+    said = page.get_by_role('dialog').last.locator('.form-status')
+    for text in ('Se guardó la versión 2 mientras escribías', 'si guardas, será la 3', 'Lo que no habías tocado se ha puesto al día: Contenido', 'mira los campos que cambiasteis los dos'):
+        expect(said).to_contain_text(text)
+    expect(mine.get_by_label('Contenido y contexto aplicable', exact=True)).to_have_value('Tandas de 50')
+    expect(mine.get_by_label('Título', exact=True)).to_have_value('Tamaño de cada tanda')
+    expect(mine.get_by_label('Categoría', exact=True)).to_have_value('Rendimiento')
+    expect(mine.locator('.their-values')).to_have_text('CategoríaOperación')
+    see = button(mine, 'Ver la versión nueva')
+    expect(see).to_be_focused()
+    assert kept(store, admin, pid, memory['item_id'])['version'] == 2, 'nothing is saved over the other one without asking'
+    snapshot(page, 'E2E-09-conflict')
+    page.keyboard.press('Enter')
+    expect(mine.locator('.memory-theirs')).to_contain_text('Tandas de 50')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    snapshot(page, 'E2E-09-conflict-phone')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    activate(button(mine, 'Guardar siguiente versión'))
+    expect(mine).to_have_count(0)
+    expect(page.locator('.memory-versions button')).to_have_text(['v3', 'v2', 'v1'])
+    focus_is_inside(cards[0])
+    now = kept(store, admin, pid, memory['item_id'])
+    assert [now[key] for key in ('version', 'title', 'content', 'category', 'tags')] == [3, 'Tamaño de cada tanda', 'Tandas de 50', 'Rendimiento', ['cola']], now
+
+    # The other one still has version 2 open, and validates it: what it wrote as evidence is not lost.
+    card = cards[1]
+    activate(button(card, 'Validar'))
+    type_field(card.locator('.memory-ask textarea'), 'fixture://revisado')
+    activate(button(card, 'Confirmar validación'))
+    expect(card).to_contain_text('Alguien cambió esta memoria mientras la tenías abierta. No se ha guardado nada.')
+    expect(button(card, 'Ver la versión nueva')).to_be_focused()
+    other.keyboard.press('Enter')
+    expect(card.locator('.memory-versions button')).to_have_text(['v3', 'v2', 'v1'])
+    focus_is_inside(card)
+    activate(button(card, 'Validar'))
+    expect(card.locator('.memory-ask textarea')).to_have_value('fixture://revisado')
+    activate(button(card, 'Confirmar validación'))
+    expect(card.get_by_text('Validada. Ahora es la versión 4.')).to_be_visible()
+    now = kept(store, admin, pid, memory['item_id'])
+    assert (now['title'], now['validation_status'], now['evidence']) == ('Tamaño de cada tanda', 'validated', ['fixture://medida', 'fixture://revisado']), now
+
+
+def chained_review_flow(page, _other, store, admin):
+    """«Revisar una a una»: validate, correct, withdraw and pass, with the keyboard, on a computer and on a phone, while somebody else withdraws one."""
+    from memory_platform.tests.test_store import event
+    pid = 'queue-e2e'
+    review_project(store, admin, pid, 'Por revisar')
+    waiting = [event(pid, generate=False, session_id='qa-queue', occurred_at=f'2026-11-10T10:0{9 - number}:00Z',
+                     payload={'title': f'Pendiente {number}', 'content': f'Decisión {number}', 'evidence': [f'fixture://{number}'], 'validation_status': 'unverified'}) for number in range(1, 7)]
+    for value in waiting:
+        store.ingest_event(admin, value)
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/app/?project={pid}')
+    block = page.locator('.panel').filter(has=heading_of(page, 'Pendiente de ti'))
+    expect(block).to_contain_text('6 memorias sin validar en Por revisar.')
+    activate(block.get_by_text('Revisar una a una', exact=True))
+    card = page.get_by_role('dialog')
+    queue = card.locator('.memory-queue')
+
+    def at(number, left):
+        expect(card.get_by_role('heading', name=f'Pendiente {number}', exact=True)).to_be_visible()
+        expect(queue).to_contain_text(left)
+        expect(card.locator('.memory-actions')).to_be_visible()
+        focus_is_inside(card)
+        fits(page)
+    at(1, 'Quedan 5 después de esta.')
+    snapshot(page, 'E2E-07-review')
+    activate(button(card, 'Validar'))
+    expect(queue).not_to_be_visible()  # one question at a time
+    activate(button(card, 'Confirmar validación'))
+    at(2, 'Quedan 4 después de esta.')
+    expect(card).to_contain_text('Validada. Ahora es la versión 2.')
+    activate(button(card, 'Corregir'))
+    form = page.locator('.memory-form')
+    type_field(form.get_by_label('Título', exact=True), 'Pendiente 2, corregida')
+    activate(button(form, 'Guardar siguiente versión'))
+    expect(form).to_have_count(0)
+    at(3, 'Quedan 3 después de esta.')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    snapshot(page, 'E2E-07-review-phone')
+    activate(button(card, 'Retirar'))
+    activate(button(card, 'Confirmar retirada'))
+    at(4, 'Quedan 2 después de esta.')
+    store.ingest_event(admin, event(pid, item_id=waiting[4]['item_id'], version=2, event_type='delete', generate=False, payload={'title': 'Pendiente 5', 'content': ''}))
+    activate(button(card, 'Siguiente'))
+    at(6, 'Es la última.')
+    activate(button(card, 'Terminar'))
+    expect(card.get_by_role('heading', name='Revisión terminada', exact=True)).to_be_focused()
+    expect(card).to_contain_text('Has pasado 2 sin cambiarlas.')
+    activate(button(card, 'Cerrar'))
+    expect(card).to_have_count(0)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    found = [kept(store, admin, pid, value['item_id']) for value in waiting]
+    assert [row and (row['title'], row['validation_status']) for row in found] == [('Pendiente 1', 'validated'), ('Pendiente 2, corregida', 'unverified'), None, ('Pendiente 4', 'unverified'), None, ('Pendiente 6', 'unverified')], found
+
+
+def map_flow(page, _other, store, admin):
+    """E2E-10 of the identity-oauth test plan (CA-69, CA-71): the map draws how the memories are related, one kind can be turned off, and Inicio says when the facts are not drawn."""
+    from memory_platform.tests.test_store import event
+    pid = 'map-e2e'
+    review_project(store, admin, pid, 'Con relaciones')
+
+    def save(title, **more):
+        payload = {'title': title, 'content': title, **more.pop('payload', {})}
+        payload['content'] = ' '.join([title, *(fact['evidence_quote'] for fact in payload.get('facts', []))])
+        value = event(pid, generate=False, occurred_at='2026-11-10T10:00:00Z', payload=payload, **more)
+        store.ingest_event(admin, value)
+        return value['item_id']
+    fact = lambda subject, predicate, target: {'subject': subject, 'predicate': predicate, 'object': target, 'evidence_quote': f'{subject} {predicate} {target}'}
+    old = save('Reintentar sin límite', session_id='qa-map-1')
+    save('Reintentar tres veces', session_id='qa-map-2', event_type='correction', payload={'supersedes': old})
+    save('La cola tiene un aviso', session_id='qa-map-2', payload={'facts': [fact('La cola', 'avisa a', 'guardia'), fact('T-30', 'toca', 'cola.py')]})
+
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=search&tab=map')
+    kinds = page.get_by_role('group', name='Relaciones que se muestran', exact=True)
+    expect(kinds).to_be_visible()
+    expect(page.locator('canvas')).to_be_visible(timeout=20000)
+    rows = page.locator('.map-edge-row')
+    drawn = lambda: [row.split(' → ') for row in rows.locator('p:first-child').all_inner_texts()]
+    before = drawn()
+    assert ['Reintentar tres veces', 'sustituye a', 'Reintentar sin límite'] in before and ['T-30', 'toca', 'cola.py'] in before, before
+    ends = {end for source, _label, target in before for end in (source, target)}
+    assert {'Reintentar sin límite', 'Reintentar tres veces', 'La cola tiene un aviso'} <= ends, 'a memory with a relation is never alone'
+    colors = kinds.locator('.map-swatch').evaluate_all('marks => marks.map(mark => mark.style.backgroundColor)')
+    assert len(colors) == kinds.get_by_role('checkbox').count() == len(set(colors)) >= 4, colors
+    structural = kinds.get_by_role('checkbox', name=re.compile('^Trabajo: '))
+    expect(structural).to_be_checked()
+    toggle(structural)
+    expect(rows.filter(has_text='T-30 → toca → cola.py')).to_have_count(0)
+    expect(rows.filter(has_text='La cola → avisa a → guardia')).to_have_count(1)
+    expect(page.locator('.map-status')).to_contain_text(f'de {len(before)} relaciones.')
+    expect(structural).to_be_focused()
+    snapshot(page, 'E2E-10-kinds')
+    toggle(structural)
+    expect(rows).to_have_count(len(before))
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+
+    said = page.locator('.home-projection')
+    home = BASE + f'/app/?project={pid}'
+    page.goto(home)
+    expect(heading_of(page, 'Pendiente de ti')).to_be_visible()
+    expect(said).to_have_count(0)
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': False})
+    page.goto(home)
+    expect(said).to_contain_text('los hechos se guardan, pero no se dibujan en el mapa.')
+
+
+def two_pages_flow(page, other, store, admin):
+    """The same person has Kairos open twice: each page works, with what was being written, until another account enters in one of them."""
+    pid = 'pages-e2e'
+    review_project(store, admin, pid, 'En dos pestañas')
+    home = BASE + f'/portal.html?project={pid}&view=memory'
+
+    def write(tab, title):
+        activate(tab.get_by_role('button', name='Nueva memoria'))
+        form = tab.locator('.memory-form')
+        for label, value in (('Título', title), ('Contenido y contexto aplicable', 'Escrito en una de las dos'), ('Sesión de origen', 'qa-pages')):
+            type_field(form.get_by_label(label, exact=True), value)
+        return form
+
+    def written():
+        with store.transaction() as c:
+            return sorted(row['title'] for row in c.execute("SELECT body->'payload'->>'title' AS title FROM memory.events WHERE project_id=%s", (pid,)).fetchall())
+
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(home)
+    form = write(page, 'Desde la primera')
+    second = page.context.new_page()
+    try:
+        second.goto(home)
+        expect(second.get_by_role('button', name='Nueva memoria')).to_be_visible()
+        status = page.get_by_role('dialog').locator('.form-status')
+        activate(button(form, 'Guardar memoria'))
+        expect(status).to_contain_text('Recibido')
+        form = write(second, 'Desde la segunda')
+        activate(button(form, 'Guardar memoria'))
+        expect(second.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+    finally:
+        second.close()  # a page behind another one cannot be photographed
+    assert written() == ['Desde la primera', 'Desde la segunda'], 'each one once'
+
+    # Another account enters in the second page: what the first one shows is not saved in its name, and stays written.
+    activate(button(page.get_by_role('dialog'), 'Cerrar'))
+    form = write(page, 'De la primera persona')
+    login(other, 'reviewer-two')
+    page.context.add_cookies([cookie for cookie in other.context.cookies() if cookie['name'] == 'memory_session'])
+    activate(button(form, 'Guardar memoria'))
+    expect(status).to_contain_text('Tu acceso no permite esta acción.')
+    expect(form.get_by_label('Título', exact=True)).to_have_value('De la primera persona')
+    assert len(written()) == 2
+
+
+PEOPLE = (('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow))
+
+
+# What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
+PROVOKED = {
+    'E2E-04-injected-network-error-real-retry': ('net::ERR_FAILED',),
+    'E2E-01-global-users': ('401',),  # its sessions are closed, and the account disabled
+    'E2E-02-my-account': ('401',),
+    'E2E-06-sharing': ('403', '404'),  # the reads of the test renew the token of the page, which asks for the new one; and a project opened by somebody who was removed
+    'E2E-03-connect-application': ('403', '404'),
+    'E2E-03-connect-accounts': ('403', '503'),
+    'E2E-04-device-code': ('404', '429'),
+    'E2E-09-correct-at-once': ('409',),
+    'E2E-01-two-pages': ('403',),
+}
+
+
+def console_is_clean():
+    """No page broke, and nothing was refused but what a case refuses on purpose. A browser without a session asks who it is, and is told 401."""
+    def expected(line):
+        refused = re.match(r'Failed to load resource: (?:the server responded with a status of (\d+)|(net::\w+))', line['text'])
+        return bool(refused) and ((refused[1], urlsplit(line['url']).path) == ('401', '/memory-api/v1/auth/me') or (refused[1] or refused[2]) in PROVOKED.get(line['case'], ()))
+    unexpected = [line for line in console if not expected(line)]
+    assert not unexpected, json.dumps(unexpected, ensure_ascii=False)
+
+
+def run_people_views(store, admin):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])  # the map draws in 3D
+        for name, flow in PEOPLE:
+            page, other = (watched(browser.new_context(viewport={'width': 1280, 'height': 900}, locale='es-ES', timezone_id='Europe/Madrid')).new_page() for _ in range(2))
+            try:
+                page.set_default_timeout(7000)
+                other.set_default_timeout(7000)
+                check(name, lambda: flow(page, other, store, admin), page)
+            finally:
+                other.context.close()
+                page.context.close()
+        browser.close()
+
+
 def run_access_views():
     # Keep one-time key displays out of traces, and never share cookies between actors.
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
                            ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-06-sharing', sharing_flow), ('E2E-11-connect-agent', connect_agent_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
-            page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
-            other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
+            page = watched(browser.new_context(locale='es-ES', timezone_id='Europe/Madrid')).new_page()  # its own context, where a flow may open another tab
+            other = watched(browser.new_context(locale='es-ES', timezone_id='Europe/Madrid')).new_page()
             client = pw.request.new_context()
             try:
                 page.set_default_timeout(7000)
@@ -1456,7 +1919,7 @@ def run_access_views():
                 check(name, lambda: flow(page, other, client), page)
             finally:
                 client.dispose()
-                other.close()
+                other.context.close()
                 page.context.close()
         browser.close()
 
@@ -1471,10 +1934,14 @@ def main():
         global GOOGLE
         store,admin,server=start('postgresql://postgres@127.0.0.1:55432/memory_test')
         GOOGLE=server.fixture_google
-        if os.environ.get('KAIROS_FOCUSED_BROWSER') != '1':
+        if os.environ.get('KAIROS_FOCUSED_BROWSER') not in ('1', 'people'):
             run_browser(store,admin)
-        run_feature_views(store,admin)
-        run_access_views()
+        if os.environ.get('KAIROS_FOCUSED_BROWSER') != 'people':
+            run_feature_views(store,admin)
+            run_access_views()
+        run_people_views(store,admin)
+        (OUT/'browser-errors.json').write_text(json.dumps(console,ensure_ascii=False,indent=1))
+        check('browser-console-clean',console_is_clean,None)
         report={'environment':'isolated real Chromium + PostgreSQL + FastAPI, synthetic data','generation_provider':'synthetic_fixture_no_external_calls','browser':subprocess.check_output(['chromium','--version'],text=True).strip(),'results':results,'passed':sum(r['status']=='passed' for r in results),'failed':sum(r['status']=='failed' for r in results)}
         # Preserve individual real assertion outcomes in the JSON reporter shape.
         report['stats']={'expected':report['passed'],'unexpected':report['failed'],'flaky':0,'skipped':0}
