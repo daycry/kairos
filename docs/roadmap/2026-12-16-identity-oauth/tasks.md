@@ -2451,6 +2451,14 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - Límites: no se detecta un nombre público que resuelva a una dirección interna; la poda de auditoría (365 días) borra una petición tan antigua.
 - Falta montar el panel en Diagnóstico (`diagnostics-panel.ts` es de otra rama).
 
+**fix1 (2026-12-24), tras la CI de `e371e4e` (2.967 pruebas, 3 fallos) y una revisión independiente (0 críticos, 1 importante, 10 menores)**:
+- Los hallazgos se reprodujeron antes de tocar. Rojo: `test_standalone_first_run` 17 errores de 105; `test_generation` y `test_redaction_routes`, fallos en los filtros de dirección y de clave, en el cierre de peticiones y en la tabla de redacción; `generation-panel` 1 de 8.
+- CI: el identificador se valida tras el rol y antes de mirar el despliegue (422 `invalid_id`); el POST está en `TEXT_WRITES`, con una prueba que pega claves en el modelo y la dirección; las rutas y la consola tienen funciones distintas, y pedir o retirar comprueba el rol otra vez con la fila del administrador bloqueada.
+- Importante: `reconfigure` distingue un cambio cortado que se terminó de uno que se descartó, lo dice y sigue con las preguntas.
+- Menores: una petición hecha mientras se aplica otra sigue pendiente (`seen`); un cambio cortado ya en uso se anota una sola vez en la auditoría; filtro de direcciones con la lista cerrada de servicios (una prueba la compara con `stack.py`), nombres de Docker e IPv4 dentro de IPv6; claves pegadas rechazadas; `-` quita la clave de un servidor propio; PowerShell y tiempo real del reinicio en las guías; error de carga anunciado; DC-18 en `design.md`.
+- Verde en local: `test_standalone_*.py` 118 (9 omitidas), `web` 251, typecheck, `test_portal_parity` 3, `test_docs_bilingual` 8. Las pruebas con PostgreSQL de este fix, entre ellas la carrera de quien pierde el rol, **no se han ejecutado**: quedan para la CI.
+- Límites nuevos: una clave sin prefijo conocido y de menos de 32 caracteres seguidos no se distingue de un modelo, y una de 32 o más en la dirección no se distingue del identificador de una cuenta. Un cambio cortado que termina `seal` no se anota hasta el siguiente `reconfigure`.
+
 ### T-95 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 38,0 h de revisión + 0,5 h de cierre. Superficie: controles por permiso, importación de reglas y archivo sin borrado.
