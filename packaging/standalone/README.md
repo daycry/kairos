@@ -107,7 +107,7 @@ docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
 
 With the ZIP, run it in the folder of 0.7.0 without `-f kairos-compose-0.7.0.yaml`. With Portainer, put the 0.7.0 file back in the stack.
 
-Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
+Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived). If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
 
 ## Update from 0.6.0
 

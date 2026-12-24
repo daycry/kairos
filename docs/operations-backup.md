@@ -323,6 +323,8 @@ The name must start with `kairos-ops-`. It ends with `restored_and_content_verif
 
 The quick package has neither `memory-admin` nor the scheduled copy. Copy it while it is stopped, with its six volumes **always together**: the password in one opens the data in another. Release 0.5.0 has only five: remove `identity` from the lists below.
 
+**If you copy it to update Kairos, leave out the last line**, `docker compose -p kairos start`: the earlier version would start again, and what it saved then would not be in the copy.
+
 On Linux or macOS:
 
 ```sh
