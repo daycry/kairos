@@ -29,6 +29,9 @@ export function formatError(error: unknown): string {
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
 }
 
+/** The change is made, and what follows it, reading the page again, is what failed. */
+export const doneUnread = 'Hecho, pero no se pudo actualizar la página. Vuelve a cargarla.';
+
 const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En curso', succeeded: 'Verificado', success: 'Verificado',
   failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
   accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };
@@ -81,6 +84,8 @@ export function put(target: HTMLElement, sentence: Sentence): void {
 }
 export function paragraph(className: string, sentence: Sentence): HTMLElement { const p = el('p', className); put(p, sentence); return p; }
 
+/** «Ana te ofrece el proyecto «», up to the name of the project. An older server does not say who. */
+export function offering(offer: { by_username?: string | null }): Sentence[number][] { return offer.by_username ? ['«', isolated(offer.by_username), '» te ofrece el proyecto «'] : ['Te ofrecen el proyecto «']; }
 /** With all the projects in view, a tab that is about one lets the person say which. The first is shown at once. */
 export function projectChoice(target: HTMLElement, name: string, projects: { id: string; title: string }[], show: (id: string) => void): void {
   const selector = field(target, 'Proyecto', { name, value: projects[0].id, choices: projects.map(project => [project.id, project.title]) });

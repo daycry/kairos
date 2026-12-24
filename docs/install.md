@@ -2,7 +2,7 @@
 
 # Connect a client through MCP
 
-If you use the [Docker or Portainer package](server-install.md), finish the setup before you install the client. Copy the origin of the portal from **Configuración → Tokens y claves** (Settings → Tokens and keys). In the client, use the Kairos token you have just created. The temporary code of the assistant expires when the installation ends.
+If you use the [Docker or Portainer package](server-install.md), finish the setup before you install the client. To connect without a key, **Proyecto → Conectar agente** (Project → Connect an agent) gives you the commands to copy. With a key, copy the origin of the portal from **Otro programa, o una automatización** (Another program, or an automation) of that page, create a token in **Proyecto → Claves** (Project → Keys) and use it in the client. The temporary code of the assistant expires when the installation ends.
 
 ## Connect by signing in, without a key
 

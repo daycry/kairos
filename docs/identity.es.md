@@ -305,7 +305,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver quién puede entrar en un proyecto | `GET /v1/projects/{project_id}/members` | Administración del proyecto, con sesión | — |
 | Buscar a una persona por su correo o usuario exacto | `GET /v1/users/lookup` | Sesión | — |
 | Dar acceso o cambiar el nivel | `PUT /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
-| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión | — |
+| Quitar un acceso, o salir | `DELETE /v1/projects/{project_id}/members/{actor_id}` | Administración del proyecto, con sesión. Para salir, la propia persona con su sesión, si no es la propietaria | — |
 | Ofrecer el proyecto a otra persona | `PUT /v1/projects/{project_id}/owner` | Propietario o administración general, con sesión | — |
 | Retirar la oferta | `DELETE /v1/projects/{project_id}/owner/offer` | Propietario o administración general, con sesión | — |
 | Aceptar un proyecto | `POST /v1/projects/{project_id}/owner/accept` | Sesión de quien recibe la oferta | — |
@@ -335,8 +335,10 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Retirar documento | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publicación y, para documentos validados, validación | — |
 | Leer trabajo propio | `GET /v1/projects/{project_id}/work-state` | Lectura | — |
 | Guardar trabajo propio | `POST /v1/projects/{project_id}/work-state` | Lectura y escritura | — |
+| Archivar una lista propia o recuperarla | `POST /v1/projects/{project_id}/work-state/archive` | Lectura y escritura | — |
 | Leer trabajo de equipo | `GET /v1/projects/{project_id}/team-work` | Lectura | — |
 | Guardar trabajo de equipo | `POST /v1/projects/{project_id}/team-work` | Lectura y escritura | — |
+| Archivar una lista del equipo o recuperarla | `POST /v1/projects/{project_id}/team-work/archive` | Lectura y escritura | — |
 | Ver corpus | `GET /v1/projects/{project_id}/corpora` | Lectura | — |
 | Crear corpus | `POST /v1/projects/{project_id}/corpora` | Lectura y escritura | — |
 | Preparar o reiniciar conversación | `POST /v1/projects/{project_id}/corpora/{name}/prime` | Lectura y escritura | — |
@@ -350,11 +352,11 @@ El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos e
 
 ## Transferir la propiedad de un proyecto
 
-**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona desde el portal retira también la oferta que tuviera; con la API son dos llamadas distintas.
+**Portal.** En **Proyecto → Compartir**, elige a una de las personas con acceso y pulsa **Ofrecer el proyecto**. Verá la oferta en **Inicio** y podrá aceptarla o rechazarla. Hasta entonces no cambia nada, y puedes pulsar **Retirar la oferta**. Quitar el acceso a una persona retira también la oferta que tuviera, desde el portal y con la API.
 
 El propietario o el administrador general puede ofrecer un proyecto no personal con `PUT /v1/projects/{id}/owner` y el cuerpo `{"actor_id":"id-del-receptor"}`. Si el receptor ya es el propietario, el servidor responde 409 `offer_to_owner` y conserva la oferta anterior sin registrar ningún evento. Si admite la oferta, responde 202 y reemplaza la anterior. Hasta que el receptor acepte, el proyecto conserva su propietario, sus permisos y su cómputo de cuota.
 
-La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`.
+La sesión del receptor solo ve una oferta válida en `capabilities.projects.<id>.owner_offer` aunque todavía no tenga acceso al contenido. Puede aceptar con `POST /v1/projects/{id}/owner/accept` o rechazar con `POST /v1/projects/{id}/owner/decline`. Las claves y el acceso de bootstrap no pueden responder. Quien tenga permiso para transferir puede retirar la oferta con `DELETE /v1/projects/{id}/owner/offer`. Kairos también la retira cuando el receptor pierde el acceso al proyecto o se desactiva su cuenta. Bajarle el nivel no la retira.
 
 Al aceptar, el servidor comprueba de nuevo la autoridad del remitente y la cuota del receptor. Si falta espacio, la oferta sigue pendiente. El nuevo propietario obtiene `admin` y el anterior conserva sus permisos. Si se deshabilita al receptor, se retiran todas sus ofertas pendientes. Rehabilitarlo no las recupera.
 

@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -251,7 +251,7 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 - No tiene `/oauth/revoke`: una aplicación no puede terminar su propio token.
 - No los oculta en los registros ni en las memorias que guarda.
 
-Como administrador general, revócalos en **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
+Como administrador general, revócalos en **Proyecto → Claves**, con **Ver los de todos los proyectos**. En la 0.7.0 la página es **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com

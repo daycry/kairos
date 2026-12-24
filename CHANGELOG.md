@@ -9,6 +9,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 ### Added
 
 - **Change the text generation after the setup.** An administrator asks for another provider or model in the portal, and `reconfigure` applies it on the server, asks for the key there and leaves the settings sealed again. The key never goes through the portal. In the advanced deployment the panel is read only. [How to change it](packaging/standalone/README.md#change-it-after-the-setup).
+- **A refused MCP tool says why with a stable code.** The result carries it in `_meta`, under `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… They are the codes of the HTTP API, except that wrong arguments are always `invalid_request`, and the texts do not change. [The list](docs/integration.md#codes-of-a-refused-tool).
 
 ### Changed — Portal (identity-oauth, milestone H4)
 
@@ -21,15 +22,20 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Memoria has a Documentos (Documents) tab**, and the memories and the rules are filtered by their validation. `GET /v1/projects/{id}/manifest` also gives the title and the category of each document in force.
 - **Sources are no longer links.** The address a memory keeps is shown as text: copy it if you trust it.
 - **What changes for the rest.** Whoever is not a global administrator no longer sees the operations or the history of events in the portal. If they can write, from Inicio they see why the jobs failed, retry them and reconcile the ones without a result. The API answers them as before.
-- **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
+- **Sesiones says what each one was about and what it did.** You recognise it by its title, its initiative and its date; `GET /v1/sessions` gives `title` and `initiatives`. Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The notice of failed jobs only counts the ones that trying again can fix.** The ones of versions already replaced are still in Diagnóstico. `GET /v1/jobs` accepts `retryable=true`. The schema moves to version 19, which only adds an index.
 - **«Ver sesiones» (See sessions) looks for all the ones that agent worked in**, also the ones another agent opened, and not only among the loaded. `GET /v1/sessions` accepts `agent_id`.
-- **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Whoever administers without being the owner can also leave.
-- **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer in Inicio, also without access to the project yet.
-- **Captura explains each choice** and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
+- **Share a project from the portal.** Proyecto → Compartir (Project → Share) shows who may enter and what each person can do. You give access with an exact email or username, change the level or remove it, and it tells you what each person loses before you confirm. Anybody who is not the owner can leave.
+- **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer, and who makes it, in Inicio, also without access to the project yet. `owner_offer` has `by_username`, and `capabilities.projects.<id>` has `leave`.
+- **Captura explains each choice**, asks you to confirm the consent only for full content, and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
 - **Claves shows what enters the chosen project**, with the revoked ones folded away and a button to see those of all your projects.
-- **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so.
+- **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so. Recommended version of `kairos-mem`: 1.5.1.
+- **Import the rules you already have in a Markdown**, such as `CLAUDE.md`. In Memoria → Reglas (Memory → Rules) choose the file or paste the text, look at the rules that come out, and save the ones you want. They stay not validated, and the ones that are already there are not repeated.
+- **«Última edición» (Last edit) names a person and what they used**, not an identifier: the portal, an application, a token or a key. The team lists give `updated_by_username` and `updated_with`. The migration adds one column (version 20 of the schema) and deletes nothing.
+- **Archive the work lists you no longer need.** They leave Trabajo (Work) and the reads of the agents, and nothing is deleted: they are in «Archivadas» (Archived), with a button to bring them back. A new task brings the list back too. `POST …/work-state/archive` and `POST …/team-work/archive` do it by API.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
+- **The user manual follows the new menu.** [It has one section for each page](docs/manual.md), with what it is for and the permission it needs. The guides name the new pages too.
+- **If you go back to 0.7.0**, finish first any `reconfigure` that was cut halfway: 0.7.0 cannot finish it. [How to do it](packaging/standalone/README.md#go-back-to-070).
 
 ### Fixed
 
@@ -38,9 +44,12 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **The browser checks the identifier of a new project** before it is sent. The rule was there, but the browser did not understand it and ignored it.
 - **If Kairos refuses a validation or a retirement, the keyboard stays on its button**, and what is no longer there, or no longer shared with you, is said as it is, without asking you to try again.
 - **«Hay actividad nueva» (There is new activity) only appears when there is.** When you opened a project, the portal counted its whole history as new: Inicio offered to update a view it had just read, and the lists were read twice.
+- **Trabajo (Work) tells you when the lists of a team do not all fit.** Before, some were missing without a word. The invitations name the levels as the rest of the portal: Lectura (Read), Escritura (Write), Lectura y escritura (Read and write).
 
 ### Security
 
+- **Hardening of the operator scripts.** The ones that start other programs by name now look for them only in the PATH.
+- **Taking the access away also withdraws the offer.** If a person loses the access to a project that was offered to them, the server withdraws the offer in the same step and writes it in the audit log.
 - **The address of your own text generation server is checked.** The setup and `reconfigure` refuse `localhost`, the services of Kairos and the metadata address of a cloud.
 
 ## [0.7.0] - 2026-12-24

@@ -47,6 +47,7 @@ class OwnerOffer(Model):
     to: str
     by: str
     at: str
+    by_username: str | None = Field(default=None, description='The username of whoever makes the offer, for the person who receives it. It may be an e-mail address.')
 
 class PendingOwner(Model):
     project_id: str
@@ -122,6 +123,19 @@ class WorkStateChange(Model):
     fields: Annotated[dict[str, Any], Field(min_length=1, max_length=32)]
     request_id: Annotated[str, Field(min_length=1, max_length=200)]
     expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
+
+class WorkListArchive(Model):
+    """`archived: false` brings the list back. `expected_version` refuses it when the list changed meanwhile."""
+    list: Annotated[str, Field(min_length=1, max_length=200)]
+    archived: bool = True
+    expected_version: Annotated[int, Field(ge=0, le=2_147_483_646)] | None = None
+
+class WorkListArchived(Model):
+    """`archived_at`: null when the list is back."""
+    project: str
+    list: str
+    version: int
+    archived_at: AwareDatetime | None
 
 class CorpusSelection(Model):
     name: Annotated[str, Field(min_length=1, max_length=200)]
@@ -205,6 +219,7 @@ class ProjectCapabilities(Model):
     owner: bool = False
     owner_offer: OwnerOffer | None = None
     can_accept_owner_offer: bool = False
+    leave: bool = Field(default=False, description='The person may leave the project: `DELETE .../members/{actor_id}` with its own id. Only a session has it, and never the owner. Absent means no.')
 
 class ProjectQuota(Model):
     """The projects the user owns (the personal one does not count) and how many it may (`MEMORY_PROJECTS_PER_USER`); absent for the global administrator and for a key."""

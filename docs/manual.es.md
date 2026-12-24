@@ -4,223 +4,139 @@
 
 Para quien trabaja con el portal: consultar, guardar y revisar memoria, y gestionar proyectos y claves. No hace falta conocer el servidor. Para instalarlo lee [instalar el servidor](server-install.es.md); para preguntas sobre cuentas y permisos, la [guía de identidad](identity.es.md).
 
+Este manual escribe los nombres tal como salen en el portal. Hay una sección por cada entrada del menú, en el mismo orden.
+
 ## Tu primera sesión
 
-1. Si acabas de importar el paquete, abre el portal y completa [el asistente](server-install.es.md). Si tu equipo ya usa Kairos, entra con tu cuenta de Google.
-2. En **Configuración** crea un proyecto de prueba. La captura empieza desactivada. Revisa la política antes de habilitarla.
-3. En **Tokens y claves** crea un token limitado a ese proyecto. Sigue la [guía de instalación en los agentes](install.es.md) para conectar el primero.
-4. Guarda una decisión de ejemplo con su motivo. Abre otra sesión y pide al agente que recupere la decisión con su fuente. Contrasta el resultado en **Memoria y aprendizajes**.
+1. Si acabas de instalar el servidor, abre el portal y completa [el asistente](server-install.es.md). Si tu equipo ya usa Kairos, entra con tu cuenta de Google.
+2. En **Proyecto → Captura** crea un proyecto de prueba. La captura empieza desactivada: elige **Resúmenes y aprendizajes** y pulsa **Guardar política**.
+3. En **Proyecto → Conectar agente** elige tu programa y copia sus órdenes. No necesitas ninguna clave.
+4. Pide al agente que guarde una decisión de ejemplo con su motivo. Abre otra sesión y pídele que la recupere con su fuente.
+5. Mira el resultado en **Memoria → Memorias**.
 
-La búsqueda funciona sin activar respuestas generadas. Para comparar fragmentos y una respuesta con citas consulta [el flujo de corpus](corpus-generated-answers.es.md).
-
-Las imágenes de este manual proceden de las pruebas de la interfaz, con datos inventados. Tu panel muestra tus propios proyectos y algún control puede haber cambiado de sitio.
+La búsqueda funciona sin modelo de lenguaje. Las respuestas generadas son opcionales: consulta [respuestas sobre corpus](corpus-generated-answers.es.md).
 
 ## Para qué sirve
 
-Kairos conserva contexto útil entre tareas y agentes. Permite encontrar decisiones de un proyecto, aprender de errores concretos, publicar fuentes aprobadas y comprobar de dónde sale cada resultado. El servicio central evita depender de una carpeta compartida entre todos los clientes.
+Kairos conserva contexto útil entre tareas y agentes. Permite encontrar decisiones de un proyecto, aprender de errores concretos, publicar fuentes aprobadas y comprobar de dónde sale cada resultado.
 
 Aprender significa conservar una experiencia que pueda recuperarse más adelante. No significa que se hayan cambiado los pesos del modelo. Una nota puede ser incorrecta, estar pendiente de revisión o haber sido sustituida. Comprueba su versión, evidencia y validación antes de aplicarla.
 
-El flujo habitual es consultar antes de actuar, trabajar sobre el proyecto, guardar un resumen pequeño de lo aprendido y comprobar su procesamiento. Las conversaciones completas y los repositorios enteros no son la unidad recomendada de captura.
+El flujo habitual es consultar antes de actuar, trabajar sobre el proyecto, guardar un resumen pequeño de lo aprendido y comprobar que se ha procesado. Las conversaciones completas y los repositorios enteros no son la unidad recomendada de captura.
 
 ## Primer acceso
 
-Abre `http://127.0.0.1:5173/` para la web pública. El panel privado está en `/app/` y la documentación publicada en `/docs/`. En una instalación remota usa la dirección HTTPS que facilite su administrador; `127.0.0.1` siempre se refiere a tu propio equipo.
+Abre la dirección que te dé el administrador. En el propio servidor es `http://127.0.0.1:5173/`; `127.0.0.1` siempre se refiere a tu propio equipo. El panel privado está en `/app/` y la documentación publicada en `/docs/`.
 
-Pulsa **Entrar con Google** y elige la cuenta que el administrador ha vinculado a tu usuario. Kairos no tiene contraseñas. Si la cuenta no está vinculada, el portal responde «No se pudo entrar con esa cuenta de Google»: pide acceso al administrador.
+Pulsa **Entrar con Google** y elige la cuenta vinculada a tu usuario. Kairos no tiene contraseñas. Si la cuenta no está vinculada, el portal responde «No se pudo entrar con esa cuenta de Google»: pide acceso al administrador.
 
 Si has recibido una invitación, abre el enlace y pulsa **Aceptar con Google**. La primera vez crea tu usuario y un proyecto personal. El enlace vale una sola vez y caduca; si el portal dice que ya no sirve, pide otro.
 
-Después del acceso, Kairos carga los proyectos autorizados. No ver un proyecto puede significar que tu cuenta no tiene permiso o que todavía no se ha creado. Una clave de agente sirve para integrar un cliente, no para entrar al portal.
+Una clave de agente conecta un programa. No abre el portal.
 
-## Orientarse en el panel
+## Orientarse
 
-| Sección | Para qué usarla |
-|---|---|
-| Mi trabajo | Revisar listas y tareas persistidas por los agentes; completar una tarea autorizada |
-| Memoria y aprendizajes | Revisar notas y aprendizajes recibidos; crear y versionar memoria |
-| Observaciones | Recuperar registros vigentes con su sesión, autor, versión y evidencia |
-| Reglas del proyecto | Revisar guías explícitas, crear versiones y distinguir lo validado de lo pendiente |
-| Actividad | Comprobar entregas registradas sin mostrar entradas ni salidas privadas de herramientas |
-| Consultar corpus | Crear una selección de memorias y obtener respuestas generadas con citas |
-| Buscar y contexto | Recuperar resultados por contenido y preparar contexto acotado |
-| Sesiones y agentes | Localizar sesiones y consultar su memoria |
-| Historia | Revisar el recorrido cronológico de los eventos |
-| Mapa | Explorar documentos, memorias y relaciones visualmente |
-| Operaciones | Comprobar el procesamiento y los fallos pendientes |
-| Configuración | Administrar proyectos, políticas, usuarios y claves si tienes permiso |
-
-Algunas acciones no aparecen si tu cuenta carece de su permiso. No intentes solventarlo usando una clave de administrador en todos los agentes; pide el permiso mínimo necesario para tu tarea.
-
-## Mi cuenta
-
-Cualquier persona que entre al portal puede abrir **Mi cuenta** junto a **Salir**, incluso sin proyectos asignados. **Identidades vinculadas** muestra las cuentas de Google con las que entras: correo, fecha del vínculo y último acceso. Solo ves las tuyas.
-
-**Aplicaciones conectadas** muestra los programas y automatizaciones que entran en Kairos con tu cuenta, qué proyectos y permisos tienen y cuándo se usaron por última vez. **Revocar** pide confirmación y corta el acceso en la siguiente petición; la memoria guardada no se borra. Si el nombre dice «sin verificar», lo eligió la propia aplicación.
-
-En **Sesiones del portal** aparecen la IP, la fecha de inicio y la caducidad de cada sesión activa. **Sesión actual** identifica este navegador. Para cerrar las demás, pulsa **Cerrar las demás sesiones** y **Confirmar**. **Actualizar lista** permite comprobar los cambios.
-
-Puedes recorrer los controles con el tabulador y volver con Mayús + Tab. Usa la barra espaciadora para marcar casillas, Intro para activar un botón y Esc o **Cerrar** para salir de un diálogo sin confirmar.
-
-## Revisar Mi trabajo
-
-Abre **Mi trabajo** desde el menú. Las tarjetas muestran las listas de tareas guardadas en los proyectos seleccionados. No indican agentes conectados. La fecha corresponde a la última actualización persistida y la versión permite detectar cambios concurrentes.
-
-Busca por nombre de proyecto, lista, descripción o datos de las tareas, como el responsable. Puedes escribir «reunion» para encontrar «reunión». La búsqueda distingue la ñ de la n y abre los detalles de las listas que coinciden. Combínala con el selector de estado. Ambos filtros actúan sobre las listas cargadas, sin llamar al modelo. **Actualizar trabajo** vuelve a consultar el servidor. Un fallo de un proyecto se muestra por separado; las listas recibidas de otros proyectos siguen disponibles.
-
-Despliega **Ver tareas y detalles** para revisar los elementos. La barra representa tareas finalizadas respecto al total de esa lista. Una tarea `done` o `dropped` cuenta como finalizada; no implica aprobación del conocimiento ni calidad del resultado. **Necesita tu atención** procede del campo explícito `needs_input`, no de una deducción sobre tu actividad.
-
-Con permiso de escritura y captura habilitada puedes crear una tarea en **Guardar una tarea** y terminarla con **Completar**. Una lista nueva empieza en la versión 1; para añadir a una que existe, indica su versión actual.
-
-Si se pierde la respuesta, **Reintentar confirmación** conserva exactamente la operación original y su identificador. No cierres la vista mientras una confirmación sea incierta: consulta el estado antes de crear otra modificación. Un cambio concurrente puede exigir actualizar la lista y revisar su nueva versión.
-
-El selector **Mi trabajo privado / Trabajo del equipo** cambia el ámbito de las listas. Las privadas sólo son visibles para tu identidad. Las del equipo son visibles para lectores del proyecto y sus cambios requieren permiso de escritura y captura habilitada. Cada edición compartida conserva el autor, la versión y el hash; dos ediciones sobre la misma versión no se sobrescriben silenciosamente. Los agentes utilizan `work_state_write` para listas privadas y `team_work_write` para las compartidas. Los detalles de una tarea pueden incluir descripción, responsable, evidencia y categoría como campos de texto. Consulta [observaciones y equipo](extended-workflows.es.md).
-
-El contador muestra las listas visibles frente a las cargadas, y las tareas de las visibles. No representa agentes conectados, horas trabajadas ni aprendizaje validado. Si seleccionas una categoría, una lista debe declarar esa categoría en sus campos o en alguna tarea para aparecer.
-
-## Observaciones y reglas
-
-![Vista Actividad con las entregas registradas por proyecto](assets/screenshots/actividad.jpg)
-
-**Observaciones** muestra la memoria vigente del proyecto. Al retirarla o sustituirla deja de aparecer como vigente. **Historia** conserva el recorrido de entregas y no debe confundirse con la última versión. Los títulos, etiquetas y fuentes se muestran como texto; una etiqueta que contiene comas sigue siendo una sola etiqueta.
-
-**Reglas del proyecto** utiliza la etiqueta exacta `kairos:rule`. Pulsa **Nueva regla**, indica título, contenido, sesión y autor y añade la procedencia. La categoría permanece disponible para organizar reglas, por ejemplo `backend` o `despliegue`. Guardar una regla no la aprueba: el estado validado exige permiso de validación y referencias de evidencia. El servidor no ejecuta su contenido. Los agentes deben tratarla como información recuperada y contrastarla con las instrucciones autorizadas de su tarea. Para dejar de usarla, retírala; para corregirla, crea su siguiente versión.
-
-**Actividad** enumera eventos realmente recibidos, su fecha y referencia. Un evento recibido no demuestra que la extracción o los embeddings hayan terminado; compruébalo en **Operaciones**. Con un proyecto seleccionado, la barra de actividad puede anunciar nuevas entregas y actualizar memoria, observaciones, reglas o actividad. Si se corta la conexión aparece **Reconectar actividad**.
-
-## Consultar un corpus
-
-![Respuesta generada sobre un corpus, con cita y referencia a la fuente](assets/screenshots/corpus.jpg)
-
-1. Selecciona un único proyecto y abre **Consultar corpus**. Cada usuario conserva sus propias selecciones.
-2. Escribe un nombre y, opcionalmente, palabras de búsqueda y etiquetas exactas, una por línea. La categoría de la barra lateral acota la selección. Abre **Crear una selección de memorias**. **Crear selección** incorpora hasta 500 memorias vigentes; no sube archivos ni añade documentos externos automáticamente.
-3. Pulsa **Preparar corpus** para fijar IDs, versiones y hashes. Preparar no llama al modelo.
-4. Escribe una pregunta y pulsa **Enviar al modelo**. Esta acción sí utiliza el modelo configurado y consume presupuesto de admisión. Las preguntas siguientes conservan un contexto acotado de esa conversación.
-5. Revisa la respuesta, sus citas literales, referencias, generación y modelo. Se muestra **Sin validar**: comprobar que una cita existe no garantiza que la interpretación sea correcta.
-6. Si la respuesta se pierde, conserva el identificador mostrado y pulsa **Comprobar consulta pendiente**. No envíes la misma pregunta con otro identificador: el servidor podría haberla procesado. Un estado `unknown` conserva su reserva y no se reenvía automáticamente.
-7. **Nueva conversación** limpia la continuidad para esa selección; no restablece el presupuesto acumulado ni borra fuentes. Si una fuente cambia o se retira, pulsa **Actualizar selección de fuentes** y vuelve a preparar el corpus antes de preguntar. Si la selección pierde más de la mitad de sus memorias, el servidor exige revisión explícita; el agente puede utilizar `rebuild_corpus` con `force` después de esa revisión.
-
-La vista no llama al modelo al abrirse. Si no hay evidencia suficiente, no se genera una respuesta inventada. Las reservas se expresan en unidades de admisión de tokens, no en euros ni en coste facturado. Los límites y estados exactos se describen en [respuestas sobre corpus](corpus-generated-answers.es.md).
-
-## Proyectos y categorías
-
-Cada proyecto es un espacio de memoria con identidad y permisos propios. Por ejemplo, `portal-clientes` y `facturacion` pueden tener agentes, fuentes y políticas diferentes. Una categoría organiza contenido dentro del proyecto: `despliegue`, `backend` o `decisiones`.
-
-La barra lateral permite buscar proyectos por su nombre. Esa búsqueda reduce el catálogo visible; no busca dentro de los documentos. Abre el acordeón del proyecto para ver sus categorías indentadas. Usa **Todo el proyecto** para quitar la categoría conservando el proyecto. **Todos los proyectos autorizados** amplía el ámbito a tus proyectos accesibles.
-
-Las categorías proceden de los metadatos del contenido: aparecen al guardar una memoria o publicar una fuente con su categoría (`category` en la API). Utiliza una convención consistente: `Backend` y `backend` pueden acabar como categorías diferentes. Las etiquetas son otra dimensión, con varios valores por elemento; conserva sus valores completos, incluidas comas y acentos.
-
-| Control | Alcance real |
-|---|---|
-| Proyecto de la barra | Determina qué proyectos consulta la vista |
-| Categoría de la barra | Filtra las búsquedas, el mapa, las listas (memoria, sesiones, historia, operaciones…), el trabajo y las selecciones nuevas de corpus |
-| ¿Qué necesitas resolver? (en Buscar y contexto) | Se envía al motor de recuperación con las capas y filtros seleccionados |
-| Buscar en el mapa | Se aplica al solicitar la instantánea del mapa |
-| Filtrar elementos cargados | Busca entre los elementos ya cargados de la lista |
-| Filtrar sesiones cargadas por sesión o agente | Busca en las sesiones ya cargadas |
-
-Para encontrar un elemento que no se ha cargado, usa **Cargar más**, cambia el proyecto o búscalo en **Buscar y contexto**. Las listas y el mapa admiten hasta 20 proyectos a la vez: si tienes más, selecciona uno.
-
-## Qué significan los contadores
-
-Los números responden a preguntas distintas. No tienen por qué coincidir entre pantallas.
-
-| Dónde aparece | Qué cuenta | Qué no significa |
+| Entrada | Para qué usarla | Sus páginas |
 |---|---|---|
-| Tarjetas de Buscar | Totales de memorias, documentos gestionados, sesiones y operaciones de los proyectos seleccionados | Coincidencias del texto ni total después de la categoría |
-| Encabezado de resultados | Resultados recibidos en esa consulta | Todo el contenido existente o todas las páginas |
-| Lista: visibles / cargados | Coincidencias del filtro local y filas descargadas | Total global de la base de datos |
-| Mapa: memorias, documentos, entidades, relaciones | Elementos de la instantánea actual y sus conexiones válidas. Las sesiones, iniciativas y artefactos que enlazan memorias se dibujan, pero no tienen contador | Inventario completo de todos los proyectos |
+| **Inicio** | Ver qué tienes pendiente y qué ha pasado | — |
+| **Buscar** | Encontrar conocimiento antes de una tarea | Buscar, Contexto, Preguntar, Ver como mapa |
+| **Memoria** | Revisar, guardar y corregir lo que hay | Memorias, Reglas, Documentos |
+| **Trabajo** | Seguir las listas de tareas de los agentes | Equipo, Mías |
+| **Sesiones** | Ver qué hizo cada agente | — |
+| **Proyecto** | Decidir qué se guarda, quién entra y cómo se conectan los agentes | Captura, Compartir, Claves, Conectar agente |
+| **Diagnóstico** | Cuidar del servidor. Solo para el administrador global | Operaciones, Entregas, Eventos, Usuarios, Salud |
 
-Por ejemplo, «8 elementos visibles · 50 cargados · hay más páginas» quiere decir que el navegador descargó 50 filas, el filtro local muestra ocho y aún puede pedir más. «20 resultados recibidos» es el máximo de una búsqueda del portal. Que el mapa tenga más bolitas que documentos es normal: también representa memorias y entidades.
+**Mi cuenta** y **Salir** están arriba. En una pantalla pequeña, **Menú** abre la barra lateral.
 
-## Buscar información y preparar contexto
+Las direcciones que guardaste del menú anterior siguen valiendo: cada una abre la página que la sustituye, con su proyecto y su categoría.
 
-![Búsqueda y preparación de contexto con selección de capas](assets/screenshots/buscar-contexto.jpg)
+### Elegir el proyecto y la categoría
 
-Selecciona el proyecto y escribe una pregunta concreta, por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?». Elige las capas: **Memoria**, **Documentos** o **Hechos y relaciones**. En **Categoría y etiquetas** puedes restringir el resultado. Pulsa **Buscar**.
+Cada proyecto es un espacio de memoria con sus propios permisos. Elige uno en la barra lateral, o **Todos los proyectos autorizados**. **Filtrar proyectos** acorta la lista de nombres; no busca dentro del contenido.
 
-Una tarjeta muestra título, proyecto, capa, estado de validación, versión, extracto y, cuando existe, fuente con hash. Abre el título para ampliar la ficha. No copies un extracto sin abrir su evidencia si la decisión tiene consecuencias.
+Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`. Salen del propio contenido: aparece una cuando guardas una memoria o publicas un documento con ella. Escríbelas siempre igual, porque `Backend` y `backend` son distintas. **Todo el proyecto** quita la categoría. Las etiquetas son otra cosa: un elemento tiene una categoría y varias etiquetas.
 
-La búsqueda combina las coincidencias de palabras con la búsqueda por significado, si el servidor la tiene activa. Un resultado vacío no demuestra ausencia de conocimiento: revisa el proyecto, las capas, los filtros y las operaciones pendientes. Busca también palabras que aparezcan en la fuente.
+| Control | Qué abarca |
+|---|---|
+| Proyecto de la barra | Lo que consulta cada página |
+| Categoría de la barra | Búsquedas, mapa, listas, trabajo y selecciones nuevas de memorias. Inicio resume el proyecto entero |
+| Filtro de texto de una lista | Solo los elementos ya cargados. **Cargar más** trae los siguientes |
+
+Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno.
+
+Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Si se corta la conexión, pulsa **Reconectar actividad**.
+
+### Lo que puedes hacer depende de tus permisos
+
+Solo ves los botones que puedes usar en ese proyecto. Si falta uno, pide ese permiso a quien administre el proyecto. No lo rodees con la clave de un administrador.
+
+| Permiso | Qué permite |
+|---|---|
+| `read` | Consultar el proyecto y sus fuentes |
+| `write` | Guardar, corregir y retirar memorias, guardar tareas, reintentar trabajos |
+| `publish` | Publicar y retirar documentos. Publicar necesita además `validate` |
+| `validate` | Validar memorias, y corregir o retirar las validadas (con `write`) |
+| `admin` | Decidir la captura, compartir el proyecto y crear tokens |
+
+El administrador global tiene todos los permisos en todos los proyectos, y además Diagnóstico: usuarios, invitaciones, operaciones y estado del servidor.
+
+El portal se puede usar con el teclado: Tab y Mayús + Tab para moverte, la barra espaciadora para las casillas, Intro para un botón y Esc para salir de un diálogo sin confirmar.
+
+## Inicio
+
+El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesitas `read`; sin él, la página lo dice.
+
+- **¿Qué necesitas saber?** busca directamente.
+- **Avisos** vienen con su botón. Hablan de trabajos fallidos, resultados sin confirmar, un proyecto con la captura desactivada, hechos que se guardan pero no se dibujan, un token que caduca en menos de 7 días y un token sin usar desde hace 45 días.
+- **Pendiente de ti** enseña las tareas que necesitan una respuesta y, si puedes validar, las memorias que nadie ha validado. **Revisar una a una** las abre seguidas.
+- **Desde tu última visita** dice qué dejó cada agente en 24 horas o 7 días. **Ver sesiones** abre aquellas en las que trabajó ese agente.
+- **Trabajo en curso** enseña las tareas que alguien ha empezado.
+- **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente.
+
+Si el proyecto está vacío, **Primeros pasos** te dice por dónde empezar. Si alguien te ofrece un proyecto, **Ver la oferta** te lleva a ella.
+
+**Trabajos fallidos.** Con `write` puedes pulsar **Ver la causa**, corregirla y pulsar **Reintentar**. El administrador global los revisa en Diagnóstico. Si un trabajo no tiene resultado, pulsa **Conciliar resultado**: comprueba el destino antes de volver a enviar nada.
+
+## Buscar
+
+Necesitas `read`. Lo que escribes en **Buscar** te acompaña a **Contexto**.
+
+### Buscar
+
+1. Escribe una pregunta concreta en **¿Qué necesitas resolver?** Por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?».
+2. Elige las capas: **Memoria**, **Documentos** y **Hechos y relaciones**.
+3. Si quieres, acota en **Categoría y etiquetas**. **Limpiar filtros** los quita.
+4. Pulsa **Buscar**. Recibes hasta 20 resultados. Abre un título para ver la ficha entera.
 
 Qué puedes esperar de la búsqueda:
 
-- **Español e inglés, con o sin tildes.** `configuración` y `configuracion`, o una forma conjugada o en plural, encuentran lo mismo. No hace falta escribir la consulta en el idioma del documento.
-- **Errores tipográficos e identificadores.** Si la búsqueda exacta devuelve pocos resultados, el servidor completa con títulos parecidos (por ejemplo `ERR4471` encuentra `ERR-4471`). Esos aciertos aparecen **después** de los exactos y el cliente puede distinguirlos (`lexical_match: "trigram"`); compruébalos antes de fiarte de ellos.
-- **Documentos y notas largos.** Un dato que está al final de un documento largo ya se puede encontrar por significado: el servidor indexa el texto completo por fragmentos y el extracto muestra el fragmento que coincide. Un documento recién publicado o un contenido antiguo todavía sin trocear se responde con su resumen inicial hasta que el trabajador termina de indexarlo; mira **Operaciones** si tarda.
-- **Si falla solo la parte semántica,** la respuesta léxica sigue siendo válida: el portal avisa con «Resultados parciales» o muestra el estado de esa capa, y no es un error de tu consulta. Repite más tarde si necesitas la recuperación por significado.
-- **Recuperación más fiable no significa verdad.** Lo validado se prefiere ligeramente a lo no validado, pero un resultado mucho mejor posicionado y sin validar puede ir antes: revisa siempre el estado de validación y la evidencia.
+- **Español e inglés, con o sin tildes.** `configuración` y `configuracion`, o un plural, encuentran lo mismo. No hace falta escribir en el idioma del documento.
+- **Errores al teclear.** Si hay pocos resultados exactos, el servidor añade detrás títulos parecidos: `ERR4471` encuentra `ERR-4471`. Compruébalos antes de fiarte.
+- **Textos largos.** Se indexa el texto entero por fragmentos, y el extracto enseña el que coincide. Un documento recién publicado se encuentra por su primera parte hasta que termina su trabajo.
+- **Resultados parciales.** «Resultados parciales» quiere decir que una capa no ha respondido. El resto vale; repite más tarde si necesitas esa capa.
+- **El orden no es la verdad.** Lo validado se prefiere ligeramente, pero un resultado que encaja mejor y está sin validar puede ir antes.
 
-**Preparar contexto para la tarea** devuelve una selección acotada con procedencia y avisos. Su objetivo es facilitar el siguiente trabajo del agente. Sigue siendo una selección, no una garantía de que todo el conocimiento relevante esté incluido. Si aparece un aviso de resultados parciales, comprueba qué capa no respondió antes de tomarlo como una respuesta completa.
+Un resultado vacío no demuestra que el conocimiento no exista. Revisa el proyecto, las capas y los filtros, y prueba palabras que aparezcan en la fuente.
 
-## Leer una ficha y evaluar su fiabilidad
+### Contexto
 
-![Lista de memoria con estado, etiquetas, agente, sesión, versión y fuente](assets/screenshots/memoria.jpg)
+**Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
 
-La ficha amplía el contenido, el problema, la corrección y la evidencia disponibles. Muestra la versión y avisa si fue sustituida. La fuente puede ser una URL o un identificador; las rutas e identificadores sin URL se muestran como texto y no se ejecutan.
+### Preguntar
 
-| Estado | Cómo interpretarlo |
-|---|---|
-| Sin validar (`unverified`) | Registro pendiente de comprobación |
-| Observado (`observed`) | Experiencia observada; no equivale a regla aprobada |
-| Validado (`validated`) | Existe una validación registrada con su responsabilidad y evidencia |
-| Sustituido (`superseded`) | Consulta la corrección o versión vigente |
-| Desconocido (`unknown`) | La información disponible no permite afirmar el estado |
+Un modelo de lenguaje responde con citas, solo a partir de las memorias que selecciones. El servidor necesita tener las respuestas activadas ([Salud](#salud)), y tú necesitas `write`.
 
-Si el detalle está truncado, no interpretes el final visible como el final del documento. Si la fuente ya no está disponible, vuelve a buscar: pudo cambiar de versión o retirarse. La puntuación o el orden de búsqueda no sustituyen la validación.
+1. Elige un solo proyecto en la barra lateral.
+2. Abre **Crear una selección de memorias**, ponle nombre y, si quieres, palabras de búsqueda y etiquetas. **Crear selección** toma hasta 500 memorias vigentes. La categoría de la barra la acota. Cada persona tiene sus propias selecciones.
+3. Pulsa **Preparar corpus**. Fija qué versiones se usan, y no llama al modelo.
+4. Escribe la pregunta y pulsa **Enviar al modelo**. Esto sí lo llama, y puede tener coste.
+5. Revisa la respuesta y sus citas. Siempre está **Sin validar**: que una cita exista no quiere decir que se haya entendido bien.
 
-## Guardar una memoria útil
+Si la respuesta se pierde, pulsa **Comprobar consulta pendiente** en vez de enviarla otra vez. **Nueva conversación** empieza de cero. Si una fuente cambia o se retira, pulsa **Actualizar selección de fuentes** y prepara el corpus de nuevo. Si no hay evidencia suficiente, la respuesta lo dice. Los límites están en [respuestas sobre corpus](corpus-generated-answers.es.md).
 
-Necesitas permiso de escritura y una política que admita ese tipo de captura. En **Nueva memoria** completa:
+### Ver como mapa
 
-1. Proyecto, tipo y título descriptivo.
-2. Contenido con el contexto en el que sirve el aprendizaje.
-3. Sesión de origen y agente o autor.
-4. Problema observado y corrección cuando correspondan.
-5. Evidencia: una referencia por línea.
-6. Categoría, etiquetas y referencia de origen si las conoces.
-7. Estado de validación acorde con lo que realmente se ha comprobado.
-
-Ejemplo de aprendizaje: título «Comprobar el resultado de una entrega antes de reintentar»; problema «La conexión expiró después de enviar»; corrección «Consultar el recibo por su identidad estable antes de repetir»; evidencia «Incidencia interna y prueba de conciliación». Es más reutilizable que copiar toda una conversación.
-
-Introduce una etiqueta por línea. `nota:uno,dos` es una etiqueta, no dos. Puedes usar comillas, acentos y emoji como texto. No incluyas contraseñas, claves ni datos personales innecesarios. Los fragmentos `<private>…</private>` y la detección del servidor ayudan a ocultar contenido, pero no reconocen todos los datos sensibles: revisa el texto antes de enviarlo.
-
-Guardar devuelve un recibo. La aceptación significa que se registró la solicitud; no que todas las representaciones derivadas estén listas. Comprueba **Operaciones**. El formulario conserva la identidad del envío para permitir reintentar la misma solicitud si la respuesta se pierde. No cierres y crees otra memoria idéntica sólo porque tarde.
-
-Si solicitas generación de aprendizajes a partir de un contenido autorizado, comprueba además el trabajo de extracción. La generación produce candidatos sin validar; un modelo no debe aprobar su propio resultado como conocimiento definitivo.
-
-## Corregir y retirar memoria
-
-Usa **Crear siguiente versión** para corregir un elemento existente. Se conserva su identidad y aumenta la versión. Indica qué cambió y aporta evidencia nueva cuando proceda. Para una corrección relacionada con otro aprendizaje, informa el identificador que sustituye.
-
-**Retirar memoria** registra una nueva versión de retirada. No borra el historial como si el elemento nunca hubiera existido. Antes de confirmar, comprueba proyecto, título e identidad. Después revisa las operaciones asociadas y vuelve a consultar para confirmar que no aparece como memoria vigente.
-
-Evita publicar una copia con un UUID nuevo para arreglar la anterior: genera duplicados y dificulta saber qué versión está vigente. Si el agente perdió su estado local, consulta recibos y manifiestos antes de reenviar.
-
-## Publicar documentos aprobados
-
-La publicación documental está separada de las notas de sesión. Necesita permisos de publicación y validación. El documento debe tener título, contenido, referencia de origen y evidencia de su aprobación. Añade categoría y etiquetas para facilitar su recuperación.
-
-Pulsa **Publicar documento**. El formulario calcula el SHA-256 sobre el contenido que envía. La identidad documental y su versión permiten reintentos seguros. No publiques candidatos pendientes como si fueran aprobados. Conservar una referencia al original permite explicar por qué una fuente está en la plataforma y dónde revisarla.
-
-Tras enviar, comprueba sus trabajos en **Operaciones** y búscalo por una frase característica. Abre la ficha para revisar título, categoría, etiquetas, fuente y versión. En una integración automatizada, comprueba además `document_status` y el manifiesto; el procedimiento detallado está en [integración](integration.es.md).
-
-La acción **Retirar este documento** crea la siguiente versión de retirada. La retirada debe verificarse igual que la publicación. El mismo ID retirado no debe reutilizarse para resucitar la fuente; una nueva publicación requiere una decisión de identidad explícita.
-
-## Sesiones, historia y actualizaciones
-
-Una sesión agrupa actividad por su identificador y los agentes que la emitieron. No supone que se haya guardado una transcripción. Los clientes deben enviar los eventos que estén autorizados por la política.
-
-**Ver memoria de esta sesión** muestra las notas vigentes de esa sesión, buscadas entre todas las del proyecto. Si la lista es larga, pide más con **Cargar más de esta sesión**.
-
-Las listas ofrecen actualización y paginación. Un fallo al cargar más no elimina los elementos ya recibidos: reintenta esa carga. La actividad en vivo informa de conexión, reconexión o detención. Cuando vuelva la conexión, utiliza Actualizar si necesitas comprobar el estado definitivo de una operación.
-
-## Explorar el mapa
-
-![Mapa con la lista de elementos y relaciones navegable por teclado](assets/screenshots/mapa.jpg)
-
-El mapa representa memorias, documentos y entidades, con relaciones conservadas por el servidor. Selecciona proyectos y categorías; usa el campo de búsqueda y **Aplicar al mapa** para solicitar otra instantánea. **Actualizar mapa** repite la carga y **Centrar mapa** ajusta el encuadre.
+El mapa dibuja memorias, documentos y entidades con sus relaciones, a partir de 100 elementos como mucho. Escribe en **Buscar en el mapa** y pulsa **Aplicar al mapa** para otra selección. **Actualizar mapa** lo carga otra vez y **Centrar mapa** ajusta el encuadre. **Usar vista de lista** enseña lo mismo sin 3D: va mejor con teclado, en pantallas pequeñas o en equipos lentos.
 
 Las líneas salen de los datos con los que se guardó cada memoria, sin modelo de lenguaje:
 
@@ -234,104 +150,266 @@ Las líneas salen de los datos con los que se guardó cada memoria, sin modelo d
 | Sesión | Una memoria y la sesión en que se guardó | La sesión |
 | Iniciativa y Artefacto | Una memoria y lo que nombran sus etiquetas | Las etiquetas `iniciativa:` y `artefacto:` |
 
-En **Relaciones que se muestran** puedes ocultar y recuperar cada tipo sin volver a cargar el mapa. **Menciona**, **Trabajo** y **Hechos** solo aparecen en proyectos con la proyección de hechos activada; sin ella, los hechos se guardan pero no se dibujan. Si el mapa avisa de que hay más relaciones de las que caben, acota por proyecto, categoría o texto.
+**Relaciones que se muestran** oculta cada tipo o lo recupera. **Menciona**, **Trabajo** y **Hechos** solo aparecen en proyectos que [conservan hechos y relaciones](#captura). Pulsa una memoria o un documento para abrir su ficha; una entidad no tiene, así que abre la evidencia de una de sus relaciones.
 
-Las categorías de cada proyecto reciben colores calculados para distinguir grupos. El color es una ayuda de orientación, no indica calidad, riesgo ni validación. Consulta el nombre del proyecto y categoría en la etiqueta o ficha: no dependas sólo del color. Con muchas categorías una paleta puede tener colores cercanos.
+Los números del mapa cuentan lo dibujado, no el proyecto entero. Los colores solo distinguen las categorías. Dos elementos que se ven cerca no están relacionados si no los une una línea.
 
-Al pasar por una bolita se muestra su nombre y tipo. Al pulsar una memoria o documento con referencia se abre la ficha de fuente. Algunas entidades no tienen ficha propia: en ese caso abre la evidencia de una relación. La ausencia de una relación puede deberse al filtro, al límite de la instantánea, a procesamiento pendiente o a que no existe una extracción con evidencia para ella.
+## Memoria
 
-El botón **Usar vista de lista** permite explorar los mismos datos sin manipular el mapa 3D. Es útil con teclado, pantallas pequeñas o equipos sin aceleración gráfica suficiente. El mapa pausa su animación cuando la página queda oculta y libera el renderizador al salir de la vista.
+Lo que conserva el proyecto. El filtro de estas listas solo mira los elementos cargados; para buscar en todo, usa Buscar.
 
-No confundas proximidad visual con relación demostrada. Las posiciones responden a la disposición del grafo. Comprueba la arista, su etiqueta y la fuente antes de deducir una dependencia entre elementos.
+### Memorias
 
-## Operaciones: recibido no significa terminado
+Notas, aprendizajes, correcciones y resúmenes de sesión vigentes. **Validación** los filtra en el servidor: Todas, Sin validar, Observadas o Validadas. «8 elementos visibles · 50 cargados · hay más páginas» quiere decir 8 que coinciden con tu texto, de 50 cargados, y que quedan más por cargar.
 
-![Operación fallida con su error y la acción de reintento](assets/screenshots/operaciones.jpg)
+**La ficha de una memoria** es la misma desde todas las páginas:
 
-En **Estado de las operaciones** elige **Fallidas o por conciliar** para revisar qué requiere atención. También puedes mostrar solo las pendientes o en curso, o las verificadas. El filtro de texto busca por destino, tipo, estado, referencia de proyecto, identificador del trabajo o del elemento, versión, intentos o código de error. Los filtros se aplican a las páginas cargadas y se conservan al pulsar **Cargar más**.
+- Su estado, tipo, versión, categoría y etiquetas, y su contenido y evidencia.
+- **Origen**: el agente, la sesión, las fechas y la fuente. La fuente es texto, nunca un enlace: cópiala si te fías.
+- **Historial**: sus versiones anteriores, a cuál sustituye y cuál la sustituye.
 
-Las tarjetas muestran destino, tipo, versión, intentos e identificador. Su estado permite distinguir trabajo pendiente de un fallo real.
-
-| Estado habitual | Qué hacer |
+| Estado | Cómo interpretarlo |
 |---|---|
-| `pending` | Esperar al trabajador y actualizar; revisar la cola si no progresa |
-| `running` | Dejar terminar y comprobar de nuevo |
-| `succeeded` | Confirmar también el contenido recuperado para una aceptación completa |
-| `failed` | Leer el código de error y corregir su causa antes de reintentar |
-| `unknown` | Conciliar: el destino podría haber recibido la solicitud |
+| Sin validar (`unverified`) | Nadie la ha comprobado todavía |
+| Observado (`observed`) | Algo que ocurrió; no es una regla aprobada |
+| Validado (`validated`) | Una persona la validó, con evidencia |
+| Sustituido (`superseded`) | Mira la versión o la corrección que la sustituye |
 
-Los usuarios con escritura pueden solicitar reintentos de estados permitidos. **Conciliar resultado** comprueba un resultado incierto antes de volver a enviarlo. No uses repetidamente el botón como forma de acelerar una cola. Si el error persiste, conserva la identidad de operación y comunica el problema al operador.
+**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria** y completa:
 
-## Configurar captura y acceso
+- El proyecto, el tipo y un título descriptivo.
+- El contenido, con el caso en el que sirve. Un aprendizaje y una corrección necesitan además el problema y la corrección.
+- La sesión de origen y el agente o autor.
+- La evidencia, una referencia por línea. El estado **Validado** la exige, y también el permiso `validate`.
+- La categoría, las etiquetas (una por línea) y la referencia de origen, si las conoces.
 
-En **Configuración → Proyectos y políticas**, un administrador crea el identificador y nombre del proyecto. El identificador acepta minúsculas, números, guiones y guiones bajos; debe ser estable. La captura empieza desactivada.
+Un buen ejemplo. Título: «Comprobar el resultado de una entrega antes de reintentar». Problema: «La conexión expiró después de enviar». Corrección: «Consultar el recibo antes de repetir». Evidencia: «Prueba de conciliación». Es más fácil de reutilizar que una conversación entera.
 
-| Política | Uso |
+No escribas contraseñas, claves ni datos personales. El servidor oculta los secretos que reconoce y los fragmentos `<private>…</private>`, pero no los reconoce todos.
+
+Si se pierde la respuesta, pulsa **Reintentar el mismo envío**: no crea una copia.
+
+**Validar, corregir y retirar.** Los botones están en la ficha. Necesitan `write`; para validar, o para cambiar una memoria validada, también `validate`. Con la captura desactivada solo puedes retirar.
+
+- **Validar** pide evidencia solo si la memoria no tiene ninguna.
+- **Corregir** guarda la versión siguiente. Si alguien cambió la memoria mientras tanto, ves la versión nueva y conservas lo que escribiste.
+- **Retirar** la quita de las listas y de las búsquedas. Su historial se conserva.
+
+Si Kairos extrajo otras memorias de esta, el portal te avisa antes de retirarlas también. Cuando llegas desde **Revisar una a una**, tras cada decisión se abre la siguiente, y la ficha dice cuántas quedan.
+
+### Reglas
+
+Guías del proyecto que los agentes deberían seguir, por ejemplo «Toda migración es aditiva». Una regla es una memoria con la etiqueta `kairos:rule`, con la misma ficha y los mismos botones. **+ Nueva regla** crea una. El servidor no ejecuta su contenido.
+
+**Trae las reglas que ya tienes.** Con `write` y la captura activada, pulsa **Importar reglas**:
+
+1. Elige un fichero Markdown o de texto, como `CLAUDE.md`, o pega el texto. Hasta 256 KiB.
+2. Pulsa **Ver las reglas**. Cada punto de una lista es una regla; un apartado sin lista también es una. Hasta 100.
+3. Desmarca las que no quieras. Las que ya están guardadas no se repiten.
+4. Pulsa **Guardar**. Quedan **Sin validar**: revísalas antes de fiarte.
+
+### Documentos
+
+Los documentos publicados vigentes, por título. Son fuentes aprobadas, aparte de las notas de las sesiones.
+
+**Publicar documento** necesita `publish` y `validate`. Indica el título, el contenido, dónde está el original y la evidencia de su aprobación. No publiques borradores como si estuvieran aprobados. Si se pierde la respuesta, **Reintentar la misma publicación** no crea una copia.
+
+Para quitar uno, ábrelo y pulsa **Retirar este documento**. Para automatizar la publicación, lee [integración](integration.es.md).
+
+## Trabajo
+
+Las listas de tareas que guardan los agentes, para seguir otro día o en otro equipo. Necesitas `read`. Las listas no dicen qué agentes están conectados.
+
+Busca por proyecto, lista, descripción o responsable, y elige un estado: Por empezar, En curso, Necesita tu atención, Finalizado o Archivadas. **Actualizar trabajo** vuelve a consultar el servidor. **Ver tareas y detalles** abre una lista.
+
+Con `write` y la captura activada puedes:
+
+- Terminar una tarea con **Completar**. Si se pierde la respuesta, pulsa **Reintentar confirmación** antes que nada.
+- Añadir una tarea en **Guardar una tarea**: la lista, la tarea y, si quieres, una descripción y un responsable. Si la lista no existe, se crea.
+
+**Archivar una lista.** Cuando ya no la necesites, pulsa **Archivar**. Sale de la página y de las lecturas de los agentes, y no se borra nada. Está en **Archivadas**, con **Recuperar**. Una tarea nueva también la recupera. Necesitas `write`; funciona con la captura desactivada.
+
+### Equipo
+
+Las listas que ve cualquiera con `read` en el proyecto. **Última edición** dice quién cambió la lista por última vez y con qué: el portal, una aplicación, un token o una clave. Si dos personas cambian la misma versión, se avisa a la segunda y no se pisa nada.
+
+### Mías
+
+Tus listas privadas: solo las ves tú, y los agentes que entran con tu cuenta. Cómo guardan los agentes unas y otras está en [observaciones y trabajo en equipo](extended-workflows.es.md).
+
+## Sesiones
+
+Qué hizo cada agente en cada sesión y qué dejó guardado. Necesitas `read`. Una sesión se reconoce por su título, su iniciativa, su agente y sus fechas. Es un registro de lo que pasó, no una señal de que un agente esté conectado, y no quiere decir que se guardara la conversación.
+
+- **Ver resumen** enseña sus memorias, tareas, herramientas y los documentos que cita.
+- **Ver memoria de esta sesión** abre todas sus memorias vigentes.
+- **Ver entregas** enseña qué se recibió y cuándo.
+
+El cuadro de texto busca entre las sesiones cargadas. Para ver todas las de un agente, usa **Ver sesiones** en Inicio; **Ver todas las sesiones** vuelve atrás.
+
+## Proyecto
+
+Solo ves las páginas que te sirven. Con un proyecto elegido en la barra lateral, tratan siempre de ese.
+
+### Captura
+
+**Crea un proyecto** en **Crear proyecto**. El identificador lleva minúsculas, números, guiones y guiones bajos, y no cambia. El servidor puede limitar cuántos proyectos tiene cada persona. La captura empieza desactivada.
+
+**Decide qué se guarda.** Quien tiene `admin` lo elige en **Política de captura** y pulsa **Guardar política**:
+
+| Opción | Qué guarda |
 |---|---|
-| Desactivada (`off`) | No admitir nueva captura episódica |
-| Resúmenes y aprendizajes (`summary`) | Captura acotada conforme a la política del servidor |
-| Contenido completo (`full`) | Requiere consentimiento explícito adicional del cliente |
+| Desactivada (`off`) | Ninguna memoria ni tarea nueva, tampoco las que escriba una persona. Los documentos se pueden publicar igual |
+| Resúmenes y aprendizajes (`summary`) | Resúmenes, decisiones y aprendizajes. Es la recomendada |
+| Contenido completo (`full`) | También el contenido entero. Pide tu consentimiento explícito, y cada cliente tiene que aceptarlo también |
 
-Activar la política permite recibir eventos; no instala capturadores en los clientes. La opción de conservar hechos y relaciones se aplica a nuevos eventos y no demuestra que se hayan reconstruido todos los anteriores. Cambiar la política no aprueba notas ni borra el contenido previo.
+**Conservar hechos y relaciones de los nuevos eventos** los dibuja en el mapa. Si el servidor no extrae hechos por su cuenta, la página lo dice. Si algo se quedó sin extraer, **Extraer ahora** lo hace.
 
-<a id="claves-para-agentes"></a>
-### Tokens y claves
+Cambiar la política no borra nada ni instala nada en los agentes. Si no administras el proyecto, ves qué se guarda, tu propio acceso y **Salir del proyecto**.
 
-Quien administra algún proyecto ve **Configuración → Tokens y claves**. Quien ya no, pero conserva alguna credencial, ve **Configuración → Mis tokens y claves**, donde puede consultarlas y revocarlas.
+### Compartir
 
-En **Conectar un agente**, **Copiar dirección** copia el origen de la plataforma, por ejemplo `https://kairos.example.com`. Usa `/mcp/` para el cliente MCP y `/v1` para la API HTTP, ambos en la raíz de ese origen. Un programa con navegador no necesita más: al conectarse, eliges tú a qué proyectos llega.
+Para quien tiene `admin` en el proyecto y para quien recibe una oferta. **Quién puede entrar** enseña las personas y qué puede hacer cada una.
 
-**Crear un token para una automatización** sirve para un proceso de CI o un servidor sin navegador. Elige solo los proyectos que necesita, los permisos (**Lectura**, **Escritura** o **Lectura y escritura**) y la caducidad (90, 180 o 365 días). Al pulsar **Crear token**, el token se muestra una sola vez: usa **Copiar token** y guárdalo en el almacén de secretos del programa antes de pulsar **Cerrar**. La lista muestra el prefijo, la caducidad y el último uso de cada credencial.
+**Dar acceso.** La persona tiene que haber entrado una vez en Kairos. Si no, pide una [invitación](#usuarios) al administrador global.
 
-Las claves `mp_` de versiones anteriores siguen funcionando, pero ya no se crean. Para sustituir una, o un token que va a caducar, indica **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**. El valor inicial es 86400 segundos (24 horas) y el máximo, 604800 (7 días). La anterior sigue funcionando durante ese plazo, como mucho hasta su propia caducidad: actualiza el programa dentro de él. Con cero segundos, **Confirmar** corta el acceso anterior al instante. **Revocar** también exige confirmación y conserva la memoria enviada.
+1. En **Dar acceso a una persona** escribe su correo o su usuario exactos.
+2. Elige el nivel: **Lectura**, **Escritura** o **Lectura y escritura**. Escribir incluye publicar y validar. Ningún nivel incluye `admin`.
+3. Pulsa **Dar acceso**.
+
+**Cambiarlo o quitarlo.** Usa **Cambiar nivel** o **Quitar acceso**. Antes de confirmar, la página dice qué pierde la persona. Sus agentes también lo pierden, en la petición siguiente.
+
+**Salir de un proyecto.** Cualquiera que no sea el propietario puede pulsar **Salir del proyecto**. Para volver, alguien tiene que darte acceso otra vez.
+
+**Pasar el proyecto a otra persona.** Solo pueden hacerlo el propietario o el administrador global. Un proyecto personal no se puede pasar.
+
+1. En **Pasar el proyecto a otra persona** elige a alguien que ya tenga acceso y pulsa **Ofrecer el proyecto**.
+2. No cambia nada hasta que acepte. **Retirar la oferta** la anula, y quitarle el acceso también.
+3. La otra persona ve la oferta en Inicio y aquí, y pulsa **Aceptar el proyecto** o **Rechazar**. Desde entonces es la propietaria. El proyecto cuenta en su límite.
+
+### Claves
+
+Lo que entra en el proyecto elegido: aplicaciones, tokens y claves, con sus permisos, su caducidad y su último uso. Ves lo tuyo; el administrador global, lo de todos. **Ver los de todos los proyectos** amplía la lista.
+
+Un agente no necesita clave: usa [Conectar agente](#conectar-agente). Un **token** es para una automatización, como un proceso de CI. Necesitas `admin` en sus proyectos:
+
+1. Abre **Crear un token para una automatización** y ponle nombre.
+2. Elige solo los proyectos y el nivel que necesita, y 90, 180 o 365 días.
+3. Pulsa **Crear token**. Se muestra **una sola vez**: cópialo con **Copiar token** y guárdalo en el almacén de secretos del programa.
+
+**Cámbialo antes de que caduque.** Ajusta **Segundos que sigue valiendo la actual** y pulsa **Cambiar por un token nuevo**. Por defecto el anterior vale 24 horas más; el máximo son 7 días, y con 0 se corta al instante. Las claves `mp_` de versiones anteriores se cambian igual. Una aplicación no: vuelve a conectarla.
+
+**Corta el acceso** con **Revocar**. Vale desde la petición siguiente y no borra lo guardado.
+
+### Conectar agente
+
+Las órdenes para copiar, con la dirección de tu Kairos y sin clave.
+
+1. Elige el programa: Claude Code, Codex, OpenCode o Cursor.
+2. Si ese equipo no tiene navegador, como un servidor, marca **Ese equipo no tiene navegador**. El programa enseña un código de 8 letras, y tú lo escribes en **Escribir el código** desde otro equipo. Aprueba solo un código que acabes de pedir tú.
+3. Elige qué quieres:
+   - **Que el agente consulte Kairos**: el agente usa sus herramientas cuando se lo pides.
+   - **Memoria automática con kairos-mem**: además guarda las decisiones de cada sesión y se las da al agente en la siguiente. Necesita git y Node.js 20.12 o posterior.
+4. Copia las órdenes en una terminal de ese equipo. Cuando se abra el navegador, comprueba qué programa lo pide, elige los proyectos, el nivel y durante cuánto tiempo, y pulsa **Permitir acceso**.
+
+Si la captura está desactivada, la página te avisa: Kairos no guardará lo que envíe el agente. Las órdenes de Cursor siguen su documentación y no están probadas en uno real. Para otro programa, copia la dirección en **Otro programa, o una automatización**. Hay más casos en [conectar un cliente](install.es.md#conectar-iniciando-sesión-sin-clave).
+
+## Diagnóstico
+
+Solo para el administrador global. Quien no lo es no lo ve, y encuentra en Inicio los trabajos fallidos de sus proyectos.
+
+### Operaciones
+
+Cada cosa que se guarda deja trabajos que el servidor hace después: indexarla, extraer lo que enseña. **Recibido no significa terminado.** La memoria está guardada aunque su trabajo falle.
+
+Elige en **Estado de las operaciones**. El filtro mira todas, no solo las cargadas.
+
+| Estado | Qué hacer |
+|---|---|
+| Pendiente | Esperar. Si no avanza, mira [Salud](#salud) |
+| En curso | Esperar |
+| Verificado | Nada: está hecho |
+| Fallido | Leer el error, corregir su causa y pulsar **Reintentar** |
+| Por conciliar | Pulsar **Conciliar resultado**. El destino puede haberlo recibido |
+
+**Fallidos por reintentar** deja fuera los de versiones ya sustituidas. Qué significa cada error está en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).
+
+### Entregas
+
+Qué envió cada agente y cuándo, sin su contenido. Sirve para comprobar si un agente llega a Kairos.
+
+### Eventos
+
+Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. Para el historial de una sola memoria es más cómoda su ficha.
 
 ### Usuarios
 
-Se entra solo por invitación y con Google. **Configuración → Usuarios** aparece solo para el administrador general. **Invitar a una persona** crea un enlace de un solo uso, que se muestra una vez y que envías tú, e **Invitaciones** muestra el estado de cada una y permite **Revocar** las pendientes. Debajo está la lista **Usuarios de la instancia** y el estado de cada cuenta:
+Se entra solo por invitación y con Google.
 
-- **Editar permisos** muestra las casillas de cada proyecto. **Guardar permisos** sustituye toda la asignación del usuario. Desmarcar todas las casillas de un proyecto retira su acceso. **Cerrar** descarta los cambios pendientes.
-- **Ver sesiones** muestra las sesiones activas. **Cerrar sesiones** y **Confirmar** obligan a iniciar sesión de nuevo en todos los navegadores, incluido el actual si seleccionas tu propia cuenta.
-- **Deshabilitar** y **Confirmar** cierran las sesiones y bloquean el acceso. No puedes deshabilitar tu propia cuenta ni al último administrador activo que puede entrar. **Rehabilitar** permite volver a entrar.
+**Invitar.** En **Invitar a una persona** escribe su correo de Google, o déjalo en blanco para que el enlace valga para quien lo tenga. Elige los proyectos y qué puede hacer en cada uno, y pulsa **Crear invitación**. El enlace se muestra una vez: envíalo tú, porque Kairos no manda correos. **Invitaciones** enseña el estado de cada una y revoca las pendientes.
 
-| Permiso | Capacidad |
-|---|---|
-| `read` | Consultar los proyectos concedidos y sus fuentes |
-| `write` | Capturar memoria admitida y gestionar sus operaciones autorizadas |
-| `publish` | Publicar o retirar fuentes documentales |
-| `validate` | Registrar validación; necesario para publicar fuentes validadas |
-| `admin` | Administrar proyectos, políticas y accesos |
+**Gestionar.** En **Usuarios de la instancia**:
+
+- **Editar permisos** enseña los permisos en cada proyecto. **Guardar permisos** los sustituye todos.
+- **Cerrar sesiones** obliga a la persona a entrar otra vez en todos los navegadores. **Ver sesiones** las enseña antes.
+- **Deshabilitar** cierra las sesiones y corta el acceso, también el de sus agentes. **Rehabilitar** lo devuelve. No puedes deshabilitarte a ti ni al último administrador que puede entrar.
+
+Los proyectos de una persona que se va siguen siendo suyos: [pásalos a otra](identity.es.md#transferir-la-propiedad-de-un-proyecto).
+
+### Salud
+
+**Cola de trabajos** dice qué espera, desde cuándo, qué ha fallado y quién está trabajando. **Comprobar ahora** vuelve a preguntar. Un proceso sin trabajo no sale en la lista; eso no quiere decir que esté parado.
+
+**Generación de texto** enseña en **En uso** el modelo de lenguaje que extrae aprendizajes y redacta respuestas. Buscar y guardar memoria funcionan sin él. Para cambiarlo:
+
+1. Pulsa **Cambiar** y elige el proveedor, el modelo y para qué se usa. No hay campo para la clave: no la escribas nunca en el portal.
+2. Pulsa **Pedir el cambio**. Queda **Pendiente**.
+3. Copia la orden con **Copiar orden** y ejecútala en el servidor. Muestra el cambio, pide que lo confirmes y, si hace falta, pide allí la clave.
+4. Kairos se reinicia solo y deja de responder alrededor de un minuto. Pulsa entonces **Actualizar**.
+
+**Retirar el cambio** lo anula antes de aplicarlo. Los pasos del servidor están en la [guía del paquete](../packaging/standalone/README.es.md#cambiarla-después-del-alta). En el despliegue avanzado este panel es de solo lectura.
+
+## Mi cuenta
+
+Cualquier persona que entre al portal tiene **Mi cuenta** arriba, incluso sin proyectos. Solo ves lo tuyo.
+
+- **Identidades vinculadas**: las cuentas de Google con las que entras.
+- **Sesiones del portal**: dónde está abierta tu cuenta. **Cerrar las demás sesiones** deja solo esta.
+- **Aplicaciones conectadas**: los programas que entran con tu cuenta, sus proyectos y su último uso. **Revocar** corta el acceso en la petición siguiente; lo guardado se queda. Si el nombre dice «sin verificar», lo eligió la propia aplicación.
 
 ## Rutina recomendada para agentes y personas
 
-Antes de empezar, selecciona el proyecto, busca decisiones previas y abre su evidencia. Prepara contexto sólo con lo que resulte útil para la tarea. Durante el trabajo, conserva referencias a las pruebas o incidencias relevantes. Al cerrar, guarda un resumen breve del resultado, un aprendizaje aplicable o una corrección concreta.
+Antes de empezar, elige el proyecto, busca decisiones previas y abre su evidencia. Durante el trabajo, conserva referencias a las pruebas o incidencias que importan. Al terminar, guarda un resumen breve, un aprendizaje aplicable o una corrección concreta.
 
-No envíes cada mensaje como una nota. Deduplica experiencias repetidas y versiona las correcciones. Revisa periódicamente elementos sin validar, errores de procesamiento y fuentes sustituidas. Publica en la capa documental únicamente el conocimiento que haya pasado la aprobación del proyecto.
+No envíes cada mensaje como una nota. De vez en cuando, revisa lo que está sin validar, los trabajos fallidos y las fuentes sustituidas. Publica como documentos solo lo que el proyecto haya aprobado.
 
 ## Preguntas y problemas frecuentes
 
-| Síntoma | Comprobación |
+| Síntoma | Qué comprobar |
 |---|---|
-| No aparece un proyecto | Cuenta y permisos, catálogo cargado, filtro de proyectos; pedir acceso al administrador |
-| No aparece una categoría | Metadatos de los elementos del proyecto y actualización del catálogo |
-| La búsqueda no encuentra un documento recibido | Trabajos, proyecto, capas, texto, categoría, retirada o versión vigente. Un texto muy largo tarda en indexarse por fragmentos: mira su trabajo en **Operaciones** |
-| Un contador no coincide con el mapa | Son totales diferentes; leer la sección de contadores |
-| Una bolita no abre contenido | Comprobar si es una entidad sin referencia; usar evidencia o vista de lista |
-| La captura está rechazada | Política del proyecto, tipo de evento y permiso de escritura |
-| Publicación rechazada | Validación, evidencia, hash, versión y permisos `publish`/`validate` |
-| Hay un timeout después del envío | Consultar recibo por ID antes de repetir |
-| El mapa tarda o no renderiza | Reintentar carga, reducir ámbito, usar lista y revisar la operación/API |
-| La sesión ha caducado | Volver a entrar con Google; no pegar cookies o tokens en una incidencia |
-| No se puede entrar con Google | Usar la cuenta vinculada y una sola pestaña; ver la [guía de identidad](identity.es.md) |
-| Una clave ya no funciona | Revocación o caducidad, ruta del fichero, permisos y dirección configurada |
+| No aparece un proyecto | Tu acceso y el filtro de la barra lateral. Pídelo a quien lo administre |
+| No aparece una categoría | Ningún elemento vigente la tiene, o hay que actualizar la lista |
+| No aparece Diagnóstico | Es solo para el administrador global |
+| Falta un botón | Tus permisos en ese proyecto, y si la captura está activada |
+| La búsqueda no encuentra lo guardado | Proyecto, capas, categoría y etiquetas. Si se acaba de guardar, puede que su trabajo no haya terminado |
+| La captura se rechaza | La política en **Proyecto → Captura** y el permiso `write` |
+| Una publicación se rechaza | La evidencia, y los permisos `publish` y `validate` |
+| Hubo un timeout después de enviar | Usa el botón de reintentar del formulario. No lo escribas otra vez |
+| El mapa tarda o no se dibuja | Acótalo por proyecto o categoría, o usa la vista de lista |
+| Preguntar no responde | El administrador tiene que activar las respuestas en **Diagnóstico → Salud** |
+| No puedes entrar con Google | Usa la cuenta vinculada y una sola pestaña; ver la [guía de identidad](identity.es.md) |
+| Un agente deja de entrar | Su acceso caducó o se revocó: vuelve a conectarlo, o cambia su token |
 
-Para soporte comunica fecha, proyecto, acción, código de error e identificadores del elemento, recibo o trabajo. No incluyas claves, cookies ni contenido sensible. Los procedimientos técnicos están en [operación](operations.es.md).
+Para soporte, indica la fecha, el proyecto, la acción, el código de error y los identificadores del elemento o del trabajo. No incluyas claves, cookies ni contenido sensible. Los procedimientos técnicos están en [operación](operations.es.md).
 
 ## Límites que debes conocer
 
-Conectar un agente por MCP le da herramientas de memoria, pero no activa la captura automática: esa opción se elige aparte en [la instalación del cliente](install.es.md). `summary` conserva metadatos técnicos y resúmenes explícitos, sin leer conversaciones para fabricarlos. La política `full` necesita consentimiento independiente en cliente y servidor.
-
-El contexto y los listados están acotados. Un mapa es una instantánea, no una exportación completa. La generación puede fallar o producir errores y conserva incertidumbre. Una comprobación de salud no prueba generación, persistencia ni recuperación. Para aceptar una instalación realiza el recorrido completo con datos de prueba autorizados.
+- Conectar un agente para que consulte Kairos no activa la memoria automática: esa opción se elige aparte, en **Conectar agente**.
+- Con **Resúmenes y aprendizajes**, Kairos conserva metadatos técnicos y resúmenes explícitos. No lee conversaciones para inventarlos.
+- El contexto, las listas y el mapa enseñan una parte. Ninguno es una exportación completa.
+- Un modelo de lenguaje puede fallar o equivocarse. Lo que genera se guarda sin validar.
+- Que el servidor esté sano no prueba que todo funcione. Para dar por buena una instalación, guarda algo, búscalo y ábrelo, con datos de prueba.
 
 ## Fuentes de este manual
 
-La interfaz descrita procede de [memory-portal.ts](../web/src/memory-portal.ts), las secciones de [trabajo](../web/src/work-board.ts), [corpus](../web/src/corpus-panel.ts), [cuenta](../web/src/account-panel.ts), [accesos](../web/src/access-panel.ts) e [invitaciones](../web/src/invitations-panel.ts), sus peticiones de [memory-api.ts](../web/src/memory-api.ts), el mapa de [memory-map.ts](../web/src/memory-map.ts), los estados y límites de [models.py](../server/memory_platform/models.py) y las herramientas de [mcp.py](../server/memory_platform/mcp.py).
+El menú sale de [portal-routes.ts](../web/src/portal-routes.ts), y una prueba comprueba que cada entrada tiene aquí su sección. Las páginas salen de [memory-portal.ts](../web/src/memory-portal.ts) y de los paneles de [web/src](../web/src/); los estados y los límites, de [models.py](../server/memory_platform/models.py).

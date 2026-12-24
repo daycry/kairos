@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,8 @@ import zipfile
 
 import yaml
 from stack import ROOT, VERSION, TAGS, nginx, read_digests, registry_stack, stack
+
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
 HERE = Path(__file__).resolve().parent
 CACHE = ROOT/'.cache/kairos-models'

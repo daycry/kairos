@@ -3,11 +3,14 @@ import argparse
 import contextlib
 import json
 import math
+import os
 from pathlib import Path
 import socket
 import subprocess
 import time
 from urllib.request import Request, urlopen
+
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
 DATA = Path('server/memory_platform/tests/retrieval_eval')
 

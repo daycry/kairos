@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, offering, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
 import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, typeName, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -232,7 +232,12 @@ function renderView(focus = true): void {
   if (view === 'home' || view === 'memory') {
     const actions = el('div', 'heading-actions'); const rule = tab === 'rules';
     if ((view === 'home' || tab === 'documents') && inView().some(publishes)) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
-    if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) actions.append(button(rule ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, rule), 'button primary'));
+    if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) {
+      const add = button('', () => memoryDialog(undefined, rule), 'button primary'); const plus = el('span', '', '+'); plus.setAttribute('aria-hidden', 'true');
+      add.append(plus, el('span', '', rule ? 'Nueva regla' : 'Nueva memoria')); actions.append(add);
+    }
+    const keeping = rule ? inView().filter(p => may(p.id, 'write') && p.capture_mode !== 'off') : [];
+    if (keeping.length) actions.append(button('Importar reglas', () => open(import('./rules-import.ts'), ({ importRules }, signal) => importRules({ api, signal, projects: keeping, projectId, author: actor?.username ?? actor?.id ?? 'portal', changed: memoryTools().changed })), 'button secondary'));
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
@@ -254,8 +259,8 @@ function renderView(focus = true): void {
     return;
   }
   if (view === 'project') { projectView(); return; }
-  if (view === 'home') for (const { id } of offersTo(capabilities, actor!.id)) {
-    const box = el('div', 'callout'); box.append(paragraph('', ['Te ofrecen el proyecto «', isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
+  if (view === 'home') for (const { id, offer } of offersTo(capabilities, actor!.id)) {
+    const box = el('div', 'callout'); box.append(paragraph('', [...offering(offer), isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
   }
   if (view === 'diagnostics' && tab === 'health') { open(import('./diagnostics-panel.ts'), ({ mountHealth }) => mountHealth({ target: content, api, signal })); return; }
   if (view === 'diagnostics' && tab === 'users') { accessView('users'); return; }
@@ -294,7 +299,7 @@ function projectView(): void {
   }
   if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }
   open(import('./project-panel.ts'), ({ mountCapture }, signal) => {
-    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, created: id => projectsChanged(id, 'Proyecto creado. Ahora elige qué se guarda.') });
+    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged });
   });
 }
 function accessView(section: 'keys' | 'users'): void {
@@ -449,7 +454,7 @@ function detailsDialog(hit: Hit): void {
         source(body, item.source ?? hit.source);
       }
       if (response.truncated) body.append(el('p', 'callout', 'Se ha alcanzado el límite de detalle de esta consulta. El contenido mostrado es parcial.'));
-      if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
+      if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish') && may(hit.project_id, 'validate')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
     } catch (e) { if (!abort.signal.aborted) failure(body, e, () => void retrieve()); }
   }; void retrieve();
 }

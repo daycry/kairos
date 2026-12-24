@@ -34,6 +34,8 @@ import tempfile
 import time
 import uuid
 
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = re.compile(r'kairos-ops-[a-z0-9][a-z0-9-]{0,24}')
 DEFAULT_API_PORT, DEFAULT_WEB_PORT = 28792, 25175

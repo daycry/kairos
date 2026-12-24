@@ -44,7 +44,7 @@ They need no session, show no secrets and appear in the audit without an actor. 
 
 What you create today is a **CI token** (`mpo_…`), for a process without a browser. The `mp_…` keys of earlier versions still work, but no new ones are created. Here, "key" means either of the two.
 
-A key is shown **only once**, when you create or rotate it. The portal manages them in **Configuración → Tokens y claves** (Settings → Tokens and keys). The list shows its name, type, first ten characters, projects, permissions, expiry and last use, and to the global administrator, also those of the others with their user. Everybody has their own, with the applications they connected, in **Mi cuenta → Aplicaciones conectadas** (My account → Connected applications). The owner of a project does not see those of the members.
+A key is shown **only once**, when you create or rotate it. The portal manages them in **Proyecto → Claves** (Project → Keys). The list shows its name, type, first ten characters, projects, permissions, expiry and last use, and to the global administrator, also those of the others with their user. Everybody has their own, with the applications they connected, in **Mi cuenta → Aplicaciones conectadas** (My account → Connected applications). The owner of a project does not see those of the members.
 
 - **Permissions.** A key can never do more than its owner. If you take a permission away from the owner, their keys lose it on the next request.
 - **Who.** Only a portal session with `admin` on each project creates a token. A key can neither create nor rotate another one: it gets 403.
@@ -57,7 +57,7 @@ A key is shown **only once**, when you create or rotate it. The portal manages t
 
 The successor is a CI token: it keeps the owner, name, projects, permissions and limits, and it is valid for 90, 180 or 365 days from then. The old one stays valid during the grace period: 24 hours by default, from 0 to 604,800 seconds (7 days).
 
-1. In **Tokens y claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
+1. In **Proyecto → Claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
 2. Write the new one in the private file of the client.
 3. Check the client with `kairos doctor --online`.
 4. Revoke the old one, or let the grace period end.
@@ -79,7 +79,7 @@ The `mp_…` keys of 0.6.0 and earlier still work, and many never expire. When y
    ```
 
 2. Change each program: connect it with OAuth or give it a CI token. **Do not forget the keys that you use as the administrator**, because they are retired too:
-   - **The one of `--verify-key-file`.** As the general administrator, create a CI token in **Configuración → Tokens y claves** with all the projects and the level **Lectura** (Read), save it in that file, and check it with `python scripts/deploy-memory.py --apply --verify-key-file <file>` in your next update. A token takes up to 100 projects. It expires, so replace it before then.
+   - **The one of `--verify-key-file`.** As the general administrator, create a CI token in **Proyecto → Claves** with all the projects and the level **Lectura** (Read), save it in that file, and check it with `python scripts/deploy-memory.py --apply --verify-key-file <file>` in your next update. A token takes up to 100 projects. It expires, so replace it before then.
    - **The ones of your own scripts and scheduled tasks.** Give each one a CI token with only its projects and its level.
 3. Retire them all at once:
 
@@ -100,7 +100,7 @@ They stop working at the next request, including those in the grace period of a 
 
 ### Remove a person
 
-1. **Disable them** in **Usuarios** (Users) or with `disable-user`. Their sessions and keys stop being valid on the next request. Their projects and memories are kept.
+1. **Disable them** in **Diagnóstico → Usuarios** (Diagnostics → Users) or with `disable-user`. Their sessions and keys stop being valid on the next request. Their projects and memories are kept.
 2. If they leave for good, also run `revoke-keys`, so that their keys do not come back if the account is ever enabled again.
 3. **Transfer their projects.** Disabling does not change the ownership. Offer each project to another person, who must accept it ([identity](identity.md)). Until then, taking permissions away from them in their own project answers 409 `project_owner`.
 
@@ -108,7 +108,7 @@ If an integration uses a key of that person, first create another one in the nam
 
 ### Close sessions
 
-Each person sees their own in **Mi cuenta** (My account) and can press **Cerrar las demás sesiones** (Close the other sessions). A global administrator can close those of another person in **Usuarios**. A session lasts 12 hours at most (`MEMORY_SESSION_TTL`).
+Each person sees their own in **Mi cuenta** (My account) and can press **Cerrar las demás sesiones** (Close the other sessions). A global administrator can close those of another person in **Diagnóstico → Usuarios**. A session lasts 12 hours at most (`MEMORY_SESSION_TTL`).
 
 ### Recover the access of the administrator
 

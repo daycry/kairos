@@ -162,6 +162,30 @@ kairos-mcp (servicio `memory-mcp`, versión 0.7.0) publica las 34 herramientas p
 
 El detalle (forma de la respuesta, conversión de argumentos, `rebuild_corpus`, entradas grandes) está en el [README de kairos-mcp](../mcp/README.es.md). Las variables del servicio, en [Configuración](configuration.es.md#kairos-mcp).
 
+#### Códigos de una herramienta rechazada
+
+Un resultado con `isError` lleva además un código estable en `_meta`, con la clave `kairos/code`:
+
+```json
+{"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
+```
+
+Un programa decide con el código; el texto es para las personas y puede ser más largo. El código es el `error.code` que da la API HTTP para el mismo rechazo, salvo uno: el `invalid_agent_input` de la API es `invalid_request` en una herramienta.
+
+| Código | Significado |
+|---|---|
+| `forbidden` | La credencial no tiene el permiso en ese proyecto |
+| `capture_disabled` | La captura del proyecto está desactivada |
+| `not_found` | No existe, o esta credencial no lo ve |
+| `conflict` | Ya hay otra versión u otro contenido |
+| `invalid_request` | Los argumentos no encajan con la herramienta, o una lista de trabajo o un corpus lleva un texto con aspecto de secreto: no lo reintentes sin corregirlos |
+| `rate_limited`, `quota_exceeded`, `too_many_streams` | [Un límite](#reintentar-tras-un-429); la espera está en el texto |
+| `store_busy`, `store_timeout` | La base de datos está ocupada: reinténtalo en un momento |
+| `service_unavailable` | Kairos no ha podido responder: reinténtalo más tarde |
+| `unknown_tool` | No hay ninguna herramienta con ese nombre (solo en MCP) |
+
+La lista crece: trata un código que no conozcas como un rechazo sin causa conocida. Un resultado sin `isError` no lleva código, ni tampoco el de un servidor anterior a esta versión ([ejemplos de los dos](contracts/fixtures/mcp-refusals.json)). Las respuestas HTTP, como el 401 de una credencial rechazada, conservan el código en su cuerpo.
+
 ### Lista corta de herramientas para agentes
 
 La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en cada sesión. Con la cabecera `X-Kairos-Tool-Profile: agent`, `tools/list` devuelve solo ocho herramientas (unos 11.000 caracteres): `projects`, `search`, `context`, `get_observations`, `remember`, `event_status`, `timeline` y `details`. Sus definiciones son las mismas que en la lista completa, que sigue siendo el valor por defecto.
@@ -275,7 +299,7 @@ El servidor quita datos sensibles antes de guardar. Cuando no puede hacerlo con 
 | `redaction_budget_exceeded` | El texto cuesta más trabajo del que la redacción admite |
 | `invalid_agent_input` con `… requires privacy review` | Un texto sensible en `work-state`, `team-work` o un corpus |
 
-En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remember: Serialized privacy input is too deeply nested`. La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
+En MCP llega el mensaje, por ejemplo `Error executing tool remember: Serialized privacy input is too deeply nested`, y el código en [`_meta`](#códigos-de-una-herramienta-rechazada). La [tabla de rutas](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) indica qué se redacta en cada una.
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
@@ -302,7 +326,7 @@ Cada lista pertenece al actor autenticado y a un proyecto. Dos claves del mismo 
 }
 ```
 
-Envía este objeto a `work_state_write`. `expected_version: 0` exige una lista nueva; para modificar una existente utiliza la versión recuperada. Conserva el `request_id` y el objeto completo ante un timeout. Repetirlo devuelve su recibo original; reutilizarlo con otro contenido produce conflicto. `fields.task` selecciona una tarea, `null` elimina un campo y los estados son `todo`, `doing`, `done` y `dropped`. Sin `task`, los campos describen la lista. `description`, `summary` y `needs_input` se representan en las tarjetas de **Mi trabajo**.
+Envía este objeto a `work_state_write`. `expected_version: 0` exige una lista nueva; para modificar una existente utiliza la versión recuperada. Conserva el `request_id` y el objeto completo ante un timeout. Repetirlo devuelve su recibo original; reutilizarlo con otro contenido produce conflicto. `fields.task` selecciona una tarea, `null` elimina un campo y los estados son `todo`, `doing`, `done` y `dropped`. Sin `task`, los campos describen la lista. `description`, `summary` y `needs_input` se representan en las tarjetas de **Trabajo → Mías**.
 
 La web usa `GET` y `POST /v1/projects/{project_id}/work-state` sobre el mismo dominio persistente. Marcar una tarea como completada no valida conocimiento ni demuestra que una comprobación técnica haya pasado. La lista conserva revisiones e historial; un reinicio no la borra.
 
@@ -417,7 +441,7 @@ Los hechos que envía un cliente en `payload.facts` (`subject`, `predicate`, `ob
 
 Reglas:
 
-- **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en el Mapa (`structural: true` en su enlace).
+- **Desconocido = texto libre.** Un predicado que no está en la lista se acepta y se guarda como texto libre: la lista no rechaza nada. Solo los predicados de la lista reciben estilo y filtro propios en **Buscar → Ver como mapa** (`structural: true` en su enlace).
 - **Se escriben tal cual**, en minúsculas y con guion bajo. Una variante (`Toca`, `toca a`) es texto libre.
 - **Versionada.** `GET /v1/auth/me` publica en `capabilities.features.fact_predicates` la versión de predicados admitida. Si falta, el servidor es anterior a la lista y dibuja todos los hechos igual. Una versión nueva solo añade predicados; nunca cambia ni retira uno, así que un cliente de la versión 1 sigue siendo válido.
 - **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
@@ -469,8 +493,9 @@ Estas pruebas pertenecen a la aceptación de integración. `doctor --online`, un
 
 ## Ofertas de propiedad por API
 
-En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verdadero, puedes enviar `PUT /v1/projects/{id}/owner` con `{"actor_id":"destinatario"}`. La respuesta 202 contiene `project_id` y `owner_offer` con `to` y `by` (IDs de receptor y remitente) y `at` (fecha ISO 8601). Una nueva oferta sustituye a la anterior. La oferta aparece en las capacidades de quien puede transferir y de la sesión receptora, incluso con `permissions: []`. Su presencia no concede acceso a los datos.
+En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verdadero, puedes enviar `PUT /v1/projects/{id}/owner` con `{"actor_id":"destinatario"}`. La respuesta 202 contiene `project_id` y `owner_offer` con `to` y `by` (IDs de receptor y remitente), `at` (fecha ISO 8601) y `by_username` (el nombre del remitente, que también recibe el receptor). Una nueva oferta sustituye a la anterior. La oferta aparece en las capacidades de quien puede transferir y de la sesión receptora, incluso con `permissions: []`. Su presencia no concede acceso a los datos.
 
 - Con `can_accept_owner_offer: true`, la sesión receptora puede enviar `POST /v1/projects/{id}/owner/accept`. El servidor vuelve a validar la oferta y la cuota. Devuelve 200 con `project_id` y `owner_actor_id`, o 409 `project_quota_exceeded` si falta espacio. Hasta la aceptación, el proyecto sigue contando para el propietario actual. El receptor obtiene `admin` y se mantienen los permisos anteriores.
 - El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
+- Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.

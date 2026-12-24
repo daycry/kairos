@@ -97,10 +97,11 @@ class AuthMixin:
             migrate_vector_indexes(c)
             from .agent_store import migrate_agent_schema
             migrate_agent_schema(c)
-            from .extended_store import migrate_extended_schema
+            from .extended_store import migrate_extended_schema, migrate_last_edit
             migrate_extended_schema(c)
             from .corpus_answers import migrate_corpus_answers
             migrate_corpus_answers(c)
+            migrate_last_edit(c)
 
     def bootstrap_user(self, username, google_email=None):
         """The first account, a global administrator, on an empty database. It has no password: it enters with the Google account of `google_email`, for which it leaves a pending link in the
@@ -199,11 +200,23 @@ class AuthMixin:
 
     @staticmethod
     def _offer_info(project):
-        return {'to': project['offer_to'], 'by': project['offer_by'], 'at': project['offer_at'].isoformat()}
+        """`by_username` (T-92): the name of whoever makes the offer, as the list of members of a project gives it, for the person who has to answer it."""
+        named = {'by_username': project['offer_by_username']} if project.get('offer_by_username') else {}
+        return {'to': project['offer_to'], 'by': project['offer_by'], 'at': project['offer_at'].isoformat(), **named}
+
+    def _may_leave(self, c, actor, project_id):
+        """Whether the credential may take ITS OWN access to the project away (T-92): a session of a person (never a key, which would end the access of its owner), with permissions of its own there and
+        not the owner, who hands the project on first. A global administrator without them has nothing to leave."""
+        _, key = self._active(c, actor)
+        if key or actor.get('credential_type') != 'session':
+            return False
+        return project_id in _cached(c, ('leave', actor['id']), lambda: frozenset(row['project_id'] for row in c.execute(
+            'SELECT DISTINCT g.project_id FROM memory.project_grants g JOIN memory.projects p ON p.id=g.project_id WHERE g.actor_id=%s AND p.owner_actor_id IS DISTINCT FROM g.actor_id',
+            (actor['id'],)).fetchall()))
 
     def _received_offers(self, c, actor, project_id=None):
         """Check both accounts and the sender's current authority, independent of the issuing session."""
-        rows = c.execute("""SELECT p.id,p.owner_actor_id,p.offer_to,p.offer_by,p.offer_at,
+        rows = c.execute("""SELECT p.id,p.owner_actor_id,p.offer_to,p.offer_by,p.offer_at,a.username AS offer_by_username,
                  NOT p.personal AND NOT r.disabled AND p.owner_actor_id IS DISTINCT FROM p.offer_to
                  AND NOT a.disabled AND (a.is_admin OR
                     (p.owner_actor_id=p.offer_by AND EXISTS (
@@ -223,7 +236,7 @@ class AuthMixin:
 
         T-17 (CA-15, DC-04): `projects.<id>` per visible project, from the same questions: `permissions`, each of `CHECKED_PERMISSIONS` that `_require` admits for THIS credential (a key is bounded by its own
         scopes, never by the grants of its owner); `share`, the levels `_share_authorize` admits (the check of the routes of the members: a session, `admin` and every permission of the level) and `owner`,
-        true when `_transfer_authorize` admits (the check of `PUT .../owner`: the owner or the global administrator) and the project is not personal (a 409 otherwise); `project_quota`, from
+        true when `_transfer_authorize` admits (the check of `PUT .../owner`: the owner or the global administrator) and the project is not personal (a 409 otherwise); `leave`, true when `_may_leave` admits (the person takes its own access away, `DELETE .../members/{id}`); `project_quota`, from
         `_project_quota` (the rule of `create_project`). The calculation has no SQL here: what is published cannot drift from what the routes check."""
         _, key = self._active(c, actor)
         actions = set()
@@ -253,6 +266,8 @@ class AuthMixin:
                 entry['owner'] = True
                 if project.get('offer_to') and project['offer_to'] != actor['id']:
                     entry['owner_offer'] = self._offer_info(project)
+            if self._may_leave(c, actor, project['id']):
+                entry['leave'] = True
             if entry['permissions']:
                 shown[project['id']] = entry
                 projection[project['id']] = {'temporal_projection': bool(project['policy'].get('temporal_projection'))}

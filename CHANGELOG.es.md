@@ -9,6 +9,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 ### Añadido
 
 - **Cambiar la generación de texto después del alta.** Un administrador pide otro proveedor o modelo en el portal, y `reconfigure` lo aplica en el servidor, pide allí la clave y vuelve a dejar la configuración sellada. La clave nunca pasa por el portal. En el despliegue avanzado el panel es de solo lectura. [Cómo cambiarla](packaging/standalone/README.es.md#cambiarla-después-del-alta).
+- **Una herramienta MCP rechazada dice el motivo con un código estable.** El resultado lo lleva en `_meta`, con la clave `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… Son los códigos de la API HTTP, salvo que unos argumentos mal formados son siempre `invalid_request`, y los textos no cambian. [La lista](docs/integration.es.md#códigos-de-una-herramienta-rechazada).
 
 ### Cambiado — Portal (identity-oauth, hito H4)
 
@@ -21,15 +22,20 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Memoria tiene la pestaña Documentos**, y las memorias y las reglas se filtran por su validación. `GET /v1/projects/{id}/manifest` devuelve además el título y la categoría de cada documento vigente.
 - **Las fuentes ya no son enlaces.** La dirección que guarda una memoria se enseña como texto: cópiala si te fías de ella.
 - **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones ni el historial de eventos. Si puede escribir, desde Inicio ve la causa de los trabajos fallidos, los reintenta y concilia los que no tienen resultado. La API les responde igual que antes.
-- **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
+- **Sesiones cuenta de qué iba cada una y qué hizo.** La reconoces por su título, su iniciativa y su fecha; `GET /v1/sessions` da `title` e `initiatives`. Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **El aviso de trabajos fallidos solo cuenta los que se arreglan reintentando.** Los de versiones ya sustituidas siguen en Diagnóstico. `GET /v1/jobs` admite `retryable=true`. El esquema pasa a la versión 19, que solo añade un índice.
 - **«Ver sesiones» busca todas las sesiones en las que trabajó ese agente**, también las que abrió otro, y no solo entre las cargadas. `GET /v1/sessions` admite `agent_id`.
-- **Comparte un proyecto desde el portal.** Proyecto → Compartir enseña quién puede entrar y qué puede hacer cada persona. Das acceso con un correo o usuario exacto, cambias el nivel o lo quitas, y te dice qué pierde cada persona antes de confirmar. Quien administra sin ser propietario también puede salir.
-- **Pasa un proyecto a otra persona.** Se lo ofreces a alguien con acceso y nada cambia hasta que acepta. Verá la oferta en Inicio, aunque todavía no pueda entrar en el proyecto.
-- **Captura explica cada opción** y te avisa cuando el servidor no extrae hechos. Si algo se quedó sin extraer, un botón lo hace ahora. Quien solo lee ve qué se guarda y qué acceso tiene. Con un proyecto elegido en el menú, la página trata siempre de ese.
+- **Comparte un proyecto desde el portal.** Proyecto → Compartir enseña quién puede entrar y qué puede hacer cada persona. Das acceso con un correo o usuario exacto, cambias el nivel o lo quitas, y te dice qué pierde cada persona antes de confirmar. Cualquiera que no sea la persona propietaria puede salir.
+- **Pasa un proyecto a otra persona.** Se lo ofreces a alguien con acceso y nada cambia hasta que acepta. Verá la oferta, y quién se la hace, en Inicio, aunque todavía no pueda entrar en el proyecto. `owner_offer` lleva `by_username`, y `capabilities.projects.<id>` lleva `leave`.
+- **Captura explica cada opción**, pide confirmar el consentimiento solo con el contenido completo y te avisa cuando el servidor no extrae hechos. Si algo se quedó sin extraer, un botón lo hace ahora. Quien solo lee ve qué se guarda y qué acceso tiene. Con un proyecto elegido en el menú, la página trata siempre de ese.
 - **Claves enseña lo que entra en el proyecto elegido**, con lo revocado plegado y un botón para ver lo de todos tus proyectos.
-- **Conectar agente te da las órdenes para copiar**, sin clave y con tu dirección: Claude Code, Codex, OpenCode y Cursor, con `kairos-mem` y con un código para equipos sin navegador. Las de Cursor no están probadas en un Cursor real, y la página lo dice.
+- **Conectar agente te da las órdenes para copiar**, sin clave y con tu dirección: Claude Code, Codex, OpenCode y Cursor, con `kairos-mem` y con un código para equipos sin navegador. Las de Cursor no están probadas en un Cursor real, y la página lo dice. Versión recomendada de `kairos-mem`: 1.5.1.
+- **Importa las reglas que ya tienes en un Markdown**, como `CLAUDE.md`. En Memoria → Reglas eliges el fichero o pegas el texto, ves las reglas que salen y guardas las que quieras. Quedan sin validar, y las que ya están no se repiten.
+- **«Última edición» nombra a la persona y lo que usó**, no un identificador: el portal, una aplicación, un token o una clave. Las listas del equipo dan `updated_by_username` y `updated_with`. La migración añade una columna (versión 20 del esquema) y no borra nada.
+- **Archiva las listas de trabajo que ya no necesitas.** Dejan de verse en Trabajo y en las lecturas de los agentes, y no se borra nada: están en «Archivadas», con un botón para recuperarlas. Una tarea nueva también recupera la lista. Por API lo hacen `POST …/work-state/archive` y `POST …/team-work/archive`.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
+- **El manual de uso sigue el menú nuevo.** [Tiene una sección por cada página](docs/manual.es.md), con para qué sirve y qué permiso necesita. Las guías también nombran las páginas nuevas.
+- **Si vuelves a la 0.7.0**, termina antes cualquier `reconfigure` que se cortara a medias: la 0.7.0 no sabe terminarlo. [Cómo hacerlo](packaging/standalone/README.es.md#volver-a-la-070).
 
 ### Corregido
 
@@ -38,9 +44,12 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **El navegador comprueba el identificador de un proyecto nuevo** antes de enviarlo. La regla estaba puesta, pero el navegador no la entendía y no la aplicaba.
 - **Si Kairos rechaza una validación o una retirada, el teclado sigue en su botón**, y de lo que ya no existe, o ya no compartes, se dice eso, sin pedirte que vuelvas a intentarlo.
 - **«Hay actividad nueva» solo sale cuando la hay.** Al abrir un proyecto, el portal contaba como nuevo todo su historial: Inicio ofrecía actualizar una vista recién leída, y las listas se leían dos veces.
+- **Trabajo avisa cuando no caben todas las listas de un equipo.** Antes faltaban algunas sin decirlo. Las invitaciones llaman a los niveles como el resto del portal: Lectura, Escritura, Lectura y escritura.
 
 ### Seguridad
 
+- **Refuerzo de los scripts del operador.** Los que lanzan otros programas por su nombre los buscan ahora solo en el PATH.
+- **Quitar el acceso también retira la oferta.** Si una persona pierde el acceso a un proyecto que se le había ofrecido, el servidor retira la oferta en el mismo paso y lo anota en la auditoría.
 - **Se comprueba la dirección de tu propio servidor de generación de texto.** El asistente y `reconfigure` rechazan `localhost`, los servicios de Kairos y la dirección de metadatos de una nube.
 
 ## [0.7.0] - 2026-12-24

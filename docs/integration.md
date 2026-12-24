@@ -166,6 +166,30 @@ kairos-mcp (service `memory-mcp`, version 0.7.0) publishes the 34 tools over *st
 
 The detail (shape of the answer, conversion of arguments, `rebuild_corpus`, large inputs) is in the [kairos-mcp README](../mcp/README.md). The variables of the service are in [Configuration](configuration.md#kairos-mcp).
 
+#### Codes of a refused tool
+
+A result with `isError` also carries a stable code in `_meta`, under the key `kairos/code`:
+
+```json
+{"isError": true, "content": [{"type": "text", "text": "Error executing tool remember: Operation not permitted"}], "_meta": {"kairos/code": "forbidden"}}
+```
+
+A program decides with the code; the text is for people and may be longer. The code is the `error.code` that the HTTP API gives for the same refusal, except one: the `invalid_agent_input` of the API is `invalid_request` in a tool.
+
+| Code | Meaning |
+|---|---|
+| `forbidden` | The credential does not have the permission in that project |
+| `capture_disabled` | The capture of the project is off |
+| `not_found` | It does not exist, or this credential does not see it |
+| `conflict` | Another version or another content is already there |
+| `invalid_request` | The arguments do not match the tool, or a work list or a corpus has a text that looks like a secret: do not retry without correcting them |
+| `rate_limited`, `quota_exceeded`, `too_many_streams` | [A limit](#retry-after-a-429); the wait is in the text |
+| `store_busy`, `store_timeout` | The database is busy: try again shortly |
+| `service_unavailable` | Kairos could not answer: try again later |
+| `unknown_tool` | There is no tool with that name (only in MCP) |
+
+The list grows: treat a code you do not know as a refusal without a known cause. A result without `isError` has no code, and neither does one from a server before this version ([examples of both](contracts/fixtures/mcp-refusals.json)). HTTP answers, such as the 401 of a refused credential, keep the code in their body.
+
 <a id="lista-corta-de-herramientas-para-agentes"></a>
 
 ### Short list of tools for agents
@@ -283,7 +307,7 @@ The server removes sensitive data before it stores anything. When it cannot do s
 | `redaction_budget_exceeded` | The text costs more work than the redaction accepts |
 | `invalid_agent_input` with `… requires privacy review` | A sensitive text in `work-state`, `team-work` or a corpus |
 
-In MCP you get the message, not the code: for example, `Error executing tool remember: Serialized privacy input is too deeply nested`. The [table of routes](operations-troubleshooting.md#redaction-on-write-routes) says what is redacted in each one.
+In MCP you get the message, for example `Error executing tool remember: Serialized privacy input is too deeply nested`, and the code in [`_meta`](#codes-of-a-refused-tool). The [table of routes](operations-troubleshooting.md#redaction-on-write-routes) says what is redacted in each one.
 
 <a id="migración-el-mcp-interno-queda-en-desuso-y-se-retira-en-la-050"></a>
 
@@ -312,7 +336,7 @@ Each list belongs to the authenticated actor and to one project. Two keys of the
 }
 ```
 
-Send this object to `work_state_write`. `expected_version: 0` requires a new list; to change an existing one use the version you retrieved. Keep the `request_id` and the whole object after a timeout. Repeating it returns its original receipt; using it again with other content is a conflict. `fields.task` selects a task, `null` removes a field, and the states are `todo`, `doing`, `done` and `dropped`. Without `task`, the fields describe the list. The cards of **Mi trabajo** (My work) show `description`, `summary` and `needs_input`.
+Send this object to `work_state_write`. `expected_version: 0` requires a new list; to change an existing one use the version you retrieved. Keep the `request_id` and the whole object after a timeout. Repeating it returns its original receipt; using it again with other content is a conflict. `fields.task` selects a task, `null` removes a field, and the states are `todo`, `doing`, `done` and `dropped`. Without `task`, the fields describe the list. The cards of **Trabajo → Mías** (Work → Mine) show `description`, `summary` and `needs_input`.
 
 The web uses `GET` and `POST /v1/projects/{project_id}/work-state` over the same stored data. Marking a task as done does not validate knowledge or prove that a technical check has passed. The list keeps revisions and history; a restart does not delete it.
 
@@ -431,7 +455,7 @@ The facts that a client sends in `payload.facts` (`subject`, `predicate`, `objec
 
 Rules:
 
-- **Unknown = free text.** A predicate that is not in the list is accepted and stored as free text: the list refuses nothing. Only the predicates of the list get their own style and filter in the **Mapa** (Map), with `structural: true` in their link.
+- **Unknown = free text.** A predicate that is not in the list is accepted and stored as free text: the list refuses nothing. Only the predicates of the list get their own style and filter in **Buscar → Ver como mapa** (Search → See as a map), with `structural: true` in their link.
 - **Written exactly like this**, in lower case and with an underscore. A variant (`Toca`, `toca a`) is free text.
 - **Versioned.** `GET /v1/auth/me` publishes the supported version in `capabilities.features.fact_predicates`. If it is missing, the server is earlier than the list and draws every fact the same way. A new version only adds predicates; it never changes or removes one, so a client of version 1 stays valid.
 - **No negotiation.** A client only sends the predicates of the version it knows, even if the server announces a higher one. If the server announces a lower one, the client sends them anyway: the ones the server does not know are stored as free text.
@@ -483,8 +507,9 @@ These tests belong to the acceptance of the integration. `doctor --online`, an H
 
 ## Ownership offers through the API
 
-In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, you can send `PUT /v1/projects/{id}/owner` with `{"actor_id":"receiver"}`. The 202 answer contains `project_id` and `owner_offer` with `to` and `by` (IDs of receiver and sender) and `at` (ISO 8601 date). A new offer replaces the earlier one. The offer appears in the capabilities of whoever can transfer and of the receiving session, even with `permissions: []`. Its presence gives no access to the data.
+In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, you can send `PUT /v1/projects/{id}/owner` with `{"actor_id":"receiver"}`. The 202 answer contains `project_id` and `owner_offer` with `to` and `by` (IDs of receiver and sender), `at` (ISO 8601 date) and `by_username` (the name of the sender, which the receiver also gets). A new offer replaces the earlier one. The offer appears in the capabilities of whoever can transfer and of the receiving session, even with `permissions: []`. Its presence gives no access to the data.
 
 - With `can_accept_owner_offer: true`, the receiving session can send `POST /v1/projects/{id}/owner/accept`. The server checks the offer and the quota again. It returns 200 with `project_id` and `owner_actor_id`, or 409 `project_quota_exceeded` if there is no room. Until the acceptance, the project still counts for its current owner. The receiver gets `admin`, and the earlier permissions stay.
 - The receiver can decline with `POST /v1/projects/{id}/owner/decline`. Whoever can transfer can cancel with `DELETE /v1/projects/{id}/owner/offer`. Both return 204.
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
+- With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.

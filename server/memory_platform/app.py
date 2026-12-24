@@ -23,7 +23,7 @@ from . import schemas
 from .auth import Auth, save_write_quota
 from . import generation, limits, store_jobs
 from .config import Settings, trusted_proxies
-from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure
+from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure, refused_text
 from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
 from .tool_profiles import TOOL_PROFILES
@@ -383,14 +383,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.add_exception_handler(pg_errors.QueryCanceled, store_failure)
 
     @app.exception_handler(pg_errors.DataError)
-    async def refused_text(request, exc):
-        # A NUL in any text of a request (a filter, an id of the path, a field of a body): PostgreSQL holds none, so it is the request that is wrong. The driver says it before sending a text parameter
-        # (no SQLSTATE) and the server for an escaped one inside a jsonb. Any other data error is a failure of the service, as before.
-        if exc.sqlstate == '22P05' or (exc.sqlstate is None and 'NUL (0x00)' in str(exc)):
-            if charged := getattr(request.state, 'quota_charged', None):
-                app.state.limits.quota.refund(*charged)  # nothing was stored, as in a refusal of the redaction
-            return error(request, 'invalid_request', 'Request does not match the API contract', 422)
-        raise exc
+    async def data_error(request, exc):
+        if refusal := refused_text(exc):
+            return await domain_error(request, refusal)
+        raise exc  # any other data error is a failure of the service
 
     @app.exception_handler(HTTPException)
     async def no_route(request, exc):
@@ -572,6 +568,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.delete('/v1/projects/{project_id}/members/{actor_id}', operation_id='memory_remove_member', response_model=m.MemberRemoved, responses=MEMBER_WRITE_ERRORS)
     def remove_member(project_id: str, actor_id: str, actor=Depends(identity)):
+        """An administrator of the project removes a member. A member that is not the owner may also remove itself, with a user session, when `capabilities.projects.<id>.leave` is true.
+        If the project was offered to that member, the offer is withdrawn too."""
         # The member's session and keys lose the project on their next request; the owner is a 409.
         return store.remove_member(actor, project_id, actor_id)
 
@@ -599,15 +597,21 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.get('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_read')
     def work_state(project_id: str, list: str | None = Query(default=None, max_length=200),
-                   include_closed: bool = False, actor=Depends(identity)):
+                   include_closed: bool = False, include_archived: bool = False, actor=Depends(identity)):
         from .agent_store import AgentStore
-        return AgentStore(store).work_read(actor, project_id, list, include_closed)
+        return AgentStore(store).work_read(actor, project_id, list, include_closed, include_archived)
 
     @app.post('/v1/projects/{project_id}/work-state', operation_id='kairos_work_state_write')
     def write_work_state(project_id: str, payload: m.WorkStateChange, actor=Depends(identity)):
         from .agent_store import AgentStore
         return AgentStore(store).work_write(actor, project_id, payload.list, payload.fields,
                                            payload.request_id, payload.expected_version)
+
+    @app.post('/v1/projects/{project_id}/work-state/archive', operation_id='kairos_work_state_archive', response_model=m.WorkListArchived)
+    def archive_work_state(project_id: str, payload: m.WorkListArchive, actor=Depends(identity)):
+        """Archives an own list, or brings it back. Nothing is deleted; writing in the list brings it back as well."""
+        from .agent_store import AgentStore
+        return AgentStore(store).work_archive(actor, project_id, payload.list, payload.archived, payload.expected_version)
 
     def session_only(actor=Depends(identity)):
         """R25: a key is refused here, before the body is judged, so the answer says nothing of the key it asks about (the store refuses it too)."""
@@ -621,14 +625,20 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return store.create_ci_token(actor, payload)
 
     @app.get('/v1/projects/{project_id}/team-work', operation_id='kairos_team_work_read')
-    def team_work(project_id: str, list: str | None = Query(default=None, max_length=200), include_closed: bool = False, actor=Depends(identity)):
+    def team_work(project_id: str, list: str | None = Query(default=None, max_length=200), include_closed: bool = False, include_archived: bool = False, actor=Depends(identity)):
         from .extended_store import ExtendedStore
-        return ExtendedStore(store).team_read(actor, project_id, list, include_closed)
+        return ExtendedStore(store).team_read(actor, project_id, list, include_closed, include_archived)
 
     @app.post('/v1/projects/{project_id}/team-work', operation_id='kairos_team_work_write')
     def write_team_work(project_id: str, payload: m.WorkStateChange, actor=Depends(identity)):
         from .extended_store import ExtendedStore
         return ExtendedStore(store).team_write(actor, project_id, payload.list, payload.fields, payload.request_id, payload.expected_version)
+
+    @app.post('/v1/projects/{project_id}/team-work/archive', operation_id='kairos_team_work_archive', response_model=m.WorkListArchived)
+    def archive_team_work(project_id: str, payload: m.WorkListArchive, actor=Depends(identity)):
+        """Archives a list of the team, or brings it back. Nothing is deleted; writing in the list brings it back as well."""
+        from .extended_store import ExtendedStore
+        return ExtendedStore(store).team_archive(actor, project_id, payload.list, payload.archived, payload.expected_version)
 
     @app.get('/v1/projects/{project_id}/team-search', operation_id='kairos_team_search')
     def team_search(project_id: str, query: str = Query(default='', max_length=2000), limit: int = Query(default=20, ge=1, le=100), actor=Depends(identity)):

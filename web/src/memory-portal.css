@@ -44,7 +44,7 @@ body { margin: 0; }
 .work-task .button { flex-shrink: 0; padding: 8px; }
 .work-fields { display: grid; grid-template-columns: minmax(70px, .5fr) minmax(0, 1fr); gap: 8px; font-size: 12px; }
 .work-fields dt { color: var(--muted); }.work-fields dd { margin: 0; overflow-wrap: anywhere; }
-.work-card-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.work-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 button, input, textarea, select { font: inherit; }
 button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
 button, summary, label.check { cursor: pointer; }
@@ -245,6 +245,12 @@ ol .card-actions { margin-top: 10px; }
 .memory-theirs { border-left: 3px solid var(--line); margin-top: 14px; padding: 4px 0 4px 18px; }
 .text-change:empty { border: 0; padding: 0; margin: 0; }
 .prose { font: 13px/1.75 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.import-rules { display: grid; gap: 8px; margin: 16px 0; }
+.import-rule { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.import-rule .check { font-size: 13px; font-weight: 600; }
+.import-rule .check > span { min-width: 0; overflow-wrap: anywhere; }
+.import-rule .prose { margin: 4px 0 0 24px; font-size: 12px; max-height: 12em; overflow: auto; }
+.import-rule .hint:empty { display: none; }
 .context-text { margin-bottom: 16px; }
 .list-toolbar { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 5px; }
 .list-toolbar .field { flex: 1; max-width: 520px; }

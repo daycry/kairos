@@ -21,7 +21,7 @@ The last command is only for the advanced deployment. It gathers the state and t
 | One person cannot enter | They have no user, are disabled or their account is not linked | `list-identities`, and then `link-identity` or an invitation ([identity](identity.md)) |
 | What was saved does not appear in the search | The worker makes no progress | [Stuck queue](operations-monitoring.md#stuck-queue) |
 | The search finds words but not meanings | Ollama does not answer or the model is missing | [Connect to Ollama](operations-tuning.md#connect-to-ollama) |
-| An agent saves nothing | Capture is off in the project, or a queue on the machine | Policy of the project in **Configuración** (Settings), and `kairos doctor --online` on the machine |
+| An agent saves nothing | Capture is off in the project, or a queue on the machine | Policy of the project in **Proyecto → Captura** (Project → Capture), and `kairos doctor --online` on the machine |
 | `memory-worker` in `unhealthy` | It does not reach the database or the loop stopped | [Healthchecks](operations-monitoring.md#healthchecks-of-the-services) |
 | Everybody gets a 429 | The API sees the address of the proxy | [Client address](operations-access.md#if-everybody-gets-a-429-at-once) |
 | `migrate` fails after 5 s | Another session or a copy is using the tables | [If the migration fails](operations-upgrade.md#if-the-migration-fails) |
@@ -73,7 +73,7 @@ A search in which only one layer fails answers 200 with `partial`. It is not an 
 
 ## Failed jobs
 
-Each write leaves jobs that the server does later. See them in the portal, in **Operaciones** (Operations). The memories are stored even if their job fails: they are only not indexed yet.
+Each write leaves jobs that the server does later. The global administrator sees them in the portal, in **Diagnóstico → Operaciones** (Diagnostics → Operations). Whoever is not one, and has `write` on the project, sees the cause in **Inicio → Avisos** (Home → Notices), with **Ver la causa** (See the cause), and retries from there. The memories are stored even if their job fails: they are only not indexed yet.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -88,7 +88,7 @@ Each write leaves jobs that the server does later. See them in the portal, in **
 | `store_error` | The database gave an error when storing | Logs of `memory-worker` and `memory-postgres` |
 | `destination_retired`, `unsupported_destination` | A job of an old version | Nothing |
 
-Correct the cause first. Then retry: **Reintentar pendientes** (Retry pending) in the card of the operation, or `POST /v1/jobs/{id}/retry`. For many documents at once use [`backfill-chunks --retry-failed`](operations-tuning.md#fill-in-the-missing-fragments).
+Correct the cause first. Then press **Reintentar** (Retry) in the card of the operation or in the notice of Inicio, or `POST /v1/jobs/{id}/retry`. For many documents at once use [`backfill-chunks --retry-failed`](operations-tuning.md#fill-in-the-missing-fragments).
 
 **"Por conciliar" (To be reconciled) is not the same as "Fallido" (Failed).** The destination may have received the content. Press **Conciliar resultado** (Reconcile the result), which checks it before sending again.
 

@@ -1,14 +1,22 @@
 // «Proyecto › Conectar agente» (T-91, CA-08): the commands of each program, without a key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { session } from './portal-fixture.mjs';
 import { both, open, words } from './project-fixture.mjs';
 
+// The recommended version is written once, in the panel: this file reads it from there (docs/server-install.md says when it changes).
+const src = new URL('../src/', import.meta.url); const version = /export const recommendedKairosMem = '(\d+\.\d+\.\d+)';/.exec(readFileSync(new URL('agent-panel.ts', src), 'utf8'))?.[1];
 const commands = app => app.mount.querySelectorAll('.command').map(node => node.querySelector('code').textContent);
+
+test('the recommended version of kairos-mem is written in one place, and it is 1.5.1 or later', () => {
+  assert.ok(version, 'agent-panel.ts exports recommendedKairosMem'); const [major, minor, patch] = version.split('.').map(Number); assert.ok(major * 1e6 + minor * 1e3 + patch >= 1005001, version);
+  const written = readdirSync(src).filter(name => name.endsWith('.ts')).flatMap(name => Array(readFileSync(new URL(name, src), 'utf8').split(version).length - 1).fill(name)); assert.deepEqual(written, ['agent-panel.ts']);
+});
 
 test('each program gets its own commands, without a key and with the address of this Kairos', async () => {
   const app = await open('connect'); const choose = async (name, value) => { const node = app.named(name); node.value = value; node.dispatchEvent(new Event('change')); };
-  const pack = 'npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.5.0/daycry-kairos-mem-1.5.0.tgz'; const link = 'kairos-mem setup --url http://localhost:5173 --project alpha --yes';
+  const pack = 'npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v' + version + '/daycry-kairos-mem-' + version + '.tgz'; const link = 'kairos-mem setup --url http://localhost:5173 --project alpha --yes';
   assert.deepEqual(commands(app), ['claude mcp add --transport http kairos http://localhost:5173/mcp', 'claude mcp login kairos', 'claude plugin marketplace add daycry/kairos-mem', 'claude plugin install kairos-mem@kairos-mem', pack, link, 'kairos-mem login', 'kairos-mem doctor --online']);
   await choose('connect-client', 'codex'); assert.deepEqual(commands(app), ['codex mcp add kairos --url http://localhost:5173/mcp', 'codex mcp login kairos', 'codex plugin marketplace add daycry/kairos-mem', 'codex plugin add kairos-mem@kairos-mem', pack, link, 'kairos-mem login', 'kairos-mem doctor --online']); assert.match(words(app.mount), /\/hooks.*aprueba/);
   await choose('connect-client', 'opencode2'); assert.deepEqual(commands(app), [pack, link, 'kairos-mem setup --client opencode --yes', 'kairos-mem login', 'opencode mcp auth kairos', 'kairos-mem doctor --online']);

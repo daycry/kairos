@@ -9,8 +9,8 @@ export interface Features {
   projects?: Record<string, { temporal_projection: boolean }> | null; tool_profiles?: string[];
 }
 export interface ProjectQuota { used: number; limit: number }
-/** A project offered to somebody (`to`, `by`: ids of users). Until it is accepted nothing changes. */
-export interface OwnerOffer { to: string; by: string; at: string }
+/** A project offered to somebody (`to`, `by`: ids of users; `by_username`: who offers it, for whoever receives it). Until it is accepted nothing changes. */
+export interface OwnerOffer { to: string; by: string; at: string; by_username?: string | null }
 export interface ProjectCapabilities {
   permissions: ('read' | 'write' | 'publish' | 'validate')[];
   /** The levels this person may hand on: only whoever administers the project has any. */
@@ -19,6 +19,8 @@ export interface ProjectCapabilities {
   owner?: boolean;
   owner_offer?: OwnerOffer | null;
   can_accept_owner_offer?: boolean;
+  /** It may take its own access away: never the owner. */
+  leave?: boolean;
 }
 /** What the credential may do, computed by the server (`GET /v1/auth/me`): the portal shows controls from it; each route still decides.
  *  `delegate` per project for the grants of a user, `delegate_keys` for a new token. */

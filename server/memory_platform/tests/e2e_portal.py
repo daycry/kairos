@@ -390,7 +390,7 @@ def run_browser(store,admin):
             expect(failed).to_have_count(0)
             state.select_option('failed')
             expect(failed.first).to_be_visible()
-            expect(root.get_by_role('button',name='Reintentar pendientes',exact=True).first).to_be_visible()
+            expect(root.get_by_role('button',name='Reintentar',exact=True).first).to_be_visible()
         check('E2E-05-real-pg-failed-job',operations,root)
         def visitor(user,view='home'):
             """Another person, in a browser of their own."""
@@ -624,7 +624,7 @@ def run_feature_views(store, admin):
 
         def rules():
             page.goto(BASE+'/portal.html?project=project-a&view=rules')
-            page.get_by_role('button', name='＋ Nueva regla', exact=True).click()
+            page.get_by_role('button', name='Nueva regla', exact=True).click()
             page.get_by_label('Título', exact=True).fill('Asterion rule: "sí", árbol 🌳')
             page.get_by_label('Contenido y contexto aplicable', exact=True).fill('Text <script>must stay text</script>')
             page.get_by_label('Sesión de origen', exact=True).fill('asterion-rules')
@@ -981,6 +981,93 @@ def connect_agent_flow(page, _other, _client):
     toggle(page.locator('input[name=connect-device]'))
     expect(orders.filter(has_text='kairos-mem login --device')).to_have_count(1)
     expect(page.get_by_role('link', name='Escribir el código', exact=True)).to_have_attribute('href', '/app/device')
+
+
+def portal_details_flow(page, other, _client):
+    """E2E-11 of the identity-oauth test plan, the part of T-92 (CA-08): rules imported after a look, a list archived without losing a row, sessions and edits that a person recognises."""
+    login(page, 'alice', keyboard=True)
+
+    def write():
+        return {'Origin': BASE, 'X-CSRF-Token': page.request.get(API + '/auth/me').json()['csrf_token']}  # read each time: every page that opens renews it
+
+    def rules():
+        return page.request.get(API + '/rules?project_id=project-a&limit=100').json()['items']
+
+    page.goto(BASE + '/app/?project=project-a&view=memory&tab=rules')
+    before = len(rules())
+    activate(button(page, 'Importar reglas'))
+    notice = page.get_by_role('dialog')
+    notice.locator('input[name=file]').set_input_files({'name': 'CLAUDE.md', 'mimeType': 'text/markdown', 'buffer': '# Normas\n\n- Regla importada <b>uno</b>.\n- Regla importada dos.\n'.encode()})
+    activate(button(notice, 'Ver las reglas'))
+    expect(notice).to_contain_text('2 reglas para')
+    assert len(rules()) == before, 'nothing is saved by looking'
+    snapshot(page, 'E2E-11-import-preview')
+    toggle(notice.locator('input[type=checkbox]').last)
+    activate(button(notice, 'Guardar 1 regla'))
+    expect(notice.get_by_role('status')).to_contain_text('1 regla guardada, sin validar.')
+    assert len(rules()) == before + 1
+    activate(button(notice, 'Terminar'))
+    expect(page.get_by_role('heading', name='Regla importada <b>uno</b>.', exact=True)).to_be_visible()
+
+    saved = page.request.post(API + '/projects/project-a/team-work', headers=write(), data={'list': 'Lista por archivar', 'fields': {'task': 'Tarea que se conserva', 'status': 'doing'}, 'request_id': 'e2e-t92', 'expected_version': 0})
+    assert saved.ok, saved.text()
+    page.goto(BASE + '/app/?project=project-a&view=work')
+    card = page.locator('.work-card').filter(has=page.get_by_role('heading', name='Lista por archivar', exact=True))
+    expect(card).to_contain_text('Última edición: alice, desde el portal')
+    activate(button(card, 'Archivar'))
+    expect(card).to_have_count(0)
+    page.get_by_role('combobox', name='Estado del trabajo', exact=True).select_option('archived')
+    expect(card).to_contain_text('Tarea que se conserva')
+    snapshot(page, 'E2E-11-archived-list')
+    activate(button(card, 'Recuperar'))
+    page.get_by_role('combobox', name='Estado del trabajo', exact=True).select_option('all')
+    expect(card).to_be_visible()
+
+    event = {'event_id': str(uuid.uuid4()), 'item_id': str(uuid.uuid4()), 'version': 1, 'project_id': 'project-a', 'session_id': 'e2e-t92-session', 'agent_id': 'codex', 'event_type': 'note', 'occurred_at': '2026-12-24T10:00:00Z',
+             'payload': {'title': 'Cierre de la fase 9', 'content': 'Sintético', 'tags': ['iniciativa:identity-oauth']}}
+    stored = page.request.post(API + '/events', headers=write(), data=event)
+    assert stored.ok, stored.text()
+    page.goto(BASE + '/app/?project=project-a&view=sessions')
+    session = page.locator('.result-card').filter(has=page.get_by_role('heading', name='Cierre de la fase 9', exact=True))
+    expect(session).to_contain_text('Iniciativa: identity-oauth')
+    expect(session).to_contain_text('Agente: codex')
+    snapshot(page, 'E2E-11-sessions')
+
+    login(other, 'project-manager', keyboard=True)
+    open_tab(other, 'project', 'capture')
+    consent = other.locator('label', has_text='consentimiento explícito')
+    expect(other.locator('select[name=capture_mode]')).to_be_visible()
+    expect(consent).to_have_count(0)
+    other.locator('select[name=capture_mode]').select_option('full')
+    expect(consent).to_be_visible()
+
+
+def member_exit_flow(page, other, _client):
+    """E2E-06 of the identity-oauth test plan, the part of T-92: who receives an offer sees who makes it, and who does not administer may leave, which withdraws the offer."""
+    login(other, 'share-member', keyboard=True)  # an address finds a person once they have entered
+    login(page, 'share-owner', keyboard=True)
+    owner = page.request.get(API + '/auth/me').json()
+    created = page.request.post(API + '/projects', headers={'Origin': BASE, 'X-CSRF-Token': owner['csrf_token']}, data={'id': 'exit-e2e', 'title': 'De salida'})
+    assert created.ok, created.text()
+    page.goto(BASE + '/app/?project=exit-e2e&view=project&tab=share')
+    who = page.locator('input[name=member]')
+    type_field(who, 'share-member@example.invalid')
+    activate(button(page, 'Dar acceso'))
+    expect(access_row(page, 'share-member')).to_be_visible()
+    activate(button(page, 'Ofrecer el proyecto'))
+    confirm(page)
+    expect(button(page, 'Retirar la oferta')).to_be_visible()
+
+    other.goto(BASE + '/app/')
+    expect(other.locator('main')).to_contain_text('«share-owner» te ofrece el proyecto «De salida»')
+    other.goto(BASE + '/app/?project=exit-e2e&view=project&tab=capture')
+    activate(button(other, 'Salir del proyecto'))
+    confirm(other)
+    expect(other.locator('body')).to_contain_text('Has salido')
+    mine = other.request.get(API + '/auth/me').json()
+    assert 'exit-e2e' not in mine['capabilities']['projects']
+    late = other.request.post(API + '/projects/exit-e2e/owner/accept', headers={'Origin': BASE, 'X-CSRF-Token': mine['csrf_token']})
+    assert (late.status, late.json()['error']['code']) == (409, 'invalid_owner_offer'), 'the offer went away with the access: ' + late.text()
 
 
 def applications_flow(page, other, client):
@@ -1909,7 +1996,7 @@ def run_access_views():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-06-sharing', sharing_flow), ('E2E-11-connect-agent', connect_agent_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-06-sharing', sharing_flow), ('E2E-06-member-exit', member_exit_flow), ('E2E-11-portal-details', portal_details_flow), ('E2E-11-connect-agent', connect_agent_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
             page = watched(browser.new_context(locale='es-ES', timezone_id='Europe/Madrid')).new_page()  # its own context, where a flow may open another tab
             other = watched(browser.new_context(locale='es-ES', timezone_id='Europe/Madrid')).new_page()
             client = pw.request.new_context()

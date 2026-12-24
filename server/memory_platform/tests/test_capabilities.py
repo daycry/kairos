@@ -98,7 +98,7 @@ NOT_ACCESS = {
     'the writes of memory and of the capture policy of a project, decided per project by the resolver (`_require`); they change no access': (
         'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
         'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_extraction_reprocess', 'kairos_team_work_write',
-        'kairos_work_state_write'),
+        'kairos_work_state_write', 'kairos_work_state_archive', 'kairos_team_work_archive'),
     'the text generation of the instance: only the global administrator with a session (`_global_admin`); it changes no access (CA-76)': (
         'kairos_generation', 'kairos_generation_request', 'kairos_generation_cancel'),
 }
@@ -246,8 +246,8 @@ EXPECTED = {
 ALL_FOUR = PROJECT_PERMISSIONS
 PROJECTS = {
     'global administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}, 'p2': {'permissions': ALL_FOUR, 'share': LEVELS, 'owner': True}},
-    'project administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS}},
-    'user': {'p1': {'permissions': ['read']}},
+    'project administrator': {'p1': {'permissions': ALL_FOUR, 'share': LEVELS, 'leave': True}},  # a session that is not the owner may leave (T-92)
+    'user': {'p1': {'permissions': ['read'], 'leave': True}},
     'key of the global administrator': {'p1': {'permissions': ALL_FOUR}},
     'key of a project administrator': {'p1': {'permissions': ALL_FOUR}},  # `admin` in the key implies every permission there
     'read key of a project administrator': {'p1': {'permissions': ['read']}},
@@ -271,7 +271,7 @@ class CapabilitiesTests(CapabilitiesFixture):
                 self.assertFalse(set(NOT_YET_PUBLISHED) & set(capabilities['actions']))
                 if username is None:
                     self.assertFalse({'invites.manage', 'users.list', 'users.manage', 'account.sessions', 'apps.manage', 'tokens.ci'} & set(capabilities['actions']))
-                    self.assertFalse([p for p in capabilities['projects'].values() if 'share' in p or 'owner' in p], 'a key never shares nor transfers')
+                    self.assertFalse([p for p in capabilities['projects'].values() if {'share', 'owner', 'leave'} & set(p)], 'a key never shares, transfers nor leaves')
 
     def test_an_absent_action_is_403_on_each_of_its_routes_and_a_present_one_is_not(self):
         order = ('tokens.ci', 'invites.manage', 'users.list', 'users.manage', 'projects.create', 'account.sessions', 'apps.manage')
@@ -567,7 +567,7 @@ class CapabilityTableTests(unittest.TestCase):
         self.assertIn('ignore', actions['description'].lower())
         self.assertEqual(sorted(set(VOCABULARY) - set(ACTIONS)), sorted(set(RETIRED_ACTIONS) | set(NOT_YET_PUBLISHED)), 'every value outside the published ones is retired or waits for its route')
         project = schema['components']['schemas']['ProjectCapabilities']
-        self.assertEqual(sorted(project['properties']), ['can_accept_owner_offer', 'owner', 'owner_offer', 'permissions', 'share'])
+        self.assertEqual(sorted(project['properties']), ['can_accept_owner_offer', 'leave', 'owner', 'owner_offer', 'permissions', 'share'])
         self.assertEqual(project['required'], ['permissions'])
         self.assertEqual(sorted(project['properties']['permissions']['items']['enum']), PROJECT_PERMISSIONS)
         self.assertEqual(sorted(project['properties']['share']['items']['enum']), LEVELS)

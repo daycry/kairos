@@ -625,7 +625,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_may_leave', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
@@ -635,6 +635,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'retire_it_service'): ({'api_keys', 'is_admin'}, False, 'verify the provisioned test key and refuse removal of an administrator; _global_admin authorizes the operator'),
     ('corpus_answers.py', 'CorpusAnswers._authorized'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
     ('extended_store.py', 'ExtendedStore._require'): ({'project_grants', 'api_keys'}, True, 'a FOR SHARE lock: it discards the rows and calls the resolver afterwards, after `invalidate_auth`'),
+    ('extended_store.py', 'credential_used'): ({'api_keys'}, False, 'reads the name of the credential of an edit `_require` already admitted, only to show it next to the list (T-92)'),
     ('store_identity.py', 'IdentityMixin.list_invitations'): ({'is_admin'}, False, 'shows whether whoever made an invitation still administers (`suspended`) to someone `_global_admin` already admitted'),
     ('store_auth.py', 'AuthMixin.list_users'): ({'project_grants'}, False, 'shows the permissions of other users to someone `_global_admin` already admitted'),
     ('store_auth.py', 'key_alerts'): ({'api_keys'}, False, 'reads the keys `list_keys` already showed to the caller as resources (T-84): which have a successor, and which `_delegate` lets it rotate; it only words an alert'),

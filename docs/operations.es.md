@@ -71,7 +71,7 @@ Un administrador pide el cambio en **Diagnóstico → Salud**. Aplícalo en el s
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
 ```
 
-Muestra el cambio, pide que lo confirmes y, si hace falta, pide la clave. Después la API y el trabajador se reinician solos; el portal puede tardar en volver medio minuto o algo más. [Todos los pasos](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
+Muestra el cambio, pide que lo confirmes y, si hace falta, pide la clave. Después la API y el trabajador se reinician solos; la API deja de responder entre 30 y 65 segundos, medidos con el equipo cargado. [Todos los pasos](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
 
 Desde la consola puedes ver qué está en uso, dejar un cambio o retirarlo. Ninguna opción acepta una clave:
 
@@ -83,7 +83,7 @@ docker compose -p kairos exec memory-api python -m memory_platform.admin generat
 
 | Síntoma | Qué hacer |
 |---|---|
-| El panel sigue diciendo **Pendiente** | Nadie ha ejecutado `reconfigure`, o se cortó antes de acabar. Ejecútalo otra vez: dice si el intento anterior se terminó o se descartó |
+| El panel sigue diciendo **Pendiente** | Nadie ha ejecutado `reconfigure`, o se cortó antes de acabar. Ejecútalo otra vez: suele decir si el intento anterior se terminó o se descartó. Si no dice nada, mira [qué hacer](../packaging/standalone/README.es.md#cambiarla-después-del-alta) |
 | El cambio está aplicado pero sigue en uso el modelo anterior | Reinicia `memory-api` y `memory-worker` con `docker compose -p kairos restart memory-api memory-worker` |
 | `reconfigure` dice que la configuración no está sellada | Ejecuta `docker compose -p kairos up -d`, espera a que termine `seal` y repite |
 
@@ -130,9 +130,9 @@ Después de instalar, actualizar o volver atrás:
 1. `docker compose ps`: todos los servicios sanos.
 2. Entra al portal con Google y mira que están tus proyectos.
 3. Busca algo que sabes que existe y abre su detalle.
-4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Operaciones** la muestre como «Verificado» y búscala con otras palabras.
+4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Diagnóstico → Operaciones** la muestre como «Verificado» y búscala con otras palabras.
 5. Desde un equipo con un agente, ejecuta `kairos doctor --online`.
-6. Revisa en **Operaciones** si hay trabajos fallidos.
+6. Revisa en **Diagnóstico → Operaciones** si hay trabajos fallidos.
 
 `admin probe` hace automáticamente el [recorrido del paso 4](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola). Que `/health/ready` responda no basta: no comprueba el trabajador ni el modelo.
 

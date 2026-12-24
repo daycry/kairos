@@ -71,7 +71,7 @@ An administrator asks for the change in **Diagnóstico → Salud** (Diagnostics 
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure
 ```
 
-It shows the change, asks you to confirm it and, if needed, asks for the key. The API and the worker then restart by themselves; the portal can take half a minute, or a little more, to come back. [All the steps](../packaging/standalone/README.md#change-it-after-the-setup).
+It shows the change, asks you to confirm it and, if needed, asks for the key. The API and the worker then restart by themselves; the API stops answering for between 30 and 65 seconds, measured on a busy computer. [All the steps](../packaging/standalone/README.md#change-it-after-the-setup).
 
 From the console you can see what is in use, leave a change or withdraw it. No option takes a key:
 
@@ -83,7 +83,7 @@ docker compose -p kairos exec memory-api python -m memory_platform.admin generat
 
 | Symptom | What to do |
 |---|---|
-| The panel still says **Pendiente** (Pending) | Nobody has run `reconfigure`, or it was cut before the end. Run it again: it says whether the earlier attempt was finished or discarded |
+| The panel still says **Pendiente** (Pending) | Nobody has run `reconfigure`, or it was cut before the end. Run it again: it usually says whether the earlier attempt was finished or discarded. If it says nothing, look at [what to do](../packaging/standalone/README.md#change-it-after-the-setup) |
 | The change is applied but the earlier model is still in use | Restart `memory-api` and `memory-worker` with `docker compose -p kairos restart memory-api memory-worker` |
 | `reconfigure` says that the settings are not sealed | Run `docker compose -p kairos up -d`, wait for `seal` to end and repeat |
 
@@ -130,9 +130,9 @@ After you install, update or go back:
 1. `docker compose ps`: all the services healthy.
 2. Enter the portal with Google and see that your projects are there.
 3. Search for something that you know exists and open its detail.
-4. In a test project with capture on, store a memory. Wait until **Operaciones** (Operations) shows it as "Verificado" (Verified) and find it with other words.
+4. In a test project with capture on, store a memory. Wait until **Diagnóstico → Operaciones** (Diagnostics → Operations) shows it as "Verificado" (Verified) and find it with other words.
 5. From a machine with an agent, run `kairos doctor --online`.
-6. Look in **Operaciones** for failed jobs.
+6. Look in **Diagnóstico → Operaciones** for failed jobs.
 
 `admin probe` makes the [path of step 4](operations-monitoring.md#round-trip-probe-and-queue) automatically. An answer from `/health/ready` is not enough: it checks neither the worker nor the model.
 

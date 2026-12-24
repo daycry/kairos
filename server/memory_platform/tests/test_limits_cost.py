@@ -510,6 +510,15 @@ class QuotaRefundTests(unittest.TestCase):
         refund(MemoryError('invalid_private_block', 'Private blocks must use balanced private tags', 422))
         self.assertEqual(limit.quota.used('k1'), 1, 'one write given back, once')
 
+    def test_a_nul_the_database_refuses_is_given_back_and_no_other_data_error_is(self):
+        from psycopg import DataError
+        from memory_platform.errors import refused_text
+        limit, _ = process(write_quota_per_day=5)
+        limit.refund(limit.admit(ACTOR, 'write'), refused_text(DataError('PostgreSQL text fields cannot contain NUL (0x00) bytes')))
+        self.assertEqual(limit.quota.used('k1'), 0)
+        self.assertIsNone(refused_text(DataError('value out of range')))
+        self.assertIsNone(refused_text(RuntimeError('NUL (0x00)')))
+
     def test_invalid_capture_text_comes_from_the_redaction_only(self):
         # Why `invalid_capture_text` is in REDACTION_REFUSALS: privacy.py, the redaction, is the only module that raises it.
         root = Path(limits.__file__).resolve().parent

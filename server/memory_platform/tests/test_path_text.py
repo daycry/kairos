@@ -20,7 +20,7 @@ WORK = {'list': 'l', 'fields': {'state': 'x'}, 'request_id': 'r'}
 # What each route needs to be a good request but for its path.
 BODIES = {
     'memory_transfer_project': {'actor_id': OTHER}, 'memory_set_member': {'level': 'read'}, 'memory_put_policy': {'capture_mode': 'off', 'temporal_projection': False},
-    'kairos_work_state_write': WORK, 'kairos_team_work_write': WORK, 'kairos_get_observations': {'ids': [OTHER]}, 'kairos_build_corpus': {'name': 'c'}, 'kairos_prime_corpus': {},
+    'kairos_work_state_write': WORK, 'kairos_team_work_write': WORK, 'kairos_work_state_archive': {'list': 'l'}, 'kairos_team_work_archive': {'list': 'l'}, 'kairos_get_observations': {'ids': [OTHER]}, 'kairos_build_corpus': {'name': 'c'}, 'kairos_prime_corpus': {},
     'kairos_query_corpus': {'question': 'q'}, 'kairos_rebuild_corpus': {'expected_version': 1},
     'kairos_corpus_answer': {'question': 'q', 'request_id': 'r', 'expected_session_id': 's', 'expected_generation': 1}, 'memory_rotate_key': {}, 'memory_update_user': {'disabled': True},
     'memory_replace_grants': {'grants': []}, 'memory_oauth_decision': {'approve': False},

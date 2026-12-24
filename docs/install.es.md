@@ -2,7 +2,7 @@
 
 # Conectar un cliente mediante MCP
 
-Si usas el [paquete Docker o Portainer](server-install.es.md), completa el alta antes de instalar el cliente. Copia el origen del portal desde **Configuración → Tokens y claves**. En el cliente utiliza el token de Kairos que acabas de crear. El código temporal del asistente caduca al terminar la instalación.
+Si usas el [paquete Docker o Portainer](server-install.es.md), completa el alta antes de instalar el cliente. Para conectar sin clave, **Proyecto → Conectar agente** te da las órdenes para copiar. Con clave, copia el origen del portal desde **Otro programa, o una automatización** de esa página, crea un token en **Proyecto → Claves** y úsalo en el cliente. El código temporal del asistente caduca al terminar la instalación.
 
 ## Conectar iniciando sesión, sin clave
 

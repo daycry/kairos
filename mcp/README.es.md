@@ -86,7 +86,7 @@ En Codex, añade `http_headers = { "X-Kairos-Tool-Profile" = "agent" }` a `[mcp_
 | `important_workflow` | Texto fijo | `{"result": "<texto>"}` |
 | Las otras 21 | JSON compacto | Los campos del objeto y, además, `result` con el texto |
 
-Los fallos son un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`.
+Los fallos son un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. `_meta["kairos/code"]` lleva el código estable del rechazo ([la lista](../docs/integration.es.md#códigos-de-una-herramienta-rechazada)).
 
 **Tope de bytes.** `NORMAL_BYTES` (32 768) vale para el trabajo privado, los corpus y la búsqueda de observaciones. `DETAIL_BYTES` (262 144) vale para `get_observations`, `observation_add`, `observation_record_event`, `get_tool_uses`, el trabajo de equipo, las respuestas de corpus y las 12 básicas (que en el MCP interno no tienen tope).
 
@@ -99,7 +99,7 @@ Los fallos son un resultado con `isError` y el texto `Error executing tool <nomb
 
 | Situación | Resultado |
 |---|---|
-| `/v1` responde 4xx con `{"error": {"code", "message"}}` | Fallo de la herramienta con ese `message` |
+| `/v1` responde 4xx con `{"error": {"code", "message"}}` | Fallo de la herramienta con ese `message` y ese `code` |
 | 429 de un límite | El mensaje termina con `[code=… retry_after=N]`. Ver [Reintentar tras un 429](../docs/integration.es.md#reintentar-tras-un-429) |
 | 5xx que es un error de dominio del servidor (por ejemplo `semantic_deadline_exceeded`) | Su mensaje |
 | Otro 5xx, plazo agotado, conexión caída, redirección o respuesta de más de 64 MiB | `Memory service temporarily unavailable` y un evento de log sin contenido ni credenciales |

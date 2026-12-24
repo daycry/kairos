@@ -3,6 +3,7 @@ import base64
 from datetime import datetime, timezone
 import json
 from .errors import MemoryError
+from .session_headings import headed
 from .store import clean, digest
 from .store_common import fts_inline, item_columns
 
@@ -148,7 +149,7 @@ class PortalStore:
                         AND NOT i.deleted AND i.superseded_by IS NULL AND i.payload->>'category'=%s))
                     AND (%s='' OR {fts_inline(SESSION_TEXT)})
                     ORDER BY {ordering} LIMIT %s""", (project, *place, *agent, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
-                items = clean(records[:limit])
+                items = headed(c, project, clean(records[:limit]))
             elif kind == 'jobs':
                 records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at
                     FROM memory.jobs j LEFT JOIN memory.memory_items i ON i.project_id=j.project_id AND i.id=j.item_id

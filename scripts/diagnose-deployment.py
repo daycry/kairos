@@ -1,9 +1,12 @@
 """Read-only deployment state and bounded startup logs, with credential redaction."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('kairos_deploy', ROOT/'scripts/deploy-memory.py')
