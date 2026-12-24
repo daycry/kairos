@@ -175,7 +175,7 @@ Notes, learnings, corrections and session summaries that are current. **Validaci
 | Validado (Validated, `validated`) | A person validated it, with evidence |
 | Sustituido (Replaced, `superseded`) | Look at the version or the correction that replaces it |
 
-**Save a memory.** You need `write`, and capture on in the project. Press **＋ Nueva memoria** (New memory) and fill in:
+**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory) and fill in:
 
 - The project, the type and a descriptive title.
 - The content, with the case in which it is useful. A learning and a correction also need the problem and the correction.
@@ -199,7 +199,7 @@ If Kairos extracted other memories from this one, the portal tells you before it
 
 ### Reglas (Rules)
 
-Guides of the project that agents should follow, for example "Every migration is additive". A rule is a memory with the tag `kairos:rule`, with the same card and the same buttons. **＋ Nueva regla** (New rule) creates one. The server does not run its content.
+Guides of the project that agents should follow, for example "Every migration is additive". A rule is a memory with the tag `kairos:rule`, with the same card and the same buttons. **+ Nueva regla** (New rule) creates one. The server does not run its content.
 
 **Bring the rules you already have.** With `write` and capture on, press **Importar reglas** (Import rules):
 
@@ -329,7 +329,7 @@ Choose in **Estado de las operaciones** (State of the operations). The filter lo
 | Pendiente (Pending) | Wait. If it does not move, look at [Salud](#salud-health) |
 | En curso (Running) | Wait |
 | Verificado (Verified) | Nothing: it is done |
-| Fallido (Failed) | Read the error, correct its cause and press **Reintentar pendientes** (Retry pending) |
+| Fallido (Failed) | Read the error, correct its cause and press **Reintentar** (Retry) |
 | Por conciliar (To be reconciled) | Press **Conciliar resultado**. The destination may have received it |
 
 **Fallidos por reintentar** (Failed, to retry) leaves out the ones of versions already replaced. What each error means is in [failed jobs](operations-troubleshooting.md#failed-jobs).

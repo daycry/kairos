@@ -175,7 +175,7 @@ Notas, aprendizajes, correcciones y resúmenes de sesión vigentes. **Validació
 | Validado (`validated`) | Una persona la validó, con evidencia |
 | Sustituido (`superseded`) | Mira la versión o la corrección que la sustituye |
 
-**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **＋ Nueva memoria** y completa:
+**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria** y completa:
 
 - El proyecto, el tipo y un título descriptivo.
 - El contenido, con el caso en el que sirve. Un aprendizaje y una corrección necesitan además el problema y la corrección.
@@ -199,7 +199,7 @@ Si Kairos extrajo otras memorias de esta, el portal te avisa antes de retirarlas
 
 ### Reglas
 
-Guías del proyecto que los agentes deberían seguir, por ejemplo «Toda migración es aditiva». Una regla es una memoria con la etiqueta `kairos:rule`, con la misma ficha y los mismos botones. **＋ Nueva regla** crea una. El servidor no ejecuta su contenido.
+Guías del proyecto que los agentes deberían seguir, por ejemplo «Toda migración es aditiva». Una regla es una memoria con la etiqueta `kairos:rule`, con la misma ficha y los mismos botones. **+ Nueva regla** crea una. El servidor no ejecuta su contenido.
 
 **Trae las reglas que ya tienes.** Con `write` y la captura activada, pulsa **Importar reglas**:
 
@@ -329,7 +329,7 @@ Elige en **Estado de las operaciones**. El filtro mira todas, no solo las cargad
 | Pendiente | Esperar. Si no avanza, mira [Salud](#salud) |
 | En curso | Esperar |
 | Verificado | Nada: está hecho |
-| Fallido | Leer el error, corregir su causa y pulsar **Reintentar pendientes** |
+| Fallido | Leer el error, corregir su causa y pulsar **Reintentar** |
 | Por conciliar | Pulsar **Conciliar resultado**. El destino puede haberlo recibido |
 
 **Fallidos por reintentar** deja fuera los de versiones ya sustituidas. Qué significa cada error está en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).

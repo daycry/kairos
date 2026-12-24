@@ -88,7 +88,7 @@ Each write leaves jobs that the server does later. The global administrator sees
 | `store_error` | The database gave an error when storing | Logs of `memory-worker` and `memory-postgres` |
 | `destination_retired`, `unsupported_destination` | A job of an old version | Nothing |
 
-Correct the cause first. Then retry: **Reintentar pendientes** (Retry pending) in the card of the operation, **Reintentar** (Retry) in the notice of Inicio, or `POST /v1/jobs/{id}/retry`. For many documents at once use [`backfill-chunks --retry-failed`](operations-tuning.md#fill-in-the-missing-fragments).
+Correct the cause first. Then press **Reintentar** (Retry) in the card of the operation or in the notice of Inicio, or `POST /v1/jobs/{id}/retry`. For many documents at once use [`backfill-chunks --retry-failed`](operations-tuning.md#fill-in-the-missing-fragments).
 
 **"Por conciliar" (To be reconciled) is not the same as "Fallido" (Failed).** The destination may have received the content. Press **Conciliar resultado** (Reconcile the result), which checks it before sending again.
 
