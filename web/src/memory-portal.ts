@@ -3,7 +3,8 @@ import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, creat
 import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, leaveDialogs, list, offering, paragraph, payload, put, rows, statusName, text, unsavedDialog, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
-import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, typeName, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { answerName, contextWarning, layerName, tagName, typeName } from './server-names.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
@@ -11,7 +12,7 @@ import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entr
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
-const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
+const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
 let invitation = takeInvitation(); // first of all: the token leaves the address before any request
 const api = new MemoryApi();
@@ -412,7 +413,10 @@ function searchView(contextMode: boolean): void {
       if (contextMode) {
         const responseContext = response as ContextResult;
         const advice = el('div', 'callout'); advice.append(el('strong', '', 'Comprueba la evidencia antes de aplicar un aprendizaje'), el('p', '', 'Observado y sin validar describen experiencias, no reglas aprobadas. Una corrección puede sustituir información anterior.'));
-        for (const warning of responseContext.warnings ?? []) advice.append(el('p', '', warning)); result.append(advice);
+        for (const warning of responseContext.warnings ?? []) {
+          const { said, about } = contextWarning(warning); const line = el('p', '', said); if (about) line.append(isolated(response.items.find(hit => hit.ref === about)?.title || about)); advice.append(line);
+        }
+        result.append(advice);
         if (responseContext.context) { const contextBox = el('section', 'context-text panel'); contextBox.append(el('h3', '', 'Contexto recuperado'), el('pre', 'prose', responseContext.context)); result.append(contextBox); }
       }
       if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
@@ -426,7 +430,7 @@ function searchView(contextMode: boolean): void {
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');
-  for (const [name, value] of Object.entries(backends ?? {})) row.append(badge(text(value.status, 'unknown'), `${layerNames[name as Layer] ?? name}: `));
+  for (const [name, value] of Object.entries(backends ?? {})) row.append(badge(text(value.status, 'unknown'), `${layerName(name)}: `, answerName));
   if (partial) row.append(el('span', 'partial-label', 'Resultados parciales · alguna capa no ha respondido')); if (row.childNodes.length) parent.append(row);
 }
 function source(parent: HTMLElement, sourceValue: unknown): void {
@@ -441,7 +445,7 @@ function hitCard(hit: Hit): HTMLElement {
   meta.append(el('span', '', projects.find(p => p.id === hit.project_id)?.title ?? hit.project_id), badge(hit.validation_status), el('span', '', `Versión ${hit.version}`)); if (hit.superseded) meta.append(badge('superseded')); card.append(meta);
   const memory = memoryOf(hit.ref, hit.title) ?? (hit.layer === 'episodic' ? { project_id: hit.project_id, item_id: hit.item_id, title: hit.title } : undefined);
   const title = el('h3'); title.append(button(hit.title || 'Sin título', () => memory ? openMemory(memoryTools(), memory) : detailsDialog(hit), 'title-button')); card.append(title, el('p', 'excerpt', hit.excerpt));
-  if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tag)); card.append(tags); }
+  if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tagName(tag))); card.append(tags); }
   source(card, hit.source); return card;
 }
 function detailsDialog(hit: Hit): void {

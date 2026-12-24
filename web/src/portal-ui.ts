@@ -36,8 +36,8 @@ const statuses: Record<string, string> = { pending: 'Pendiente', running: 'En cu
   failed: 'Fallido', unknown: 'Por conciliar', observed: 'Observado', unverified: 'Sin validar', validated: 'Validado',
   accepted: 'Recibido', duplicate: 'Ya recibido', superseded: 'Sustituido', active: 'Activo', revoked: 'Revocado', off: 'Desactivada', summary: 'Resúmenes', full: 'Contenido completo' };
 export function statusName(value: string): string { return statuses[value] ?? value; }
-export function badge(value: string, prefix = ''): HTMLElement {
-  const span = el('span', 'badge', prefix + statusName(value)); span.dataset.status = value; return span;
+export function badge(value: string, prefix = '', name = statusName): HTMLElement {
+  const span = el('span', 'badge', prefix + name(value)); span.dataset.status = value; return span;
 }
 export function empty(target: HTMLElement, title: string, message: string): void {
   const box = el('div', 'state empty'); box.append(el('span', 'empty-symbol', '◌'), el('h3', '', title), el('p', '', message)); target.append(box);

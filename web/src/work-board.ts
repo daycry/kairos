@@ -1,6 +1,7 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
 import { date, el as element, isolated, searchText } from './portal-ui.ts';
 import type { Project } from './memory-types.ts';
+import { workFieldName } from './server-names.ts';
 
 type Scalar = string | number | boolean | null;
 interface WorkState { fields: Record<string, Scalar>; tasks: Record<string, Record<string, Scalar>> }
@@ -37,6 +38,9 @@ function status(list: WorkList): string {
 /** A list that needs an answer may also be in progress: its badge says the first, and both filters find it. */
 const inState = (list: WorkList, state: string) => status(list) === state || state === 'doing' && status(list) === 'needs_input' && doing(list);
 const labels: Record<string, string> = { todo: 'Por empezar', doing: 'En curso', needs_input: 'Necesita tu atención', done: 'Finalizado' };
+
+/** The value of a field, as a person reads it. */
+const said = (key: string, value: Scalar): string => typeof value === 'boolean' ? value ? 'Sí' : 'No' : key !== 'status' ? text(value) : value === 'dropped' ? 'Descartada' : labels[text(value)] ?? text(value);
 
 /** The board displays persisted work, never inferred presence or invented progress. */
 export function mountWorkBoard(options: {
@@ -135,7 +139,7 @@ export function mountWorkBoard(options: {
     summary.textContent = `${shown.length} de ${present.length} listas${old ? ' archivadas' : ''} · ${tasks} tareas guardadas. El estado no indica agentes conectados.${options.category ? ' Sólo listas con esa categoría explícita.' : ''}`;
     if (!shown.length) {
       const empty = element('div', 'state empty'); empty.append(element('h2', '', present.length ? 'Sin coincidencias' : old ? 'No hay listas archivadas' : 'Tu siguiente paso, con contexto'),
-        element('p', '', present.length ? 'Prueba otra búsqueda o estado.' : old ? 'Al archivar una lista deja de verse con las demás y se guarda aquí, entera.' : 'Los agentes pueden guardar tareas con work_state_write por MCP. Aquí verás el trabajo pendiente y podrás revisar lo que ya terminaron.'));
+        element('p', '', present.length ? 'Prueba otra búsqueda o estado.' : old ? 'Al archivar una lista deja de verse con las demás y se guarda aquí, entera.' : 'Los agentes conectados guardan aquí sus tareas. Verás el trabajo pendiente y podrás revisar lo que ya terminaron.'));
       cards.append(empty); return;
     }
     for (const entry of shown) {
@@ -156,7 +160,7 @@ export function mountWorkBoard(options: {
         title.append(element('strong', '', name), element('span', 'hint', task.status === 'dropped' ? 'Descartada' : labels[text(task.status)] ?? 'Por empezar'));
         row.append(title);
         for (const [key, value] of Object.entries(task)) {
-          if (key !== 'status' && value != null) title.append(element('p', 'hint', `${key}: ${text(value)}`));
+          if (key !== 'status' && value != null) title.append(element('p', 'hint', `${workFieldName(key)}: ${said(key, value)}`));
         }
         if (writable(project.id) && project.capture_mode !== 'off' && !old && !closed(task)) {
           row.append(completionButton(project, list.list, list.version, name));
@@ -166,7 +170,7 @@ export function mountWorkBoard(options: {
       const fields = element('dl', 'work-fields');
       for (const [key, value] of Object.entries(list.state.fields)) {
         if (value == null || key === 'description' || key === 'summary') continue;
-        fields.append(element('dt', '', key), element('dd', '', text(value)));
+        fields.append(element('dt', '', workFieldName(key)), element('dd', '', said(key, value)));
       }
       if (fields.childNodes.length) detail.append(fields);
       if (!items.length && !fields.childNodes.length) detail.append(element('p', 'hint', 'Esta lista todavía no contiene tareas.'));

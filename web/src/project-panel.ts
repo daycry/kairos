@@ -15,7 +15,7 @@ interface CapturePanel {
 const modes: [Policy['capture_mode'], string, string][] = [
   ['off', 'Desactivada', 'No se guarda nada nuevo. Lo que ya hay sigue ahí y se puede buscar.'],
   ['summary', 'Resúmenes y aprendizajes', 'Los agentes guardan decisiones, correcciones y resúmenes, no las conversaciones.'],
-  ['full', 'Contenido completo (opt-in)', 'Además, el texto completo de las respuestas, solo en los programas donde cada persona lo haya aceptado.'],
+  ['full', 'Contenido completo', 'Además, el texto completo de las respuestas, solo en los programas donde cada persona lo haya aceptado.'],
 ];
 const unconfirmed = 'Confirma la revisión del consentimiento para activar contenido completo.';
 /** What to capture, with what each choice does. `asked`: the place of what full content asks for, each time that it is chosen. */

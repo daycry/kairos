@@ -94,7 +94,12 @@ test('team work uses its own read and write endpoint and shows attribution as te
 test('selected category only shows work explicitly categorized on list or task', async () => {
   const unrelated=await fixture({category:'Diseño'});assert.match(unrelated.target.textContent,/Sin coincidencias/);
   const explicit=await fixture({category:'Diseño',handler(){const value=sample();value.lists[0].state.tasks['Conservar nota:uno,dos'].category='Diseño';return value;}});
-  assert.match(explicit.target.textContent,/Ver tareas y detalles/);assert.match(explicit.target.textContent,/category: Diseño/);
+  assert.match(explicit.target.textContent,/Ver tareas y detalles/);assert.match(explicit.target.textContent,/Categoría: Diseño/);
+});
+test('the fields that the agents use are said in Spanish, and the others as they came', async () => {
+  const app=await fixture({handler(){const value=sample();const {fields,tasks}=value.lists[0].state;Object.assign(fields,{status:'doing',needs_input:true,assignee:'Ana',rama_git:'main'});Object.assign(tasks['Conservar nota:uno,dos'],{needs_input:false,priority:'alta',estimate:3});return value;}});
+  const said=app.target.textContent.replace(/\s+/g,' ');for(const words of ['Estado En curso','Necesita tu atención Sí','Responsable Ana','rama_git main','Necesita tu atención: No','Prioridad: alta','estimate: 3'])assert.ok(said.includes(words),`${words}: ${said}`);
+  assert.doesNotMatch(said,/needs_input|assignee|true|false|status/);
 });
 
 test('manual tasks fence existing and new list versions and preserve Unicode assignment/category', async () => {

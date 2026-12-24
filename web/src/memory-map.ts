@@ -1,5 +1,6 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
 import { anchorColors, categoryColors, groupKey, linkOpacity, linkStyles } from './map-colors.ts';
+import { relationName } from './server-names.ts';
 import type { SearchInput, Source } from './memory-types.ts';
 
 export interface MemoryMapNode {
@@ -79,7 +80,7 @@ export function graphSnapshot(data: MemoryMapData): MemoryMapData {
   if (byId.size !== nodes.length) throw new MemoryApiError(502, 'duplicate_graph_id');
   const links = data.links.filter(edge => typeof edge.source === 'string' && typeof edge.target === 'string' && typeof edge.label === 'string' &&
     byId.has(edge.source) && byId.has(edge.target) && byId.get(edge.source)!.project_id === edge.project_id && byId.get(edge.target)!.project_id === edge.project_id)
-    .map(edge => ({ ...edge, evidence_refs: [...(edge.evidence_refs ?? [])] }));
+    .map(edge => ({ ...edge, label: relationName(edge.label), evidence_refs: [...(edge.evidence_refs ?? [])] }));
   // Counters describe exactly this bounded snapshot, including omitted bad edges.
   return { nodes, links, stats: { nodes: nodes.length, links: links.length, memories: nodes.filter(n => n.type === 'memory').length,
     documents: nodes.filter(n => n.type === 'document').length, entities: nodes.filter(n => n.type === 'entity').length,

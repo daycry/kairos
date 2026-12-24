@@ -140,6 +140,9 @@ test('every kind of relation keeps its nodes, its own style and its count; an ol
   for (const name of KINDS) assert.equal(box(name).checked, true, name);
 });
 
+test('the names that the server gives to the relations of the work are read as a sentence', () => {
+  const data = related(); data.links[0].label = 'pertenece_a'; data.links[1].label = 'usa_cola'; assert.deepEqual(graphSnapshot(data).links.slice(0, 2).map(link => link.label), ['pertenece a', 'usa_cola']);
+});
 test('every relation is seen on the background of the map', async t => {
   const { runtime } = await mounted(t, related()); const call = name => runtime.states[0].calls[name]?.[0]; const opacity = call('linkOpacity');
   const parts = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)); const light = rgb => { const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
