@@ -140,6 +140,23 @@ test('every kind of relation keeps its nodes, its own style and its count; an ol
   for (const name of KINDS) assert.equal(box(name).checked, true, name);
 });
 
+test('every relation is seen on the background of the map', async t => {
+  const { runtime } = await mounted(t, related()); const call = name => runtime.states[0].calls[name]?.[0]; const opacity = call('linkOpacity');
+  const parts = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)); const light = rgb => { const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const back = parts(call('backgroundColor')); assert.ok(opacity > 0 && opacity <= 1, 'the renderer draws them at 20 % if nobody says otherwise');
+  for (const [kind, { color }] of Object.entries(linkStyles)) { const contrast = (light(parts(color).map((v, i) => v * opacity + back[i] * (1 - opacity))) + .05) / (light(back) + .05); assert.ok(contrast >= 3, `${kind}: ${contrast.toFixed(2)}`); }
+});
+test('the help of the map is ours, in Spanish and outside what a screen reader skips', async t => {
+  const { target, runtime } = await mounted(t, related()); assert.deepEqual(runtime.states[0].calls.showNavInfo, [false]);
+  const help = all(target).find(n => n.className === 'hint map-help'); assert.match(help.textContent, /Arrastra para girar el mapa.*rueda.*botón derecho.*teclado.*lista/); assert.equal(all(target).some(n => n.attributes['aria-hidden'] === 'true' && all(n).includes(help)), false);
+  const list = all(target).find(n => n.tagName === 'button' && n.textContent === 'Usar vista de lista'); list.dispatchEvent(new Event('click')); assert.equal(all(target).some(n => n.className === 'hint map-help'), false, 'the list needs no mouse');
+});
+test('without the 3D view its help goes too', async t => {
+  let map; t.after(() => map?.dispose()); const { target } = dom(t);
+  map = mountMemoryMap({ target, signal: new AbortController().signal, input: scope, api: { request: async () => related() }, openSource() {}, announce() {}, loadRenderer: async () => { throw new Error('no WebGL'); } }); await tick();
+  assert.match(target.textContent, /no está disponible/); assert.equal(all(target).some(n => n.className === 'hint map-help'), false);
+});
+
 test('a kind is hidden and shown again without asking the server, in the map and in the list, and its lonely anchors go with it', async t => {
   const { target, calls, toggle, drawn, runtime, map, box } = await mounted(t, related);
   const count = () => Number(/(\d+) relaciones visibles/.exec(target.textContent)[1]);

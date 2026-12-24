@@ -40,11 +40,14 @@ export const linkStyles: Record<string, LinkStyle> = {
   mentions: { label: 'Menciona', color: '#7cc4f0', width: .9 },
   structural: { label: 'Trabajo: tareas, artefactos y ficheros', color: '#f2cf63', width: 1.6 },
   fact: { label: 'Hechos', color: '#91a8b8', width: .9 },
-  session: { label: 'Sesión', color: '#5d6f86', width: .5 },
+  session: { label: 'Sesión', color: '#8291cf', width: .6 },
   initiative: { label: 'Iniciativa', color: '#c9a2f2', width: .9 },
   artifact: { label: 'Artefacto', color: '#ec9fcb', width: .9 },
   other: { label: 'Otras relaciones', color: '#d5dce4', width: .7 },
 };
+
+/** The renderer draws the lines at .2 by itself: on the dark background they were hardly seen. */
+export const linkOpacity = .75;
 
 /** The nodes that only exist to join memories have the colour of their relation, not one of a category. */
 export const anchorColors: Record<string, string> = { session: '#8295ad', initiative: '#c9a2f2', artifact: '#ec9fcb' };
