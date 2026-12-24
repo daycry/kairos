@@ -43,12 +43,18 @@ def generation_event_id(project_id, parent_item_id, parent_version):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
 
 
-EXTRACTED_TEXT = ('title', 'content', 'problem', 'correction')  # what an extraction reads of a memory; `store_jobs.SAME_TEXT_SINCE` compares the same four
+# An extraction reads the whole payload of a memory. Of what it read, these may change and what was extracted stays (`validated_by` is written here, with the validation)...
+MAY_CHANGE = {'validation_status', 'validated_by', 'category'}
+MAY_GROW = {'evidence', 'tags'}  # ...these may only gain entries, and any other field, a new one too, may not change
+CAPTURE_TAGS = {'capture:full', 'capture:summary'}  # the marks of an automatic capture: the version a person signs does not carry them, and they say nothing of the memory
 
 
-def same_text(before, after):
-    """Whether two versions of a memory say the same: what was extracted from the first is still true of the second."""
-    return all((before.get(name) or '') == (after.get(name) or '') for name in EXTRACTED_TEXT)
+def keeps_extracted(before, after):
+    """Whether what was extracted from a memory with the payload `before` stays when the next version has `after` (T-90). Something removed or changed may be what must not be kept, and the model
+    read it. The only definition in the server; the notice of the portal repeats it (`web/src/memory-card.ts`) and both answer `docs/contracts/fixtures/extracted-memory.json`."""
+    if any((before.get(name) or None) != (after.get(name) or None) for name in (before.keys() | after.keys())-MAY_CHANGE-MAY_GROW):
+        return False
+    return all(entry in (after.get(name) or ()) or (name == 'tags' and entry in CAPTURE_TAGS) for name in MAY_GROW for entry in before.get(name) or ())
 
 
 def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
@@ -124,7 +130,7 @@ class IngestMixin:
         self._validate_facts(payload,'\n'.join(source.get(name,'') for name in ('content','problem','correction')),False)
         payload.pop('structured',None)  # the client's document is validated on ingest; a model's is never stored
         payload['source']=source.get('source',{'uri':f"memory://{row['project_id']}/{row['item_id']}"})
-        # The provenance keeps the version the model read; the link below is the version of now, which may be a later one that says the same (`carried_extraction`).
+        # The provenance keeps the version the model read; the link below is the version of now, which may be a later one that took nothing away (`carried_extraction`).
         payload['provenance']={'parent_item_id':row['item_id'],'parent_version':row['version'],'parent_hash':row['canonical_hash'],'input_hash':receipt.get('input_hash'),'model':receipt.get('model'),'prompt_version':receipt.get('prompt_version')}
         derived_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'memory-extract:'+row['project_id']+':'+row['item_id']))
         old=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR UPDATE',(row['project_id'],derived_id)).fetchone()
@@ -169,7 +175,7 @@ class IngestMixin:
             if capture.get('fingerprint') != expected or capture.get('mode') not in {'summary','full'}:
                 raise MemoryError('invalid_capture_fingerprint', 'Automatic capture identity differs from its content', 422)
             auto_mode = capture['mode']
-        legacy_modes = {tag.removeprefix('capture:') for tag in event['payload'].get('tags', []) if tag in {'capture:full','capture:summary'}}
+        legacy_modes = {tag.removeprefix('capture:') for tag in event['payload'].get('tags', []) if tag in CAPTURE_TAGS}
         if len(legacy_modes)>1 or auto_mode and legacy_modes and legacy_modes != {auto_mode}:
             raise MemoryError('invalid_capture_mode', 'Automatic capture mode is ambiguous', 422)
         auto_mode = auto_mode or next(iter(legacy_modes),None)
@@ -251,9 +257,9 @@ class IngestMixin:
                 c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,supersedes))
             deleted = event['event_type'] == 'delete'
             self._validate_facts(payload,payload.get('content',''))
-            if current and not deleted and not event['generate'] and same_text(current['payload'],payload):
-                # The new version says the same (a validation, a tag): what was extracted is still true of it and moves to it in this transaction, so every reader that compares the link
-                # (vectors, jobs, backfill) finds it current. A text that changes withdraws it: the old one may have been corrected because it held something that must not stay.
+            if current and not deleted and not event['generate'] and keeps_extracted(current['payload'],payload):
+                # The new version takes nothing away (a validation, one evidence more): what was extracted is still true of it and moves to it in this transaction, so every reader that compares the
+                # link (vectors, jobs, backfill) finds it current. Anything else withdraws it: the old version may have been corrected because it held something that must not stay.
                 c.execute('UPDATE memory.memory_items SET parent_version=%s,parent_hash=%s WHERE project_id=%s AND parent_item_id=%s AND NOT deleted AND parent_version=%s AND parent_hash=%s',
                           (event['version'],content_hash,pid,iid,current['version'],current['canonical_hash']))
             else:
