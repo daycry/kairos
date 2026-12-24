@@ -89,4 +89,15 @@ export interface MemoryEvent {
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;
 }
 export interface Receipt { event_id: string; item_id: string; version: number; status: 'accepted' | 'duplicate' | 'superseded'; jobs: string[]; redacted?: boolean }
+export type GenerationProvider = 'off' | 'local' | 'openai' | 'anthropic' | 'opencode';
+export interface GenerationInput { provider: GenerationProvider; model: string; endpoint: string; extraction: boolean; answers: boolean }
+/** A change of the text generation that waits for the job of the server. `requested_by` is null when the console asked for it. */
+export interface GenerationRequest {
+  id: string; provider: GenerationProvider | (string & {}); model: string | null; endpoint: string | null; extraction: boolean; answers: boolean; requested_by: string | null; requested_at: string;
+}
+/** `key_configured` says only whether there is a key. In the `environment` deployment the provider and the key are not known (null). `applied` is false until the server restarts with the last change. */
+export interface Generation {
+  managed: 'package' | 'environment' | (string & {}); provider: GenerationRequest['provider'] | null; model: string | null; endpoint: string | null;
+  extraction: boolean; answers: boolean; key_configured: boolean | null; applied: boolean; pending: GenerationRequest | null; command: string | null;
+}
 export type Row = Record<string, unknown>;
