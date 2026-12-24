@@ -28,7 +28,7 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 - **Hand a project on.** You offer it to somebody with access, and nothing changes until they accept. They see the offer in Inicio, also without access to the project yet.
 - **Captura explains each choice** and warns you when the server does not extract facts. If something was left without extracting, a button does it now. Whoever only reads sees what is saved and their own access. With a project chosen in the menu, the page is always about that one.
 - **Claves shows what enters the chosen project**, with the revoked ones folded away and a button to see those of all your projects.
-- **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so.
+- **Conectar agente (Connect an agent) gives you the commands to copy**, without a key and with your address: Claude Code, Codex, OpenCode and Cursor, with `kairos-mem` and with a code for computers without a browser. The ones for Cursor are not tested in a real Cursor, and the page says so. Recommended version of `kairos-mem`: 1.5.1.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
 
 ### Fixed

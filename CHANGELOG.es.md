@@ -28,7 +28,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 - **Pasa un proyecto a otra persona.** Se lo ofreces a alguien con acceso y nada cambia hasta que acepta. Verá la oferta en Inicio, aunque todavía no pueda entrar en el proyecto.
 - **Captura explica cada opción** y te avisa cuando el servidor no extrae hechos. Si algo se quedó sin extraer, un botón lo hace ahora. Quien solo lee ve qué se guarda y qué acceso tiene. Con un proyecto elegido en el menú, la página trata siempre de ese.
 - **Claves enseña lo que entra en el proyecto elegido**, con lo revocado plegado y un botón para ver lo de todos tus proyectos.
-- **Conectar agente te da las órdenes para copiar**, sin clave y con tu dirección: Claude Code, Codex, OpenCode y Cursor, con `kairos-mem` y con un código para equipos sin navegador. Las de Cursor no están probadas en un Cursor real, y la página lo dice.
+- **Conectar agente te da las órdenes para copiar**, sin clave y con tu dirección: Claude Code, Codex, OpenCode y Cursor, con `kairos-mem` y con un código para equipos sin navegador. Las de Cursor no están probadas en un Cursor real, y la página lo dice. Versión recomendada de `kairos-mem`: 1.5.1.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
 
 ### Corregido

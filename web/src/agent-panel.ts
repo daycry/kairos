@@ -11,9 +11,10 @@ interface Step { title: string; where?: string; commands: string[]; then?: strin
 interface Way { title: string; about: string; steps: Step[] }
 
 const agents: [Agent, string][] = [['claude', 'Claude Code'], ['codex', 'Codex'], ['opencode2', 'OpenCode 2'], ['opencode1', 'OpenCode 1'], ['cursor', 'Cursor']];
-/** The published version of the plugin. Every command below is in its README or its docs/sync.md, or in docs/install.md of Kairos: none is made up here. */
-const memory = '1.5.0';
-const install = `npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v${memory}/daycry-kairos-mem-${memory}.tgz`;
+/** The recommended version of the plugin, written only here: change it with each release of kairos-mem (docs/server-install.md, «Publish the registry file of a release»). */
+export const recommendedKairosMem = '1.5.1';
+/** Every command below is in its README or its docs/sync.md, or in docs/install.md of Kairos: none is made up here. */
+const install = `npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v${recommendedKairosMem}/daycry-kairos-mem-${recommendedKairosMem}.tgz`;
 
 /** The tools of Kairos in the agent. The program signs in by itself, with a browser. */
 const tools: Partial<Record<Agent, (origin: string) => Step[]>> = {

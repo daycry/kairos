@@ -151,6 +151,10 @@ gh release upload v<version> kairos-compose.yaml kairos-compose.yaml.sha256 --re
 
 To make them by hand, save the five `image@sha256:…` lines of the workflow summary in `digests.txt` and run `python packaging/standalone/bundle.py registry --digests digests.txt`. Both files are left in `.cache/kairos-<version>-linux-amd64/`. Without `--digests`, the bundler refuses to generate them.
 
+### Change the recommended version of kairos-mem
+
+The portal gives the command that installs `kairos-mem` with a fixed version. After **each** release of `kairos-mem`, change `recommendedKairosMem` in `web/src/agent-panel.ts`: it is the only place. Check first that the package of that version is already attached to its release, because the command downloads it. The change reaches people with the next version of Kairos.
+
 ## Advanced deployment from the repository
 
 The rest of the guide describes the installation with the Compose file of the repository and an external Ollama server. Choose it if you need to manage the deployment with the operator scripts.
