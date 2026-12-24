@@ -71,6 +71,32 @@ class AdministrationMatrixTests(AccessAuthzFixture):
                 self.assertEqual(response.status_code, 403, response.text)
 
 
+class DiagnosticsRoutesTests(AccessAuthzFixture):
+    """T-88 (CA-60): what the portal reads in «Diagnóstico». Hiding the entry protects nothing: each route is asked by hand, by every profile."""
+    ONLY_ADMINISTRATOR = ('/v1/users', '/v1/users/directory', '/v1/invitations', '/v1/queue')
+    LISTINGS = ('/v1/jobs', '/v1/activity-log', '/v1/history')
+
+    def test_the_routes_of_the_instance_answer_403_to_whoever_is_not_the_global_administrator_with_a_session(self):
+        for name in DENIED_PROFILES:
+            client, headers, _ = self.profile(name)
+            for route in self.ONLY_ADMINISTRATOR:
+                with self.subTest(profile=name, route=route):
+                    self.assertEqual(client.get(route, headers=headers).status_code, 403)
+        client, headers, _ = self.profile('global administrator')
+        for route in self.ONLY_ADMINISTRATOR:
+            with self.subTest(profile='global administrator', route=route):
+                self.assertEqual(client.get(route, headers=headers).status_code, 200)
+
+    def test_the_listings_of_a_project_keep_their_permission_and_never_cross_to_another_project(self):
+        """They are not of the instance: whoever reads the project reads them through the API, as before (DC-11, «El de hoy»)."""
+        client, headers = self.session('ana')
+        for route in self.LISTINGS:
+            for extra in ('', '&order=recent'):  # the two readers of the collections
+                with self.subTest(route=route, extra=extra):
+                    self.assertEqual(client.get(f'{route}?project_id=p1{extra}', headers=headers).status_code, 200)
+                    self.assertEqual(client.get(f'{route}?project_id=p2{extra}', headers=headers).status_code, 404)
+
+
 class DelegationTests(AccessAuthzFixture):
     def test_a_project_administrator_creates_users_only_for_its_projects_and_never_lists_them(self):
         client, headers = self.session('bea')
