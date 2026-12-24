@@ -31,7 +31,7 @@ function jobCard({ api, announce, may }: DiagnosticsPanel, row: Row, refresh: ()
   if (row.error_code || row.last_error_code) card.append(el('p', 'job-error', `Error: ${text(row.error_code ?? row.last_error_code)}`));
   if (status === 'unknown') card.append(el('p', 'callout', 'El destino puede haber recibido el contenido. La conciliación comprueba el resultado antes de volver a enviarlo.'));
   if (may(text(row.project_id), 'write') && ['failed', 'unknown', 'pending'].includes(status)) {
-    const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar pendientes', async () => { retry.disabled = true; const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status'); card.append(feedback);
+    const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar', async () => { retry.disabled = true; const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status'); card.append(feedback);
       try { await api.request(`/v1/jobs/${encodeURIComponent(text(row.id ?? row.job_id))}/retry`, 'POST'); announce('Operación solicitada. Comprueba su nuevo estado.'); refresh(); }
       catch (e) { feedback.textContent = formatError(e); retry.disabled = false; }
     }, 'button secondary'); card.append(retry);

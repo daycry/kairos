@@ -25,6 +25,13 @@ test('Documentos lists the ones in force by title, as text, and opens each one',
   assert.deepEqual(app.calls.find(c => c.path === '/v1/details').body.refs, ['documental:alpha:d2:3']);
 });
 
+test('a document, always validated, is only retired by whoever may also validate', async () => {
+  for (const [permissions, offered] of [[['read', 'publish'], false], [['read', 'publish', 'validate'], true]]) {
+    const app = await portal({ route: '?view=memory&tab=documents', capabilities: { ...admin, projects: { alpha: { permissions } } }, handler: manifest });
+    await app.click('Zeta <b>guía</b>'); assert.equal(/Retirar este documento/.test(app.dialog().textContent), offered, permissions.join());
+  }
+});
+
 test('Documentos looks in the chosen category, and a page of retired documents is not an empty project', async () => {
   const app = await portal({ route: '?view=memory&tab=documents&project=alpha&category=API', handler: manifest });
   assert.deepEqual(app.mount.querySelectorAll('.result-card').map(c => c.querySelector('h3').textContent), ['Zeta <b>guía</b>']);

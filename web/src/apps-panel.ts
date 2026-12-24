@@ -10,7 +10,7 @@ interface AppsPanel {
   signal: AbortSignal;
 }
 
-/** «Aplicaciones conectadas»: what enters Kairos as this user, and how to end it. Only its own, also for the global administrator, who has the rest in «Tokens y claves». */
+/** «Aplicaciones conectadas»: what enters Kairos as this user, and how to end it. Only its own, also for the global administrator, who has the rest in Proyecto › Claves. */
 export function mountAppsPanel({ target, api, actorId, signal }: AppsPanel): void {
   const section = panel('Aplicaciones conectadas', 'Programas y automatizaciones que entran en Kairos con tu cuenta. Revoca los que ya no uses.');
   section.append(el('p', 'hint', 'Aquí solo están los tuyos. Quien administra un proyecto no ve los de los demás miembros: para cortar su acceso, tiene que quitarlos del proyecto.'));

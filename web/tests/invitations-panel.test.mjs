@@ -25,6 +25,7 @@ test('the link is shown once, and the e-mail and the accesses are optional', asy
   const url = 'https://kairos.example.com/app/invite#kinv_fixture';
   const app = await open((path, body) => path === '/v1/invitations' && body ? { id: 'i2', url, expires_at: item.expires_at } : undefined);
   assert.equal(app.mount.querySelectorAll('[name="invite-level"]').length, 1, 'only the projects the administrator may share');
+  assert.deepEqual(app.named('invite-level').children.map(o => o.textContent), ['Sin acceso', 'Lectura', 'Escritura', 'Lectura y escritura'], 'the names of Compartir and Claves'); assert.match(app.mount.textContent, /alpha: Lectura/);
   await app.click('Crear invitación');
   const shown = app.named('invite-link'); assert.equal(shown.value, url);
   assert.equal(app.mount.textContent.includes('kinv_'), false);

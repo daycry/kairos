@@ -1,6 +1,6 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, offersTo, type Capabilities, type Project, type ProjectMember, type ShareLevel } from './memory-types.ts';
-import { adminHelp, levelHelp, levelNames, levelScopes, permissionNames } from './credentials.ts';
+import { adminHelp, levelHelp, levelName, levelNames, levelScopes, permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
 import { button, confirmAction, date, doneUnread, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
 
@@ -13,7 +13,6 @@ interface MembersPanel {
   go: (view: View, tab?: string) => void;
 }
 
-const levelName = (level: ShareLevel) => levelNames.find(([id]) => id === level)![1];
 const refused = (error: unknown, code: string) => error instanceof MemoryApiError && error.code === code;
 
 /** «Proyecto › Compartir»: who may enter a project, with which level, and handing the project on. Only for whoever administers one, or has been offered one. */

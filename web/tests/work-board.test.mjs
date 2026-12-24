@@ -99,7 +99,7 @@ test('selected category only shows work explicitly categorized on list or task',
 
 test('manual tasks fence existing and new list versions and preserve Unicode assignment/category', async () => {
   for(const [name,version] of [['Revisión: "Árbol" 🌳',3],['Lista nueva',0]]){
-    const app=await fixture({category:'Diseño'});app.find(n=>n.name==='work-list').value=name;app.find(n=>n.name==='work-task').value='Tarea: "sí", árbol 🌳';app.find(n=>n.name==='work-owner').value='Inés';
+    const app=await fixture({category:'Diseño'});assert.match(app.target.textContent,/Si la lista no existe, se crea/);assert.doesNotMatch(app.target.textContent,/exige su versión/,'the portal gives it');app.find(n=>n.name==='work-list').value=name;app.find(n=>n.name==='work-task').value='Tarea: "sí", árbol 🌳';app.find(n=>n.name==='work-owner').value='Inés';
     app.find(n=>n.tagName==='form').dispatchEvent(new Event('submit',{cancelable:true}));await tick();
     const sent=app.calls.find(c=>c.method==='POST');assert.equal(sent.path,'/v1/projects/alpha/work-state');assert.equal(sent.body.expected_version,version);assert.equal(sent.body.fields.category,'Diseño');assert.equal(sent.body.fields.assignee,'Inés');assert.equal(sent.body.fields.task,'Tarea: "sí", árbol 🌳');
   }

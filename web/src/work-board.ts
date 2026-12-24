@@ -227,7 +227,7 @@ export function mountWorkBoard(options: {
     const state = element('p', 'form-status'); state.setAttribute('role', 'status');
     const send = element('button', 'button primary', 'Guardar tarea'); send.type = 'submit';
     let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false;
-    form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Una lista nueva empieza en versión 1; una lista existente exige su versión actual.'), send, state);
+    form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Si la lista no existe, se crea.'), send, state);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || signal.aborted || (!pending && (!name.value.trim() || !task.value.trim()))) return;
       busy = true; fields.disabled = true; options.hold?.(true); send.disabled = true; state.textContent = 'Guardando la misma operación…';

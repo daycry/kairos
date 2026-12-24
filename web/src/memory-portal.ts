@@ -232,7 +232,10 @@ function renderView(focus = true): void {
   if (view === 'home' || view === 'memory') {
     const actions = el('div', 'heading-actions'); const rule = tab === 'rules';
     if ((view === 'home' || tab === 'documents') && inView().some(publishes)) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
-    if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) actions.append(button(rule ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, rule), 'button primary'));
+    if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) {
+      const add = button('', () => memoryDialog(undefined, rule), 'button primary'); const plus = el('span', '', '+'); plus.setAttribute('aria-hidden', 'true');
+      add.append(plus, el('span', '', rule ? 'Nueva regla' : 'Nueva memoria')); actions.append(add);
+    }
     const keeping = rule ? inView().filter(p => may(p.id, 'write') && p.capture_mode !== 'off') : [];
     if (keeping.length) actions.append(button('Importar reglas', () => open(import('./rules-import.ts'), ({ importRules }, signal) => importRules({ api, signal, projects: keeping, projectId, author: actor?.username ?? actor?.id ?? 'portal', changed: memoryTools().changed })), 'button secondary'));
     if (actions.childNodes.length) heading.append(actions);
@@ -451,7 +454,7 @@ function detailsDialog(hit: Hit): void {
         source(body, item.source ?? hit.source);
       }
       if (response.truncated) body.append(el('p', 'callout', 'Se ha alcanzado el límite de detalle de esta consulta. El contenido mostrado es parcial.'));
-      if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
+      if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish') && may(hit.project_id, 'validate')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
     } catch (e) { if (!abort.signal.aborted) failure(body, e, () => void retrieve()); }
   }; void retrieve();
 }

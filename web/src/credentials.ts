@@ -6,6 +6,7 @@ export const levelScopes: Record<ShareLevel, Scope[]> = {
   read: ['read'], write: ['publish', 'validate', 'write'], read_write: ['publish', 'read', 'validate', 'write'],
 };
 export const levelNames: [ShareLevel, string][] = [['read', 'Lectura'], ['write', 'Escritura'], ['read_write', 'Lectura y escritura']];
+export const levelName = (level: ShareLevel) => levelNames.find(([id]) => id === level)![1];
 /** What a person with this level can do, in plain words. */
 export const levelHelp: Record<ShareLevel, string> = {
   read: 'Busca y lee la memoria, los documentos y las sesiones. No guarda nada.',

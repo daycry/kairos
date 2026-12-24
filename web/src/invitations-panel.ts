@@ -1,10 +1,10 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
+import { levelName } from './credentials.ts';
 import type { Capabilities, Invitation, InvitationInput, IssuedInvitation, Project, ShareLevel } from './memory-types.ts';
 import { button, confirmAction, date, el, field, formatError, formError, panel, panelDialog, submitButton } from './portal-ui.ts';
 
 interface InvitationsPanel { target: HTMLElement; api: MemoryApi; capabilities: Capabilities; signal: AbortSignal; projects: Project[] }
 
-const levels: Record<ShareLevel, string> = { read: 'Consultar', write: 'Guardar', read_write: 'Consultar y guardar' };
 const statuses: Record<Invitation['status'], string> = {
   pending: 'Pendiente', used: 'Aceptada', revoked: 'Revocada', expired: 'Caducada', suspended: 'Suspendida',
 };
@@ -17,7 +17,7 @@ export function mountInvitations({ target, api, capabilities, signal, projects }
   const shared = el('fieldset', 'selection'); shared.append(el('legend', '', 'Acceso a proyectos'));
   const grants = Object.entries(capabilities.projects ?? {}).filter(([, project]) => project.share?.length).map(([id, project]) => {
     const title = projects.find(p => p.id === id)?.title ?? id;
-    const level = field(shared, title === id ? id : `${title} (${id})`, { name: 'invite-level', choices: [['', 'Sin acceso'], ...project.share!.map((l): [string, string] => [l, levels[l]])] });
+    const level = field(shared, title === id ? id : `${title} (${id})`, { name: 'invite-level', choices: [['', 'Sin acceso'], ...project.share!.map((l): [string, string] => [l, levelName(l)])] });
     return { id, level };
   });
   if (grants.length) form.append(shared);
@@ -43,7 +43,7 @@ export function mountInvitations({ target, api, capabilities, signal, projects }
     const badge = el('span', 'badge', statuses[item.status]); badge.dataset.status = item.status === 'pending' ? 'active' : 'revoked';
     box.append(el('h3', '', name), badge,
       el('p', 'hint', item.used_by ? 'Aceptada por ' + item.used_by + ': ' + date(item.used_at) : 'Caducidad: ' + date(item.expires_at)),
-      el('p', 'hint', 'Creada por ' + item.created_by + (item.grants.length ? ' · ' + item.grants.map(g => g.project_id + ': ' + levels[g.level]).join(', ') : '')));
+      el('p', 'hint', 'Creada por ' + item.created_by + (item.grants.length ? ' · ' + item.grants.map(g => g.project_id + ': ' + levelName(g.level)).join(', ') : '')));
     if (item.status !== 'pending' && item.status !== 'suspended') return box;
     const revoke = button('Revocar', () => confirmAction(signal, 'Revocar invitación', 'El enlace dejará de funcionar.', async () => {
       revoke.disabled = true;
