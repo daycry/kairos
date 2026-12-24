@@ -105,7 +105,7 @@ Data, accounts, keys, settings and the Google client are kept. **Do not run `con
    docker compose -p kairos -f kairos-compose.yaml up -d
    ```
 
-The portal can take a minute to come back. People and agents enter as before.
+The portal can take two or three minutes to come back. People and agents enter as before.
 
 With the ZIP, run `docker image load -i images.tar` first and leave out `-f kairos-compose.yaml`. With Portainer, update the stack with the new Compose file.
 

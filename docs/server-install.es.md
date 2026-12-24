@@ -105,7 +105,7 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
    docker compose -p kairos -f kairos-compose.yaml up -d
    ```
 
-El portal puede tardar un minuto en volver. Las personas y los agentes entran como antes.
+El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
 Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack con el Compose nuevo.
 

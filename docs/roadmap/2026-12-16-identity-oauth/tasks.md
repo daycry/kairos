@@ -73,7 +73,7 @@ test-plan: test-plan.md
 | Fase 16 — Clientes OAuth: propios, DCR y CIMD (CA-30, CA-31, DC-06, DC-15) | 3 | 3 | 100.0% | 0 / 79.8h | 0 / 8.2h | 0 / 2.0h | 0 / 2048 k |
 | Fase 17 — Autorización, consentimiento, emisión y revocación (CA-32 a CA-34, CA-37 a CA-39) | 6 | 6 | 100.0% | 0 / 190.7h | 0 / 19.6h | 0 / 4.9h | 0 / 4894 k |
 | Fase 18 — Dispositivo, token de CI y «Aplicaciones conectadas» (CA-40 a CA-46, CA-48) | 5 | 5 | 100.0% | 0 / 142.8h | 0 / 14.7h | 0 / 3.7h | 0 / 3665 k |
-| Fase 19 — Cierre del hito H3: OAuth para clientes | 2 | 4 | 50.0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
+| Fase 19 — Cierre del hito H3: OAuth para clientes | 3 | 4 | 75.0% | 0 / 17.7h | 0 / 4.3h | 0 / 1.1h | 0 / 1081 k |
 | Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 1 | 7 | 14.3% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
@@ -81,7 +81,7 @@ test-plan: test-plan.md
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 0 | 6 | 0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **81** | **109** | **74.3%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **82** | **109** | **75.2%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1924,7 +1924,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 19 — Cierre del hito H3: OAuth para clientes
 
-**Estado**: en-progreso · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
+**Estado**: completado · **Hito**: H3 · **Estimado**: 17,7h (14,8h base) · **Real**: — · **Coste est.**: 885 € · **Tokens est.**: 1081 k
 
 ### T-73 — Ensayo aislado de H3 (requiere OK para `docker compose up`)
 
@@ -1995,7 +1995,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-76 — Comprobaciones de cierre, CHANGELOG y PR del hito H3 (requiere OK)
 
 - **Descripción**: **El PR requiere OK expreso del usuario.** Suites, contratos, `CHANGELOG*.md` (OAuth, `POST /v1/keys`, nota para custom-agents) y PR.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 1.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.15h · real —
 - **Previsión IA**: 43 k in / 4 k out tok
@@ -2010,6 +2011,10 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - [x] OK del usuario anotado en `Notas`
 
 **Notas**: OK del usuario (2026-12-22): implementar, etiquetar y publicar cada versión sin preguntar. La versión es la 0.7.0. Las guías explican cómo conectar un agente iniciando sesión, sin clave.
+
+- PR: https://github.com/daycry/kairos/pull/19, fusionada el 2026-12-24 (`6227b5a`). CI de `9ff7158`: 6 trabajos en verde, 2.950 pruebas, 0 fallos y 0 omitidas.
+- Publicada: https://github.com/daycry/kairos/releases/tag/v0.7.0. ZIP con SHA-256 `1d007a79…bc9e58dc`, cinco imágenes en GHCR y `kairos-compose.yaml`. Descarga sin cuenta y arranque de cero comprobados.
+- Actualización del paquete rápido de la 0.6.0 a la 0.7.0, vuelta y actualización otra vez, con datos: la sesión, las notas y la clave `mp_` se conservan. El portal vuelve en 100 a 188 s; las guías decían un minuto y se corrigen.
 
 ---
 
