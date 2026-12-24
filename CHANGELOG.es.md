@@ -9,7 +9,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 ### Añadido
 
 - **Cambiar la generación de texto después del alta.** Un administrador pide otro proveedor o modelo en el portal, y `reconfigure` lo aplica en el servidor, pide allí la clave y vuelve a dejar la configuración sellada. La clave nunca pasa por el portal. En el despliegue avanzado el panel es de solo lectura. [Cómo cambiarla](packaging/standalone/README.es.md#cambiarla-después-del-alta).
-- **Una herramienta MCP rechazada dice el motivo con un código estable.** El resultado lo lleva en `_meta`, con la clave `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… Son los códigos de la API HTTP, y los textos no cambian. [La lista](docs/integration.es.md#códigos-de-una-herramienta-rechazada).
+- **Una herramienta MCP rechazada dice el motivo con un código estable.** El resultado lo lleva en `_meta`, con la clave `kairos/code`: `forbidden`, `capture_disabled`, `not_found`… Son los códigos de la API HTTP, salvo que unos argumentos mal formados son siempre `invalid_request`, y los textos no cambian. [La lista](docs/integration.es.md#códigos-de-una-herramienta-rechazada).
 
 ### Cambiado — Portal (identity-oauth, hito H4)
 
@@ -38,6 +38,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 ### Corregido
 
 - **Validar una memoria ya no borra lo que Kairos extrajo de ella.** Lo extraído sigue vivo, con su validación, si solo cambias la validación o la categoría, o añades evidencia o etiquetas. Si cambias o quitas cualquier otra cosa, o retiras la memoria, se retira como antes, y el portal te avisa antes de guardar. `GET /v1/notes/{id}/versions` dice cuántas son en `derived`.
+- **Trabajo avisa cuando no caben todas las listas de un equipo.** Antes faltaban algunas sin decirlo. Las invitaciones llaman a los niveles como el resto del portal: Lectura, Escritura, Lectura y escritura.
 
 ### Seguridad
 
