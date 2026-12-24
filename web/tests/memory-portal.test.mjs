@@ -223,7 +223,7 @@ test('single gateway onboarding creates scoped key once and clears one-time secr
 });
 
 test('document publication computes source hash, attaches validation and preserves scoped destination', async () => {
-  const app = await portal({ route: '?view=memory', handler: (path, body) => path.endsWith('/documents') ? { item_id: body.document_id, version: 1, status: 'accepted', jobs: ['publication', 'index'] } : undefined });
+  const app = await portal({ route: '?view=memory&tab=documents', handler: (path, body) => path.endsWith('/documents') ? { item_id: body.document_id, version: 1, status: 'accepted', jobs: ['publication', 'index'] } : undefined });
   await app.click('Publicar documento'); app.named('document_title').value = 'Fuente'; app.named('document_content').value = 'Contenido aprobado';
   app.named('document_source').value = 'https://example.test/fuente'; app.named('document_evidence').value = 'Revisión humana #1';
   await app.submit('document_title'); await waitFor(() => app.body.textContent.includes('Documento recibido')); const request = app.calls.find(c => c.path.endsWith('/documents'));

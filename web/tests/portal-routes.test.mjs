@@ -17,7 +17,7 @@ test('the menu has exactly the seven entries of DC-11, in order, and Diagnóstic
 
 test('each entry has its tabs, in the order of DC-11', () => {
   assert.deepEqual(names(tabsOf('search', user)), ['Buscar', 'Contexto', 'Preguntar', 'Ver como mapa']);
-  assert.deepEqual(names(tabsOf('memory', user)), ['Memorias', 'Reglas']);
+  assert.deepEqual(names(tabsOf('memory', user)), ['Memorias', 'Reglas', 'Documentos']);
   assert.deepEqual(names(tabsOf('work', user)), ['Equipo', 'Mías']);
   assert.deepEqual(names(tabsOf('project', user)), ['Captura', 'Claves', 'Conectar agente']);
   assert.deepEqual(names(tabsOf('diagnostics', admin)), ['Operaciones', 'Entregas', 'Eventos', 'Usuarios', 'Salud']);

@@ -2,7 +2,7 @@ import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
 import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, payload, rows, statusName, text } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
-import { mountList } from './list-panel.ts';
+import { mountMemory } from './memory-panel.ts';
 import { memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
@@ -198,6 +198,8 @@ function openAddress(): string {
   if (route.address !== undefined) history.replaceState(null, '', `${location.pathname}?${route.address}${location.hash}`);
   return route.refused ? 'Diagnóstico es solo para quien administra Kairos.' : '';
 }
+/** The person chose another state in a list: the address follows, without a step back. */
+function filtered(value: string): void { filter = value; writeUrl(true); }
 function writeUrl(replace = false): void {
   const p = new URLSearchParams(); p.set('view', view); if (tab && tab !== entries[view].tabs[0].id) p.set('tab', tab);
   if (projectId) p.set('project', projectId); if (category) p.set('category', category); if (filter) p.set('filter', filter);
@@ -227,8 +229,8 @@ function renderView(focus = true): void {
   textBox.append(el('span', 'eyebrow', `${current?.title ?? 'TODOS LOS PROYECTOS'}${category ? ` / ${category}` : ''}`), el('h1', '', entry.title), el('p', 'muted', entry.subtitle)); heading.append(textBox);
   if (view === 'home' || view === 'memory') {
     const actions = el('div', 'heading-actions'); const rule = tab === 'rules';
-    if (!rule && inView().some(publishes)) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
-    if (inView().some(p => may(p.id, 'write'))) actions.append(button(rule ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, rule), 'button primary'));
+    if ((view === 'home' || tab === 'documents') && inView().some(publishes)) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
+    if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) actions.append(button(rule ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, rule), 'button primary'));
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
@@ -264,15 +266,13 @@ function renderView(focus = true): void {
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
     else searchView(tab === 'context');
   }
-  else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs }));
+  else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs, filter }));
   else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, filter, showAll: () => navigate('sessions') }); });
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
-    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may, filter, filtered }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
   }
-  else refreshLiveMemory = mountList({ ...panel, endpoint: tab === 'rules' ? 'rules' : 'notes', card, nothing: tab === 'rules'
-    ? ['Todavía no hay reglas', 'Guarda una guía del proyecto con su evidencia. Sin validar sigue siendo una propuesta.']
-    : ['Todavía no hay memoria aquí', 'La captura se activa por proyecto. Lo que aprendan tus agentes aparecerá aquí.'] });
+  else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
 function projectView(): void {
   if (tab === 'keys') { accessView('keys'); return; }
@@ -287,7 +287,7 @@ function projectView(): void {
 }
 function accessView(section: 'keys' | 'users'): void {
   controller.signal.addEventListener('abort', () => protectNavigation(false), { once: true });
-  open(import('./access-panel.ts'), ({ mountKeys, mountUsers }, signal) => (section === 'keys' ? mountKeys : mountUsers)({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, protectNavigation,
+  open(import('./access-panel.ts'), ({ mountKeys, mountUsers }, signal) => (section === 'keys' ? mountKeys : mountUsers)({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, protectNavigation, only: section === 'keys' && filter ? filter : undefined, showAll: () => navigate('project', 'keys'),
     signedOut: () => { api.clearSession(); actor = undefined; showLogin(); } }));
 }
 function activityView(): void {
@@ -467,7 +467,7 @@ function publishDialog(): void {
       const receipt = await api.request<Row>(`/v1/projects/${encodeURIComponent(snapshot.project)}/documents`, 'POST', snapshot.document);
       if (receipt.item_id !== snapshot.document.document_id || receipt.version !== 1 || !Array.isArray(receipt.jobs)) throw new MemoryApiError(502, 'invalid_receipt');
       completed = true; send.hidden = true; status.textContent = `Documento recibido · ${receipt.jobs.length} trabajos asociados.${whereToCheck()}`;
-      operationsButton(d, body);
+      operationsButton(d, body); memoryTools().changed();
     } catch (error) { status.textContent = formatError(error); if (snapshot) { send.textContent = 'Reintentar la misma publicación'; status.textContent += ` Se conserva el documento ${text(snapshot.document.document_id)} con la versión 1.`; } send.disabled = false; }
     finally { busy = false; }
   });
@@ -482,7 +482,7 @@ function removeDocumentDialog(hit: Hit): void {
   body.append(el('p', '', hit.title), el('p', 'hint', `Proyecto ${hit.project_id} · Nueva versión ${hit.version + 1}`));
   const remove = button('Confirmar retirada', async () => { remove.disabled = true;
     try { await api.request(`/v1/projects/${encodeURIComponent(hit.project_id)}/documents/${encodeURIComponent(hit.item_id)}?version=${hit.version + 1}`, 'DELETE');
-      remove.hidden = true; status.textContent = 'Retirada recibida.' + whereToCheck();
+      remove.hidden = true; status.textContent = 'Retirada recibida.' + whereToCheck(); memoryTools().changed();
     } catch (error) { status.textContent = formatError(error); remove.textContent = 'Reintentar la misma retirada'; remove.disabled = false; }
   }, 'button danger'); body.append(remove);
 }

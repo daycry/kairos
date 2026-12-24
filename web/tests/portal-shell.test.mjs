@@ -62,7 +62,7 @@ test('Diagnóstico by hand takes whoever is not the global administrator to Inic
 
 test('a tab is an address of its own, marks itself and keeps the focus; an entry takes it to the content', async () => {
   const app = await portal({ route: '?view=memory&project=alpha' });
-  assert.deepEqual(app.tabs(), ['Memorias', 'Reglas']);
+  assert.deepEqual(app.tabs(), ['Memorias', 'Reglas', 'Documentos']);
   assert.equal(tab(app, 'memories').getAttribute('aria-current'), 'page');
   await app.click('Reglas');
   assert.equal(app.addresses.at(-1), '/portal.html?view=memory&tab=rules&project=alpha');
@@ -95,7 +95,7 @@ test('Inicio is the first view, reads no list of memories and takes the question
 
 test('no list of memories is in two places', async () => {
   const asked = new Map();
-  for (const [view, sections] of [['home', ['']], ['search', ['search', 'context', 'ask', 'map']], ['memory', ['memories', 'rules']], ['work', ['team', 'mine']], ['sessions', ['']],
+  for (const [view, sections] of [['home', ['']], ['search', ['search', 'context', 'ask', 'map']], ['memory', ['memories', 'rules', 'documents']], ['work', ['team', 'mine']], ['sessions', ['']],
     ['project', ['capture', 'keys', 'connect']], ['diagnostics', ['operations', 'deliveries', 'events', 'users', 'health']]]) for (const section of sections) {
     const app = await portal({ route: `?view=${view}&tab=${section}` });
     for (const { path } of app.calls) { const route = path.split('?')[0]; if (['/v1/notes', '/v1/rules', '/v1/observations', '/v1/history', '/v1/activity-log'].includes(route)) asked.set(route, [...asked.get(route) ?? [], `${view}/${section}`]); }
@@ -106,7 +106,7 @@ test('no list of memories is in two places', async () => {
 test('only Inicio and Memoria offer to write, and Buscar has no counters', async () => {
   const writes = async route => labels(await portal({ route })).filter(text => /Nueva|Publicar/.test(text));
   assert.deepEqual(await writes(''), ['Publicar documento', '＋ Nueva memoria']);
-  assert.deepEqual(await writes('?view=memory'), ['Publicar documento', '＋ Nueva memoria']);
+  assert.deepEqual(await writes('?view=memory'), ['＋ Nueva memoria']); assert.deepEqual(await writes('?view=memory&tab=documents'), ['Publicar documento']);
   assert.deepEqual(await writes('?view=memory&tab=rules'), ['＋ Nueva regla']);
   for (const view of ['search', 'work', 'sessions', 'project', 'diagnostics', 'account']) assert.deepEqual(await writes('?view=' + view), [], view);
   const counted = await portal({ route: '?view=search', handler: path => path === '/v1/projects' ? { projects: [{ id: 'alpha', title: 'alpha', counts: { notes: 7421, documents: 1, sessions: 1, jobs: 1 } }] } : undefined });

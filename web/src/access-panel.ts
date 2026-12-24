@@ -14,6 +14,8 @@ interface AccessPanel {
   projectId: string;
   signedOut: () => void;
   protectNavigation: (busy: boolean) => void;
+  /** Only this credential, the one a notice speaks of, and the way back to all. */
+  only?: string; showAll?: () => void;
 }
 
 /** «Proyecto › Claves»: the credentials of this person and, for whoever may, a new one. */
@@ -64,7 +66,7 @@ interface DirectoryOptions extends AccessPanel {
 function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
   const { api, target, signal, capabilities } = options;
   const keys = section === 'keys';
-  const creates = keys && Object.keys(capabilities.delegate_keys).length > 0;
+  const only = keys ? options.only : undefined; const creates = keys && !only && Object.keys(capabilities.delegate_keys).length > 0;
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   if (!keys && capabilities.actions.includes('invites.manage')) {
     const invitations = el('div', 'settings-grid access-grid'); target.prepend(invitations);
@@ -78,15 +80,16 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
     if (signal.aborted) return;
     const id = ++generation;
     try {
-      const items = keys ? await api.keys() : await api.users();
+      const items = keys ? (await api.keys()).filter(key => !only || key.id === only) : await api.users();
       if (signal.aborted || generation !== id) return;
       list.replaceChildren();
-      if (!items.length) list.append(el('p', 'hint', keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
+      if (!items.length) list.append(el('p', 'hint', only ? 'Esa credencial ya no está.' : keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
       for (const item of items) list.append('username' in item ? userRow(directoryView, item) : keyRow(directoryView, item));
     } catch (error) {
       if (!signal.aborted && generation === id) list.replaceChildren(el('p', 'field-error', formatError(error)));
     }
   }
+  if (only && options.showAll) listing.append(button('Ver todas las claves', options.showAll, 'button secondary'));
   listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
   void refresh();
   if (creates) {

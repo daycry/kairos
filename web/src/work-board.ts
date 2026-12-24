@@ -17,8 +17,8 @@ function matchesWork({ project, list }: Entry, query: string): boolean {
 }
 function closed(task: Record<string, Scalar>): boolean { return task.status === 'done' || task.status === 'dropped'; }
 function status(list: WorkList): string {
-  if (list.state.fields.needs_input === true) return 'needs_input';
   const tasks = Object.values(list.state.tasks);
+  if (list.state.fields.needs_input === true || tasks.some(task => task.needs_input === true && !closed(task))) return 'needs_input'; // the same rule as the summary of Inicio
   if (list.state.fields.status === 'done' || list.state.fields.status === 'dropped' || (tasks.length && tasks.every(closed))) return 'done';
   return list.state.fields.status === 'doing' || tasks.some(task => task.status === 'doing') ? 'doing' : 'todo';
 }
@@ -32,15 +32,19 @@ export function mountWorkBoard(options: {
   writable: (projectId: string) => boolean; announce: (message: string) => void; category?: string;
   /** A task without a confirmed answer keeps the other tabs closed: leaving would lose the operation to retry. */
   hold?: (held: boolean) => void;
+  /** A state, or `list:<name>`, from the address. */
+  filter?: string;
 }): void {
   const { target, api, projects, signal, writable, announce, visibility } = options; const team = visibility === 'team';
-  let entries: Entry[] = []; let filter = 'all'; let query = ''; let generation = 0;
+  const asked = options.filter ?? ''; const wanted = asked.startsWith('list:') ? asked.slice(5) : '';
+  let entries: Entry[] = []; let filter = Object.hasOwn(labels, asked) ? asked : 'all'; let query = searchText(wanted); let generation = 0;
   const toolbar = element('section', 'work-toolbar'); toolbar.setAttribute('aria-label', 'Filtrar trabajo');
-  const search = element('input'); search.type = 'search'; search.placeholder = 'Buscar una tarea o lista…'; search.setAttribute('aria-label', 'Buscar trabajo');
+  const search = element('input'); search.type = 'search'; search.value = wanted; search.placeholder = 'Buscar una tarea o lista…'; search.setAttribute('aria-label', 'Buscar trabajo');
   const choose = element('select'); choose.setAttribute('aria-label', 'Estado del trabajo');
   for (const [value, name] of [['all', 'Todos los estados'], ...Object.entries(labels)]) {
     const option = element('option', '', name); option.value = value; choose.append(option);
   }
+  choose.value = filter;
   const refresh = element('button', 'button secondary', 'Actualizar trabajo'); refresh.type = 'button';
   const access = element('p', 'hint', team ? 'Quien puede leer el proyecto ve estas listas.' : 'Solo tú ves estas listas.');
   const summary = element('p', 'hint'); summary.setAttribute('role', 'status');

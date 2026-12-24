@@ -11,7 +11,7 @@ export const entries: Record<View, Entry> = {
   search: { title: 'Buscar', subtitle: 'Recupera fuentes y aprendizajes antes de empezar una tarea.', icon: '⌕', tabs: [
     { id: 'search', title: 'Buscar', live: true }, { id: 'context', title: 'Contexto', live: true }, { id: 'ask', title: 'Preguntar', live: true }, { id: 'map', title: 'Ver como mapa', live: true }] },
   memory: { title: 'Memoria', subtitle: 'Decisiones, problemas y correcciones, con su evidencia.', icon: '▤', tabs: [
-    { id: 'memories', title: 'Memorias', live: true }, { id: 'rules', title: 'Reglas', live: true }] },
+    { id: 'memories', title: 'Memorias', live: true }, { id: 'rules', title: 'Reglas', live: true }, { id: 'documents', title: 'Documentos', live: true }] },
   work: { title: 'Trabajo', subtitle: 'Tareas y próximos pasos que guardan tus agentes. Revisa qué queda por hacer.', icon: '▣', tabs: [
     { id: 'team', title: 'Equipo', live: true }, { id: 'mine', title: 'Mías', live: true }] },
   sessions: { title: 'Sesiones', subtitle: 'Qué hizo cada agente y qué dejó guardado.', icon: '◎', tabs: [], live: true },

@@ -325,7 +325,7 @@ export class ActivitySubscription {
 }
 
 export function mergePages<T extends Record<string, unknown>>(current: T[], incoming: T[], collection: string): T[] {
-  const identity = (row: T): string => `${String(row.project_id ?? '')}:${String(collection === 'history' || collection === 'activity-log' ? row.event_id ?? row.id : collection === 'sessions' ? row.session_id ?? row.id : row.item_id ?? row.id ?? row.job_id ?? row.event_id)}`;
+  const identity = (row: T): string => `${String(row.project_id ?? '')}:${String(collection === 'history' || collection === 'activity-log' ? row.event_id ?? row.id : collection === 'sessions' ? row.session_id ?? row.id : collection === 'documents' ? row.document_id : row.item_id ?? row.id ?? row.job_id ?? row.event_id)}`;
   const result = new Map(current.map(row => [identity(row), row]));
   for (const row of incoming) {
     const key = identity(row); const old = result.get(key);
