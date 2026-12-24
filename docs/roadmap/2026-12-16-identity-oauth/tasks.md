@@ -2427,7 +2427,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SUITE` → 0 fallos, errores y omitidos
 
 **Criterios de aceptación**
-- [ ] Pruebas en los dos niveles — escritas en los dos. DOM en verde: `sessions-panel` 3, `work-board` 15, `project-panel` 7 y `rules-import` 6. Chromium sin ejecutar: `portal_details_flow` y `member_exit_flow` de `e2e_portal.py`. Se marca cuando pasen
+- [x] Pruebas en los dos niveles. DOM en verde: `sessions-panel` 3, `work-board` 15, `project-panel` 7 y `rules-import` 6. Chromium en verde: `E2E-11-portal-details` y `E2E-06-member-exit` de `e2e_portal.py` (ejecución completa de T-93, 2026-12-24)
 - [x] Archivar no borra filas — `ArchiveStatementsTests` (`test_work_archive.py`): la orden solo pone o quita la fecha, y ningún módulo del servicio borra de las tablas de listas. El recuento de filas antes y después, en `WorkArchiveTests`, necesita PostgreSQL y lo ejecuta la CI
 
 **Notas**: añadidos a la tarea: retirar la oferta en el servidor, salir de un proyecto, código de los rechazos MCP, refuerzo de los scripts del operador y versión recomendada de `kairos-mem` en un solo sitio.
@@ -2459,9 +2459,24 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `E2E` → exit 0
 
 **Criterios de aceptación**
-- [ ] Ningún caso borrado sin su equivalente o su motivo en `Notas`
+- [x] Ningún caso borrado sin su equivalente o su motivo en `Notas`
 
 **Notas**: Patrón: `web/tests/boundary-dom.mjs`.
+
+**Evidencia (2026-12-24)**: `e2e_portal.py` entero en Chromium 156 con FastAPI y PostgreSQL reales, en un contenedor sin red con el `server/` y el `web/dist` de esta rama y datos sintéticos. No se ha usado ningún despliegue.
+- **Primera ejecución, sobre `9d6d5e8`: 28 casos pasan y 6 fallan, los 6 por la prueba.** `E2E-08-seven-entries-redirects` leía el menú antes de dibujarse. `E2E-02-note-persistence-unicode`, `E2E-02-capture-off-no-transmission` y `E2E-03-correction-authority-tombstone` buscaban un `role=status` y el formulario tiene dos. `E2E-09-one-memory-card` usaba fechas fijas y la revisión empieza por la más reciente. `E2E-01-logout-readonly-ui` caía por el diálogo que dejaba abierto el anterior.
+- **Con las correcciones, antes de unir T-92 y T-94: 40 pasan y 0 fallan.** La anterior dio 39 y 1: `A06-rules-observations-category-activity` miraba un anuncio que la relectura de la lista sustituye al momento, y ahora mira el recibo del diálogo.
+- **Árbol unido con T-92, T-94 y los arreglos de su revisión: 42 pasan y 0 fallan.** Los dos recorridos de T-92 no se habían ejecutado y fallaban por la prueba: `portal_details_flow` guardaba el token CSRF y luego abría otra página, que lo renueva; `member_exit_flow` buscaba por correo a una persona que aún no había entrado, y solo pasaba detrás de `sharing_flow`. En los dos, el portal estaba bien.
+- **Comprobado también en el árbol unido**: `npm test`, 430 pruebas, `fail 0`; `tsc --noEmit` sin errores; `export-contracts.py --check` (Python 3.13), `test_portal_parity` (3), `test_docs_bilingual` (8), `test_manual_sections` (5) y `test_operator_programs` (4), `OK`. `SUITE`: pendiente de la CI.
+- **Casos nuevos**: `E2E-09-validate-keeps-extracted`, `E2E-09-correct-at-once` (dos personas corrigen y validan a la vez), `E2E-07-review-one-by-one`, `E2E-10-map-relations`, `E2E-01-two-pages` y `browser-console-clean`: la consola de todas las páginas, donde cada rechazo provocado está declarado en `PROVOKED`. Antes solo se guardaba la de una página y nadie la comprobaba. `E2E-06-sharing` cubre además la memoria que se leen los dos, la oferta de vuelta rechazada a 375 px y la expulsión con el proyecto abierto.
+- **Defectos del portal, corregidos con su prueba en rojo primero**: (1) cada página que se abre renueva el único token CSRF de la sesión, y la otra pestaña recibía 403 en todo, también al buscar, hasta recargarla: ahora lee el token nuevo y envía una vez más, solo si la cuenta es la misma y nunca al responder a una aplicación. (2) Al abrir un proyecto se anunciaba como actividad nueva todo su historial, y las listas se leían dos veces. (3) El `pattern` del identificador no era válido con la opción `v` y el navegador no lo aplicaba. (4) Al rechazarse una validación o una retirada, el foco se perdía; el DOM simulado lo ocultaba, porque lo devolvía al rehabilitar el botón, y ya no lo hace. (5) Un 404 pedía volver a intentarlo.
+- **Casos de `main` que ya no están con su nombre**: en `e2e_portal.py`, uno: `E2E-10-home-login-memory-default` es `E2E-10-home-login-home-default`. En `web/tests`, 17 de 117.
+  - Ocho cambiaron en T-88 y siguen con otro nombre: ámbito no autorizado, entregas solo con metadatos, eventos sin envoltorio, directorio en Diagnóstico al crear usuarios, estado y texto de las operaciones, vista por defecto en Inicio, reglas y memorias por categoría, y tarea manual incierta. El del directorio es el caso «global creation refreshes directory…», que T-44 dejó sin formulario.
+  - Seis eran de la contraseña y del alta de usuarios, que ya no existen (T-19 y T-44): entrar con contraseña (2), cerrar sesiones sin `account.sessions`, alta delegada (2) y alta denegada. En su lugar: «account.password opens nothing», «nobody creates a user from the portal», «own inventory is not offered without account.sessions» y las pruebas del acceso con Google.
+  - Tres tienen equivalente en las claves de agente y en las esperas: «key creation disambiguates equal project names by ID», «a missing project selection focuses its labelled group» (T-69) y «only the limit codes wait: a refused start of the login…» (T-44).
+- **Límites**: el arnés imita las rutas de nginx y simula Google y el modelo; no sirve el manual publicado (`/handbook`).
+- Capturas repetidas con el portal nuevo y datos sintéticos: `mapa`, `buscar-contexto` y `memoria`, las de los README, y `corpus`, `actividad` y `operaciones`, que el manual de T-94 ya no enseña. Tampoco usa nadie `acceso.jpg` ni `manual-publicado.jpg`.
+- **Para repetirlo**: `npm run build` en `web/` y `python -m memory_platform.tests.e2e_portal` en una imagen con PostgreSQL, Chromium y Playwright, sin ser `root`, con `web/dist` en `/web` y una carpeta de salida en `/qa`. `KAIROS_FOCUSED_BROWSER=people` ejecuta solo los casos de dos personas.
 
 ### T-94 — Manual del portal y tabla de paridad
 
