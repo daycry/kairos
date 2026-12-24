@@ -2007,20 +2007,20 @@ def own_change_flow(page, _other, store, admin):
     pid = 'own-e2e'
     review_project(store, admin, pid, 'Con cambios propios')
     login(page, 'reviewer-one', keyboard=True)
-    page.goto(BASE + '/portal.html?view=memory')  # with all the projects nothing is followed: the first connection comes after what is written here
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    bar = page.get_by_role('region', name='Actividad en vivo', exact=True)
+    news = bar.locator('.activity-news')
+    expect(bar).to_contain_text('Actividad en vivo conectada')
     activate(page.get_by_role('button', name='Nueva memoria'))
     form = page.locator('.memory-form')
-    form.get_by_label('Proyecto', exact=True).select_option(pid)
     for label, value in (('Título', 'Escrita por mí'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-own')):
         type_field(form.get_by_label(label, exact=True), value)
     activate(button(form, 'Guardar memoria'))
     expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
     activate(button(page.get_by_role('dialog'), 'Cerrar'))
-    tree = page.locator('details.project-tree').filter(has_text='Con cambios propios')
-    activate(tree.locator('summary'))
-    activate(button(tree, 'Todo el proyecto'))
+    page.wait_for_timeout(6000)  # the server looks for what is new every two seconds
+    expect(news).to_have_text('')
     activate(page.locator('[data-view=work]'))
-    bar = page.get_by_role('region', name='Actividad en vivo', exact=True)
     expect(bar).to_contain_text('Actividad en vivo conectada')
     activate(page.locator('.work-create summary'))
     type_field(page.locator('input[name=work-list]'), 'Lista de prueba')
@@ -2029,8 +2029,7 @@ def own_change_flow(page, _other, store, admin):
     card = page.locator('.work-card').filter(has=heading_of(page, 'Lista de prueba'))
     activate(button(card, 'Archivar'))
     expect(card).to_have_count(0)
-    news = bar.locator('.activity-news')
-    page.wait_for_timeout(6000)  # the server looks for what is new every second or so
+    page.wait_for_timeout(6000)
     expect(news).to_have_text('')
     snapshot(page, 'E2E-11-own-change')
     store.ingest_event(admin, event(pid, generate=False, payload={'title': 'De otra persona', 'content': 'Sintética'}))
