@@ -41,6 +41,15 @@ def savepoint(c):
         raise
 
 
+def require_each(store, c, actor, project_ids, permission):
+    """`_require` for each project, in order and with its same refusals. With more than one, what it would read project by project is left first in the cache of the transaction (`_visible_projects`): the
+    number of statements does not grow with the projects."""
+    if len(project_ids) > 1:
+        store._visible_projects(c, actor)
+    for project_id in project_ids:
+        store._require(c, actor, project_id, permission)
+
+
 def _cached(c, key, load):
     cache = getattr(c, _CACHE, None)
     if cache is None:  # a connection that `Store.transaction()` did not hand out (a test, `admin`): nothing is kept

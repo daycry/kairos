@@ -246,7 +246,7 @@ function userRow(view: Directory, user: ListedUser) {
   const badge = el('span', 'badge', user.disabled ? 'Deshabilitado' : 'Activo');
   badge.dataset.status = user.disabled ? 'revoked' : 'active'; row.append(badge);
   if (!user.grants.length) row.append(el('p', 'hint', 'Sin permisos por proyecto.'));
-  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => scopeNames[scope]).join(', ')));
+  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => scopeNames[scope] ?? scope).join(', ')));
   if (!capabilities.actions.includes('users.manage')) return row;
 
   const self = actorId === user.id;

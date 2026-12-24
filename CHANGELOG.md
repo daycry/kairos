@@ -6,6 +6,19 @@ The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
+### Changed
+
+- **You choose what is saved when you create a project.** The portal explains the capture and lets you turn it on there. It still starts off, and full content asks for the same confirmation as in Captura (Capture).
+- **The map is easier to read.** The lines are seen on the dark background, and the help to move it is in Spanish, as the rest of the portal.
+
+### Fixed
+
+- **Back and Forward close the open window.** The card of a memory used to stay on top of the next page. If you wrote something and did not save it, you stay and the portal tells you.
+- **«Hay actividad nueva» (There is new activity) no longer appears for what you have just saved yourself.** What others do is still announced.
+- **The portal no longer mixes in English.** The kinds, the destinations, the errors, the warnings of the context and the fields of the work are read in Spanish. The API answers as before.
+- **The map and the search over many projects load sooner.** The server no longer asks the database project by project.
+- **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
+
 ## [0.8.0] - 2026-12-24
 
 **A new portal, ordered by what you need to do**, and the text generation changes without installing again. [How to update](packaging/standalone/README.md#update-from-070).

@@ -7,7 +7,7 @@ from datetime import datetime
 
 from .errors import Conflict, MemoryError, NotFound
 from .privacy import has_sensitive
-from .auth_scope import invalidate_auth, savepoint
+from .auth_scope import invalidate_auth, require_each, savepoint
 from .session_headings import headed
 from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted
 
@@ -161,8 +161,7 @@ class DocumentsMixin:
         if not project_ids:
             return []
         with self.transaction() as c:
-            for project in project_ids:
-                self._require(c,actor,project,'read')
+            require_each(self,c,actor,project_ids,'read')
             rank_sql=fts_rank(query_function) if q else "0::real"
             rank_args=[q]*3 if q else []
             rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL AND (%s='' OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,q,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()

@@ -3,6 +3,7 @@ import { mountGenerationPanel } from './generation-panel.ts';
 import { mountList } from './list-panel.ts';
 import type { Project, QueueHealth, Row } from './memory-types.ts';
 import { badge, button, date, el, empty, formatError, list, panel, payload, statusName, text } from './portal-ui.ts';
+import { destinationName, errorCause, eventName, operationName } from './server-names.ts';
 import { deliveryCard } from './sessions-panel.ts';
 
 export interface DiagnosticsPanel {
@@ -15,20 +16,22 @@ const jobChoices: [string, string][] = [['retryable', 'Fallidos por reintentar']
 
 /** The lists of Diagnóstico. «Usuarios» is in access-panel.ts and «Salud» below. */
 export function mountDiagnostics(options: DiagnosticsPanel, tab: 'operations' | 'deliveries' | 'events'): (manual?: boolean) => Promise<boolean> {
-  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: deliveryCard, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
-  if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: eventCard, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
+  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: deliveryCard, searched: loggedAs, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
+  if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: eventCard, searched: loggedAs, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
   return mountList({ ...options, endpoint: 'jobs', card: (row, refresh) => jobCard(options, row, refresh), nothing: ['Sin operaciones registradas', 'Los trabajos aparecerán al recibir memoria o publicar documentos.'],
     state: { name: 'job-state', label: 'Estado de las operaciones', param: 'state', asks: { retryable: { retryable: 'true' } }, value: jobChoices.some(([state]) => state === options.filter) ? options.filter : '', changed: options.filtered,
       nothing: () => ['Ninguna operación en ese estado', 'Elige otro estado para ver las demás.'], choices: [['', 'Todos los estados'], ...jobChoices] },
-    searched: row => [jobState(row), statusName(jobState(row)), ...[row.destination ?? row.backend ?? row.target, row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
+    searched: row => [jobState(row), statusName(jobState(row)), destinationName(text(row.destination)), operationName(text(row.operation)), errorCause(text(row.error_code ?? row.last_error_code)), ...[row.destination ?? row.backend ?? row.target, row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
       row.error_code ?? row.last_error_code, row.version, row.attempts].map(value => text(value))] });
 }
 
+/** The text filter looks at the whole row, and at the name that is seen. */
+const loggedAs = (row: Row): string[] => [JSON.stringify(row), eventName(text(payload(row).event_type ?? payload(row).type))];
 function jobState(row: Row): string { return text(row.state ?? row.status, 'unknown'); }
 function jobCard({ api, announce, may }: DiagnosticsPanel, row: Row, refresh: () => void): HTMLElement {
-  const card = el('article', 'result-card job-card'); const status = jobState(row); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${text(row.destination ?? row.backend ?? row.target, 'No indicado')}`));
-  card.append(header, el('h3', '', text(row.kind ?? row.type ?? row.operation, 'Proyección de memoria')), el('p', 'hint', `Proyecto: ${text(row.project_id)} · Versión: ${text(row.version, '—')} · Intentos: ${text(row.attempts, '0')}`), el('p', 'hint', `Operación: ${text(row.id ?? row.job_id)}`));
-  if (row.error_code || row.last_error_code) card.append(el('p', 'job-error', `Error: ${text(row.error_code ?? row.last_error_code)}`));
+  const card = el('article', 'result-card job-card'); const status = jobState(row); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${destinationName(text(row.destination ?? row.backend ?? row.target, 'No indicado'))}`));
+  card.append(header, el('h3', '', operationName(text(row.kind ?? row.type ?? row.operation, 'Proyección de memoria'))), el('p', 'hint', `Proyecto: ${text(row.project_id)} · Versión: ${text(row.version, '—')} · Intentos: ${text(row.attempts, '0')}`), el('p', 'hint', `Operación: ${text(row.id ?? row.job_id)}`));
+  if (row.error_code || row.last_error_code) card.append(el('p', 'job-error', `Error: ${errorCause(text(row.error_code ?? row.last_error_code))}`));
   if (status === 'unknown') card.append(el('p', 'callout', 'El destino puede haber recibido el contenido. La conciliación comprueba el resultado antes de volver a enviarlo.'));
   if (may(text(row.project_id), 'write') && ['failed', 'unknown', 'pending'].includes(status)) {
     const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar', async () => { retry.disabled = true; const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status'); card.append(feedback);
@@ -42,7 +45,7 @@ function jobCard({ api, announce, may }: DiagnosticsPanel, row: Row, refresh: ()
 /** A step of the log. Its content is closed: this is not another list of memories. */
 function eventCard(raw: Row): HTMLElement {
   const row = payload(raw); const card = el('article', 'result-card timeline-card'); const meta = el('div', 'card-meta');
-  meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type ?? row.type, 'event')), el('span', '', date(row.occurred_at ?? row.created_at)));
+  meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type ?? row.type, 'event'), '', eventName), el('span', '', date(row.occurred_at ?? row.created_at)));
   card.append(meta, el('h3', '', `Evento ${text(row.event_id ?? row.id)}`),
     el('p', 'hint', [`Elemento: ${text(row.item_id, 'no indicado')}`, `Versión: ${text(row.version, 'no disponible')}`, row.agent_id && `Agente: ${text(row.agent_id)}`, row.session_id && `Sesión: ${text(row.session_id)}`].filter(Boolean).join(' · ')));
   const detail = el('details', 'event-detail'); detail.append(el('summary', '', 'Ver contenido'), el('h4', '', text(row.title, 'Sin título')), el('pre', 'prose', text(row.content, 'Sin contenido.')));
@@ -63,8 +66,8 @@ export function mountHealth({ target, api, signal }: Pick<DiagnosticsPanel, 'tar
       if (![queue.depth, queue.failed, queue.workers].every(Array.isArray)) throw new MemoryApiError(502, 'invalid_response');
       area.replaceChildren(el('p', 'hint', 'Comprobado: ' + date(queue.generated_at)));
       if (queue.oldest_pending_at) area.append(el('p', '', 'El trabajo pendiente más antiguo espera desde ' + date(queue.oldest_pending_at) + '.'));
-      section('Trabajos por estado', queue.depth.map(row => `${statusName(row.state)} · ${row.destination}: ${row.count}`), 'La cola está vacía.');
-      section('Fallos', queue.failed.map(row => `${row.destination} · ${row.error_code ?? 'sin código'}: ${row.count}`), 'Sin fallos pendientes.');
+      section('Trabajos por estado', queue.depth.map(row => `${statusName(row.state)} · ${destinationName(row.destination)}: ${row.count}`), 'La cola está vacía.');
+      section('Fallos', queue.failed.map(row => `${destinationName(row.destination)} · ${row.error_code ? errorCause(row.error_code) : 'sin código'}: ${row.count}`), 'Sin fallos pendientes.');
       section('Procesos con trabajo', queue.workers.map(row => `${row.worker_id ?? 'Sin identificar'}: ${row.running} en curso${row.lease_expired ? ' · plazo vencido' : row.lease_until ? ` · hasta ${date(row.lease_until)}` : ''}`), 'Ningún proceso tiene trabajo ahora.');
       if (!queue.idle_workers_visible) area.append(el('p', 'hint', 'Un proceso sin trabajo no aparece en la lista: que falte no significa que esté parado.'));
     } catch (error) { if (!signal.aborted && current === generation) { area.replaceChildren(); empty(area, 'No se pudo comprobar la cola', formatError(error)); } }

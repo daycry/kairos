@@ -3,6 +3,7 @@ import type { Attention, Capabilities, Overview, OverviewProject, OverviewWorkIt
 import { canOpenDiagnostics } from './memory-types.ts';
 import type { NextMemory, Step } from './memory-card.ts';
 import type { View } from './portal-routes.ts';
+import { errorCause } from './server-names.ts';
 import { button, confirmAction, date, el, field, formatError, isolated, check, panel, panelDialog, rows, submitButton, text } from './portal-ui.ts';
 
 export interface HomePanel {
@@ -19,10 +20,6 @@ interface Notice { said: Said; actions: HTMLButtonElement[]; more?: HTMLElement 
 const ranges: [string, number][] = [['24 h', 1], ['7 d', 7]]; const few = 5; const batch = 50;
 const left: Record<string, [string, string]> = { learning: ['aprendizaje', 'aprendizajes'], correction: ['corrección', 'correcciones'], summary: ['resumen', 'resúmenes'], note: ['nota', 'notas'], delete: ['retirada', 'retiradas'] };
 const amount = (count: number, [one, many]: [string, string], more = false) => `${count.toLocaleString('es')}${more ? ' o más' : ''} ${count === 1 && !more ? one : many}`;
-/** What each error code of a job says to a person (the table of docs/operations-troubleshooting). */
-const causes: Record<string, string> = { provider_unavailable: 'El servicio de modelos no respondió', provider_transport: 'El servicio de modelos no respondió', provider_timeout: 'El servicio de modelos tardó demasiado',
-  provider_rejected: 'El servicio de modelos rechazó la petición', provider_rate_limited: 'El servicio de modelos llegó a su límite', provider_invalid_json: 'El modelo contestó algo que no sirve', embedding_invalid: 'El modelo contestó algo que no sirve',
-  embedding_unverified: 'El modelo contestó algo que no sirve', extraction_invalid: 'El modelo contestó algo que no sirve', provider_error: 'Fallo no previsto', attempts_exhausted: 'El proceso se interrumpió en cada intento', store_error: 'La base de datos dio un error al guardar' };
 const put = (node: HTMLElement, said: Said) => { node.append(...said.map(part => typeof part === 'string' ? el('span', '', part) : part)); return node; };
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, count) => sum + count, 0);
 
@@ -174,7 +171,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
       try { failed = rows(await api.request(`/v1/jobs?${new URLSearchParams({ project_id: id, retryable: 'true', order: 'recent', limit: String(batch) })}`, 'GET', undefined, signal)); }
       catch (error) { if (!signal.aborted) box.replaceChildren(el('p', 'hint', formatError(error))); return; }
       const found = new Map<string, number>(); for (const job of failed) { const code = text(job.error_code, 'sin código'); found.set(code, (found.get(code) ?? 0) + 1); }
-      const list = el('ul', 'hint'); for (const [code, count] of [...found].sort((a, b) => b[1] - a[1])) list.append(el('li', '', `${count} · ${causes[code] ? `${causes[code]} (${code})` : code}`));
+      const list = el('ul', 'hint'); for (const [code, count] of [...found].sort((a, b) => b[1] - a[1])) list.append(el('li', '', `${count} · ${errorCause(code)}`));
       box.replaceChildren(failed.length ? list : el('p', 'hint', 'Ya no queda ningún trabajo fallido.')); shown(true);
     });
     const shown = (open: boolean) => { node.setAttribute('aria-expanded', String(open)); node.textContent = open ? 'Ocultar la causa' : 'Ver la causa'; node.setAttribute('aria-label', `${node.textContent}: ${title}`); }; shown(false); return node;

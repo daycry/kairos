@@ -1,4 +1,5 @@
 import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
+import { tagName, typeName, typeNames } from './server-names.ts';
 import type { NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
 import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, statusName, text } from './portal-ui.ts';
 
@@ -19,8 +20,6 @@ export interface Step extends MemoryRef { left: number; more: boolean }
 /** The next one, or nothing at the end. */
 export type NextMemory = () => Promise<Step | undefined>;
 
-const typeNames: Record<string, string> = { note: 'Nota', learning: 'Aprendizaje', correction: 'Corrección', summary: 'Resumen', session_start: 'Inicio de sesión', session_end: 'Fin de sesión' };
-export function typeName(type: string): string { return typeNames[type] ?? type; }
 
 /** The memory a reference names (`episodic:<project>:<memory>:<version>`), or nothing when it is of another layer. */
 export function memoryOf(ref: string | undefined, title = ''): MemoryRef | undefined {
@@ -124,7 +123,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     const card = el('article', 'memory-card'); const meta = el('div', 'card-meta');
     meta.append(badge(state), el('span', '', typeName(text(memory?.type ?? latest?.event_type, 'note'))), el('span', '', `Versión ${number}`), isolated(project?.title ?? ref.project_id));
     const category = text(memory?.category ?? latest?.category); if (category) { const label = el('span', 'category-label'); label.append(isolated(category)); meta.append(label); }
-    for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tag));
+    for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tagName(tag)));
     card.append(meta);
     const replaced = versions?.superseded_by;
     if (replaced) card.append(el('p', 'callout', 'Otra memoria la sustituye. Usa la nueva.'));

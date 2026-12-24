@@ -64,7 +64,9 @@ Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`.
 
 Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno.
 
-Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Si se corta la conexión, pulsa **Reconectar actividad**.
+Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. Si se corta la conexión, pulsa **Reconectar actividad**.
+
+**Atrás** y **Adelante** del navegador cierran la ventana que tengas abierta y cambian de página. Si en ella hay algo escrito sin guardar, no te mueves: guárdalo, o cierra la ventana para descartarlo.
 
 ### Lo que puedes hacer depende de tus permisos
 
@@ -136,7 +138,7 @@ Si la respuesta se pierde, pulsa **Comprobar consulta pendiente** en vez de envi
 
 ### Ver como mapa
 
-El mapa dibuja memorias, documentos y entidades con sus relaciones, a partir de 100 elementos como mucho. Escribe en **Buscar en el mapa** y pulsa **Aplicar al mapa** para otra selección. **Actualizar mapa** lo carga otra vez y **Centrar mapa** ajusta el encuadre. **Usar vista de lista** enseña lo mismo sin 3D: va mejor con teclado, en pantallas pequeñas o en equipos lentos.
+El mapa dibuja memorias, documentos y entidades con sus relaciones, a partir de 100 elementos como mucho. Escribe en **Buscar en el mapa** y pulsa **Aplicar al mapa** para otra selección. **Actualizar mapa** lo carga otra vez y **Centrar mapa** ajusta el encuadre. Arrastra para girarlo, usa la rueda para acercarte y el botón derecho para moverlo. **Usar vista de lista** enseña lo mismo sin 3D: va mejor con teclado, en pantallas pequeñas o en equipos lentos.
 
 Las líneas salen de los datos con los que se guardó cada memoria, sin modelo de lenguaje:
 
@@ -253,7 +255,7 @@ Solo ves las páginas que te sirven. Con un proyecto elegido en la barra lateral
 
 ### Captura
 
-**Crea un proyecto** en **Crear proyecto**. El identificador lleva minúsculas, números, guiones y guiones bajos, y no cambia. El servidor puede limitar cuántos proyectos tiene cada persona. La captura empieza desactivada.
+**Crea un proyecto** en **Crear proyecto**. El identificador lleva minúsculas, números, guiones y guiones bajos, y no cambia. El servidor puede limitar cuántos proyectos tiene cada persona. Elige ahí mismo qué se guarda, con las opciones de la tabla. Si dejas la captura **Desactivada**, los agentes no pueden guardar nada en el proyecto hasta que la actives.
 
 **Decide qué se guarda.** Quien tiene `admin` lo elige en **Política de captura** y pulsa **Guardar política**:
 
@@ -329,10 +331,10 @@ Elige en **Estado de las operaciones**. El filtro mira todas, no solo las cargad
 | Pendiente | Esperar. Si no avanza, mira [Salud](#salud) |
 | En curso | Esperar |
 | Verificado | Nada: está hecho |
-| Fallido | Leer el error, corregir su causa y pulsar **Reintentar** |
+| Fallido | Leer la causa, corregirla y pulsar **Reintentar** |
 | Por conciliar | Pulsar **Conciliar resultado**. El destino puede haberlo recibido |
 
-**Fallidos por reintentar** deja fuera los de versiones ya sustituidas. Qué significa cada error está en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).
+**Fallidos por reintentar** deja fuera los de versiones ya sustituidas. Cada error dice su causa y, entre paréntesis, su código. Qué hacer con cada uno está en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).
 
 ### Entregas
 
