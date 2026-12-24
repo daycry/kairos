@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, offering, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, leaveDialogs, list, offering, paragraph, payload, put, rows, statusName, text, unsavedDialog, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
 import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, typeName, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -633,10 +633,16 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
 window.addEventListener('popstate', () => {
   if (issuingKey) { writeUrl(); return; }
   if (!actor) return;
-  const shown = () => [view, tab, projectId, category, filter].join('\n'); const before = shown(); const redirected = openAddress();
-  if (shown() !== before) { shell(); main.focus(); } // a step that only changes the fragment redraws nothing
+  const before = { view, tab, projectId, category, filter }; const redirected = openAddress();
+  // A step that only changes the fragment redraws nothing.
+  if (view !== before.view || tab !== before.tab || projectId !== before.projectId || category !== before.category || filter !== before.filter) {
+    if (!leaveDialogs()) { ({ view, tab, projectId, category, filter } = before); writeUrl(); return; }
+    shell(); main.focus();
+  }
   if (redirected) announce(redirected);
 });
+// Going back can also leave the portal, and the page cannot stop that step: the browser asks.
+window.addEventListener('beforeunload', event => { if (unsavedDialog()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.
 window.addEventListener('hashchange', () => { const next = takeInvitation(); if (next?.token) { invitation = next; void boot(); } });
 void boot();

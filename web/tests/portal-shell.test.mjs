@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { all } from './boundary-dom.mjs';
+import { all, tick } from './boundary-dom.mjs';
 import { portal, session, admin } from './portal-fixture.mjs';
 
 const entry = (app, view) => app.find(n => n.dataset.view === view && n.parent.tagName === 'nav');
@@ -49,6 +49,42 @@ test('back and forward: an old step is translated where it is, and one that only
   const form = app.named('id'); form.value = 'half-written';
   await app.travel('?view=project&project=alpha#main');
   assert.equal(app.named('id'), form, 'the link «Ir al contenido» does not empty a form');
+});
+
+/** A memory opened from the list, and the way to its form. */
+const opened = async () => {
+  const item = { project_id: 'alpha', item_id: '11111111-1111-4111-8111-111111111111', version: 1, title: 'La cola usa leases', content: 'Texto', event_type: 'note', type: 'note', validation_status: 'unverified', tags: [], evidence: [] };
+  const app = await portal({ route: '?view=memory&project=alpha', handler: path => path.startsWith('/v1/notes?') ? { items: [item] } : path.endsWith('/observations/get') ? { items: [{ ...item, id: item.item_id }], states: [{ id: item.item_id, state: 'live' }] }
+    : path.includes('/versions?') ? { ...item, superseded_by: null, has_more: false, chain: [], versions: [{ version: 1, current: true, event_type: 'note', agent_id: 'ana', title: item.title, content: 'Texto', tags: [] }] } : undefined });
+  await app.click(item.title); assert.ok(app.dialog()); return app;
+};
+const leaving = app => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
+test('back and forward close the card of a memory, and leave the view they go to with the focus', async () => {
+  for (const route of ['?view=search&project=alpha', '?view=memory&project=alpha&tab=rules', '?view=memory&project=alpha&filter=unverified']) {
+    const app = await opened(); await app.travel(route); await tick();
+    assert.equal(app.body.querySelectorAll('dialog').length, 0, route); assert.equal(app.location.search, route); assert.equal(app.pushed(), 0); assert.equal(app.document.activeElement.id, 'main');
+  }
+  // A step that only changes the fragment moves nobody: the card stays.
+  const app = await opened(); await app.travel('?view=memory&project=alpha#main'); assert.ok(app.dialog());
+});
+test('back with something written keeps the form, the view and its address, and says why', async () => {
+  const app = await opened(); assert.equal(leaving(app), false, 'reading loses nothing');
+  await app.click('Corregir'); assert.equal(app.body.querySelectorAll('dialog').length, 2); assert.equal(leaving(app), false, 'the form as it opens is not something written');
+  await app.fill('content', 'Texto corregido'); assert.equal(leaving(app), true);
+  await app.travel('?view=search&project=alpha');
+  assert.equal(app.location.search, '?view=memory&project=alpha'); assert.equal(app.document.title, 'Memorias · Memoria · Kairos'); assert.equal(app.body.querySelectorAll('dialog').length, 2);
+  assert.equal(app.named('content').value, 'Texto corregido'); assert.match(app.body.textContent, /Tienes algo sin guardar/);
+  await app.fill('content', 'Texto'); await app.travel('?view=search&project=alpha'); await tick();
+  assert.equal(app.body.querySelectorAll('dialog').length, 0, 'as it was: there is nothing to lose'); assert.equal(app.document.title, 'Buscar · Kairos');
+});
+test('back does not close what is being sent', async () => {
+  let release; const app = await portal({ route: '?view=memory&project=alpha', handler: path => path === '/v1/events' ? new Promise(resolve => { release = () => resolve(new Response('{}', { status: 503 })); }) : undefined });
+  await app.click('+ Nueva memoria'); for (const name of ['title', 'content', 'session_id']) await app.fill(name, 'uno');
+  const sending = app.submit('title'); await tick(); await app.travel('?view=search&project=alpha'); assert.ok(app.dialog()); assert.equal(app.location.search, '?view=memory&project=alpha');
+  release(); await sending; await tick();
+  // Without an answer it may have been written: leaving asks the same as «Cerrar».
+  let asked = 0; app.context.confirm = () => { asked++; return false; }; await app.travel('?view=search&project=alpha'); assert.equal(asked, 1); assert.ok(app.dialog()); assert.equal(app.location.search, '?view=memory&project=alpha');
+  app.context.confirm = () => true; await app.travel('?view=search&project=alpha'); await tick(); assert.equal(app.dialog(), undefined);
 });
 
 test('Diagnóstico by hand takes whoever is not the global administrator to Inicio, says why and asks the server nothing', async () => {

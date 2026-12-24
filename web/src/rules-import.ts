@@ -1,6 +1,6 @@
 import { EventSubmission, MemoryApiError, createEvent, type MemoryApi } from './memory-api.ts';
 import type { Project, Row } from './memory-types.ts';
-import { button, check, el, field, formatError, isolated, panelDialog, payload, put, rows, submitButton, text } from './portal-ui.ts';
+import { button, check, el, field, formatError, isolated, panelDialog, payload, put, rows, submitButton, text, unsavedWhile } from './portal-ui.ts';
 
 export interface ImportedRule { title: string; content: string }
 const MAX_BYTES = 262_144; const MAX_RULES = 100; const SAVED_PAGES = 5;
@@ -69,7 +69,8 @@ export function importRules({ api, signal, projects, projectId, author, changed 
   projects: Project[]; projectId: string; author: string; changed: () => void;
 }): void {
   const { dialog: d, body, status } = panelDialog(signal, 'Importar reglas', 'De un Markdown como CLAUDE.md o AGENTS.md. Las ves antes de guardar nada.');
-  let busy = false; d.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  let busy = false; let finished = false; d.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  unsavedWhile(d, () => !busy && !finished && !!source.value.trim());
   const form = el('form'); const chosen = field(form, 'Proyecto', { name: 'project', value: projects.some(p => p.id === projectId) ? projectId : projects[0].id, choices: projects.map(p => [p.id, p.title]) });
   const file = field(form, 'Fichero', { name: 'file', type: 'file' }) as HTMLInputElement; file.accept = '.md,.markdown,.txt,text/markdown,text/plain'; let origin = '';
   const source = field(form, 'O pega aquí el texto', { name: 'markdown', multiline: true }) as HTMLTextAreaElement;
@@ -140,7 +141,7 @@ export function importRules({ api, signal, projects, projectId, author, changed 
       const refused = items.filter(item => item.refused).length; const left = pending().length;
       if (stopped) { status.textContent = `${stored} ${stored === 1 ? 'guardada' : 'guardadas'}. Quedan ${left}. ${formatError(stopped)}`; label(); save.focus(); return; }
       status.textContent = `${count(stored)} ${stored === 1 ? 'guardada' : 'guardadas'}, sin validar.${refused ? ` ${refused} sin guardar: mira el motivo en cada una.` : ''}`;
-      actions.replaceChildren(button('Terminar', () => d.close(), 'button primary')); actions.querySelector('button')?.focus();
+      finished = true; actions.replaceChildren(button('Terminar', () => d.close(), 'button primary')); actions.querySelector('button')?.focus();
     }
   }
 }

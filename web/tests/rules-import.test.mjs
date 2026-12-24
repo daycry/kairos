@@ -93,8 +93,15 @@ test('the project is the one chosen when the comparison began', async () => {
 
 test('leaving the page stops what is still to be sent', async () => {
   let release; const app = await rules({ post: (body, n) => n === 1 ? new Promise(resolve => { release = () => resolve({ event_id: body.event_id, item_id: body.item_id, version: 1, status: 'accepted', jobs: [] }); }) : undefined });
-  await app.paste('- uno\n- dos\n- tres'); const sending = app.click('Guardar 3 reglas'); await tick(); await app.travel('?view=search'); release(); await sending; await tick();
+  await app.paste('- uno\n- dos\n- tres'); const sending = app.click('Guardar 3 reglas'); await tick(); await app.click('⌕ Buscar'); release(); await sending; await tick();
   assert.equal(app.events.length, 1);
+});
+test('back does not lose the rules that were pasted, nor the ones still to be sent', async () => {
+  let release; const app = await rules({ post: (body, n) => n === 1 ? new Promise(resolve => { release = () => resolve({ event_id: body.event_id, item_id: body.item_id, version: 1, status: 'accepted', jobs: [] }); }) : undefined });
+  await app.travel('?view=memory&tab=rules&project=alpha'); await app.paste('- uno\n- dos'); const dialog = app.find(node => node.tagName === 'dialog');
+  const back = async stays => { await app.travel('?view=search'); await tick(); assert.equal(dialog.open, stays); };
+  await back(true); assert.match(words(dialog), /sin guardar/); const sending = app.click('Guardar 2 reglas'); await tick(); await back(true); release(); await sending; await tick();
+  assert.equal(app.events.length, 2); await back(false);
 });
 
 test('when the answer is lost, the same rule is sent again and the saved ones are not', async () => {
