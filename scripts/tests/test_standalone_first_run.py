@@ -153,7 +153,7 @@ class PrepareTests(Volumes):
                                    ('chown', self.path('IDENTITY'), 0, 10001, follow), ('chmod', self.path('IDENTITY'), 0o550),
                                    ('chown', self.path('STATE'), 0, 10001, follow), ('chmod', self.path('STATE'), 0o555)],
                          'root owns the three folders (first) and the runtime group only reads them; the start never hands them back to the runtime')
-        self.assertEqual(self.file_calls(), [('fchmod', 0o440), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 0)],
+        self.assertEqual(self.file_calls()[-6:], [('fchmod', 0o440), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 10001), ('fchmod', 0o444), ('fchown', 0, 0)],
                          'the provider settings, installed.json and the mark: copies owned by root, never the files the runtime may hold open')
 
     def test_sealed_volumes_without_their_settings_are_not_reopened(self):
@@ -942,6 +942,7 @@ class ConfigureGoogleTests(Volumes):
         self.store = MagicMock()
         self.store.operator_list_identities.side_effect = lambda name: [self.admin]
         self.store.operator_link_identity.return_value = {'username': 'admin', 'email': EMAIL, 'expires_at': '2027-01-01T00:00:00+00:00'}
+        self.really_sealed = self.first_run.sealed
         patcher = patch.object(self.first_run, 'sealed', return_value=True)
         self.sealed = patcher.start()
         self.addCleanup(patcher.stop)
@@ -957,7 +958,7 @@ class ConfigureGoogleTests(Volumes):
         self.mark()
 
     def files(self):
-        return {str(path.relative_to(self.root)): path.read_bytes() for folder in ('STATE', 'PRIVATE', 'IDENTITY') for path in self.path(folder).iterdir()}
+        return {str(path.relative_to(self.root)): path.read_bytes() for folder in ('STATE', 'PRIVATE', 'IDENTITY') for path in self.path(folder).iterdir() if path.name != self.first_run.LOCK}
 
     def configure(self, **answers):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -1144,7 +1145,7 @@ class ConfigureGoogleTests(Volumes):
         self.assertFalse(left.exists())
         left.write_text('not in use')
         holder = subprocess.Popen([sys.executable, '-c', 'import fcntl, os, sys, time\nfcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX)\nprint("held", flush=True)\ntime.sleep(600)',
-                                   str(self.path('STATE'))], stdout=subprocess.PIPE, text=True)
+                                   str(self.path('STATE')/self.first_run.LOCK)], stdout=subprocess.PIPE, text=True)
         self.addCleanup(holder.stdout.close)
         self.addCleanup(holder.wait)
         self.addCleanup(holder.kill)
@@ -1159,6 +1160,75 @@ class ConfigureGoogleTests(Volumes):
             self.first_run.prepare()
         self.assertEqual(waits, [True], 'it waited, with everything as it was')
         self.assertFalse(left.exists(), 'and then it sealed')
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_service_that_locks_the_settings_folder_stops_no_job(self):
+        """The services mount the settings volume, so they can open its folder and its other files. None of them is the lock."""
+        import fcntl
+        for name in ('.', 'installed.json', 'origin', self.first_run.SEAL_MARK):
+            with self.subTest(name=name):
+                service = os.open(self.path('STATE')/name, os.O_RDONLY)
+                try:
+                    fcntl.flock(service, fcntl.LOCK_EX)
+                    with self.first_run.only_one():
+                        pass
+                finally:
+                    os.close(service)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_the_lock_is_a_file_that_only_root_opens_and_every_seal_accepts(self):
+        lock = self.path('STATE')/self.first_run.LOCK
+        with self.first_run.only_one():
+            self.assertEqual((stat.S_IMODE(lock.lstat().st_mode), lock.read_bytes() if os.geteuid() == lock.lstat().st_uid else b''), (0o400, b''))
+            inode = lock.lstat().st_ino
+            self.path('PG_PASSWORD').write_text('a' * 64)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.first_run.seal()  # inside the lock, as `seal_installed` calls it
+            self.assertEqual((lock.lstat().st_ino, stat.S_IMODE(lock.lstat().st_mode)), (inode, 0o400), 'a copy would leave this job with a file that nobody else sees')
+            with self.assertRaises(self.first_run.Busy), self.first_run.only_one():
+                self.fail('two jobs at once')
+        # What `sealed` asks of every file, here and in 0.5.0 to 0.8.0: of root and without a bit to write it.
+        self.assertFalse(stat.S_IMODE(lock.lstat().st_mode) & 0o222)
+        folders = {self.path('STATE'): 0o555, self.path('PRIVATE'): 0o550, self.path('IDENTITY'): 0o550}
+        others = [path for folder in ('STATE', 'PRIVATE', 'IDENTITY') for path in self.path(folder).iterdir() if path != lock]
+        for mode, accepted in ((0o400, True), (0o600, False)):
+            with self.subTest(mode=oct(mode)), self.stats(folders, {**{path: (0, 0o444, 1) for path in others}, lock: (0, mode, 1)}):
+                self.assertIs(self.really_sealed(), accepted)
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_lock_that_an_earlier_release_opened_to_all_is_closed_again_and_anything_else_is_refused(self):
+        lock = self.path('STATE')/self.first_run.LOCK
+        lock.write_text('')
+        lock.chmod(0o444)
+        with self.first_run.only_one():
+            self.assertIn(('fchmod', 0o400), self.file_calls())
+        lock.unlink()
+        other = self.root/'tmp'/'other'
+        other.write_text('of somebody else')
+        for plant in (lambda: lock.symlink_to(other), lambda: os.link(other, lock), lock.mkdir, lambda: os.mkfifo(lock)):
+            plant()
+            self.calls.clear()
+            with self.assertRaises(SystemExit) as stop, self.first_run.only_one():
+                self.fail('it is not the lock')
+            self.assertNotIsInstance(stop.exception, self.first_run.Busy)
+            self.assertIn('regular file', str(stop.exception))
+            self.assertEqual(self.calls, [], 'and nothing is done to it')
+            lock.rmdir() if lock.is_dir() and not lock.is_symlink() else lock.unlink()
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_lock_that_was_swapped_while_it_was_opened_is_not_the_lock(self):
+        lock, real = self.path('STATE')/self.first_run.LOCK, self.first_run._open_lock
+        opened = []
+
+        def swapped():
+            opened.append(real())
+            if len(opened) == 1:
+                lock.unlink()
+            return opened[-1]
+        with patch.object(self.first_run, '_open_lock', swapped), self.first_run.only_one(1):
+            self.assertEqual(len(opened), 2)
+            with self.assertRaises(self.first_run.Busy), self.first_run.only_one():
+                self.fail('two jobs at once')
 
     def test_a_new_public_address_changes_the_origin_the_cookies_and_mcp_together(self):
         self.configure(public_url='https://Kairos.example.com/')

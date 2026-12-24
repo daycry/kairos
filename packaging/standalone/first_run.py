@@ -29,6 +29,7 @@ SEAL_WAIT = 300  # seconds the API waits for the `seal` job before it stops (and
 SETTINGS = ('MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_LLM_MODEL', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
             'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', generation.SETTING)
 SEAL_MARK = 'sealed'  # written by root in the settings volume as the last step of `seal_state` (fix2 of T-100)
+LOCK = 'change.lock'  # what `only_one` locks: an empty file of root in the settings volume. 0400 and not 0600: `sealed`, also the one of earlier releases, takes no file that somebody may write
 
 
 def atomic(path, value, mode=0o644, uid=None):
@@ -252,7 +253,8 @@ def _state_files():
 
 def _seal_state_files(entries):
     for entry in entries:
-        _reseal(entry, 0o444)
+        if entry.name != LOCK:  # `only_one` holds it, and already left it closed: a copy would let a second job in, and the services open it
+            _reseal(entry, 0o444)
     atomic(STATE / SEAL_MARK, 'sealed\n', 0o444, 0)
 
 
@@ -494,6 +496,32 @@ class Busy(SystemExit):
     """Another job holds the lock of `only_one`."""
 
 
+def _open_lock():
+    """The file that `only_one` locks. Only root may open it, so nothing but these jobs can keep it busy; until 0.8.0 it was the folder, which the services mount too. Made here the first time,
+    also in an installation of an earlier release. One that is there gets its owner and mode back: 0.8.0 seals it as 0444 if somebody goes back to it. Never a link, nor anything but one regular
+    file: before the seal the folder is of the runtime."""
+    try:
+        lock = os.open(STATE / LOCK, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o400)
+    except OSError as failure:
+        raise SystemExit(f'Cannot open {LOCK} in the settings volume ({type(failure).__name__}): it must be a regular file. Inspect the volume before starting Kairos.') from None
+    info = os.fstat(lock)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(lock)
+        raise SystemExit(f'{LOCK} is not a regular file in the settings volume. Something other than Kairos changed the volume; inspect it before starting Kairos.')
+    if info.st_uid != 0:
+        os.fchown(lock, 0, 0)
+    if stat.S_IMODE(info.st_mode) != 0o400:
+        os.fchmod(lock, 0o400)
+    return lock
+
+
+def _in_place(lock):
+    """The open file is still the one that the next job will find."""
+    with suppress(OSError):
+        return os.path.samestat(os.fstat(lock), os.lstat(STATE / LOCK))
+    return False
+
+
 @contextmanager
 def only_one(wait=0):
     """One change of a sealed installation at a time, questions included: the second job stops, after `wait` seconds, before it reads or writes anything. The kernel frees the lock
@@ -503,20 +531,24 @@ def only_one(wait=0):
     except ImportError:  # the tests on Windows; the container is always Linux
         yield
         return
-    folder = os.open(STATE, os.O_RDONLY)
+    lock = _open_lock()
     try:
         limit = time.monotonic() + wait
         while True:
             try:
-                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if _in_place(lock):
+                    break
+                os.close(lock)
+                lock = _open_lock()
             except BlockingIOError:
-                if time.monotonic() >= limit:
-                    raise Busy('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. Si nadie más la está cambiando, para los servicios de Kairos y repítelo. No se ha cambiado nada.') from None
+                pass
+            if time.monotonic() >= limit:
+                raise Busy('Otro proceso está cambiando la configuración. Espera a que termine y repite el comando. Si nadie más la está cambiando, busca con `docker ps` un `configure-google` o un `reconfigure` que siga abierto y páralo. No se ha cambiado nada.') from None
             time.sleep(0.1)
         yield
     finally:
-        os.close(folder)
+        os.close(lock)
 
 
 def seal_installed():
