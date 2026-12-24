@@ -6,6 +6,30 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+**Antes de actualizar, revisa tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
+
+### Cambiado — Despliegue y operación (identity-oauth, T-96)
+
+- **Las variables de `.env` llegan a los servicios.** Sesiones, plazos, conexiones con la base, reintentos del worker, antigüedades de `prune-tables`, copias y sonda. Sin un valor tuyo, todo sigue igual. El paquete rápido admite las que tienen sentido en él: [la lista](packaging/standalone/README.es.md#variables-opcionales).
+- **`deploy-memory.py` dice que no usa `docker-compose.override.yml`.** Sigue desplegando solo lo que dice el repositorio, pero avisa en el plan, al empezar y al terminar. [Qué hacer con tus cambios](docs/operations-tuning.es.md#cambios-que-no-son-una-variable).
+- **Crear un proyecto dice lo que no aplicó.** `POST /v1/projects` aceptaba `capture_mode` y `temporal_projection` y los ignoraba en silencio. Un proyecto sigue naciendo con la captura desactivada, para que ningún programa empiece a guardar lo que escriben las personas sin que alguien lo decida. La respuesta nombra ahora esos campos en `ignored`: fíjalos con `PUT /v1/projects/{project_id}/policy`.
+- **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
+- **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
+
+### Corregido
+
+- **Las guías de restauración dicen los pasos que faltaban.** Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
+- **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
+
+### Documentación
+
+- [Cómo está hecho Kairos](docs/architecture.es.md#quién-es-quién-identidades) explica las identidades y el servidor de autorización.
+
+### Pruebas
+
+- Una base escrita por la propia 0.4.2 migra a esta versión con todas sus filas intactas. Sus claves y sus sesiones abiertas siguen entrando, y el worker continúa los trabajos que esperaban.
+- Los proxies del repositorio y del paquete rápido solo dejan salir los tres documentos públicos de `/.well-known/`.
+
 ## [0.8.0] - 2026-12-24
 
 **Un portal nuevo, ordenado por lo que necesitas hacer**, y la generación de texto se cambia sin volver a instalar. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-070).
