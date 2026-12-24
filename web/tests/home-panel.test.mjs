@@ -118,7 +118,7 @@ test('two quick presses do one thing', async () => {
   const keys = [{ id: 'k2', name: 'Vieja', kind: 'ci', project_ids: ['alpha'], scopes: ['read'] }];
   const app = await home(summary([project('alpha', 'Alfa', { memories: { counts: { unverified: 7 }, rules: {}, truncated: false } })], [{ kind: 'token_unused', action: 'revoke', credential_id: 'k2', name: 'Vieja' }]), { handler: path => path === '/v1/keys' ? { items: keys } : path.startsWith('/v1/notes?') ? { items: [{ item_id: 'x', title: 'x' }] } : undefined });
   const opened = async label => { const node = app.find(n => n.tagName === 'button' && n.textContent === label); node.dispatchEvent(new Event('click')); node.dispatchEvent(new Event('click')); await app.fill('home-query', ''); const dialogs = all(app.body).filter(n => n.tagName === 'dialog'); dialogs.forEach(d => d.close()); return dialogs.length; };
-  assert.equal(await opened('Revocar'), 1); assert.equal(await opened('Abrir la última'), 1);
+  assert.equal(await opened('Revocar'), 1); assert.equal(await opened('Revisar una a una'), 1);
 });
 
 test('Activar changes only what it says of the policy, after asking', async () => {
@@ -150,18 +150,51 @@ test('Pendiente de ti: the work that waits for an answer and what is not validat
   app = await home(answer, { capabilities: permits({ alpha: ['read', 'write'] }) }); assert.doesNotMatch(words(block(app, 'Pendiente de ti')), /sin validar/, 'who cannot validate has nothing to do there');
 });
 
-test('the last memory to validate opens in the same card, and after validating it Inicio is read again', async () => {
-  const id = '11111111-1111-4111-8111-111111111111'; let version = 1;
-  const row = { item_id: id, project_id: 'alpha', title: 'La última', content: 'Texto', version: 1, event_type: 'note', validation_status: 'unverified' };
-  const app = await home(() => summary([project('alpha', 'Alfa', { memories: { counts: { observed: 4, unverified: 2 - version }, rules: {}, truncated: false } })]), { handler: (path, body) => {
-    if (path.startsWith('/v1/notes?')) return { items: [row] };
-    if (path.startsWith(`/v1/notes/${id}/versions`)) return { item_id: id, project_id: 'alpha', has_more: false, chain: [], versions: [{ version, current: true, event_type: 'note', agent_id: 'codex', session_id: 's1', occurred_at: at, title: row.title, content: row.content, tags: [], validation_status: version > 1 ? 'validated' : 'unverified' }] };
-    if (path.endsWith('/observations/get')) return { items: [{ id, version, type: 'note', title: row.title, content: row.content, evidence: ['PR'], validation_status: version > 1 ? 'validated' : 'unverified', session_id: 's1' }] };
-    if (path === '/v1/events') { version = body.version; return { event_id: body.event_id, item_id: id, version, status: 'accepted', jobs: [] }; }
-  } });
-  await app.click('Abrir la última'); const last = new URL(app.calls.find(c => c.path.startsWith('/v1/notes?')).path, 'http://fixture').searchParams;
-  assert.deepEqual([last.get('order'), last.get('limit'), last.get('validation_status')], ['recent', '1', 'unverified']); assert.ok(app.body.querySelector('.memory-card'));
-  await app.confirm('Validar'); await app.confirm('Confirmar validación'); assert.equal(overviews(app).length, 2); assert.match(words(block(app, 'Pendiente de ti')), /No tienes nada pendiente/);
+// T-90: without going back to Inicio for each one.
+const queue = (count, { reply } = {}) => {
+  const items = new Map(Array.from({ length: count }, (_, i) => [`${i}1111111-1111-4111-8111-111111111111`, { title: `Memoria ${i}`, content: `Texto ${i}`, version: 1, status: 'unverified', deleted: false }])); const sent = [];
+  const pending = () => [...items].filter(([, item]) => !item.deleted && item.status === 'unverified');
+  return { items, sent, pending, handler: async (path, body) => {
+    if (path.startsWith('/v1/notes?')) { const query = new URLSearchParams(path.split('?')[1]); const limit = Number(query.get('limit')); const from = Number(query.get('cursor') ?? 0); const rest = pending(); return { items: rest.slice(from, from + limit).map(([id, item]) => ({ item_id: id, title: item.title })), has_more: rest.length > from + limit, next_cursor: rest.length > from + limit ? String(from + limit) : null }; }
+    const [, id] = /^\/v1\/notes\/([^/]+)\/versions/.exec(path) ?? []; const seen = id ?? body?.ids?.[0]; const item = items.get(seen);
+    if (seen && (!item || item.deleted)) return Response.json({ error: { code: 'not_found' } }, { status: 404 });
+    if (id) return { item_id: id, project_id: 'alpha', has_more: false, chain: [], versions: [{ version: item.version, current: true, event_type: 'note', agent_id: 'codex', session_id: 's1', occurred_at: at, title: item.title, content: item.content, tags: [], validation_status: item.status }] };
+    if (path.endsWith('/observations/get')) return { items: [{ id: seen, version: item.version, type: 'note', title: item.title, content: item.content, evidence: ['PR'], validation_status: item.status, session_id: 's1' }] };
+    if (path === '/v1/events') { sent.push(body); const answer = await reply?.(body, sent.length); if (answer) return answer; const now = items.get(body.item_id); Object.assign(now, body.event_type === 'delete' ? { deleted: true } : { title: body.payload.title, content: body.payload.content, status: body.payload.validation_status }, { version: body.version }); return { event_id: body.event_id, item_id: body.item_id, version: body.version, status: 'accepted', jobs: [] }; }
+  } };
+};
+const reviewing = (server, options) => home(() => summary([project('alpha', 'Alfa', { memories: { counts: { observed: 4, unverified: server.pending().length }, rules: {}, truncated: false } })]), { handler: server.handler, ...options });
+const said = app => words(app.dialog());
+
+test('Revisar una a una goes from a memory to the next after validating, correcting, withdrawing or passing, and says when it ends', async () => {
+  const server = queue(5); const app = await reviewing(server); await app.click('Revisar una a una'); const heading = () => app.dialog().querySelector('.memory-title');
+  const first = new URL(app.calls.find(c => c.path.startsWith('/v1/notes?')).path, 'http://fixture').searchParams; assert.deepEqual([first.get('order'), first.get('validation_status'), first.get('project_id')], ['recent', 'unverified', 'alpha']);
+  assert.match(heading().textContent, /Memoria 0/); assert.match(said(app), /Quedan 4 después de esta/);
+  await app.confirm('Validar'); assert.equal(buttons(app.dialog().querySelector('.memory-queue')).length && !app.dialog().querySelector('.memory-queue').hidden, false, 'not in the middle of a question'); await app.confirm('Confirmar validación');
+  assert.match(heading().textContent, /Memoria 1/); assert.match(said(app), /Quedan 3 después de esta/); assert.match(said(app), /Validada/); assert.equal(app.document.activeElement, heading());
+  await app.confirm('Siguiente'); assert.match(heading().textContent, /Memoria 2/); assert.match(said(app), /Quedan 2 después de esta/); assert.doesNotMatch(said(app), /Validada\./);
+  await app.confirm('Retirar'); await app.confirm('Confirmar retirada'); assert.match(heading().textContent, /Memoria 3/); assert.match(said(app), /Queda 1 después de esta/);
+  await app.confirm('Corregir'); await app.fill('content', 'Corregida'); await app.submit('title'); assert.match(heading().textContent, /Memoria 4/, 'the corrected one does not come back'); assert.match(said(app), /Es la última/);
+  await app.confirm('Validar'); await app.confirm('Confirmar validación'); assert.match(said(app), /Has llegado al final/); assert.match(said(app), /Has pasado 1 sin cambiarla/); assert.equal(buttons(app.dialog()).includes('Siguiente'), false);
+  assert.deepEqual(server.sent.map(e => e.event_type), ['note', 'delete', 'note', 'note']); assert.equal(overviews(app).length, 5); await app.confirm('Cerrar'); assert.match(words(block(app, 'Pendiente de ti')), /2 memorias/);
+});
+
+test('one memory only: validating it is the end, and Inicio says there is nothing left', async () => {
+  const app = await reviewing(queue(1)); await app.click('Revisar una a una'); assert.match(said(app), /Es la última/); await app.confirm('Validar'); await app.confirm('Confirmar validación');
+  assert.match(said(app), /no queda nada por revisar/i); await app.confirm('Cerrar'); assert.match(words(block(app, 'Pendiente de ti')), /No tienes nada pendiente/);
+});
+
+test('a memory that somebody withdrew meanwhile, or a list that fails, does not end the review', async () => {
+  const server = queue(3); let down = false; const app = await reviewing(server, { handler: (path, body) => down && path.startsWith('/v1/notes?') ? new Response('{}', { status: 503 }) : server.handler(path, body) }); await app.click('Revisar una a una');
+  down = true; await app.confirm('Siguiente'); assert.match(said(app), /no está disponible/); assert.match(said(app), /Texto 0/); down = false; await app.confirm('Siguiente'); assert.match(said(app), /Texto 1/, 'the one that could not be reached is not skipped');
+  const gone = queue(2); const other = await reviewing(gone, { handler: (path, body) => { const answer = gone.handler(path, body); if (path.startsWith('/v1/notes?')) gone.items.get([...gone.items.keys()][0]).deleted = true; return answer; } }); await other.click('Revisar una a una');
+  assert.match(said(other), /ya no está/); await other.confirm('Siguiente'); assert.match(said(other), /Texto 1/);
+});
+
+test('with more than one page to review, the ones already seen are not offered again', async () => {
+  const server = queue(9); const app = await reviewing(server); await app.click('Revisar una a una'); const shown = [];
+  for (let n = 0; n < 9; n++) { shown.push(app.dialog().querySelector('.memory-title').textContent); await app.confirm(n < 8 ? 'Siguiente' : 'Terminar'); }
+  assert.deepEqual(shown, Array.from({ length: 9 }, (_, i) => `Memoria ${i}`)); assert.match(said(app), /Has pasado 9 sin cambiarlas/);
 });
 
 test('Desde tu última visita: what each agent left, for a day or for a week', async () => {

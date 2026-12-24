@@ -1,6 +1,7 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { Attention, Capabilities, Overview, OverviewProject, OverviewWorkItem, Policy, Project, ProjectCapabilities, Row } from './memory-types.ts';
 import { canOpenDiagnostics } from './memory-types.ts';
+import type { NextMemory, Step } from './memory-card.ts';
 import type { View } from './portal-routes.ts';
 import { button, confirmAction, date, el, field, formatError, isolated, check, panel, panelDialog, rows, submitButton, text } from './portal-ui.ts';
 
@@ -9,7 +10,8 @@ export interface HomePanel {
   may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
   search: (question: string) => void;
   go: (view: View, tab?: string, place?: { project?: string; filter?: string }) => void;
-  openMemory: (memory: { project_id: string; item_id: string; title: string }) => void; newMemory: () => void;
+  /** The card of a memory, and after it the ones that `next` gives. */
+  openMemory: (memory: Step, next: NextMemory) => void; newMemory: () => void;
 }
 type Said = (string | HTMLElement)[];
 interface Notice { said: Said; actions: HTMLButtonElement[]; more?: HTMLElement }
@@ -243,18 +245,28 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     for (const project of seen) {
       const id = project.project_id; const count = project.memories.counts.unverified ?? 0; const rules = project.memories.rules.unverified ?? 0;
       if (!count || project.capture_mode === 'off' || !may(id, 'write') || !may(id, 'validate')) continue;
-      const actions = [action('Revisar memorias', project.title, () => go('memory', 'memories', { project: id, filter: 'unverified' })), action('Abrir la última', project.title, () => last(id))];
+      const actions = [action('Revisar memorias', project.title, () => go('memory', 'memories', { project: id, filter: 'unverified' })), action('Revisar una a una', project.title, () => review(id, count, project.memories.truncated))];
       if (rules) actions.splice(1, 0, action('Revisar reglas', project.title, () => go('memory', 'rules', { project: id, filter: 'unverified' })));
       items.push(entry([amount(count, ['memoria', 'memorias'], project.memories.truncated), ' sin validar en ', name(id), rules ? `. ${amount(rules, ['es regla', 'son reglas'])}.` : '.'], actions));
     }
     if (items.length) entries(box, items); else if (!waits) box.append(el('p', 'muted', 'No tienes nada pendiente.'));
   }
-  async function last(id: string): Promise<void> {
-    status.textContent = 'Abriendo la memoria…';
+  /** The memories to validate, one after another. Asked each time: somebody else may be reviewing too. `known`: how many the summary counted, for when they do not fit in a page. */
+  async function review(id: string, known: number, atLeast: boolean): Promise<void> {
+    const seen = new Set<string>(); status.textContent = 'Abriendo la memoria…';
+    const next: NextMemory = async () => {
+      for (let cursor: string | undefined; ;) {
+        const query = new URLSearchParams({ project_id: id, validation_status: 'unverified', order: 'recent', limit: String(batch) }); if (cursor) query.set('cursor', cursor);
+        const page = await api.request<{ items: Row[]; has_more?: boolean; next_cursor?: string | null }>(`/v1/notes?${query}`, 'GET', undefined, signal); const more = !!page.has_more && !!page.next_cursor;
+        const fresh = rows(page).filter(row => !seen.has(text(row.item_id ?? row.id)));
+        if (fresh.length) { const item = text(fresh[0].item_id ?? fresh[0].id); seen.add(item); return { project_id: id, item_id: item, title: text(fresh[0].title), left: more ? Math.max(fresh.length - 1, known - seen.size) : fresh.length - 1, more: more && atLeast }; }
+        if (!more) return undefined; cursor = page.next_cursor!;
+      }
+    };
     try {
-      const [found] = rows(await api.request(`/v1/notes?${new URLSearchParams({ project_id: id, validation_status: 'unverified', order: 'recent', limit: '1' })}`, 'GET', undefined, signal)) as (Row | undefined)[]; if (signal.aborted) return;
-      if (!found) { await read('Ya no queda nada sin validar.'); return; }
-      status.textContent = ''; options.openMemory({ project_id: id, item_id: text(found.item_id ?? found.id), title: text(found.title) });
+      const first = await next(); if (signal.aborted) return;
+      if (!first) { await read('Ya no queda nada sin validar.'); return; }
+      status.textContent = ''; options.openMemory(first, next);
     } catch (error) { if (!signal.aborted) status.textContent = formatError(error); }
   }
   function recent(box: HTMLElement, seen: OverviewProject[]): void {

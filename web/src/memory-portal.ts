@@ -3,13 +3,13 @@ import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, creat
 import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, payload, rows, statusName, text } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
-import { memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { extractedNote, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount, canOpenDiagnostics } from './memory-types.ts';
-import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, ProjectCapabilities } from './memory-types.ts';
+import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
 
@@ -262,7 +262,7 @@ function renderView(focus = true): void {
     if (creates) content.append(button('Crear proyecto', () => navigate('project', 'capture'))); return;
   }
   const panel = { target: content, api, signal, projects: inView(), category, announce };
-  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, go: (next, section, place) => navigate(next, section, false, place), openMemory: memory => openMemory(memoryTools(), memory), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
+  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
   else if (view === 'search') {
     if (tab === 'map') mapView();
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
@@ -518,11 +518,34 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const origin = old?.source && typeof old.source === 'object' ? old.source as Row : {};
   const uri = field(fields, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(origin.uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
   const supersedes = field(fields, 'Elemento que corrige (opcional)', { name: 'supersedes', value: text(old?.supersedes), hint: 'Identificador del aprendizaje anterior que esta corrección sustituye.' });
-  if (editing) fields.append(el('p', 'callout', `Elemento ${text(existing?.item_id)} · Versión actual ${text(existing?.version)} → nueva versión ${Number(existing?.version) + 1}`));
+  let number = Number(existing?.version); const place = el('p', 'callout'); const placed = () => { place.textContent = `Elemento ${text(existing?.item_id)} · Versión actual ${number} → nueva versión ${number + 1}`; }; if (editing) { placed(); fields.append(place); }
   const policy = el('p', 'hint'); const policyText = () => { const p = projects.find(p => p.id === project.value); policy.textContent = p?.capture_mode === 'off' ? 'Captura desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar.' : 'La política del servidor decide qué captura admite este proyecto.'; }; project.addEventListener('change', policyText); policyText(); fields.append(policy);
-  form.append(fields); const send = submitButton(form, editing ? 'Guardar siguiente versión' : 'Guardar memoria');
+  // The browser gives back the line breaks of a field in its own way: that is not a change of the text.
+  const plain = (value: string, input: unknown) => input === title ? value.replace(/[\r\n]/g, '') : value.replace(/\r\n?/g, '\n');
+  const same = (input: { value: string }, key: string) => editing && plain(input.value, input) === plain(text(old?.[key]), input);
+  const written = (input: { value: string }, key: string) => same(input, key) ? text(old?.[key]) : input.value;
+  const texts = [[title, 'title'], [contentField, 'content'], [problem, 'problem'], [correction, 'correction']] as const; const sameText = () => texts.every(([input, key]) => same(input, key));
+  let derived = existing?.derived as Parameters<typeof extractedNote>[1]; const theirs = el('div'); const change = el('p', 'callout text-change'); change.setAttribute('role', 'status');
+  const label = () => {
+    const gone = editing && !sameText() ? extractedNote('Al cambiar el texto', derived) : ''; const said = [gone, editing && old?.structured && !sameText() ? 'Su ficha estructurada describe el texto anterior: no pasa a la versión nueva.' : ''].filter(Boolean).join(' ');
+    if (change.textContent !== said) change.textContent = said; send.textContent = !editing ? 'Guardar memoria' : gone && derived ? 'Guardar y retirar lo extraído' : 'Guardar siguiente versión';
+  };
+  form.append(fields, theirs, change); const send = submitButton(form, ''); label(); for (const [input] of texts) input.addEventListener('input', label);
   const abandon = button('Descartar intento y cerrar', () => { if (confirm('Se descartará este formulario. Si se perdió una respuesta, comprueba la memoria antes de crear otro registro.')) d.close(); }, 'button quiet'); abandon.hidden = true; form.append(abandon); body.append(form);
-  const submission = new EventSubmission(); let busy = false;
+  let submission = new EventSubmission(); let busy = false;
+  /** Somebody wrote the next version first: read it, and leave what was written here ready to be the one after. */
+  async function overtaken(): Promise<string> {
+    const id = text(existing?.item_id); const at = project.value;
+    const [history, whole] = await Promise.allSettled([api.request<NoteVersions>(`/v1/notes/${encodeURIComponent(id)}/versions?${new URLSearchParams({ project_id: at })}`),
+      api.request<{ items: Row[] }>(`/v1/projects/${encodeURIComponent(at)}/observations/get`, 'POST', { ids: [id], include_state: true })]);
+    if (history.status === 'rejected') return history.reason instanceof MemoryApiError && history.reason.status === 404 ? 'Alguien ha retirado esta memoria. Copia lo que quieras conservar.' : `La memoria cambió mientras escribías y no se pudo leer la versión nueva. ${formatError(history.reason)}`;
+    const latest = history.value.versions[0]; if (!latest || latest.version <= number) return '';
+    number = latest.version; derived = history.value.derived; placed(); label(); const now = whole.status === 'fulfilled' ? whole.value.items[0] : undefined;
+    const box = el('div', 'memory-text'); box.hidden = true; box.append(el('h3', '', text(now?.title ?? latest.title, 'Sin título')));
+    for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now?.[key] ?? (key === 'content' ? latest.content : '')); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
+    const see = button('Ver la versión nueva', () => { box.hidden = !box.hidden; see.textContent = box.hidden ? 'Ver la versión nueva' : 'Ocultar la versión nueva'; see.setAttribute('aria-expanded', String(!box.hidden)); }, 'button secondary'); see.setAttribute('aria-expanded', 'false');
+    theirs.replaceChildren(see, box); return `Se guardó la versión ${number} mientras escribías. Lo tuyo sigue aquí: si guardas, será la ${number + 1}.`;
+  }
   d.addEventListener('cancel', e => { if (busy || (submission.pending && !send.hidden && !confirm('El envío aún no está confirmado. Cerrar descarta el intento conservado en esta página. Comprueba la memoria antes de crear otro registro.'))) e.preventDefault(); });
   form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; busy = true; status.textContent = 'Enviando memoria…';
     try {
@@ -530,22 +553,29 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
         if (projects.find(p => p.id === project.value)?.capture_mode === 'off') throw new Error('La captura está desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar memoria.');
         if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) throw new Error('Indica el problema observado y su corrección para guardar un aprendizaje.');
         if (validation.value === 'validated' && !lines(evidence.value).length) throw new Error('Un aprendizaje validado necesita evidencia.');
-        const p: Payload = { title: title.value, content: contentField.value, category: cat.value, tags: [...new Set([...lines(tags.value), ...(rule ? ['kairos:rule'] : [])])], validation_status: validation.value,
-          problem: problem.value, correction: correction.value, evidence: lines(evidence.value) };
-        if (uri.value) p.source = { uri: uri.value }; if (supersedes.value) p.supersedes = supersedes.value;
+        const p: Payload = { title: written(title, 'title'), content: written(contentField, 'content'), category: cat.value, tags: [...new Set([...lines(tags.value), ...(rule ? ['kairos:rule'] : [])])], validation_status: validation.value,
+          problem: written(problem, 'problem'), correction: written(correction, 'correction'), evidence: lines(evidence.value) };
+        if (uri.value) p.source = uri.value === text(origin.uri) ? { ...origin, uri: uri.value } : { uri: uri.value }; // its label and its mark are of that source
+        if (old?.structured && sameText()) p.structured = old.structured as Payload['structured'];
+        if (supersedes.value) p.supersedes = supersedes.value;
         // A fact quotes the text it comes from: the ones the new text no longer says are left behind.
-        const kept = (Array.isArray(old?.facts) ? old.facts as Row[] : []).filter(fact => text(fact.evidence_quote) && [contentField.value, problem.value, correction.value].join('\n').includes(text(fact.evidence_quote)));
+        const kept = (Array.isArray(old?.facts) ? old.facts as Row[] : []).filter(fact => text(fact.evidence_quote) && [p.content, p.problem, p.correction].join('\n').includes(text(fact.evidence_quote)));
         if (kept.length) p.facts = kept;
         return createEvent({ projectId: project.value, sessionId: session.value, agentId: agent.value, type: type.value, payload: p,
-          itemId: editing ? text(existing?.item_id) : undefined, version: editing ? Number(existing?.version) + 1 : 1 });
+          itemId: editing ? text(existing?.item_id) : undefined, version: editing ? number + 1 : 1 });
       });
-      fields.disabled = true; send.hidden = true; abandon.hidden = true;
+      // From the card, the card itself shows the new version; only what was hidden needs saying here.
+      if (saved && !receipt.redacted) { announce('Memoria recibida. Las proyecciones se verifican por separado.'); d.close(); saved(); return; }
+      fields.disabled = true; send.hidden = true; abandon.hidden = true; change.textContent = ''; theirs.replaceChildren();
       if (receipt.redacted) for (const input of [title, contentField, session, agent, problem, correction, evidence, cat, tags, uri, supersedes]) input.value = '';
       status.textContent = `${receipt.redacted ? 'Memoria guardada con datos privados ocultos. ' : ''}${statusName(receipt.status)} · Versión ${receipt.version}. ${receipt.jobs.length} trabajos asociados.${whereToCheck()}`;
       operationsButton(d, body); announce('Memoria recibida. Las proyecciones se verifican por separado.'); if (saved) saved(); else memoryTools().changed();
     } catch (err) {
       status.textContent = formatError(err); send.disabled = false;
-      if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
+      if (submission.pending && err instanceof MemoryApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+        submission = new EventSubmission(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
+        if (err.status === 409 && editing) { send.disabled = true; status.textContent = await overtaken() || status.textContent; send.disabled = false; }
+      } else if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
     } finally { busy = false; }
   });
 }

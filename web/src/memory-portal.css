@@ -234,7 +234,10 @@ ol .card-actions { margin-top: 10px; }
 .memory-actions:empty { display: none; }
 .memory-actions .card-actions { margin: 0; }
 .memory-ask > .button { margin: 10px 8px 0 0; }
-.memory-ask > p:focus { outline: none; }
+.memory-ask > p:focus, .dialog-heading h2:focus { outline: none; }
+.memory-queue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+.memory-queue p { margin: 0; }
+.text-change:empty { border: 0; padding: 0; margin: 0; }
 .prose { font: 13px/1.75 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .context-text { margin-bottom: 16px; }
 .list-toolbar { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 5px; }

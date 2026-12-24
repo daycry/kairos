@@ -9,18 +9,20 @@ const facts = [{ subject: 'cola', predicate: 'usa', object: 'leases', evidence_q
 const stored = { title: 'La cola usa leases', content: 'La cola usa leases con fencing.', problem: 'Dos procesos a la vez', correction: 'Usar fencing', evidence: ['PR 12'], category: 'Arquitectura',
   tags: ['capture:summary', 'uno,dos'], source: { uri: 'https://example.com/pr/12' }, facts, validation_status: 'unverified', validated_by: 'someone', provenance: { model: 'x' } };
 /** The server with one memory of three versions; `POST /v1/events` writes the next one. */
-function memory({ item = {}, chain = [], reply } = {}) {
+function memory({ item = {}, chain = [], reply, derived } = {}) {
   let version = 3; let current = { ...stored, ...item }; const sent = [];
+  /** Somebody else writes the next version meanwhile. */
+  const overtake = more => { version++; current = { ...current, ...more }; };
   const version_of = (v, now) => ({ version: v, current: v === now, event_type: 'learning', agent_id: v === 1 ? 'codex' : 'claude-code', session_id: 'sesión/7', occurred_at: `2026-12-0${v}T10:00:00Z`,
     title: v === now ? current.title : `Título de v${v}`, content: v === now ? current.content : `Contenido de v${v}`, category: null, tags: [], validation_status: v === now ? current.validation_status : 'observed' });
   const row = () => ({ ...current, project_id: 'alpha', item_id: id, version, event_type: 'learning', agent_id: 'claude-code', session_id: 'sesión/7', occurred_at: '2026-12-03T10:00:00Z', ref: `episodic:alpha:${id}:${version}`, layer: 'episodic' });
-  return { sent, handler: async (path, body, options) => {
+  return { sent, overtake, handler: async (path, body, options) => {
     const route = path.split('?')[0];
     if (route === '/v1/notes' || route === '/v1/rules') return { items: [row()], has_more: false };
     if (route === '/v1/search') return { items: [{ ...row(), excerpt: 'La cola', validation_status: current.validation_status }], backends: {}, partial: false };
     if (route === '/v1/sessions') return { items: [{ session_id: 'sesión/7', project_id: 'alpha', agent_id: 'codex' }] };
     if (route === '/v1/graph') return { nodes: [{ id: row().ref, ref: row().ref, name: current.title, type: 'memory', project_id: 'alpha' }], links: [], stats: { nodes: 1, links: 0, memories: 1, documents: 0, entities: 0 } };
-    if (route === `/v1/notes/${id}/versions`) return { project_id: 'alpha', item_id: id, superseded_by: null, has_more: false, chain, versions: Array.from({ length: version }, (_, i) => version_of(version - i, version)) };
+    if (route === `/v1/notes/${id}/versions`) return { project_id: 'alpha', item_id: id, superseded_by: null, has_more: false, chain, derived, versions: Array.from({ length: version }, (_, i) => version_of(version - i, version)) };
     if (route === '/v1/projects/alpha/observations/get') return { items: [{ ...current, id, version, type: 'learning', session_id: 'sesión/7', occurred_at: '2026-12-03T10:00:00Z' }], states: [{ id, state: 'live' }] };
     if (route === '/v1/events') {
       sent.push(body); const answer = await reply?.(body, sent.length); if (answer) return answer;
@@ -104,10 +106,73 @@ test('a lost answer is retried with the same event; a refusal lets the person st
   const lost = memory({ reply: (_, times) => { if (times === 1) throw new TypeError('lost'); } }); let app = await openFrom('?view=memory', lost);
   await app.confirm('Validar'); await app.confirm('Confirmar validación'); await app.confirm('Reintentar el mismo envío');
   assert.equal(lost.sent.length, 2); assert.deepEqual(lost.sent[0], lost.sent[1]);
-  const stale = memory({ reply: (_, times) => times === 1 ? Response.json({ error: { code: 'conflict' } }, { status: 409 }) : undefined }); app = await openFrom('?view=memory', stale);
+  const refused = memory({ reply: (_, times) => times === 1 ? Response.json({ error: { code: 'validation_error' } }, { status: 422 }) : undefined }); app = await openFrom('?view=memory', refused);
   await app.confirm('Validar'); await app.confirm('Confirmar validación');
-  assert.match(app.dialog().textContent, /ya cambió/); await app.confirm('Confirmar validación');
-  assert.notEqual(stale.sent[0].event_id, stale.sent[1].event_id);
+  assert.match(app.dialog().textContent, /Revisa los campos/); await app.confirm('Confirmar validación');
+  assert.notEqual(refused.sent[0].event_id, refused.sent[1].event_id);
+});
+
+// T-90: somebody else wrote first.
+const conflict = () => Response.json({ error: { code: 'conflict' } }, { status: 409 });
+test('Validar over a version somebody else replaced leads to the new one, and keeps the evidence that was typed', async () => {
+  const server = memory({ reply: (_, times) => times === 1 ? (server.overtake({ content: 'Texto de otra persona' }), conflict()) : undefined }); const app = await openFrom('?view=memory', server);
+  await app.confirm('Validar'); await app.fill('evidence', 'Prueba 9'); await app.confirm('Confirmar validación');
+  assert.equal(labels(app.dialog()).includes('Confirmar validación'), false, 'the same press would be refused for ever'); assert.match(app.dialog().textContent, /cambió/);
+  await app.confirm('Ver la versión nueva'); assert.match(app.dialog().textContent, /Texto de otra persona/);
+  await app.confirm('Validar'); assert.equal(app.named('evidence').value, 'Prueba 9'); await app.confirm('Confirmar validación');
+  assert.deepEqual(server.sent.map(e => e.version), [4, 5]); assert.equal(server.sent[1].payload.content, 'Texto de otra persona'); assert.deepEqual(server.sent[1].payload.evidence, ['PR 12', 'Prueba 9']);
+});
+
+test('Corregir over a version somebody else replaced keeps what was written, shows theirs and saves over it', async () => {
+  const server = memory({ reply: (_, times) => times === 1 ? (server.overtake({ content: 'Texto <b>ajeno</b>' }), conflict()) : undefined }); const app = await openFrom('?view=memory', server);
+  await app.confirm('Corregir'); app.named('content').value = 'Lo mío'; await app.submit('title'); const form = app.body.querySelectorAll('dialog').at(-1);
+  assert.equal(form.querySelector('fieldset').disabled, false); assert.equal(app.named('content').value, 'Lo mío'); assert.match(form.textContent, /versión 4 mientras/); assert.equal(form.querySelector('.memory-text').hidden, true);
+  await app.click('Ver la versión nueva'); assert.equal(form.querySelector('.memory-text').hidden, false); assert.match(form.textContent, /Texto <b>ajeno<\/b>/); assert.equal(all(form).some(n => n.tagName === 'b'), false);
+  await app.fill('content', 'Lo mío y lo suyo'); await app.submit('title');
+  assert.deepEqual(server.sent.map(e => [e.version, e.payload.content]), [[4, 'Lo mío'], [5, 'Lo mío y lo suyo']]); assert.notEqual(server.sent[0].event_id, server.sent[1].event_id);
+});
+
+test('a refusal leaves Corregir open to change; only a lost answer keeps the same event', async () => {
+  const server = memory({ reply: (_, times) => times === 1 ? Response.json({ error: { code: 'sensitive_source_requires_review' } }, { status: 422 }) : times === 2 ? new Response('{}', { status: 503 }) : undefined }); const app = await openFrom('?view=memory', server);
+  await app.confirm('Corregir'); await app.fill('content', 'uno'); await app.submit('title'); const fields = () => app.named('content').parent.parent;
+  assert.equal(fields().disabled, false); await app.fill('content', 'dos'); await app.submit('title'); assert.equal(fields().disabled, true); assert.match(app.body.textContent, /Se conserva el envío/);
+  await app.click('Reintentar el mismo envío'); assert.deepEqual(server.sent.map(e => e.payload.content), ['uno', 'dos', 'dos']); assert.equal(server.sent[1].event_id, server.sent[2].event_id);
+});
+
+test('what was extracted from a memory is said before it goes: in Retirar, and in Corregir when the text changes', async () => {
+  const opened = async (derived, press) => { const app = await openFrom('?view=memory', memory({ derived })); await app.confirm(press); return app; };
+  assert.match((await opened({ total: 1, validated: 1 }, 'Retirar')).dialog().textContent, /También se retira la memoria que Kairos extrajo de ella, que ya está validada/);
+  assert.match((await opened({ total: 3, validated: 2 }, 'Retirar')).dialog().textContent, /También se retiran 3 memorias que Kairos extrajo de ella: 2 ya están validadas/);
+  assert.doesNotMatch((await opened({ total: 0, validated: 0 }, 'Retirar')).dialog().textContent, /extrajo/); assert.doesNotMatch((await opened(undefined, 'Retirar')).dialog().textContent, /extrajo/, 'an older server does not say');
+  assert.doesNotMatch((await opened({ total: 1, validated: 1 }, 'Validar')).dialog().textContent, /extrajo/, 'the same text keeps them');
+  const app = await opened({ total: 1, validated: 1 }, 'Corregir'); const warning = () => app.mount.parent.querySelector('.text-change'); assert.equal(warning().textContent, '');
+  await app.fill('evidence', 'otra'); assert.equal(warning().textContent, '');
+  await app.fill('content', 'Otro texto'); assert.match(warning().textContent, /Al cambiar el texto se retira la memoria que Kairos extrajo de ella, que ya está validada/); assert.equal(warning().getAttribute('role'), 'status');
+  await app.fill('content', stored.content); assert.equal(warning().textContent, '');
+});
+
+test('Corregir keeps what the form does not show', async () => {
+  const structured = { schema_version: 'observation.v1', title: 'x' }; const source = { uri: 'https://example.com/pr/12', label: 'PR', sha256: 'a'.repeat(64) };
+  const save = async (edit, item = {}) => { const server = memory({ item: { structured, source, ...item } }); const app = await openFrom('?view=memory', server); await app.confirm('Corregir'); await edit(app); await app.submit('title'); return [server.sent[0].payload, app]; };
+  let [sent] = await save(app => app.fill('evidence', 'otra')); assert.deepEqual(sent.source, source); assert.deepEqual(sent.structured, structured);
+  [sent] = await save(app => app.fill('source_uri', 'https://example.com/pr/13')); assert.deepEqual(sent.source, { uri: 'https://example.com/pr/13' }, 'the mark is of the other source');
+  let app; [sent, app] = await save(async app => { await app.fill('content', 'Otro'); assert.match(app.mount.parent.querySelector('.text-change').textContent, /ficha estructurada/); }); assert.equal(sent.structured, undefined, 'it describes the text of before');
+  // A text area gives back its line breaks in another form: that is not a change of the text.
+  [sent] = await save(app => app.fill('content', 'uno\ndos'), { content: 'uno\r\ndos' }); assert.equal(sent.content, 'uno\r\ndos'); assert.deepEqual(sent.structured, structured);
+});
+
+test('a write that fails after the card is closed is said in the page', async () => {
+  let free; const wait = new Promise(resolve => { free = resolve; }); const server = memory({ reply: async () => { await wait; return new Response('{}', { status: 503 }); } }); const app = await openFrom('?view=memory', server);
+  await app.confirm('Validar'); app.find(n => n.tagName === 'button' && n.textContent === 'Confirmar validación').dispatchEvent(new Event('click')); app.dialog().close(); free(); await app.fill('list-filter', '');
+  assert.match(app.mount.querySelector('.live-status').textContent, /«La cola usa leases».*no está disponible/);
+});
+
+test('the focus is never left on something that is gone', async () => {
+  const other = '33333333-3333-4333-8333-333333333333'; const server = memory({ chain: [{ item_id: other, title: 'La vieja', relation: 'older', distance: 1, version: 1, validation_status: 'observed' }] }); let app = await openFrom('?view=memory', server);
+  const heading = () => app.body.querySelectorAll('.memory-title').at(-1);
+  app.find(n => n.textContent === 'La vieja').focus(); await app.confirm('La vieja'); assert.equal(app.document.activeElement, heading(), 'another memory of the chain');
+  app = await openFrom('?view=memory', memory()); app.find(n => n.textContent === 'Corregir').focus(); await app.confirm('Corregir'); await app.fill('content', 'Otro'); await app.submit('title');
+  assert.equal(app.body.querySelectorAll('dialog').length, 1, 'saved: the form closes'); assert.equal(app.document.activeElement, heading()); assert.match(app.dialog().textContent, /Corrección guardada/);
 });
 
 test('each action is offered only to whoever may do it', async () => {
