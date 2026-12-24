@@ -215,9 +215,15 @@ class PostgresAPITests(unittest.TestCase):
         manifest = self.client.get(prefix+'/manifest', headers=self.headers)
         self.assertEqual(manifest.status_code, 200, manifest.text)
         self.assertEqual(manifest.json()['items'][0]['document_id'], document['document_id'])
+        # The portal lists the documents from here: a row without a title says nothing to a person.
+        self.assertEqual((manifest.json()['items'][0]['title'], manifest.json()['items'][0]['category']), ('Synthetic document', None))
         detail = self.client.post('/v1/details', json={'refs': [f"documental:{self.pid}:{document['document_id']}:1"]}, headers=self.headers)
         self.assertEqual(detail.status_code, 200, detail.text)
         self.assertEqual(detail.json()['items'][0]['content'], document['content'])
+        removed = self.client.delete(prefix+'/documents/'+document['document_id'], params={'version': 2}, headers=headers)
+        self.assertEqual(removed.status_code, 202, removed.text)
+        retired = self.client.get(prefix+'/manifest', headers=self.headers).json()['items'][0]
+        self.assertEqual((retired['deleted'], retired['title'], retired['category']), (True, None, None), 'what was retired leaves only its identity')
 
     def test_readonly_cannot_write_or_validate(self):
         key = self.store.create_key(self.actor, {'name': 'read', 'project_ids': [self.pid], 'scopes': ['read']})
