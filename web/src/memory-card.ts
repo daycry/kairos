@@ -50,6 +50,16 @@ function nextPayload(memory: Row): Payload {
 }
 export function withoutCapture(tags: string[]): string[] { return tags.filter(tag => tag !== 'capture:summary' && tag !== 'capture:full'); }
 
+const unchanged = ['title', 'content', 'problem', 'correction', 'source', 'facts', 'structured', 'supersedes'] as const;
+/** Whether what Kairos extracted from a memory stays when the version `after` follows `before`: the rule of the server (`keeps_extracted`), which decides. Both answer the cases of
+ * `docs/contracts/fixtures/extracted-memory.json`. The validation and the category may change; the evidence and the tags may only gain entries. */
+export function keepsExtracted(before: object, after: object): boolean {
+  const [was, now] = [before, after] as Row[];
+  const sorted = (_: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
+  const given = (value: unknown) => typeof value === 'string' ? value : value === undefined || value === null || Array.isArray(value) && !value.length ? '' : JSON.stringify(value, sorted);
+  return unchanged.every(key => given(was[key]) === given(now[key])) && list(was.evidence).every(item => list(now.evidence).includes(item)) && withoutCapture(list(was.tags)).every(tag => list(now.tags).includes(tag));
+}
+
 /** What goes away with this text, said before it does. `null`: the history could not be read, so it is not known. */
 export function extractedNote(start: string, derived: NoteVersions['derived'] | null): string {
   if (derived === null) return `${start} se retiran las memorias que Kairos haya extraído de ella.`;
@@ -197,13 +207,14 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     if (!off && state !== 'validated' && may(ref.project_id, 'validate')) bar.append(button('Validar', () => {
       const known = list(memory.evidence); const room = 20 - known.length;
       const evidence = room > 0 ? field(asked, known.length ? 'Añadir evidencia (opcional)' : '¿En qué te basas?', { name: 'evidence', multiline: true, max: 4000, value: typed.id === ref.item_id ? typed.evidence : '', hint: 'Una referencia por línea: una prueba, una incidencia o un documento.' }) : undefined;
-      ask(`Se guarda como versión ${number + 1}, validada con tu nombre. El texto no cambia.`, 'Confirmar validación', 'button primary', () => {
+      const kept = text(memory.supersedes); const alive = versions?.chain.some(item => item.relation === 'older' && item.item_id === kept);
+      const next = { ...nextPayload(memory), ...(alive ? { supersedes: kept } : {}) };
+      ask([`Se guarda como versión ${number + 1}, validada con tu nombre. El texto no cambia.`, keepsExtracted(memory, next) ? '' : extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar validación', 'button primary', () => {
         const all = [...new Set([...known, ...lines(evidence?.value ?? '')])];
         if (!all.length) { evidence?.focus(); throw new Error('Indica en qué te basas para validarla.'); }
         if (all.length > 20) throw new Error('Una memoria admite 20 referencias como mucho.');
-        const kept = text(memory.supersedes); const alive = versions?.chain.some(item => item.relation === 'older' && item.item_id === kept);
         return event(typeNames[text(memory.type)] && !text(memory.type).startsWith('session_') ? text(memory.type) : 'note',
-          { ...nextPayload(memory), ...(alive ? { supersedes: kept } : {}), evidence: all, validation_status: 'validated' });
+          { ...next, evidence: all, validation_status: 'validated' });
       }, version => { announce('Memoria validada.'); settled(ref, `Validada. Ahora es la versión ${version}.`); });
     }, 'button primary'));
     if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
