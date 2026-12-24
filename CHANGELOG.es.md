@@ -17,6 +17,8 @@ El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` si
 
 - **Tokens de CI.** Para un proceso sin navegador, crea un token en **Configuración → Tokens y claves**: eliges los proyectos, si puede leer, escribir o las dos cosas, y 90, 180 o 365 días. Se muestra una sola vez. [Identidad](docs/identity.es.md).
 - **Aplicaciones conectadas.** «Mi cuenta» enseña los programas, tokens y claves que entran con tu cuenta, y te deja revocarlos con confirmación. Solo ves los tuyos; el administrador general ve los de todos, con su usuario. `GET /v1/keys` devuelve además el tipo, la aplicación y el dueño de cada uno, y admite `project_id`.
+- **Retirar las claves anteriores.** `memory-admin revoke-legacy-keys` revoca de una vez todas las claves `mp_` de las personas; `--dry-run` dice antes cuáles son y de quién. No toca los tokens ni la clave de la sonda. Mientras no lo ejecutes, siguen valiendo, y el portal las marca como «Clave heredada». [Cómo hacerlo](docs/operations-access.es.md#retirar-las-claves-anteriores).
+- **Contrato de clientes OAuth, estable.** Una prueba compara cada ejemplo con el servidor. [Contrato](docs/contracts/kairos-oauth-clients.es.md).
 - **Limpieza de tokens de aplicaciones.** `prune-tables` borra los que caducaron o se revocaron hace más de 90 días. Nunca borra una clave `mp_`, un token de CI ni la clave de un servicio.
 
 - **Metadatos de OAuth.** El servidor publica los documentos con los que un cliente averigua dónde entrar (`/.well-known/oauth-protected-resource`, el mismo para `/mcp`, y `/.well-known/oauth-authorization-server`). Sus direcciones salen de `MEMORY_PUBLIC_URL`; sin ella responden 404. [Configuración](docs/configuration.es.md#metadatos-de-oauth).

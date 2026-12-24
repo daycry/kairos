@@ -318,7 +318,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 
 El portal pide `GET /v1/users/directory` para mostrar el estado y los permisos exactos de cada proyecto. La ruta `GET /v1/users` conserva el resumen anterior. El alta delegada funciona sin consultar ese listado.
 
-**Solo en consola.** `admin set-key-limits` ajusta los límites individuales de una clave. `admin link-identity`, `admin unlink-identity`, `admin list-identities` y `admin set-admin` gestionan las cuentas de Google y la función de administrador general, y `admin revoke-keys` revoca de una vez todas las claves de un usuario. Solo están disponibles para el operador.
+**Solo en consola.** `admin set-key-limits` ajusta los límites individuales de una clave. `admin link-identity`, `admin unlink-identity`, `admin list-identities` y `admin set-admin` gestionan las cuentas de Google y la función de administrador general, `admin revoke-keys` revoca de una vez todas las claves de un usuario y `admin revoke-legacy-keys`, las claves `mp_` de [todas las personas](operations-access.es.md#retirar-las-claves-anteriores). Solo están disponibles para el operador.
 
 ## Transferir la propiedad de un proyecto
 

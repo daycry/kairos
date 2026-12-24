@@ -424,7 +424,7 @@ Reglas:
 - **Sin negociación.** Un cliente envía solo los predicados de la versión que conoce, aunque el servidor anuncie una mayor. Si el servidor anuncia una menor, el cliente los envía igual: los que el servidor no conoce se guardan como texto libre. No hay negociación de versión.
 - Si `capabilities.features.projects.<id>.temporal_projection` es `false`, los hechos del proyecto se guardan pero no se dibujan en el Mapa. `capabilities.features.server_extraction` indica si el servidor extrae hechos por su cuenta.
 
-El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.es.md`](contracts/kairos-oauth-clients.es.md), en borrador) remite a esta lista.
+El contrato de clientes OAuth ([`docs/contracts/kairos-oauth-clients.es.md`](contracts/kairos-oauth-clients.es.md)) remite a esta lista.
 
 ## Publicar conocimiento aprobado
 

@@ -35,6 +35,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 | `set-admin --username U [--off]` | Gives or takes away the global administration |
 | `disable-user --username U`, `enable-user --username U` | Suspends or gives back the access |
 | `revoke-keys --username U` | Revokes all their keys |
+| `revoke-legacy-keys [--dry-run]` | [Retires every `mp_` key](#retire-the-earlier-keys) of a person |
 | `set-key-limits --key-id ID …` | [Limits of its own](#give-a-key-its-own-limits) for a key |
 
 They need no session, show no secrets and appear in the audit without an actor. A failure is printed as `<command>_failed: <code>`, with an exit code other than 0. `conflict` means that the command would leave Kairos without an administrator who can enter: it changes nothing.
@@ -66,6 +67,25 @@ Its owner or the global administrator can rotate it, from a session and with `ad
 - The token of an application (`reconnect_required`): connect it again.
 - The key of a service, such as the probe: its console command renews it.
 - A key with `admin`: create a new token and revoke it.
+
+### Retire the earlier keys
+
+The `mp_…` keys of 0.6.0 and earlier still work, and many never expire. When you no longer need them:
+
+1. See which ones are left and whose they are. It changes nothing:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
+   ```
+
+2. Change each program: connect it with OAuth or give it a CI token.
+3. Retire them all at once:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys
+   ```
+
+They stop working at the next request, including those in the grace period of a rotation. It does not touch the tokens (`mpo_…`) nor the keys of the services of the server itself, such as the probe; `service_keys_skipped` counts those of a probe created by an earlier version, which `probe-provision` marks as its own when you run it again. **It cannot be undone.**
 
 ### A leaked key or a lost machine
 
@@ -199,6 +219,8 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `invitation.created`, `invitation.revoked`, `invitation.accepted`, `invitation.grant_omitted` | The invitation; never its link or its address |
 | `key.created`, `key.revoked`, `key.limits_set`, `key.limits_cleared` | The key |
 | `key.rotated` | The old key and the new one |
+| `keys.legacy_revoked` | How many keys `revoke-legacy-keys` retired and how many of a service it left |
+| `key.kind_set` | The key of the probe that `probe-provision` marked as of a service |
 | `grants.replaced` | The user and their permissions before and after |
 | `member.set`, `member.removed` | The member of the project and their permissions before and after |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Who receives the project; in a transfer, the old owner and the new one |

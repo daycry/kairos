@@ -22,7 +22,7 @@ Last updated: 2026-12-22.
 | Manage observations and shared work | [Observations and teamwork](extended-workflows.md) |
 | Generate cited answers about memories | [Corpus queries](corpus-generated-answers.md) |
 | Explore local code explicitly | [Local analysis](code-analysis.md) |
-| Validate a client against the schemas and the tools | [Contracts](contracts/README.md) · [OAuth for clients (draft)](contracts/kairos-oauth-clients.md) |
+| Validate a client against the schemas and the tools | [Contracts](contracts/README.md) · [OAuth for clients](contracts/kairos-oauth-clients.md) |
 | Verify the client package and its publication | [CLI release](release-cli.md) |
 | Deploy, check jobs or recover a copy | [Operations](operations.md) |
 | Know the components, permissions and implemented limits | [Architecture](architecture.md) |

@@ -493,6 +493,11 @@
       "kind": "function",
       "signature": "(self, username)"
     },
+    "operator_revoke_legacy_keys": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, dry_run=False)"
+    },
     "operator_set_admin": {
       "contextmanager": false,
       "kind": "function",

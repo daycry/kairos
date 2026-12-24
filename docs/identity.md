@@ -324,7 +324,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 
 The portal calls `GET /v1/users/directory` to show the exact state and permissions of each project. `GET /v1/users` keeps the earlier summary. Delegated registration works without that list.
 
-**Console only.** `admin set-key-limits` sets the individual limits of a key. `admin link-identity`, `admin unlink-identity`, `admin list-identities` and `admin set-admin` manage the Google accounts and the general administrator role. `admin revoke-keys` revokes all the keys of a user at once. Only the operator has them.
+**Console only.** `admin set-key-limits` sets the individual limits of a key. `admin link-identity`, `admin unlink-identity`, `admin list-identities` and `admin set-admin` manage the Google accounts and the general administrator role. `admin revoke-keys` revokes all the keys of a user at once, and `admin revoke-legacy-keys` the `mp_` keys of [everybody](operations-access.md#retire-the-earlier-keys). Only the operator has them.
 
 <a id="transferir-la-propiedad-de-un-proyecto"></a>
 

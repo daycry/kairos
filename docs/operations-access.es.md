@@ -35,6 +35,7 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 | `set-admin --username U [--off]` | Da o quita la administración general |
 | `disable-user --username U`, `enable-user --username U` | Suspende o devuelve el acceso |
 | `revoke-keys --username U` | Revoca todas sus claves |
+| `revoke-legacy-keys [--dry-run]` | [Retira todas las claves `mp_`](#retirar-las-claves-anteriores) de las personas |
 | `set-key-limits --key-id ID …` | [Límites propios](#dar-límites-propios-a-una-clave) de una clave |
 
 No necesitan sesión, no muestran secretos y quedan en la auditoría sin actor. Un fallo se imprime como `<orden>_failed: <código>`, con salida distinta de 0. `conflict` significa que la orden dejaría a Kairos sin un administrador que pueda entrar: no cambia nada.
@@ -66,6 +67,25 @@ Pueden rotarla, desde una sesión, su dueño o el administrador general, con `ad
 - El token de una aplicación (`reconnect_required`): vuelve a conectarla.
 - La clave de un servicio, como la sonda: la renueva su orden de consola.
 - Una clave con `admin`: crea un token nuevo y revócala.
+
+### Retirar las claves anteriores
+
+Las claves `mp_…` de la 0.6.0 y versiones anteriores siguen valiendo, y muchas no caducan. Cuando ya no las necesites:
+
+1. Mira cuáles quedan y de quién son. No cambia nada:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys --dry-run
+   ```
+
+2. Cambia cada programa: conéctalo con OAuth o dale un token de CI.
+3. Retíralas todas a la vez:
+
+   ```sh
+   docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-legacy-keys
+   ```
+
+Dejan de valer en la petición siguiente, también las que están en la gracia de una rotación. No toca los tokens (`mpo_…`) ni las claves de los servicios del propio servidor, como la sonda; `service_keys_skipped` cuenta las de una sonda creada por una versión anterior, que `probe-provision` marca como propias al volver a ejecutarlo. **No se puede deshacer.**
 
 ### Una clave filtrada o un equipo perdido
 
@@ -199,6 +219,8 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `invitation.created`, `invitation.revoked`, `invitation.accepted`, `invitation.grant_omitted` | La invitación; nunca su enlace ni su correo |
 | `key.created`, `key.revoked`, `key.limits_set`, `key.limits_cleared` | La clave |
 | `key.rotated` | La clave antigua y la nueva |
+| `keys.legacy_revoked` | Cuántas claves retiró `revoke-legacy-keys` y cuántas de un servicio dejó |
+| `key.kind_set` | La clave de la sonda que `probe-provision` marcó como de servicio |
 | `grants.replaced` | El usuario y sus permisos antes y después |
 | `member.set`, `member.removed` | El miembro del proyecto y sus permisos antes y después |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Quién recibe el proyecto; al transferir, el dueño anterior y el nuevo |

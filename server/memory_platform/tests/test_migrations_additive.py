@@ -524,6 +524,28 @@ class AccessSchemaTests(unittest.TestCase):
         with ChainClient(create_app(Settings(self.dsn, mount_mcp=False), store=store)) as api:
             health(self, api, {'Authorization': 'Bearer mp_old-key'}, 'p1')
 
+    def test_ca44_a_key_of_that_release_goes_on_as_a_legacy_one_until_the_operator_ends_them(self):
+        """CA-44, with the seeded data: listed as `legacy`, it enters, it may be changed for a token of a CI, and `revoke-legacy-keys` ends it."""
+        from memory_platform.auth import Auth
+        from memory_platform.errors import Unauthorized
+        from memory_platform.tests.accounts import sign_in
+        self.seed_release_041()
+        store = Store(self.dsn)
+        store.migrate()
+        auth = Auth(store)
+        owner = sign_in(auth, 'ana', '192.0.2.9')['actor']
+        self.assertEqual([(key['id'], key['kind'], key['owner']['username'], key['expires_at']) for key in store.list_keys(owner)], [('k1', 'legacy', 'ana', None)])
+        self.assertEqual(auth.authenticate_bearer('mp_old-key')['id'], 'u1')
+        self.assertEqual(store.operator_revoke_legacy_keys(dry_run=True)['keys'], [{'id': 'k1', 'name': 'old', 'owner': 'ana'}])
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute("INSERT INTO memory.project_grants VALUES('u1','p1','admin')")
+        token = store.rotate_key(owner, 'k1')['token']
+        self.assertEqual((token[:4], auth.authenticate_bearer(token)['id'], auth.authenticate_bearer('mp_old-key')['id']), ('mpo_', 'u1', 'u1'))
+        self.assertEqual(store.operator_revoke_legacy_keys()['keys_revoked'], 1)
+        with self.assertRaises(Unauthorized):
+            auth.authenticate_bearer('mp_old-key')
+        self.assertEqual(auth.authenticate_bearer(token)['id'], 'u1')
+
     def test_quota_family_migration_combines_today_once_for_an_existing_rotation_chain(self):
         from memory_platform.auth import Auth, token_hash
 

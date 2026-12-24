@@ -72,6 +72,12 @@ def issue_service_key(store, c, actor, owner, name, project, scopes, expires=Non
     return kid, token
 
 
+def adopt_service_key(store, c, actor, key_id):
+    """R30: the key of the probe that a server up to 0.6.0 issued was of the kind of any other. Once its command recognizes it, it is of a service."""
+    if c.execute("UPDATE memory.api_keys SET kind='service' WHERE id=%s AND kind='legacy'", (key_id,)).rowcount:
+        store._access_changed(c, actor, 'key.kind_set', resource_id=key_id)
+
+
 def provision_it_service(store, operator, project, destination):
     """Operator-only, on a fresh project. Never grant the service authority to issue keys."""
     owner = new_id()
@@ -344,6 +350,22 @@ class AccessMixin:
             revoked = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (user['id'],)).rowcount
             self._access_changed(c, {'id': None}, 'keys.revoked', resource_id=user['id'])
         return {'username': username, 'keys_revoked': revoked}
+
+    def operator_revoke_legacy_keys(self, dry_run=False):
+        """`admin revoke-legacy-keys` (CA-44, R31): every `mp_` key of a person that still enters, also in the grace of a rotation, in one transaction. Not the tokens (`oauth`, `ci`) nor the keys
+        of the server itself: the ones of `kind='service'`, and the ones of its accounts that `probe-provision` has not marked yet (R30), which are counted. `dry_run` only says which and whose."""
+        with self.transaction() as c:
+            if dry_run:
+                c.execute('SET TRANSACTION READ ONLY')
+            found = c.execute("SELECT k.id,k.name,a.username AS owner,a.password_hash=%s AS service FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.kind='legacy' "
+                              'AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>clock_timestamp()) ORDER BY a.username,k.name,k.id', (passwords.SERVICE_PASSWORD_HASH,)).fetchall()
+            keys, skipped = [{'id': key['id'], 'name': key['name'], 'owner': key['owner']} for key in found if not key['service']], sum(key['service'] for key in found)
+            if dry_run:
+                return {'status': 'dry_run', 'keys': keys, 'service_keys_skipped': skipped}
+            ended = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=ANY(%s) AND revoked_at IS NULL', ([key['id'] for key in keys],)).rowcount
+            done = {'keys_revoked': ended, 'service_keys_skipped': skipped}
+            self._access_changed(c, {'id': None}, 'keys.legacy_revoked', resource_id=canonical(done))
+        return done
 
     def operator_list_identities(self, username=None):
         """`admin list-identities`: who can enter and with which Google account; never the subject. Listing leaves an event as well (CA-26)."""

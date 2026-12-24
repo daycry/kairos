@@ -798,7 +798,7 @@ def provision(store, key_file, *, project_id=PROBE_PROJECT, operator=None):
 
 def provision_locked(store, path, project_id, operator):
     from .auth_scope import invalidate_auth
-    from .store_access import issue_service_key
+    from .store_access import adopt_service_key, issue_service_key
     from .store_common import new_id
     with store.transaction() as connection:
         service, existing, foreign = probe_state(connection, project_id)
@@ -833,6 +833,8 @@ def provision_locked(store, path, project_id, operator):
             kept = None
     project = 'created' if existing is None else 'present'
     if kept:
+        with store.transaction() as connection:
+            adopt_service_key(store, connection, operator_actor, kept)
         return {'status': 'provisioned', 'project': project, 'key': 'reused', 'key_id': kept, 'key_file': str(path), 'actor': SERVICE_USERNAME}
     with store.transaction() as connection:
         key_id, token = issue_service_key(store, connection, actor, service['id'], PROBE_KEY_NAME, project_id, PROBE_SCOPES)

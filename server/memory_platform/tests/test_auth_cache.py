@@ -579,7 +579,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in
-           ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_list_identities')},
+           ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_revoke_legacy_keys', 'operator_list_identities')},
         ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim_job'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
         ('probe.py', 'admin_actor'): 'operator command (admin probe-provision): the administrator the command acts as', ('probe.py', 'provision'): 'operator command: the advisory lock that serialises two provisionings',
@@ -650,6 +650,7 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'AccessMixin.remove_member'): ({'project_grants'}, False, 'reads the grants of the member it removes (the resource) to audit the ones before and to answer 404 when there are none; the caller is decided by `_share_authorize` before and again after the locks'),
     # T-20, listed in DC-1 with `list_keys` and `revoke_key` («la rotación nueva»): the key read is the resource rotated, not the credential of the caller
     ('store_access.py', 'AccessMixin._revoke_token'): ({'api_keys'}, False, 'takes the user of the token it revokes, only to audit it; whoever calls proved the token or the code it came from (T-63, T-64)'),
+    ('store_access.py', 'AccessMixin.operator_revoke_legacy_keys'): ({'api_keys'}, False, 'operator command: finds the keys of before that it ends or, with `--dry-run`, lists with their owner; nobody is authorized by it (T-71)'),
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
     ('probe.py', 'admin_actor'): ({'is_admin'}, False, _PROBE + 'it finds the administrator the command acts as (named by the operator, or the first one), no request is being decided'),

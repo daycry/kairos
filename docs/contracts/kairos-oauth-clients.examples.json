@@ -1,10 +1,10 @@
 {
   "contract": "kairos-oauth-clients",
   "contract_version": 1,
-  "status": "draft",
+  "status": "stable",
   "document": "docs/contracts/kairos-oauth-clients.md",
   "notes": [
-    "Draft until H3. T-71 (CA-48) compares every example with the answer of an isolated server.",
+    "server/memory_platform/tests/test_oauth_contract_examples.py (CA-48) compares every example with the answer of an isolated server.",
     "Every value is synthetic. <url> is https://kairos.example.test.",
     "`variable` lists the JSON paths whose value the server generates: the test checks their presence and type, not their value. A string pattern in `match` gives the form the value must have.",
     "`body_subset: true` means the answer may carry more keys than the example (clients ignore unknown keys); without it the body must match exactly, except for `variable`."
@@ -178,7 +178,7 @@
     {
       "id": "callback-declined",
       "section": "4",
-      "redirect": "http://127.0.0.1:53682/callback?error=access_denied&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test"
+      "redirect": "http://127.0.0.1:53682/callback?error=access_denied&error_description=The+user+refused&state=synthetic-state-0001&iss=https%3A%2F%2Fkairos.example.test"
     },
     {
       "id": "token-authorization-code",

@@ -22,7 +22,7 @@
 | Gestionar observaciones y trabajo compartido | [Observaciones y equipo](extended-workflows.es.md) |
 | Generar respuestas citadas sobre memorias | [Consultas de corpus](corpus-generated-answers.es.md) |
 | Explorar código local de forma explícita | [Análisis local](code-analysis.es.md) |
-| Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes (borrador)](contracts/kairos-oauth-clients.es.md) |
+| Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes](contracts/kairos-oauth-clients.es.md) |
 | Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.es.md) |
 | Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |

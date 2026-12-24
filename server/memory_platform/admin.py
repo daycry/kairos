@@ -361,6 +361,7 @@ IDENTITY_COMMANDS = {
     'set-admin': ('admin_set', lambda store, args: store.operator_set_admin(args.username, not args.off)),
     'list-identities': ('identities', lambda store, args: {'users': store.operator_list_identities(args.username)}),
     'revoke-keys': ('keys_revoked', lambda store, args: store.operator_revoke_keys(args.username)),
+    'revoke-legacy-keys': ('legacy_keys_revoked', lambda store, args: store.operator_revoke_legacy_keys(args.dry_run)),
 }
 
 
@@ -403,6 +404,8 @@ def main(argv=None):
     set_admin.add_argument('--off', action='store_true')
     commands.add_parser('list-identities', help='Users, their linked Google accounts and the links still pending').add_argument('--username')
     commands.add_parser('revoke-keys', help='Revoke every API key of --username').add_argument('--username', required=True)
+    commands.add_parser('revoke-legacy-keys', help='Revoke at once every `mp_` key of a person, also in the grace of a rotation; not the tokens (`mpo_`) nor the keys of the server itself').add_argument(
+        '--dry-run', action='store_true', help='Only list them, with their owner; change nothing')
     key_limits = commands.add_parser('set-key-limits', help='Give one API key limits of its own (CA-18), replacing the ones it had: the names given; the others take the global values. '
                                      '0 switches a limit off for the key. --clear takes the key back to the global values. There is no route of /v1 for it')
     key_limits.add_argument('--key-id', required=True)

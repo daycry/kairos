@@ -314,7 +314,7 @@ class AccessRehearsalTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         clock = Mock(now=Mock(return_value=now))
         with patch.dict(self.namespace['AccessRehearsal'].wait_for_expiry.__globals__, {'datetime': clock}), patch.object(time, 'sleep') as sleep:
-            for seconds in (-1, 0, self.namespace['EXPIRY_LEAD_SECONDS'] + 1):
+            for seconds in (-1, 0, self.namespace['EXPIRY_LEAD_SECONDS'] + self.namespace['CLOCK_MARGIN_SECONDS'] + 1):
                 with self.subTest(seconds=seconds), self.assertRaisesRegex(self.access.RehearsalError, 'before expiry'):
                     self.access.AccessRehearsal.wait_for_expiry(now + timedelta(seconds=seconds))
         sleep.assert_not_called()
