@@ -13,8 +13,9 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import Conflict, Forbidden, NotFound
-from memory_platform.extended_store import ExtendedStore, credential_used
+from memory_platform.extended_store import ExtendedStore, credential_used, last_edit
 from memory_platform.models import WorkListArchived
+from memory_platform.store import canonical
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform.tests.test_store import create_core
 
@@ -112,6 +113,45 @@ class ArchiveStatementsTests(unittest.TestCase):
             with self.subTest(actor=actor):
                 self.assertEqual(credential_used(Keys(), actor), expected)
 
+    def test_the_credential_of_another_edit_is_not_the_one_of_the_last(self):
+        # A server of 0.7.0 edits the list and leaves the column of the edit before; `version` never leaves this module.
+        row = {'updated_by': 'ana', 'username': 'Ana', 'updated_at': 'now', 'version': 4}
+        for kept, shown in (({'kind': 'ci', 'name': 'Nightly', 'version': 4}, {'kind': 'ci', 'name': 'Nightly'}), ({'kind': 'ci', 'name': 'Nightly', 'version': 3}, None), ({'kind': 'ci', 'name': 'Nightly'}, None), (None, None)):
+            with self.subTest(kept=kept):
+                self.assertEqual(last_edit({**row, 'updated_credential': kept})['updated_with'], shown)
+
+    def test_a_write_in_a_team_list_locks_the_project_before_the_person_and_keeps_the_version_of_the_credential(self):
+        """`remove_member`, `set_member` and `offer_project` lock the project and then the persons: the other way round here, one of the two ends in a deadlock."""
+        statements = []
+
+        class Writes:
+            def execute(self, query, params=()):
+                sql = ' '.join(query.split())
+                statements.append((sql, params))
+                return Rows([{'policy': {'capture_mode': 'summary'}, 'lists': 0, 'entries': 0, 'bytes': 0}] if 'policy' in sql or 'count(*)' in sql else [])
+        store = Store(Writes())
+        ExtendedStore(store).team_write(self.actor, 'p', 'Release', {'status': 'doing'}, 'r')
+        locks = [re.search(r'FROM memory\.(\w+)', sql)[1] for sql, _params in statements if 'FOR SHARE' in sql]
+        self.assertEqual(locks[:2], ['projects', 'actors'])
+        [params] = [params for sql, params in statements if sql.startswith('INSERT INTO memory.team_work_lists')]
+        self.assertIn(canonical({'kind': 'session', 'name': None, 'version': 1}), params)
+
+        statements.clear()
+        with self.assertRaises(Forbidden):
+            ExtendedStore(Store(Writes(), ('read',))).team_write(self.actor, 'p', 'Release', {'status': 'doing'}, 'r')
+        self.assertEqual(statements, [], 'who may not write makes nobody wait')
+
+    def test_the_archived_lists_never_push_out_the_open_ones(self):
+        asked = []
+
+        class Lists:
+            def execute(self, query, params=()):
+                sql = ' '.join(query.split())
+                asked.append(sql)
+                return Rows()
+        ExtendedStore(Store(Lists())).team_read(self.actor, 'p', include_archived=True)
+        self.assertRegex(next(sql for sql in asked if 'team_work_lists' in sql), r'ORDER BY t\.archived_at IS NOT NULL,t\.name LIMIT 100$')
+
     def test_nothing_of_the_service_removes_a_row_of_the_lists(self):
         for path in PACKAGE.glob('*.py'):
             self.assertNotRegex(path.read_text(encoding='utf-8'), r'(?is)(DELETE\s+FROM|TRUNCATE)\s+(TABLE\s+)?memory\.(agent|team)_work', path.name)
@@ -135,6 +175,17 @@ class WorkArchiveTests(unittest.TestCase):
         answer = self.client.get(self.at + path, params=params)
         self.assertEqual(answer.status_code, 200, answer.text)
         return answer.json()['lists']
+
+    def test_with_the_archived_ones_the_open_ones_come_first_and_the_cut_is_told(self):
+        text = {f'field {n}': 'x' * 7900 for n in range(2)}
+        for name in ('A old', 'B old', 'Z open'):
+            for task in range(1 if name == 'Z open' else 8):
+                answer = self.client.post(self.at + '/team-work', json={'list': name, 'fields': {'task': f't{task}', **text}, 'request_id': f'{name}-{task}'})
+                self.assertEqual(answer.status_code, 200, answer.text)
+        for name in ('A old', 'B old'):
+            self.client.post(self.at + '/team-work/archive', json={'list': name}).raise_for_status()
+        answer = self.client.get(self.at + '/team-work', params={'include_archived': True}).json()
+        self.assertEqual(([row['list'] for row in answer['lists']], answer['truncated']), (['Z open', 'A old'], True))
 
     def rows(self):
         with self.store.transaction() as c:
@@ -180,10 +231,11 @@ class WorkArchiveTests(unittest.TestCase):
             with self.subTest(path=path):
                 [found] = self.lists(path, **params)
                 self.assertEqual((found['updated_by_username'], found['updated_with']), (username, {'kind': 'legacy', 'name': 'Laptop agent'}))
-        with self.store.transaction() as c:  # a list of a server before this version
-            c.execute('UPDATE memory.team_work_lists SET updated_credential=NULL WHERE project_id=%s', (self.project,))
-        [found] = self.lists('/team-work')
-        self.assertEqual((found['updated_by_username'], found['updated_with']), (username, None))
+        for change in ('version=version+1', 'updated_credential=NULL'):  # an edit of a server of 0.7.0, which leaves the column as it was, and a list from before the column
+            with self.store.transaction() as c:
+                c.execute(f'UPDATE memory.team_work_lists SET {change} WHERE project_id=%s', (self.project,))
+            [found] = self.lists('/team-work')
+            self.assertEqual((found['updated_by_username'], found['updated_with']), (username, None))
 
     def test_a_reader_cannot_and_a_stale_version_or_an_unknown_list_is_refused(self):
         self.write('/team-work', 'one')
