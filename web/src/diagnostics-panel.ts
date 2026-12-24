@@ -10,14 +10,16 @@ export interface DiagnosticsPanel {
   announce: (message: string) => void; filter: string; filtered: (value: string) => void; may: (projectId: string, permission: 'write') => boolean;
 }
 const jobStates = ['failed', 'unknown', 'pending', 'running', 'succeeded'];
+/** The failures that trying again may fix: the ones Inicio counts. «Fallido» also shows the ones nothing fixes, as a version that was replaced. */
+const jobChoices: [string, string][] = [['retryable', 'Fallidos por reintentar'], ...jobStates.map((state): [string, string] => [state, statusName(state)])];
 
 /** The lists of Diagnóstico. «Usuarios» is in access-panel.ts and «Salud» below. */
 export function mountDiagnostics(options: DiagnosticsPanel, tab: 'operations' | 'deliveries' | 'events'): (manual?: boolean) => Promise<boolean> {
   if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: deliveryCard, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
   if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: eventCard, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
   return mountList({ ...options, endpoint: 'jobs', card: (row, refresh) => jobCard(options, row, refresh), nothing: ['Sin operaciones registradas', 'Los trabajos aparecerán al recibir memoria o publicar documentos.'],
-    state: { name: 'job-state', label: 'Estado de las operaciones', param: 'state', value: jobStates.includes(options.filter) ? options.filter : '', changed: options.filtered,
-      nothing: () => ['Ninguna operación en ese estado', 'Elige otro estado para ver las demás.'], choices: [['', 'Todos los estados'], ...jobStates.map((state): [string, string] => [state, statusName(state)])] },
+    state: { name: 'job-state', label: 'Estado de las operaciones', param: 'state', asks: { retryable: { retryable: 'true' } }, value: jobChoices.some(([state]) => state === options.filter) ? options.filter : '', changed: options.filtered,
+      nothing: () => ['Ninguna operación en ese estado', 'Elige otro estado para ver las demás.'], choices: [['', 'Todos los estados'], ...jobChoices] },
     searched: row => [jobState(row), statusName(jobState(row)), ...[row.destination ?? row.backend ?? row.target, row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
       row.error_code ?? row.last_error_code, row.version, row.attempts].map(value => text(value))] });
 }

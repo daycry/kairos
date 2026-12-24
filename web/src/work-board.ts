@@ -16,12 +16,16 @@ function matchesWork({ project, list }: Entry, query: string): boolean {
   return Object.entries(list.state.tasks).some(([name, task]) => matches(name) || Object.values(task).some(matches));
 }
 function closed(task: Record<string, Scalar>): boolean { return task.status === 'done' || task.status === 'dropped'; }
+const doing = (list: WorkList) => list.state.fields.status === 'doing' || Object.values(list.state.tasks).some(task => task.status === 'doing');
 function status(list: WorkList): string {
   const tasks = Object.values(list.state.tasks);
-  if (list.state.fields.needs_input === true || tasks.some(task => task.needs_input === true && !closed(task))) return 'needs_input'; // the same rule as the summary of Inicio
-  if (list.state.fields.status === 'done' || list.state.fields.status === 'dropped' || (tasks.length && tasks.every(closed))) return 'done';
-  return list.state.fields.status === 'doing' || tasks.some(task => task.status === 'doing') ? 'doing' : 'todo';
+  if (closed(list.state.fields)) return 'done'; // the same rules as the summary of Inicio: a closed list hides its tasks
+  if (list.state.fields.needs_input === true || tasks.some(task => task.needs_input === true && !closed(task))) return 'needs_input';
+  if (tasks.length && tasks.every(closed) && list.state.fields.status !== 'doing') return 'done';
+  return doing(list) ? 'doing' : 'todo';
 }
+/** A list that needs an answer may also be in progress: its badge says the first, and both filters find it. */
+const inState = (list: WorkList, state: string) => status(list) === state || state === 'doing' && status(list) === 'needs_input' && doing(list);
 const labels: Record<string, string> = { todo: 'Por empezar', doing: 'En curso', needs_input: 'Necesita tu atención', done: 'Finalizado' };
 
 /** The board displays persisted work, never inferred presence or invented progress. */
@@ -92,7 +96,7 @@ export function mountWorkBoard(options: {
   function render(): void {
     cards.replaceChildren();
     const categorized = entries.filter(entry => !options.category || entry.list.state.fields.category === options.category || Object.values(entry.list.state.tasks).some(task => task.category === options.category));
-    const shown = categorized.filter(entry => (filter === 'all' || status(entry.list) === filter) &&
+    const shown = categorized.filter(entry => (filter === 'all' || inState(entry.list, filter)) &&
       matchesWork(entry, query));
     const tasks = shown.reduce((n, entry) => n + Object.keys(entry.list.state.tasks).length, 0);
     summary.textContent = `${shown.length} de ${entries.length} listas · ${tasks} tareas guardadas. El estado no indica agentes conectados.${options.category ? ' Sólo listas con esa categoría explícita.' : ''}`;

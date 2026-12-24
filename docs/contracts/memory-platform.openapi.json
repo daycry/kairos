@@ -3238,6 +3238,27 @@
         "title": "OverviewMemories",
         "type": "object"
       },
+      "OverviewOwnWork": {
+        "additionalProperties": false,
+        "properties": {
+          "doing": {
+            "minimum": 0,
+            "title": "Doing",
+            "type": "integer"
+          },
+          "needs_input": {
+            "minimum": 0,
+            "title": "Needs Input",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_input",
+          "doing"
+        ],
+        "title": "OverviewOwnWork",
+        "type": "object"
+      },
       "OverviewProject": {
         "additionalProperties": false,
         "properties": {
@@ -3290,7 +3311,7 @@
       },
       "OverviewWork": {
         "additionalProperties": false,
-        "description": "Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.\n`truncated`: the project has more lists, and only the newest were read.",
+        "description": "Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.\n`own`: how many of them are of the caller, in private lists. `truncated`: the project has more lists, and only the newest were read.",
         "properties": {
           "doing": {
             "minimum": 0,
@@ -3309,6 +3330,9 @@
             "title": "Needs Input",
             "type": "integer"
           },
+          "own": {
+            "$ref": "#/components/schemas/OverviewOwnWork"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -3317,6 +3341,7 @@
         "required": [
           "needs_input",
           "doing",
+          "own",
           "items",
           "truncated"
         ],

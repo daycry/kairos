@@ -114,7 +114,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     if (item.kind === 'jobs_failed' && id) {
       const actions: HTMLButtonElement[] = [];
       if (item.action === 'retry' && may(id, 'write')) actions.push(action('Reintentar', title, () => ask('Reintentar los trabajos', ['Se vuelven a enviar los trabajos fallidos de «', name(id), `», hasta ${batch} cada vez.`], () => retry(id)), 'button primary'));
-      if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', title, () => go('diagnostics', 'operations', { project: id, filter: 'failed' })));
+      if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', title, () => go('diagnostics', 'operations', { project: id, filter: 'retryable' })));
       return actions.length ? { said: [amount(item.count ?? 0, ['trabajo fallido', 'trabajos fallidos'], item.capped), ' en ', name(id), '. Esa memoria está guardada, pero aún no sale en todas las búsquedas.'], actions } : undefined;
     }
     if ((item.kind === 'capture_off' || item.kind === 'facts_off') && item.action === 'enable' && id && administers(id)) {
@@ -173,7 +173,12 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     const with_ = seen.filter(project => project.work[state]); const count = with_.reduce((sum, project) => sum + project.work[state], 0);
     const found = seen.flatMap(project => project.work.items.filter(item => item.needs_input === (state === 'needs_input')).map(item => ({ project, item }))).sort((a, b) => b.item.updated_at.localeCompare(a.item.updated_at)).slice(0, few);
     if (found.length) { const list = el('ul', 'home-list'); list.append(...found.map(({ project, item }) => task(project, item))); box.append(list); }
-    if (count > found.length) box.append(button(`Ver las ${count}`, () => go('work', found.length && found.every(({ item }) => item.scope === 'own') ? 'mine' : 'team', { project: with_.length === 1 ? with_[0].project_id : undefined, filter: state }), 'button secondary'));
+    if (count > found.length) {
+      const own = with_.reduce((sum, project) => sum + (project.work.own?.[state] ?? 0), 0); const team = count - own; const bar = el('div', 'card-actions'); box.append(bar);
+      const all = (label: string, tab: string, mine: (project: OverviewProject) => boolean) => { const where = with_.filter(mine); bar.append(button(label, () => go('work', tab, { project: where.length === 1 ? where[0].project_id : undefined, filter: state }), 'button secondary')); };
+      if (team) all(own ? `Ver ${team === 1 ? 'la' : `las ${team}`} del equipo` : `Ver las ${count}`, 'team', project => project.work[state] > (project.work.own?.[state] ?? 0));
+      if (own) all(team ? `Ver ${own === 1 ? 'la mía' : `las ${own} mías`}` : `Ver las ${count}`, 'mine', project => !!project.work.own?.[state]);
+    }
     return count + found.length;
   }
   function pending(box: HTMLElement, seen: OverviewProject[]): void {

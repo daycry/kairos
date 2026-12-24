@@ -58,7 +58,8 @@ test('a notice nobody can act on, or of a project one cannot read, is not shown'
 test('Revisar opens the operations that failed in that project', async () => {
   const app = await home(summary([project('alpha', 'Alfa')], [failed()]), { capabilities: { ...admin, projects: { alpha: { permissions: everything } } } });
   await app.click('Revisar'); assert.equal(app.document.title, 'Operaciones · Diagnóstico · Kairos');
-  assert.deepEqual([asked(app).get('project'), asked(app).get('filter')], ['alpha', 'failed']); assert.match(app.calls.at(-1).path, /^\/v1\/jobs\?.*state=failed/);
+  assert.deepEqual([asked(app).get('project'), asked(app).get('filter')], ['alpha', 'retryable']); assert.match(app.calls.at(-1).path, /^\/v1\/jobs\?.*retryable=true/);
+  assert.doesNotMatch(app.calls.at(-1).path, /state=/); await app.fill('job-state', 'failed'); app.named('job-state').dispatchEvent(new Event('change')); await app.fill('list-filter', ''); assert.match(app.calls.at(-1).path, /state=failed/, 'the other failures are still there');
 });
 
 test('Reintentar asks, retries the jobs that failed and says how it went', async () => {
@@ -133,6 +134,37 @@ test('Trabajo en curso shows a few and leads to the rest', async () => {
   const app = await home(summary([project('alpha', 'Alfa', { work: { needs_input: 0, doing: 14, items, truncated: false } })])); const work = block(app, 'Trabajo en curso');
   assert.deepEqual(buttons(work), ['Tarea 0', 'Tarea 1', 'Tarea 2', 'Tarea 3', 'Tarea 4', 'Ver las 14']);
   await app.click('Ver las 14'); assert.equal(app.document.title, 'Equipo · Trabajo · Kairos'); assert.deepEqual([asked(app).get('project'), asked(app).get('filter')], ['alpha', 'doing']);
+});
+
+// T-90: a figure of Inicio is of the whole project, so the view it leads to must be too.
+test('a chosen category does not follow a figure of Inicio to its list', async () => {
+  const route = '?view=home&project=alpha&category=Dise%C3%B1o'; const more = { memories: { counts: { unverified: 7 }, rules: {}, truncated: false }, activity: { truncated: false, agents: [{ agent_id: 'codex', events: 9, sessions: 9, last_at: at, by_type: {} }] } };
+  for (const press of ['Revisar memorias', 'Ver sesiones']) {
+    const app = await home(summary([project('alpha', 'Alfa', more)]), { route }); await app.click(press); const read = new URL(app.calls.filter(c => /^\/v1\/(notes|sessions)\?/.test(c.path)).at(-1).path, 'http://fixture').searchParams;
+    assert.equal(read.get('category'), null, press); assert.equal(asked(app).get('category'), null); assert.equal(asked(app).get('project'), 'alpha'); assert.doesNotMatch(app.mount.querySelector('.page-heading').textContent, /Diseño/); await app.click('Salir');
+  }
+  const app = await home(summary([project('alpha', 'Alfa')]), { route }); await app.click('Ver las sesiones'); assert.equal(asked(app).get('category'), 'Diseño', 'a plain way on keeps what the person chose'); await app.click('Salir');
+});
+
+test('the sessions of an agent are asked to the server, not looked for in what was loaded', async () => {
+  const app = await home(summary([]), { route: '?view=sessions&project=alpha&filter=agent:codex', handler: path => path.startsWith('/v1/sessions?') ? { items: [{ session_id: 'larga', agent_id: 'codex', started_at: at }] } : undefined });
+  const read = () => new URL(app.calls.filter(c => c.path.startsWith('/v1/sessions?')).at(-1).path, 'http://fixture').searchParams;
+  assert.equal(read().get('agent_id'), 'codex'); assert.equal(app.named('list-filter').value, ''); assert.match(app.mount.querySelector('.list-only').textContent, /codex/);
+  await app.click('Ver todas las sesiones'); assert.equal(read().get('agent_id'), null); await app.click('Salir');
+});
+
+test('when the tasks are of the team and mine, there is a way to each', async () => {
+  const item = (scope, i) => ({ scope, list: 'L', task: `${scope} ${i}`, needs_input: false, updated_at: at }); const both = [...Array.from({ length: 5 }, (_, i) => item('team', i)), item('own', 0)];
+  const doing = (count, own, items) => project('alpha', 'Alfa', { work: { needs_input: 0, doing: count, own: { needs_input: 0, doing: own }, items, truncated: false } });
+  let app = await home(summary([doing(9, 1, both)])); assert.deepEqual(buttons(block(app, 'Trabajo en curso')).slice(-2), ['Ver las 8 del equipo', 'Ver la mía']);
+  await app.click('Ver la mía'); assert.equal(app.document.title, 'Mías · Trabajo · Kairos'); assert.equal(asked(app).get('filter'), 'doing');
+  app = await home(summary([doing(6, 6, Array.from({ length: 6 }, (_, i) => item('own', i)))])); await app.click('Ver las 6'); assert.equal(app.document.title, 'Mías · Trabajo · Kairos');
+});
+
+test('with more projects than a search admits, it says to choose one and sends nothing', async () => {
+  const ids = ['alpha', ...Array.from({ length: 20 }, (_, i) => 'p' + i)]; const app = await home(summary([]), { projects: ids, capabilities: permits(Object.fromEntries(ids.map(id => [id, everything]))) });
+  app.named('home-query').value = 'cola'; await app.submit('home-query');
+  assert.equal(app.calls.some(c => c.path === '/v1/search'), false); assert.match(app.mount.querySelector('.results').textContent, /Elige un proyecto.*20/); assert.equal(app.named('q').value, 'cola', 'the question is not lost');
 });
 
 test('a project that keeps the facts without drawing them is said once', async () => {

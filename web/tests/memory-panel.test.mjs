@@ -61,8 +61,8 @@ test('Operaciones opens in the state of its address', async () => {
 });
 
 test('Sesiones can open in one agent', async () => {
-  const app = await portal({ route: '?view=sessions&filter=agent%3Acodex', handler: path => path.startsWith('/v1/sessions?') ? { items: [{ session_id: 's1', agent_id: 'codex' }, { session_id: 's2', agent_id: 'claude-code' }] } : undefined });
-  assert.equal(app.named('list-filter').value, 'codex'); assert.match(app.mount.textContent, /1 elementos visibles · 2 cargados/);
+  const app = await portal({ route: '?view=sessions&filter=agent%3Acodex', handler: path => path.startsWith('/v1/sessions?') ? { items: [{ session_id: 's1', agent_id: 'codex' }] } : undefined });
+  assert.equal(reads(app, '/v1/sessions?').at(-1).get('agent_id'), 'codex', 'the server filters, in every page'); assert.match(app.mount.textContent, /Solo las sesiones de\s+codex/); assert.match(app.mount.textContent, /1 elementos visibles · 1 cargados/);
 });
 
 test('Trabajo opens in a state or in a list; an open task that waits for a person counts', async () => {
@@ -70,7 +70,7 @@ test('Trabajo opens in a state or in a list; an open task that waits for a perso
   const handler = path => path.startsWith('/v1/projects/alpha/team-work') ? { project: 'alpha', lists: [list('Portal', {}, { t1: { status: 'doing', needs_input: true } }), list('API', { status: 'doing' }, {}), list('Vieja', {}, { t1: { status: 'done', needs_input: true } })] } : undefined;
   const names = app => app.mount.querySelectorAll('.work-card').map(card => card.querySelector('h2').textContent);
   assert.deepEqual(names(await portal({ route: '?view=work&filter=needs_input', handler })), ['Portal']);
-  assert.deepEqual(names(await portal({ route: '?view=work&filter=doing', handler })), ['API']);
+  assert.deepEqual(names(await portal({ route: '?view=work&filter=doing', handler })), ['Portal', 'API'], 'a list that also needs an answer is still in progress, as Inicio counts it');
   const one = await portal({ route: '?view=work&filter=list%3AAPI', handler }); assert.deepEqual(names(one), ['API']);
   assert.equal(names(await portal({ route: '?view=work&filter=otra', handler })).length, 3);
 });

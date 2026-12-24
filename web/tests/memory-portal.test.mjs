@@ -377,7 +377,7 @@ test('operations: the state is asked to the server and starts from its first pag
   const state = app.named('job-state'); const filter = app.named('list-filter');
   const change = async value => { state.value = value; state.dispatchEvent(new Event('change')); await tick(); };
   const asked = () => app.calls.filter(c => c.path.startsWith('/v1/jobs?')).map(c => new URL(c.path, 'http://fixture').searchParams).map(q => [q.get('state'), q.get('cursor')]);
-  assert.deepEqual(state.children.map(option => option.value), ['', 'failed', 'unknown', 'pending', 'running', 'succeeded']);
+  assert.deepEqual(state.children.map(option => option.value), ['', 'retryable', 'failed', 'unknown', 'pending', 'running', 'succeeded']);
   await app.fill('list-filter', 'INDICE');
   assert.match(app.mount.textContent, /1 elementos visibles · 2 cargados/); assert.match(app.mount.textContent, /Operación: ok-1/); assert.equal(asked().length, 1);
   await app.fill('list-filter', 'verificado'); assert.match(app.mount.textContent, /Operación: ok-1/, 'the name that is read, too');

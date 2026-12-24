@@ -12,11 +12,9 @@ export interface ListPanel {
   /** What the text filter looks at; the whole row when absent. */
   searched?: (row: Row) => string[];
   /** A state the server filters by, so that a failure of the last page is on the first one (A3). `changed`: the person chose another one. */
-  state?: { name: string; label: string; param: 'state' | 'validation_status'; value: string; choices: [string, string][]; nothing: (value: string) => [string, string]; changed?: (value: string) => void };
+  state?: { name: string; label: string; param: 'state' | 'validation_status'; value: string; /** What a choice asks for when it is not a value of `param`. */ asks?: Record<string, Record<string, string>>; choices: [string, string][]; nothing: (value: string) => [string, string]; changed?: (value: string) => void };
   /** What the server is asked for besides the project, always. */
   only?: Record<string, string>;
-  /** What the text filter starts with. */
-  text?: string;
   announce: (message: string) => void;
 }
 
@@ -24,7 +22,7 @@ export interface ListPanel {
 export function mountList(options: ListPanel): (manual?: boolean) => Promise<boolean> {
   const { target, api, signal, projects, category, endpoint, announce } = options;
   const area = el('section', 'list-area'); const toolbar = el('div', 'list-toolbar'); const label = el('p', 'muted', '');
-  const filter = field(toolbar, options.filterLabel ?? 'Filtrar elementos cargados', { name: 'list-filter', type: 'search', value: options.text });
+  const filter = field(toolbar, options.filterLabel ?? 'Filtrar elementos cargados', { name: 'list-filter', type: 'search' });
   const state = options.state && field(toolbar, options.state.label, { name: options.state.name, value: options.state.value, choices: options.state.choices });
   toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
   const pageActions = el('div', 'page-actions'); const pageStatus = el('p', 'form-status'); pageStatus.setAttribute('role', 'status');
@@ -68,7 +66,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
             if (endpoint !== 'documents') { query.set('project_id', id); if (category) query.set('category', category); }
             if (endpoint !== 'rules' && endpoint !== 'documents') query.set('order', 'recent'); // the server has no order for these two
             for (const [name, value] of Object.entries(options.only ?? {})) query.set(name, value);
-            if (state?.value) query.set(options.state!.param, state.value);
+            if (state?.value) for (const [name, value] of Object.entries(options.state!.asks?.[state.value] ?? { [options.state!.param]: state.value })) query.set(name, value);
             if (append && cursors.get(id)) query.set('cursor', cursors.get(id)!);
             const result = await api.request<{ items: Row[]; next_cursor?: string | null; has_more?: boolean }>(endpoint === 'documents' ? `/v1/projects/${encodeURIComponent(id)}/manifest?${query}` : `/v1/${endpoint}?${query}`, 'GET', undefined, reading);
             if (result.has_more && (typeof result.next_cursor !== 'string' || !result.next_cursor)) throw new MemoryApiError(502, 'invalid_page');

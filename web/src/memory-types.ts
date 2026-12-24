@@ -100,7 +100,7 @@ export interface OverviewProject {
   project_id: string; title: string; capture_mode: string; temporal_projection: boolean;
   /** The rules are counted among the memories too. `truncated`: there are more than the count says. */
   memories: { counts: Record<string, number>; rules: Record<string, number>; truncated: boolean };
-  work: { needs_input: number; doing: number; items: OverviewWorkItem[]; truncated: boolean };
+  work: { needs_input: number; doing: number; own?: { needs_input: number; doing: number }; items: OverviewWorkItem[]; truncated: boolean };
   activity: { agents: OverviewAgent[]; truncated: boolean };
 }
 /** Something the person can act on. The server may add kinds and actions: what is not known is left out. */

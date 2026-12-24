@@ -615,11 +615,16 @@ class OverviewWorkItem(Model):
     needs_input: bool
     updated_at: AwareDatetime
 
-class OverviewWork(Model):
-    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.
-    `truncated`: the project has more lists, and only the newest were read."""
+class OverviewOwnWork(Model):
     needs_input: COUNT
     doing: COUNT
+
+class OverviewWork(Model):
+    """Open work of the team and of the caller: how many lists and tasks need an answer (`needs_input`) and are in progress (`doing`), and the first of them, what needs an answer first.
+    `own`: how many of them are of the caller, in private lists. `truncated`: the project has more lists, and only the newest were read."""
+    needs_input: COUNT
+    doing: COUNT
+    own: OverviewOwnWork
     items: list[OverviewWorkItem]
     truncated: bool
 

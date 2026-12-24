@@ -111,9 +111,10 @@ WORK_SQL = """WITH lists AS (
         WHERE l.nth<=%(lists)s AND COALESCE(l.state->'fields'->>'status','') NOT IN ('done','dropped') AND COALESCE(e.fields->>'status','') NOT IN ('done','dropped')
     ), ranked AS (
         SELECT entries.*,count(*) FILTER (WHERE doing) OVER (PARTITION BY project_id) AS total_doing,count(*) FILTER (WHERE needs_input) OVER (PARTITION BY project_id) AS total_needs_input,
+            count(*) FILTER (WHERE doing AND scope='own') OVER (PARTITION BY project_id) AS own_doing,count(*) FILTER (WHERE needs_input AND scope='own') OVER (PARTITION BY project_id) AS own_needs_input,
             row_number() OVER (PARTITION BY project_id ORDER BY needs_input DESC,updated_at DESC,name,task NULLS FIRST) AS place
         FROM entries WHERE doing OR needs_input
-    ) SELECT b.project_id,b.more,r.scope,r.name,r.task,r.updated_at,r.needs_input,r.total_doing,r.total_needs_input,r.place
+    ) SELECT b.project_id,b.more,r.scope,r.name,r.task,r.updated_at,r.needs_input,r.total_doing,r.total_needs_input,r.own_doing,r.own_needs_input,r.place
     FROM (SELECT project_id,bool_or(nth>%(lists)s) AS more FROM lists GROUP BY project_id) b LEFT JOIN ranked r ON r.project_id=b.project_id AND r.place<=%(items)s
     WHERE b.more OR r.place IS NOT NULL ORDER BY b.project_id,r.place"""
 
@@ -166,7 +167,7 @@ def overview(store, actor, project_ids=None, since=None):
                               'temporal_projection': bool(visible[project_id]['policy'].get('temporal_projection')),
                               'jobs': {'counts': dict.fromkeys(JOB_STATES, 0), 'capped': [], 'oldest_pending_at': None},
                               'memories': {'counts': dict.fromkeys(VALIDATION_STATUSES, 0), 'rules': dict.fromkeys(VALIDATION_STATUSES, 0), 'truncated': False},
-                              'work': {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
+                              'work': {'needs_input': 0, 'doing': 0, 'own': {'needs_input': 0, 'doing': 0}, 'items': [], 'truncated': False}, 'activity': {'agents': [], 'truncated': False}} for project_id in ids}
         if ids:
             c.execute('SET LOCAL jit=off')  # the estimates of many projects would compile for longer than the bounded reads take
             for row in c.execute(JOBS_SQL, (ids, list(JOB_STATES), JOBS_CAP+1)):
@@ -201,7 +202,7 @@ def overview(store, actor, project_ids=None, since=None):
                 work['truncated'] = row['more']
                 if row['place'] is None:  # nothing open among the lists that were read
                     continue
-                work.update(needs_input=row['total_needs_input'], doing=row['total_doing'])
+                work.update(needs_input=row['total_needs_input'], doing=row['total_doing'], own={'needs_input': row['own_needs_input'], 'doing': row['own_doing']})
                 work['items'].append({name: row[column] for name, column in (('scope', 'scope'), ('list', 'name'), ('task', 'task'), ('needs_input', 'needs_input'), ('updated_at', 'updated_at'))})
         for project_id, project in found.items():
             agents = project['activity']['agents']

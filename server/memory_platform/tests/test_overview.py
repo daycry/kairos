@@ -166,6 +166,12 @@ class OverviewTests(OverviewFixture):
         self.assertEqual({item['scope'] for item in self.get('/v1/overview', self.session('ana'))['projects'][0]['work']['items']}, {'team'})
         self.assertNotIn('Review', json.dumps(self.get('/v1/overview', self.session('ana'))))
 
+    def test_the_open_work_says_how_much_of_it_is_of_the_caller(self):
+        self.fill('p1')
+        work = self.get('/v1/overview', self.session('root-user'), project_id='p1')['projects'][0]['work']
+        self.assertEqual((work['needs_input'], work['doing'], work['own']), (2, 2, {'needs_input': 1, 'doing': 1}))
+        self.assertEqual(self.get('/v1/overview', self.session('ana'), project_id='p1')['projects'][0]['work']['own'], {'needs_input': 0, 'doing': 0})
+
     def test_only_the_projects_the_credential_reads_are_in_any_figure(self):
         for project in ('p1', 'p2', 'p3'):
             self.fill(project, factor=int(project[1]))
@@ -291,7 +297,7 @@ class OverviewTests(OverviewFixture):
         self.assertEqual({(item['scope'], item['list']) for item in self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work']['items']}, {('own', 'Mine')})
         with self.store.transaction() as c:
             c.execute("UPDATE memory.agent_work_lists SET archived_at=now() WHERE project_id='p1'")
-        self.assertEqual(self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work'], {'needs_input': 0, 'doing': 0, 'items': [], 'truncated': False})
+        self.assertEqual(self.get('/v1/overview', headers, project_id='p1')['projects'][0]['work'], {'needs_input': 0, 'doing': 0, 'own': {'needs_input': 0, 'doing': 0}, 'items': [], 'truncated': False})
 
     def test_only_the_newest_work_lists_of_a_project_are_read_and_the_answer_says_it(self):
         team = ExtendedStore(self.store)

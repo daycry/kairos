@@ -210,8 +210,10 @@ function navigate(next: View, section?: string, fromTab = false, place: Place = 
   if (issuingKey) return;
   const tabs = tabsOf(next, capabilities);
   view = next; tab = (tabs.find(item => item.id === section) ?? tabs[0])?.id ?? '';
-  filter = place.filter ?? ''; const moved = place.project !== undefined && place.project !== projectId;
-  if (moved) { projectId = place.project!; category = ''; }
+  filter = place.filter ?? '';
+  // Who leads to a place counted the whole project: the category that was chosen would hide a part of it.
+  const moved = place.project !== undefined && place.project !== projectId || (place.project !== undefined || !!place.filter) && !!category;
+  if (moved) { projectId = place.project ?? projectId; category = ''; }
   writeUrl(); closeMenu(); if (moved) { shell(); main.focus(); } else { announce(''); renderView(!fromTab); }
   if (fromTab) mount.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(b => { if (b.dataset.tab === tab) b.focus(); });
 }
@@ -378,6 +380,7 @@ function searchView(contextMode: boolean): void {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
     const input: SearchInput = { project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 };
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
+    if (input.project_ids.length > 20) { failure(result, new Error('Elige un proyecto en la barra lateral: se puede buscar en 20 a la vez como mucho. Lo que has escrito no se pierde.')); return; }
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
     go.disabled = true;
     try {
