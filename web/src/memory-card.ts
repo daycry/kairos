@@ -234,7 +234,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
           for (const input of asked.querySelectorAll('textarea')) input.disabled = !refused;
         }
       }, kind);
-      asked.replaceChildren(said, ...inputs, send, cancel); asked.hidden = false; bar.hidden = true; queue.hidden = true; (asked.querySelector('textarea') ?? said).focus();
+      asked.replaceChildren(said, ...inputs, send, cancel); asked.hidden = false; bar.hidden = true; queue.hidden = true; (asked.querySelector('textarea') ?? said).focus(); asked.scrollIntoView({ block: 'nearest' });
     }
   }
 }

@@ -149,7 +149,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     const named = ids.slice(0, 3).flatMap((id, index) => [index ? ', ' : '', name(id)]);
     return { said: [`La captura está desactivada en ${ids.length} proyectos: `, ...named, ids.length > 3 ? ` y ${ids.length - 3} más` : '', '. Si es a propósito, no hay nada que hacer.'], actions: [action('Activar', `${ids.length} proyectos`, () => {
       const { dialog: d, body, status: said } = panelDialog(signal, 'Activar la captura', 'Kairos guardará los resúmenes y aprendizajes de los proyectos que elijas. No guarda el contenido completo.');
-      const boxes = ids.map(id => [id, check(body, [name(id)])] as const);
+      const choices = el('div', 'check-list'); choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'Proyectos'); body.append(choices); const boxes = ids.map(id => [id, check(choices, [name(id)])] as const);
       body.append(button('Activar', () => {
         const chosen = boxes.filter(([, box]) => box.checked).map(([id]) => id); if (!chosen.length) { said.textContent = 'Elige al menos uno.'; boxes[0][1].focus(); return; }
         d.close(); void act(async () => {

@@ -525,7 +525,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const same = (input: { value: string }, key: string) => editing && plain(input.value, input) === plain(text(old?.[key]), input);
   const written = (input: { value: string }, key: string) => same(input, key) ? text(old?.[key]) : input.value;
   const texts = [[title, 'title'], [contentField, 'content'], [problem, 'problem'], [correction, 'correction']] as const; const sameText = () => texts.every(([input, key]) => same(input, key));
-  let derived = existing?.derived as Parameters<typeof extractedNote>[1]; const theirs = el('div'); const change = el('p', 'callout text-change'); change.setAttribute('role', 'status');
+  let derived = existing?.derived as Parameters<typeof extractedNote>[1]; const theirs = el('div', 'their-version'); const change = el('p', 'callout text-change'); change.setAttribute('role', 'status');
   const label = () => {
     const gone = editing && !sameText() ? extractedNote('Al cambiar el texto', derived) : ''; const said = [gone, editing && old?.structured && !sameText() ? 'Su ficha estructurada describe el texto anterior: no pasa a la versión nueva.' : ''].filter(Boolean).join(' ');
     if (change.textContent !== said) change.textContent = said; send.textContent = !editing ? 'Guardar memoria' : gone && derived ? 'Guardar y retirar lo extraído' : 'Guardar siguiente versión';
@@ -541,7 +541,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     if (history.status === 'rejected') return history.reason instanceof MemoryApiError && history.reason.status === 404 ? 'Alguien ha retirado esta memoria. Copia lo que quieras conservar.' : `La memoria cambió mientras escribías y no se pudo leer la versión nueva. ${formatError(history.reason)}`;
     const latest = history.value.versions[0]; if (!latest || latest.version <= number) return '';
     number = latest.version; derived = history.value.derived; placed(); label(); const now = whole.status === 'fulfilled' ? whole.value.items[0] : undefined;
-    const box = el('div', 'memory-text'); box.hidden = true; box.append(el('h3', '', text(now?.title ?? latest.title, 'Sin título')));
+    const box = el('div', 'memory-text memory-theirs'); box.hidden = true; box.append(el('h3', '', text(now?.title ?? latest.title, 'Sin título')));
     for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now?.[key] ?? (key === 'content' ? latest.content : '')); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
     const see = button('Ver la versión nueva', () => { box.hidden = !box.hidden; see.textContent = box.hidden ? 'Ver la versión nueva' : 'Ocultar la versión nueva'; see.setAttribute('aria-expanded', String(!box.hidden)); }, 'button secondary'); see.setAttribute('aria-expanded', 'false');
     theirs.replaceChildren(see, box); return `Se guardó la versión ${number} mientras escribías. Lo tuyo sigue aquí: si guardas, será la ${number + 1}.`;
@@ -575,6 +575,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
       if (submission.pending && err instanceof MemoryApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
         submission = new EventSubmission(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
         if (err.status === 409 && editing) { send.disabled = true; status.textContent = await overtaken() || status.textContent; send.disabled = false; }
+        (theirs.querySelector('button') ?? send).focus(); // it was disabled while it was sent, and lost the focus
       } else if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
     } finally { busy = false; }
   });

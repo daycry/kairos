@@ -126,7 +126,7 @@ test('Validar over a version somebody else replaced leads to the new one, and ke
 test('Corregir over a version somebody else replaced keeps what was written, shows theirs and saves over it', async () => {
   const server = memory({ reply: (_, times) => times === 1 ? (server.overtake({ content: 'Texto <b>ajeno</b>' }), conflict()) : undefined }); const app = await openFrom('?view=memory', server);
   await app.confirm('Corregir'); app.named('content').value = 'Lo mío'; await app.submit('title'); const form = app.body.querySelectorAll('dialog').at(-1);
-  assert.equal(form.querySelector('fieldset').disabled, false); assert.equal(app.named('content').value, 'Lo mío'); assert.match(form.textContent, /versión 4 mientras/); assert.equal(form.querySelector('.memory-text').hidden, true);
+  assert.equal(form.querySelector('fieldset').disabled, false); assert.equal(app.named('content').value, 'Lo mío'); assert.match(form.textContent, /versión 4 mientras/); assert.equal(app.document.activeElement?.textContent, 'Ver la versión nueva', 'the button that was pressed lost the focus while it was disabled'); assert.equal(form.querySelector('.memory-text').hidden, true);
   await app.click('Ver la versión nueva'); assert.equal(form.querySelector('.memory-text').hidden, false); assert.match(form.textContent, /Texto <b>ajeno<\/b>/); assert.equal(all(form).some(n => n.tagName === 'b'), false);
   await app.fill('content', 'Lo mío y lo suyo'); await app.submit('title');
   assert.deepEqual(server.sent.map(e => [e.version, e.payload.content]), [[4, 'Lo mío'], [5, 'Lo mío y lo suyo']]); assert.notEqual(server.sent[0].event_id, server.sent[1].event_id);
@@ -135,7 +135,7 @@ test('Corregir over a version somebody else replaced keeps what was written, sho
 test('a refusal leaves Corregir open to change; only a lost answer keeps the same event', async () => {
   const server = memory({ reply: (_, times) => times === 1 ? Response.json({ error: { code: 'sensitive_source_requires_review' } }, { status: 422 }) : times === 2 ? new Response('{}', { status: 503 }) : undefined }); const app = await openFrom('?view=memory', server);
   await app.confirm('Corregir'); await app.fill('content', 'uno'); await app.submit('title'); const fields = () => app.named('content').parent.parent;
-  assert.equal(fields().disabled, false); await app.fill('content', 'dos'); await app.submit('title'); assert.equal(fields().disabled, true); assert.match(app.body.textContent, /Se conserva el envío/);
+  assert.equal(fields().disabled, false); assert.equal(app.document.activeElement?.textContent, 'Guardar siguiente versión'); await app.fill('content', 'dos'); await app.submit('title'); assert.equal(fields().disabled, true); assert.match(app.body.textContent, /Se conserva el envío/);
   await app.click('Reintentar el mismo envío'); assert.deepEqual(server.sent.map(e => e.payload.content), ['uno', 'dos', 'dos']); assert.equal(server.sent[1].event_id, server.sent[2].event_id);
 });
 
@@ -194,7 +194,7 @@ test('with the capture off only Retirar is left, and the card says why', async (
 test('Retirar asks first and sends only a withdrawal', async () => {
   const server = memory(); const app = await openFrom('?view=memory', server);
   await app.confirm('Retirar'); assert.equal(server.sent.length, 0); await app.confirm('Cancelar'); assert.equal(labels(app.dialog()).includes('Confirmar retirada'), false);
-  await app.confirm('Retirar'); await app.confirm('Confirmar retirada');
+  await app.confirm('Retirar'); assert.equal(app.dialog().querySelector('.memory-ask').scrolled, true, 'its buttons are in sight on a phone'); await app.confirm('Confirmar retirada');
   assert.equal(server.sent[0].event_type, 'delete'); assert.equal(server.sent[0].version, 4); assert.equal(server.sent[0].payload.content, '');
   assert.match(app.dialog().textContent, /Retirada recibida/); assert.equal(labels(app.dialog()).some(text => ['Validar', 'Corregir', 'Retirar'].includes(text)), false);
 });
