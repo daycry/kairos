@@ -64,7 +64,9 @@ Open a project to see its categories, for example `backend` or `deployment`. The
 
 The lists, the search, the map and the work accept up to 20 projects at once. If you have more, choose one.
 
-With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). If the connection drops, press **Reconectar actividad** (Reconnect the activity).
+With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. If the connection drops, press **Reconectar actividad** (Reconnect the activity).
+
+**Back** and **Forward** of the browser close the window you have open and change the page. If something you wrote in it is not saved, you stay: save it, or close the window to discard it.
 
 ### What you can do depends on your permissions
 
@@ -136,7 +138,7 @@ If the answer is lost, press **Comprobar consulta pendiente** (Check the pending
 
 ### Ver como mapa (See as a map)
 
-The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
+The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. Drag to turn it, use the wheel to zoom and the right button to move it. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
 
 The lines come from the data saved with each memory, without a language model:
 
@@ -253,7 +255,7 @@ You only see the pages that are useful to you. With a project chosen in the side
 
 ### Captura (Capture)
 
-**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. The server may limit how many projects each person owns. Capture starts off.
+**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. The server may limit how many projects each person owns. Choose what is saved right there, with the options of the table. If you leave the capture **Desactivada** (Off), the agents cannot save anything in the project until you turn it on.
 
 **Decide what is saved.** Whoever has `admin` chooses it in **Política de captura** (Capture policy) and presses **Guardar política**:
 
@@ -329,10 +331,10 @@ Choose in **Estado de las operaciones** (State of the operations). The filter lo
 | Pendiente (Pending) | Wait. If it does not move, look at [Salud](#salud-health) |
 | En curso (Running) | Wait |
 | Verificado (Verified) | Nothing: it is done |
-| Fallido (Failed) | Read the error, correct its cause and press **Reintentar** (Retry) |
+| Fallido (Failed) | Read the cause, correct it and press **Reintentar** (Retry) |
 | Por conciliar (To be reconciled) | Press **Conciliar resultado**. The destination may have received it |
 
-**Fallidos por reintentar** (Failed, to retry) leaves out the ones of versions already replaced. What each error means is in [failed jobs](operations-troubleshooting.md#failed-jobs).
+**Fallidos por reintentar** (Failed, to retry) leaves out the ones of versions already replaced. Each error says its cause and, in brackets, its code. What to do with each one is in [failed jobs](operations-troubleshooting.md#failed-jobs).
 
 ### Entregas (Deliveries)
 

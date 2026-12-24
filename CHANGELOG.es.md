@@ -6,6 +6,19 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
+- **El mapa se entiende mejor.** Las líneas se ven sobre el fondo oscuro, y la ayuda para moverlo está en español.
+
+### Corregido
+
+- **Atrás y Adelante cierran la ventana abierta.** Antes la ficha de una memoria se quedaba encima de la página siguiente. Si has escrito algo sin guardar, no te mueves y el portal te avisa.
+- **«Hay actividad nueva» ya no sale por lo que acabas de guardar tú.** Lo de los demás se sigue avisando.
+- **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
+- **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
+- **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
+
 ## [0.8.0] - 2026-12-24
 
 **Un portal nuevo, ordenado por lo que necesitas hacer**, y la generación de texto se cambia sin volver a instalar. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-070).
