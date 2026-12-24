@@ -101,8 +101,8 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
     }
   }
   if (only && options.showAll) listing.append(button('Ver todas las claves', options.showAll, 'button secondary'));
-  if (chosen && options.everywhere) listing.append(button('Ver los de todos los proyectos', options.everywhere, 'button secondary'));
-  listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
+  const bar = el('div', 'card-actions'); if (chosen && options.everywhere) bar.append(button('Ver los de todos los proyectos', options.everywhere, 'button secondary'));
+  bar.append(button('Actualizar lista', () => void refresh(), 'button secondary')); listing.append(bar, list);
   void refresh();
   if (creates) {
     const create = panel('Crear un token para una automatización', 'Para un proceso de CI o un servidor sin navegador. El token se muestra una sola vez y caduca. Dale solo los proyectos y permisos que necesita.');

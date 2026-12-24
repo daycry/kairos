@@ -26,7 +26,8 @@ test('a computer without a browser signs in with a code, and only what can do it
 
 test('it says that nothing would be kept before the person connects anything, and copies one command', async () => {
   const app = await open('connect', { projects: [{ ...both[0], capture_mode: 'off' }] }); assert.match(words(app.mount), /La captura de.*Alfa.*está desactivada/);
-  let copied; app.context.navigator.clipboard.writeText = async value => { copied = value; }; const first = app.mount.querySelector('.command').querySelector('button'); first.dispatchEvent(new Event('click')); await new Promise(resolve => setTimeout(resolve)); assert.equal(copied, commands(app)[0]); assert.match(first.getAttribute('aria-label'), /claude mcp add/); assert.match(words(app.mount), /Copiado/);
+  let copied; app.context.navigator.clipboard.writeText = async value => { copied = value; }; const first = app.mount.querySelector('.command').querySelector('button'); first.dispatchEvent(new Event('click')); await new Promise(resolve => setTimeout(resolve)); assert.equal(copied, commands(app)[0]); assert.match(first.getAttribute('aria-label'), /claude mcp add/); assert.match(words(app.mount.querySelector('.command')), /Copiado/, 'said beside the button: the end of the panel may be out of sight');
+  app.context.navigator.clipboard.writeText = async () => { throw new Error('denied'); }; first.dispatchEvent(new Event('click')); await new Promise(resolve => setTimeout(resolve)); assert.match(words(app.mount.querySelector('.command')), /Selecciona el texto/);
   await app.click('Activar la captura'); assert.match(app.addresses.at(-1), /view=project.*project=alpha/); assert.doesNotMatch(app.addresses.at(-1), /tab=connect/);
 });
 

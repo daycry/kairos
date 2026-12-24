@@ -1,6 +1,6 @@
 import type { Capabilities, Project } from './memory-types.ts';
 import type { View } from './portal-routes.ts';
-import { button, check, el, field, formError, isolated, panel, paragraph, projectChoice, put } from './portal-ui.ts';
+import { button, check, el, field, formError, isolated, panel, paragraph, projectChoice } from './portal-ui.ts';
 
 interface AgentPanel {
   target: HTMLElement; capabilities: Capabilities; projects: Project[]; projectId: string;
@@ -54,12 +54,12 @@ export function mountConnect({ target, capabilities, projects, projectId, go }: 
   let project = projectId ? writable.find(item => item.id === projectId)?.id ?? '' : writable[0]?.id ?? '';
   const box = panel('Conectar un agente', 'Elige tu programa y copia las órdenes en una terminal de ese equipo. No necesitas ninguna clave.'); target.append(box);
   const agent = field(box, 'Programa', { name: 'connect-client', value: 'claude', choices: agents }); const device = check(box, 'Ese equipo no tiene navegador (un servidor, o por SSH)'); device.name = 'connect-device';
-  const steps = el('div', 'agent-ways'); const status = formError(box);
+  const steps = el('div', 'agent-ways');
   if (!projectId && writable.length) projectChoice(box, 'connect-project', writable, id => { project = id; draw(); });
-  box.append(steps, status); agent.addEventListener('change', draw); device.addEventListener('change', draw); draw(); target.append(other());
+  box.append(steps); agent.addEventListener('change', draw); device.addEventListener('change', draw); draw(); target.append(other());
 
   function draw(): void {
-    const chosen = agent.value as Agent; const ways = waysOf(chosen, origin, project, device.checked); status.textContent = ''; steps.replaceChildren();
+    const chosen = agent.value as Agent; const ways = waysOf(chosen, origin, project, device.checked); steps.replaceChildren();
     if (chosen === 'cursor') steps.append(el('p', 'callout', 'Sin probar en un Cursor real: estas órdenes siguen su documentación. Para que además consulte Kairos, quien administra el servidor tiene que permitir antes la vuelta a www.cursor.com.'));
     if (device.checked && ways.length) steps.append(el('p', 'hint', 'Sin navegador, solo kairos-mem puede entrar.'));
     if (!ways.length) steps.append(el('p', 'callout', 'OpenCode 1 necesita un navegador en ese equipo. Sin él, usa otro programa de la lista con kairos-mem.'));
@@ -80,16 +80,14 @@ export function mountConnect({ target, capabilities, projects, projectId, go }: 
     if (!project && ways.some(way => way.title.includes('kairos-mem'))) steps.append(paragraph('callout', ['Para guardar esa memoria en Kairos necesitas permiso de escritura', ...(here ? [' en «', isolated(here.title), '»'] : [' en algún proyecto']), '. Mientras tanto, kairos-mem la guarda en tu equipo.']));
   }
   function command(value: string): HTMLElement {
-    const row = el('div', 'command'); const code = el('code', '', value); const copy = button('Copiar', () => void copied(value, 'Copiado.'), 'button secondary'); copy.setAttribute('aria-label', `Copiar: ${value}`);
-    const pre = el('pre'); pre.tabIndex = 0; pre.setAttribute('role', 'group'); pre.setAttribute('aria-label', 'Orden'); pre.append(code); row.append(pre, copy); return row;
+    const row = el('div', 'command'); const code = el('code', '', value); const copy = button('Copiar', async () => { said.textContent = await copied(value) ? 'Copiado.' : 'No se ha podido copiar. Selecciona el texto y cópialo.'; }, 'button secondary'); copy.setAttribute('aria-label', `Copiar: ${value}`);
+    const pre = el('pre'); pre.append(code); row.append(pre, copy); const said = formError(row); return row;
   }
-  async function copied(value: string, said: string): Promise<boolean> {
-    try { await navigator.clipboard.writeText(value); put(status, said); return true; } catch { put(status, 'No se ha podido copiar. Selecciona el texto y cópialo.'); return false; }
-  }
+  async function copied(value: string): Promise<boolean> { try { await navigator.clipboard.writeText(value); return true; } catch { return false; } }
   function other(): HTMLElement {
     const more = el('details', 'panel'); more.append(el('summary', '', 'Otro programa, o una automatización'));
     const endpoint = field(more, 'Dirección de la plataforma', { name: 'agent-endpoint', value: origin, hint: 'Un programa con MCP se conecta a esta dirección seguida de /mcp/ y entra con tu cuenta. La API HTTP está en /v1.' }) as HTMLInputElement; endpoint.readOnly = true;
-    const said = formError(more); more.append(button('Copiar dirección', async () => { if (await copied(origin, '')) said.textContent = 'Dirección copiada.'; else { endpoint.select(); said.textContent = 'Dirección seleccionada. Usa Copiar en el navegador.'; } }, 'button secondary'));
+    const said = formError(more); more.append(button('Copiar dirección', async () => { if (await copied(origin)) said.textContent = 'Dirección copiada.'; else { endpoint.select(); said.textContent = 'Dirección seleccionada. Usa Copiar en el navegador.'; } }, 'button secondary'));
     if (Object.keys(capabilities.delegate_keys).length) more.append(el('p', 'hint', 'Un proceso de CI, que no puede iniciar sesión, necesita un token.'), button('Crear un token', () => go('project', 'keys'), 'button secondary'));
     return more;
   }

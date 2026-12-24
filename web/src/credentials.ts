@@ -10,7 +10,7 @@ export const levelNames: [ShareLevel, string][] = [['read', 'Lectura'], ['write'
 export const levelHelp: Record<ShareLevel, string> = {
   read: 'Busca y lee la memoria, los documentos y las sesiones. No guarda nada.',
   write: 'Guarda memoria, la valida y publica documentos, pero no lee lo que hay. Es para un proceso que solo envía.',
-  read_write: 'Las dos cosas. Es lo habitual en un equipo.',
+  read_write: 'Busca, lee y guarda. Es lo habitual en un equipo.',
 };
 export const adminHelp = 'Además de leer y escribir, puede elegir qué se guarda y decidir quién entra.';
 /** How many days a token may be valid; the first is the usual one. */
