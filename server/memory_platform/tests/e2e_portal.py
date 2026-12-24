@@ -119,9 +119,16 @@ def run_browser(store,admin):
             expect(page.locator('input[type=password]')).to_have_count(0)
             at_google(page, 'alice')
             page.get_by_role('button',name='Entrar con Google',exact=True).click()
-            expect(page.get_by_role('heading',name='Memoria y aprendizajes',exact=True)).to_be_visible()
+            expect(page.get_by_role('heading',name='Inicio',exact=True)).to_be_visible()
             page.get_by_role('button',name='Salir',exact=True).click()
-        check('E2E-10-home-login-memory-default',public_login,page)
+        check('E2E-10-home-login-home-default',public_login,page)
+        root=browser.new_context(viewport={'width':1280,'height':900},locale='es-ES',timezone_id='Europe/Madrid').new_page()
+        def as_admin(view):
+            """«Diagnóstico» of the global administrator, in its own browser."""
+            if root.url=='about:blank':
+                login(root,'fixture-admin')
+            root.goto(BASE+'/portal.html?project=project-a&view='+view)
+            return root
         def auth():
             login(page)
             assert all('SECRETO B' not in x for x in [page.locator('body').inner_text()])
@@ -137,6 +144,52 @@ def run_browser(store,admin):
             page.reload()
             expect(page.get_by_role('button',name='Salir',exact=True)).to_be_visible()
         check('E2E-01-auth-acl-reload',auth,page)
+        def portal_menu():
+            menu=lambda target:target.locator('.navigation .nav-item span:last-child').all_inner_texts()
+            shown=lambda target,view,tab=None:expect(target.locator('[data-tab][aria-current=page]' if tab else f'[data-view={view}][aria-current=page]')).to_have_attribute('data-tab' if tab else 'data-view',tab or view)
+            entries=['Inicio','Buscar','Memoria','Trabajo','Sesiones','Proyecto']
+            page.goto(BASE+'/portal.html?project=project-a&view=memory')
+            shown(page,'memory')
+            assert menu(page)==entries
+            for old,view,tab in [('observations','memory','memories'),('memory','memory','memories'),('rules','memory','rules'),('history','memory','memories'),('activity','sessions',None),
+                                 ('corpora','search','ask'),('map','search','map'),('settings','project','capture'),('account','account',None),('operations','home',None)]:
+                page.goto(BASE+f'/portal.html?view={old}&project=project-a#main')
+                shown(page,view)
+                if tab:
+                    shown(page,view,tab)
+                assert page.url.endswith('#main') and 'project=project-a' in page.url, page.url
+            expect(page.get_by_text('Diagnóstico es solo para quien administra Kairos.',exact=True)).to_be_visible()
+            # Back and forward, with the focus on what opens.
+            page.goto(BASE+'/portal.html?project=project-a&view=memory')
+            page.locator('[data-tab=rules]').click()
+            expect(page.locator('[data-tab=rules]')).to_be_focused()
+            page.locator('[data-view=sessions]').click()
+            expect(page.locator('#main')).to_be_focused()
+            expect(page).to_have_title('Sesiones · Kairos')
+            page.go_back()
+            shown(page,'memory','rules')
+            expect(page).to_have_title('Reglas · Memoria · Kairos')
+            page.go_forward()
+            shown(page,'sessions')
+            # On a phone: every view of the administrator fits, and the menu closes when one opens.
+            as_admin('home')
+            assert menu(root)==entries+['Diagnóstico']
+            root.set_viewport_size({'width':375,'height':812})
+            for view in ('home','search','memory','work','sessions','project','diagnostics'):
+                button(root,'Menú').click()
+                root.locator(f'[data-view={view}]').click()
+                shown(root,view)
+                expect(button(root,'Menú')).to_have_attribute('aria-expanded','false')
+                for index in range(root.locator('[data-tab]').count()):
+                    root.locator('[data-tab]').nth(index).click()
+                    assert root.evaluate('document.documentElement.scrollWidth <= innerWidth'),(view,index)
+                assert root.evaluate('document.documentElement.scrollWidth <= innerWidth'),view
+            root.locator('[data-tab=operations]').click()
+            snapshot(root,'E2E-08-diagnostics-phone')
+            root.set_viewport_size({'width':1280,'height':900})
+            as_admin('diagnostics&tab=health')
+            expect(root.get_by_role('heading',name='Trabajos por estado',exact=True)).to_be_visible()
+        check('E2E-08-seven-entries-redirects',portal_menu,page)
         def work_board():
             from memory_platform.agent_store import AgentStore
             with store.transaction() as c:
@@ -145,7 +198,9 @@ def run_browser(store,admin):
             service.work_write({'id': alice['id'], 'credential_type': 'bootstrap'}, 'project-a', 'Entrega: "\u00c1rbol" \U0001f333',
                                {'task': 'Conservar nota:uno,dos', 'status': 'doing'}, 'qa-work-1', 0)
             page.goto(BASE+'/portal.html?project=project-a&view=work')
-            expect(page.get_by_role('heading', name='Mi trabajo', exact=True)).to_be_visible()
+            expect(page.locator('[data-tab=team]')).to_have_attribute('aria-current', 'page')
+            page.locator('[data-tab=mine]').click()
+            expect(page.get_by_role('heading', name='Trabajo', exact=True)).to_be_visible()
             expect(page.get_by_role('heading', name='Entrega: "\u00c1rbol" \U0001f333', exact=True)).to_be_visible()
             search = page.get_by_role('searchbox', name='Buscar trabajo', exact=True)
             search.fill('arbol')
@@ -161,7 +216,7 @@ def run_browser(store,admin):
             expect(page.get_by_role('heading', name='Sin coincidencias', exact=True)).to_be_visible()
             page.get_by_role('combobox', name='Estado del trabajo', exact=True).select_option('done')
             expect(page.get_by_role('heading', name='Entrega: "\u00c1rbol" \U0001f333', exact=True)).to_be_visible()
-            page.get_by_role('button', name='Memoria y aprendizajes', exact=True).click()
+            page.locator('[data-view=memory]').click()
         check('E2E-11-work-mcp-domain-ui-persistence',work_board,page)
         def note():
             page.get_by_role('button',name='Nueva memoria',exact=False).click()
@@ -177,7 +232,7 @@ def run_browser(store,admin):
             expect(d.get_by_role('status')).to_contain_text('Recibido')
             page.keyboard.press('Escape')
             expect(d).not_to_be_visible()
-            page.get_by_role('button',name='Memoria y aprendizajes',exact=True).click()
+            page.locator('[data-view=memory]').click()
             expect(page.get_by_text('Prueba <b>literal</b> ñ, memoria',exact=True)).to_be_visible()
             page.reload()
             expect(page.get_by_text('Prueba <b>literal</b> ñ, memoria',exact=True)).to_be_visible()
@@ -242,13 +297,18 @@ def run_browser(store,admin):
                 pass
             else:
                 raise AssertionError('Tombstone unexpectedly resurrected')
-            page.get_by_role('button',name='Historia',exact=True).click()
-            expect(page.get_by_role('heading',name='Corrección vigente QA',exact=True).first).to_be_visible()
+            # What was retired is still in the log of events, closed until it is asked for.
+            as_admin('diagnostics&tab=events')
+            root.get_by_label('Filtrar elementos cargados',exact=True).fill('Corrección vigente QA')
+            logged=root.get_by_role('article').first
+            expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).not_to_be_visible()
+            logged.get_by_text('Ver contenido',exact=True).click()
+            expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).to_be_visible()
         check('E2E-03-correction-authority-tombstone',correction_delete,page)
         def search_context():
             page.goto(BASE+'/portal.html?project=project-a&view=search')
             page.get_by_label('¿Qué necesitas resolver?',exact=True).fill('fencing')
-            page.get_by_role('button',name='Buscar',exact=True).click()
+            page.locator('.search-panel').get_by_role('button',name='Buscar',exact=True).click()
             expect(page.get_by_role('heading',name='Fuentes recuperadas',exact=True)).to_be_visible()
             episodic=page.get_by_role('article').filter(has=page.get_by_text('Memoria',exact=True))
             source=episodic.get_by_role('button',name='Decisión de origen',exact=True)
@@ -256,6 +316,8 @@ def run_browser(store,admin):
             source.click()
             expect(page.get_by_role('dialog')).to_contain_text('fixture://source-a')
             page.keyboard.press('Escape')
+            page.locator('[data-tab=context]').click()
+            expect(page.get_by_label('¿Qué necesitas resolver?',exact=True)).to_have_value('fencing')
             page.get_by_role('button',name='Preparar contexto para la tarea',exact=True).click()
             expect(page.get_by_role('heading',name='Contexto para tu tarea',exact=True)).to_be_visible()
             expect(page.get_by_text('Comprueba la evidencia antes de aplicar un aprendizaje',exact=True)).to_be_visible()
@@ -271,14 +333,16 @@ def run_browser(store,admin):
         check('E2E-04-injected-network-error-real-retry',fault_retry,page)
         def sessions_history():
             page.goto(BASE+'/portal.html?project=project-a&view=sessions')
-            expect(page.get_by_role('heading',name='Sesiones y agentes',exact=True)).to_be_visible()
+            expect(page.get_by_role('heading',name='Sesiones',exact=True)).to_be_visible()
             expect(page.get_by_text('synthetic-session',exact=True)).to_be_visible()
             page.get_by_role('button',name='Ver memoria de esta sesión',exact=True).first.click()
             expect(page.get_by_role('dialog')).to_be_visible()
             page.keyboard.press('Escape')
-            page.get_by_role('button',name='Historia',exact=True).click()
-            expect(page.get_by_role('heading',name='Historia',exact=True)).to_be_visible()
-            expect(page.get_by_role('button',name='Actualizar',exact=True)).to_be_enabled()
+            page.get_by_role('button',name='Ver resumen',exact=True).first.click()
+            expect(page.get_by_role('dialog')).to_contain_text('memorias guardadas')
+            page.keyboard.press('Escape')
+            as_admin('diagnostics&tab=events')
+            expect(root.locator('.timeline-card').first).to_be_visible()
         check('E2E-03-sessions-history-provenance',sessions_history,page)
         def mapa():
             page.goto(BASE+'/portal.html?project=project-a&view=map')
@@ -302,15 +366,16 @@ def run_browser(store,admin):
         check('M-01-mobile-bounds-menu-filter',mobile,page)
         def operations():
             page.set_viewport_size({'width':1280,'height':900})
-            page.goto(BASE+'/portal.html?project=project-a&view=operations')
-            expect(page.get_by_text('Fallido',exact=True)).to_be_visible()
-            state = page.get_by_role('combobox', name='Estado de las operaciones', exact=True)
-            state.select_option('verified')
-            expect(page.get_by_text('Fallido',exact=True)).to_have_count(0)
-            state.select_option('attention')
-            expect(page.get_by_text('Fallido',exact=True)).to_be_visible()
-            expect(page.get_by_role('button',name='Reintentar pendientes',exact=True)).to_be_visible()
-        check('E2E-05-real-pg-failed-job',operations,page)
+            as_admin('operations')
+            failed=root.locator('.job-card').filter(has_text='Fallido')
+            expect(failed.first).to_be_visible()
+            state=root.get_by_role('combobox',name='Estado de las operaciones',exact=True)
+            state.select_option('succeeded')
+            expect(failed).to_have_count(0)
+            state.select_option('failed')
+            expect(failed.first).to_be_visible()
+            expect(root.get_by_role('button',name='Reintentar pendientes',exact=True).first).to_be_visible()
+        check('E2E-05-real-pg-failed-job',operations,root)
         def pagination():
             from memory_platform.tests.test_store import event
             for index in range(55):
@@ -335,8 +400,8 @@ def run_browser(store,admin):
             activity=page.get_by_role('region',name='Actividad en vivo',exact=True)
             expect(activity.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible(timeout=10000)
             expect(page.get_by_role('heading',name='Nueva memoria recibida por SSE',exact=True)).to_have_count(0)
-            # A low UUID makes the new item part of the first real 50-row page.
-            store.ingest_event(admin,event('project-a',item_id='00000000-0000-4000-8000-000000000001',generate=False,payload={'title':'Nueva memoria recibida por SSE','content':'Actualización automática desde PostgreSQL real'}))
+            # The newest first: a later date, not the identifier, puts it on the first real 50-row page.
+            store.ingest_event(admin,event('project-a',occurred_at='2026-11-05T10:00:00Z',generate=False,payload={'title':'Nueva memoria recibida por SSE','content':'Actualización automática desde PostgreSQL real'}))
             expect(page.get_by_role('heading',name='Nueva memoria recibida por SSE',exact=True)).to_be_visible(timeout=15000)
             expect(activity.get_by_text('Memoria actualizada con la actividad recibida',exact=True)).to_be_visible()
         check('E2E-07-real-sse-memory-refresh',activity_live,page)
@@ -414,19 +479,19 @@ def run_feature_views(store, admin):
             page.goto(BASE+'/portal.html?project=project-a&view=observations&category=Asterion%20%2F%20API')
             expect(page.get_by_role('heading', name='Asterion: "Árbol" 🌳', exact=True)).to_be_visible()
             page.goto(BASE+'/portal.html?project=project-a&view=activity')
-            expect(page.locator('.activity-card').first).to_be_visible()
+            page.get_by_role('button', name='Ver entregas', exact=True).first.click()
+            expect(page.get_by_role('dialog').locator('.activity-card').first).to_be_visible()
         check('A06-rules-observations-category-activity', rules, page)
 
         def team():
             page.goto(BASE+'/portal.html?project=project-a&view=work')
-            page.get_by_label('Visibilidad del trabajo', exact=True).select_option('team')
             page.get_by_text('Guardar una tarea', exact=True).click()
             page.get_by_label('Lista', exact=True).fill('Asterion team')
             page.get_by_label('Tarea', exact=True).fill('Conservar: "sí", árbol 🌳')
             page.get_by_label('Responsable (referencia de texto, opcional)', exact=True).fill('Inés')
             page.get_by_role('button', name='Guardar tarea', exact=True).click()
             expect(page.get_by_role('heading', name='Asterion team', exact=True)).to_be_visible()
-            page.reload(); page.get_by_label('Visibilidad del trabajo', exact=True).select_option('team')
+            page.reload()
             expect(page.get_by_role('heading', name='Asterion team', exact=True)).to_be_visible()
             page.get_by_text('Ver tareas y detalles', exact=True).last.click()
             expect(page.get_by_text('assignee: Inés', exact=True)).to_be_visible()
@@ -500,9 +565,9 @@ def choose(field, label):
     expect(field.locator('option:checked')).to_have_text(label)
 
 
-def open_settings(page, section):
-    activate(page.locator('[data-view=settings]'))
-    activate(page.locator(f'[data-section={section}]'))
+def open_tab(page, view, tab):
+    activate(page.locator(f'[data-view={view}]'))
+    activate(page.locator(f'[data-tab={tab}]'))
 
 
 def confirm(page):
@@ -555,12 +620,13 @@ def key_status(client, token):
 
 def keys_flow(page, _other, client):
     login(page, 'project-manager', keyboard=True)
-    open_settings(page, 'keys')
-    expect(access_row(page, 'fixture-read')).to_be_visible()
+    open_tab(page, 'project', 'connect')
     endpoint = page.locator('input[name=agent-endpoint]')
     tab_to(endpoint)
     expect(endpoint).to_have_value(BASE)
     tab_to(button(page, 'Copiar dirección'))
+    activate(page.locator('[data-tab=keys]'))
+    expect(access_row(page, 'fixture-read')).to_be_visible()
     form = page.locator('#create-key')
     expect(form.locator('input[name=expires_at], input[name=scopes]')).to_have_count(0)
     type_field(form.locator('input[name=name]'), 'selection-check')
@@ -616,7 +682,7 @@ def keys_flow(page, _other, client):
 def applications_flow(page, other, client):
     """E2E-05 of the identity-oauth test plan (CA-42, CA-43): what enters as the user is in «Mi cuenta», and ends there. On a computer, on a phone and with the zoom at 200 %."""
     login(page, 'apps-user', keyboard=True)
-    open_settings(page, 'keys')
+    open_tab(page, 'project', 'keys')
     form = page.locator('#create-key')
     type_field(form.locator('input[name=name]'), 'nightly-build')
     select_projects(form, ['project-a'])
@@ -652,7 +718,7 @@ def applications_flow(page, other, client):
     expect(page.locator('body')).to_contain_text('Quien administra un proyecto no ve los de los demás miembros')
 
     login(other, 'fixture-admin', keyboard=True)
-    open_settings(other, 'keys')
+    open_tab(other, 'project', 'keys')
     expect(access_row(other, 'nightly-build')).to_contain_text('Usuario: apps-user')
     activate(other.locator('[data-view=account]'))
     expect(other.get_by_text('Ninguna aplicación usa tu cuenta.', exact=True)).to_be_visible()
@@ -692,7 +758,7 @@ def applications_flow(page, other, client):
 
 def global_users_flow(page, other, client):
     login(page, 'fixture-admin', keyboard=True)
-    open_settings(page, 'users')
+    open_tab(page, 'diagnostics', 'users')
     expect(page.locator('#create-user')).to_have_count(0)
     row = access_row(page, 'managed-person')
     expect(row).to_contain_text('Activo')
@@ -753,9 +819,9 @@ def delegation_flow(page, other, _client):
     # The portal reads the directory at /users/directory (T-85); the legacy list stays watched too.
     page.on('request', lambda r: directory_reads.append(r.url) if r.url.partition('?')[0] in (API + '/users', API + '/users/directory') and r.method == 'GET' else None)
     login(page, 'project-manager', keyboard=True)
-    activate(page.locator('[data-view=settings]'))
-    expect(page.locator('[data-section=keys]')).to_be_visible()
-    expect(page.locator('[data-section=users]')).to_have_count(0)
+    activate(page.locator('[data-view=project]'))
+    expect(page.locator('[data-tab=keys]')).to_be_visible()
+    expect(page.locator('[data-view=diagnostics]')).to_have_count(0)
     snapshot(page, 'E2E-04-project-manager')
     assert not directory_reads
     # Exercise the documented role contract with this project's own fixture member.
@@ -779,14 +845,13 @@ def delegation_flow(page, other, _client):
         blocked = {'username': 'csrf-blocked', 'password': 'x', 'project_ids': ['project-a'], 'scopes': ['read']}
         assert refusal(page.request.post(API + '/users', data=blocked, headers=forged)) == 'Invalid origin or CSRF token'
     login(other, 'delegated-person', keyboard=True)
-    activate(other.locator('[data-view=settings]'))
+    activate(other.locator('[data-view=project]'))
     expect(button(other, 'Salir')).to_be_visible()
     # Any session creates its own projects (T-14); a reader manages no policy and issues no key.
-    expect(other.locator('[data-section=projects]')).to_be_visible()
-    expect(other.locator('[data-section]')).to_have_count(2)
+    expect(button(other, 'Crear proyecto')).to_be_visible()
+    expect(other.locator('[data-tab]')).to_have_text(['Captura', 'Claves', 'Conectar agente'])
     expect(other.locator('select[name=policy-project]')).to_have_count(0)
-    inventory = other.locator('[data-section=keys]')
-    expect(inventory).to_have_text('Mis tokens y claves')
+    inventory = other.locator('[data-tab=keys]')
     expect(other.locator('#create-user, #create-key')).to_have_count(0)
     activate(inventory)
     expect(other.get_by_text('Sin tokens ni claves.', exact=True)).to_be_visible()
@@ -796,7 +861,7 @@ def delegation_flow(page, other, _client):
 
 def invitation_flow(page, other, _client):
     login(page, 'fixture-admin', keyboard=True)
-    open_settings(page, 'users')
+    open_tab(page, 'diagnostics', 'users')
     type_field(page.get_by_label('Correo de Google', exact=True), 'invited-person@example.invalid')
     page.locator('#create-invitation').get_by_label('Proyecto Alfa (project-a)', exact=True).select_option('read')
     activate(button(page, 'Crear invitación'))
