@@ -13,6 +13,10 @@ export interface ListPanel {
   searched?: (row: Row) => string[];
   /** A state the server filters by, so that a failure of the last page is on the first one (A3). */
   state?: { value: string; choices: [string, string][] };
+  /** What the server is asked for besides the project, always. */
+  only?: Record<string, string>;
+  /** What the text filter starts with. */
+  text?: string;
   announce: (message: string) => void;
 }
 
@@ -20,7 +24,7 @@ export interface ListPanel {
 export function mountList(options: ListPanel): (manual?: boolean) => Promise<boolean> {
   const { target, api, signal, projects, category, endpoint, announce } = options;
   const area = el('section', 'list-area'); const toolbar = el('div', 'list-toolbar'); const label = el('p', 'muted', '');
-  const filter = field(toolbar, options.filterLabel ?? 'Filtrar elementos cargados', { name: 'list-filter', type: 'search' });
+  const filter = field(toolbar, options.filterLabel ?? 'Filtrar elementos cargados', { name: 'list-filter', type: 'search', value: options.text });
   const state = options.state && field(toolbar, 'Estado de las operaciones', { name: 'job-state', value: options.state.value, choices: options.state.choices });
   toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
   const pageActions = el('div', 'page-actions'); const pageStatus = el('p', 'form-status'); pageStatus.setAttribute('role', 'status');
@@ -58,6 +62,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
           try {
             const query = new URLSearchParams({ project_id: id, limit: '50' }); if (category) query.set('category', category);
             if (endpoint !== 'rules') query.set('order', 'recent'); // the server has no order for the rules
+            for (const [name, value] of Object.entries(options.only ?? {})) query.set(name, value);
             if (state?.value) query.set('state', state.value);
             if (append && cursors.get(id)) query.set('cursor', cursors.get(id)!);
             const result = await api.request<{ items: Row[]; next_cursor?: string | null; has_more?: boolean }>(`/v1/${endpoint}?${query}`, 'GET', undefined, reading);

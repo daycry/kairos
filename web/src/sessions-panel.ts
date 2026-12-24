@@ -1,18 +1,25 @@
 import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
 import { mountList } from './list-panel.ts';
 import type { Project, Row, SessionSummary } from './memory-types.ts';
-import { badge, button, date, dialog, el, empty, formatError, list, rows, text } from './portal-ui.ts';
+import { badge, button, date, dialog, el, empty, formatError, isolated, list, rows, text } from './portal-ui.ts';
 
 export interface SessionsPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string;
   announce: (message: string) => void; failure: (target: HTMLElement, error: unknown, retry?: () => void) => void;
   memoryCard: (row: Row) => HTMLElement;
+  /** `session:<id>`: only that session. `agent:<name>`: the ones of that agent among the loaded. */
+  filter: string; showAll: () => void;
 }
 const touchedNames: Record<string, string> = { initiative: 'Iniciativa', task: 'Tarea', artifact: 'Artefacto' };
 
 /** What each agent did (`sessions` and `activity` of the old menu). */
 export function mountSessions(options: SessionsPanel): (manual?: boolean) => Promise<boolean> {
-  return mountList({ ...options, endpoint: 'sessions', card: row => sessionCard(options, row), filterLabel: 'Filtrar sesiones cargadas por sesión o agente',
+  const [, kind, value = ''] = /^(session|agent):([^]+)$/.exec(options.filter) ?? [];
+  if (kind === 'session') {
+    const only = el('p', 'callout list-only'); only.append(el('span', '', 'Solo la sesión '), isolated(value), el('span', '', '. '), button('Ver todas las sesiones', options.showAll, 'button secondary'));
+    options.target.append(only);
+  }
+  return mountList({ ...options, only: kind === 'session' ? { session_id: value } : undefined, text: kind === 'agent' ? value : '', endpoint: 'sessions', card: row => sessionCard(options, row), filterLabel: 'Filtrar sesiones cargadas por sesión o agente',
     nothing: ['Todavía no hay sesiones', 'Conecta un agente y activa la captura del proyecto. Sus sesiones aparecerán aquí.'] });
 }
 

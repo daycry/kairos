@@ -119,14 +119,14 @@ test('every control comes from the permissions the server publishes for that pro
   const two = { projects: [{ id: 'alpha', title: 'Alfa', capture_mode: 'summary' }, { id: 'beta', title: 'Beta', capture_mode: 'summary' }] };
   const permissions = (alpha, beta) => ({ ...session, projects: { alpha: { permissions: alpha }, beta: { permissions: beta } } });
   const open = (route, capabilities) => portal({ route, capabilities, handler: path => path === '/v1/projects' ? two
-    : path.startsWith('/v1/notes?') ? { items: [{ ...memory, project_id: path.includes('beta') ? 'beta' : 'alpha', title: path.includes('beta') ? 'De beta' : 'De alfa' }] } : undefined });
+    : path.startsWith('/v1/notes?') ? { items: [{ ...memory, project_id: path.includes('beta') ? 'beta' : 'alpha', title: path.includes('beta') ? 'De beta' : 'De alfa' }] }
+    : path.endsWith('/observations/get') ? { items: [{ id: 'm1', version: 1, type: 'note', title: 'T', content: 'C' }] } : undefined });
   const none = await open('?view=memory', { ...session, projects: undefined });
   assert.equal(labels(none).some(text => /Nueva|Publicar|Retirar|versión/.test(text)), false, 'the actor has every scope, and the server publishes nothing');
 
   const app = await open('?view=memory', permissions(['read'], ['read', 'write']));
-  const cards = app.mount.querySelectorAll('.result-card');
-  assert.match(cards.find(c => c.textContent.includes('De beta')).textContent, /Retirar memoria/);
-  assert.doesNotMatch(cards.find(c => c.textContent.includes('De alfa')).textContent, /Retirar memoria|Crear siguiente versión/);
+  const offered = async title => { await app.click(title); const text = app.dialog().textContent; await app.confirm('Cerrar'); return text; };
+  assert.match(await offered('De beta'), /Corregir.*Retirar/); assert.doesNotMatch(await offered('De alfa'), /Validar|Corregir|Retirar/);
   assert.equal(labels(app).includes('Publicar documento'), false);
   await app.click('＋ Nueva memoria');
   assert.deepEqual(app.named('project').children.map(o => o.value), ['beta'], 'only where this person may write');

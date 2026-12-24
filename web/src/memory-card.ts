@@ -1,0 +1,201 @@
+import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
+import type { NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
+import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, statusName, text } from './portal-ui.ts';
+
+/** What the card needs of the portal, the same from every view. */
+export interface MemoryTools {
+  api: MemoryApi; projects: Project[]; author: string;
+  may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
+  announce: (message: string) => void;
+  /** Opens the form of the next version; `saved` runs when the server has it. */
+  correct: (memory: Row, saved: () => void) => void;
+  openSession: (projectId: string, sessionId: string) => void;
+  /** Something was written: the view behind the card reads again. */
+  changed: () => void;
+}
+export interface MemoryRef { project_id: string; item_id: string; title?: string }
+
+const typeNames: Record<string, string> = { note: 'Nota', learning: 'Aprendizaje', correction: 'Corrección', summary: 'Resumen', session_start: 'Inicio de sesión', session_end: 'Fin de sesión' };
+export function typeName(type: string): string { return typeNames[type] ?? type; }
+
+/** The memory a reference names (`episodic:<project>:<memory>:<version>`), or nothing when it is of another layer. */
+export function memoryOf(ref: string | undefined, title = ''): MemoryRef | undefined {
+  const found = /^episodic:([a-z0-9_-]+):([^:]+):\d+$/.exec(ref ?? '');
+  return found ? { project_id: found[1], item_id: found[2], title } : undefined;
+}
+
+/** A memory in a list: enough to choose it. All the rest, and what can be done with it, is in its card. */
+export function memoryRow(tools: MemoryTools, raw: Row): HTMLElement {
+  const row = payload(raw); const card = el('article', 'result-card memory-row'); const meta = el('div', 'card-meta'); const project = text(row.project_id);
+  meta.append(badge(text(row.validation_status, 'unverified')), el('span', '', typeName(text(row.event_type ?? row.type, 'note'))), isolated(tools.projects.find(p => p.id === project)?.title ?? project),
+    el('span', '', date(row.occurred_at ?? row.updated_at ?? row.created_at)));
+  const title = el('h3'); title.append(button(text(row.title, 'Memoria sin título'), () => openMemory(tools, { project_id: project, item_id: text(row.item_id ?? row.id), title: text(row.title) }), 'title-button'));
+  card.append(meta, title, el('p', 'excerpt', text(row.content ?? row.excerpt).slice(0, 400)));
+  if (row.agent_id) { const from = el('p', 'hint'); from.append(el('span', '', 'Agente: '), isolated(text(row.agent_id))); card.append(from); }
+  return card;
+}
+
+/** What a client may send of a memory (`Payload` of the server); the server writes the rest. */
+const sendable = ['title', 'content', 'category', 'tags', 'source', 'problem', 'correction', 'evidence', 'facts', 'structured'] as const;
+/** The memory as it is, ready to be its next version. A person signs it: it is no longer an automatic capture, whose rules would refuse it. */
+function nextPayload(memory: Row): Payload {
+  const next: Row = {};
+  for (const key of sendable) if (memory[key] !== undefined && memory[key] !== null) next[key] = memory[key];
+  if (Array.isArray(next.tags)) next.tags = withoutCapture(list(next.tags));
+  return next as unknown as Payload;
+}
+export function withoutCapture(tags: string[]): string[] { return tags.filter(tag => tag !== 'capture:summary' && tag !== 'capture:full'); }
+
+/** The only card of a memory: its state, its text, where it comes from, its history and what this person may do with it. */
+export function openMemory(tools: MemoryTools, first: MemoryRef): void {
+  const { api, may, announce } = tools;
+  const { dialog: d, body, status } = dialog(first.title || 'Memoria'); const heading = d.querySelector('h2')!; heading.className = 'memory-title';
+  const closed = new AbortController(); d.addEventListener('close', () => closed.abort(), { once: true });
+  let generation = 0; let unsaved = false;
+  d.addEventListener('cancel', event => { if (unsaved && !confirm('El envío aún no está confirmado. Si cierras, comprueba la memoria antes de repetirlo. ¿Cerrar?')) event.preventDefault(); });
+  void read(first);
+
+  async function read(ref: MemoryRef, said = ''): Promise<void> {
+    const current = ++generation; unsaved = false; status.textContent = said; body.setAttribute('aria-busy', 'true');
+    if (!said) body.replaceChildren(el('p', 'loading', 'Abriendo la memoria…'));
+    const [history, whole] = await Promise.allSettled([
+      api.request<NoteVersions>(`/v1/notes/${encodeURIComponent(ref.item_id)}/versions?${new URLSearchParams({ project_id: ref.project_id })}`, 'GET', undefined, closed.signal),
+      api.request<{ items: Row[]; states?: Row[] }>(`/v1/projects/${encodeURIComponent(ref.project_id)}/observations/get`, 'POST', { ids: [ref.item_id], include_state: true }, closed.signal),
+    ]);
+    if (closed.signal.aborted || current !== generation) return;
+    body.setAttribute('aria-busy', 'false');
+    const versions = history.status === 'fulfilled' && Array.isArray(history.value.versions) && history.value.versions.length ? history.value : undefined;
+    const memory = whole.status === 'fulfilled' && Array.isArray(whole.value.items) ? whole.value.items[0] : undefined;
+    if (versions || memory) { draw(ref, versions, memory, whole.status === 'rejected' || history.status === 'rejected'); return; }
+    body.replaceChildren(); const gone = (result: PromiseSettledResult<unknown>) => result.status === 'fulfilled' || result.reason instanceof MemoryApiError && result.reason.status === 404;
+    if (gone(history) && gone(whole)) { empty(body, 'Esta memoria ya no está', 'Puede que alguien la haya retirado. Vuelve a la lista y actualízala.'); return; }
+    body.append(el('p', 'state error', formatError([history, whole].find(result => result.status === 'rejected')?.reason)), button('Volver a intentar', () => void read(ref), 'button secondary'));
+  }
+
+  function draw(ref: MemoryRef, versions: NoteVersions | undefined, memory: Row | undefined, partial: boolean): void {
+    const latest = versions?.versions.find(version => version.current) ?? versions?.versions[0]; const number = Number(memory?.version ?? latest?.version);
+    const state = text(memory?.validation_status ?? latest?.validation_status, 'observed'); const project = tools.projects.find(p => p.id === ref.project_id);
+    heading.textContent = text(memory?.title ?? latest?.title) || 'Memoria sin título';
+    const card = el('article', 'memory-card'); const meta = el('div', 'card-meta');
+    meta.append(badge(state), el('span', '', typeName(text(memory?.type ?? latest?.event_type, 'note'))), el('span', '', `Versión ${number}`), isolated(project?.title ?? ref.project_id));
+    const category = text(memory?.category ?? latest?.category); if (category) { const label = el('span', 'category-label'); label.append(isolated(category)); meta.append(label); }
+    for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tag));
+    card.append(meta);
+    const replaced = versions?.superseded_by;
+    if (replaced) card.append(el('p', 'callout', 'Otra memoria la sustituye. Usa la nueva.'));
+
+    const shown = el('div', 'memory-text'); shown.setAttribute('aria-live', 'polite'); const actions = el('div', 'memory-actions');
+    const now = () => {
+      shown.replaceChildren();
+      for (const [key, label] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) {
+        const said = text(memory?.[key] ?? (key === 'content' ? latest?.content : '')); if (said) shown.append(el('h3', '', label), el('pre', 'prose', said));
+      }
+      if (memory) {
+        const evidence = list(memory.evidence); shown.append(el('h3', '', 'Evidencia'));
+        if (evidence.length) { const items = el('ul', 'evidence'); for (const item of evidence) items.append(el('li', '', item)); shown.append(items); }
+        else shown.append(el('p', 'muted', 'Sin evidencia.'));
+      }
+      actions.hidden = false;
+    };
+    card.append(shown); now();
+    card.append(origin(ref, versions, memory));
+    if (versions) card.append(past(ref, versions, number, shown, actions, now));
+    if (partial) {
+      card.append(el('p', 'callout', versions ? 'Falta una parte: el problema, la evidencia y las acciones no se pudieron cargar.' : 'El historial no se pudo cargar.'), button('Volver a intentar', () => void read(ref), 'button secondary'));
+    }
+    if (memory && !replaced) offer(ref, memory, number, state, versions, actions, project);
+    card.append(actions); body.replaceChildren(card);
+  }
+
+  /** Who left it, in which session and when: the first version of the ones that came, not the last person who touched it. */
+  function origin(ref: MemoryRef, versions: NoteVersions | undefined, memory: Row | undefined): HTMLElement {
+    const facts = el('dl', 'key-dates'); const fact = (label: string, value: HTMLElement) => { const dd = el('dd'); dd.append(value); facts.append(el('dt', '', label), dd); };
+    const oldest = versions && !versions.has_more ? versions.versions.at(-1) : undefined; const latest = versions?.versions[0];
+    const agent = oldest?.agent_id ?? latest?.agent_id; const session = oldest?.session_id ?? latest?.session_id ?? text(memory?.session_id);
+    if (agent) fact('Agente', isolated(agent));
+    if (session) { const go = button('', () => tools.openSession(ref.project_id, session), 'title-button'); go.append(isolated(session)); fact('Sesión', go); }
+    fact(oldest ? 'Guardada' : 'Última versión', el('span', '', date(oldest?.occurred_at ?? latest?.occurred_at ?? memory?.occurred_at)));
+    if (oldest && latest && oldest !== latest) { const last = el('span', '', `${date(latest.occurred_at)} · `); last.append(isolated(latest.agent_id)); fact('Última versión', last); }
+    const source = memory?.source as Row | undefined; const uri = text(source?.uri);
+    if (uri) { const said = el('span'); if (source?.label) said.append(isolated(text(source.label)), el('span', '', ' · ')); said.append(isolated(uri)); fact('Fuente', said); }
+    const box = el('section'); box.append(el('h3', '', 'Origen'), facts); return box;
+  }
+
+  function past(ref: MemoryRef, versions: NoteVersions, number: number, shown: HTMLElement, actions: HTMLElement, now: () => void): HTMLElement {
+    const box = el('section'); const steps = el('div', 'memory-versions'); steps.setAttribute('role', 'group'); steps.setAttribute('aria-label', 'Versiones'); box.append(el('h3', '', 'Historial'), steps);
+    const add = (items: NoteVersions['versions']) => { for (const version of items) {
+      const step = button(`v${version.version}`, () => {
+        for (const other of steps.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === step));
+        if (version.version === number) { now(); return; }
+        actions.hidden = true;
+        const by = el('p', 'hint'); by.append(el('span', '', `${statusName(version.validation_status)} · ${date(version.occurred_at)} · `), isolated(version.agent_id));
+        shown.replaceChildren(el('p', 'callout', `Estás viendo la versión ${version.version}. La vigente es la ${number}.`), by, el('h3', '', version.title || 'Sin título'), el('pre', 'prose', version.content));
+      }, 'button secondary');
+      step.setAttribute('aria-pressed', String(version.version === number)); steps.append(step);
+    } };
+    add(versions.versions);
+    if (versions.has_more) {
+      let last = versions.versions.at(-1)!.version;
+      const more = button('Ver anteriores', async () => {
+        more.disabled = true;
+        try {
+          const page = await api.request<NoteVersions>(`/v1/notes/${encodeURIComponent(ref.item_id)}/versions?${new URLSearchParams({ project_id: ref.project_id, before: String(last) })}`, 'GET', undefined, closed.signal);
+          add(page.versions); last = page.versions.at(-1)?.version ?? last; more.hidden = !page.has_more;
+        } catch (error) { if (!closed.signal.aborted) status.textContent = formatError(error); }
+        more.disabled = false;
+      }, 'button quiet'); box.append(more);
+    }
+    for (const [relation, label] of [['newer', 'Sustituida por'], ['older', 'Sustituye a']] as const) {
+      const linked = versions.chain.filter(item => item.relation === relation); if (!linked.length) continue;
+      const row = el('p', 'memory-chain'); row.append(el('span', 'muted', `${label}: `));
+      for (const item of linked) row.append(button(item.title || 'Memoria sin título', () => void read({ project_id: ref.project_id, item_id: item.item_id }), 'title-button'));
+      box.append(row);
+    }
+    return box;
+  }
+
+  function offer(ref: MemoryRef, memory: Row, number: number, state: string, versions: NoteVersions | undefined, actions: HTMLElement, project: Project | undefined): void {
+    // The server asks `validate` for any change of a validated memory, its withdrawal included.
+    const changes = may(ref.project_id, 'write') && (state !== 'validated' || may(ref.project_id, 'validate')); if (!changes) return;
+    const bar = el('div', 'card-actions'); const asked = el('div', 'memory-ask'); asked.hidden = true; const off = project?.capture_mode === 'off';
+    const event = (type: string, sent: Payload) => createEvent({ projectId: ref.project_id, sessionId: text(memory.session_id, 'portal'), agentId: tools.author, type, itemId: ref.item_id, version: number + 1, payload: sent });
+    if (!off && state !== 'validated' && may(ref.project_id, 'validate')) bar.append(button('Validar', () => {
+      const known = list(memory.evidence); const room = 20 - known.length;
+      const evidence = room > 0 ? field(asked, known.length ? 'Añadir evidencia (opcional)' : '¿En qué te basas?', { name: 'evidence', multiline: true, max: 4000, hint: 'Una referencia por línea: una prueba, una incidencia o un documento.' }) : undefined;
+      ask(`Se guarda como versión ${number + 1}, validada con tu nombre. El texto no cambia.`, 'Confirmar validación', 'button primary', () => {
+        const all = [...new Set([...known, ...lines(evidence?.value ?? '')])];
+        if (!all.length) { evidence?.focus(); throw new Error('Indica en qué te basas para validarla.'); }
+        if (all.length > 20) throw new Error('Una memoria admite 20 referencias como mucho.');
+        const kept = text(memory.supersedes); const alive = versions?.chain.some(item => item.relation === 'older' && item.item_id === kept);
+        return event(typeNames[text(memory.type)] && !text(memory.type).startsWith('session_') ? text(memory.type) : 'note',
+          { ...nextPayload(memory), ...(alive ? { supersedes: kept } : {}), evidence: all, validation_status: 'validated' });
+      }, version => { announce('Memoria validada.'); void read(ref, `Validada. Ahora es la versión ${version}.`); });
+    }, 'button primary'));
+    if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id }, () => { tools.changed(); void read(ref, 'Corrección guardada.'); }), 'button secondary'));
+    bar.append(button('Retirar', () => ask('La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
+      () => { announce('Memoria retirada.'); body.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
+    if (off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
+    actions.append(bar, asked);
+
+    /** Asks in the card itself. A lost answer keeps the event, to send the same one; a refusal wrote nothing, and starts again. */
+    function ask(note: string, label: string, kind: string, build: () => ReturnType<typeof createEvent>, done: (version: number) => void): void {
+      let submission = new EventSubmission(); const inputs = [...asked.childNodes]; const said = el('p', '', note); said.tabIndex = -1; status.textContent = '';
+      const close = () => { asked.hidden = true; asked.replaceChildren(); bar.hidden = false; unsaved = false; status.textContent = ''; };
+      const cancel = button('Cancelar', () => { close(); bar.querySelector('button')?.focus(); }, 'button secondary');
+      const send = button(label, async () => {
+        send.disabled = cancel.disabled = true; status.textContent = 'Guardando…';
+        try {
+          const receipt = await submission.submit(api, build); if (closed.signal.aborted) { tools.changed(); return; }
+          close(); done(receipt.version); status.tabIndex = -1; status.focus(); tools.changed();
+        } catch (error) {
+          if (closed.signal.aborted) return;
+          const refused = !submission.pending || error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
+          status.textContent = formatError(error); send.disabled = false; cancel.disabled = unsaved = !refused;
+          if (refused) submission = new EventSubmission(); else send.textContent = 'Reintentar el mismo envío';
+          for (const input of asked.querySelectorAll('textarea')) input.disabled = !refused;
+        }
+      }, kind);
+      asked.replaceChildren(said, ...inputs, send, cancel); asked.hidden = false; bar.hidden = true; (asked.querySelector('textarea') ?? said).focus();
+    }
+  }
+}

@@ -80,7 +80,8 @@ export function dialog(title: string, subtitle?: Sentence): { dialog: HTMLDialog
   const d = el('dialog', 'dialog'); const top = el('header', 'dialog-heading'); const heading = el('h2', '', title); heading.id = `dialog-${crypto.randomUUID()}`; d.setAttribute('aria-labelledby', heading.id);
   top.append(heading, button('Cerrar', () => { const event = new Event('cancel', { cancelable: true }); if (d.dispatchEvent(event)) d.close(); }, 'button quiet')); const body = el('div', 'dialog-body'); if (subtitle) { const text = el('p', 'muted'); text.append(...[subtitle].flat().map(part => typeof part === 'string' ? el('span', '', part) : part)); body.append(text); } const status = el('p', 'form-status'); status.setAttribute('role', 'status');
   d.append(top, body, status); document.body.append(d); const trigger = document.activeElement as HTMLElement | null;
-  d.addEventListener('close', () => { d.remove(); trigger?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
+  // The list behind may have been read again, without the button that opened this.
+  d.addEventListener('close', () => { d.remove(); (trigger?.isConnected ? trigger : document.querySelector<HTMLElement>('#main'))?.focus(); }, { once: true }); d.showModal(); return { dialog: d, body, status };
 }
 
 export function fieldError(input: HTMLElement, error: HTMLElement): (message?: string) => void {

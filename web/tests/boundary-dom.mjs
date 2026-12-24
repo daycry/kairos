@@ -26,7 +26,7 @@ export function createDom() {
   const document = Object.assign(new EventTarget(), { activeElement: null });
   class Element extends EventTarget {
     constructor(tag = 'div') {
-      super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
+      super(); this.tagName = tag; this.children = []; this.dataset = {}; this.style = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
       this.className = ''; this.disabled = false; this.hidden = false;
       this.classList = {
         toggle: name => { const parts = new Set(this.className.split(' ')); const active = !parts.has(name); if (active) parts.add(name); else parts.delete(name); this.className = [...parts].join(' '); return active; },
@@ -89,6 +89,7 @@ export function moduleLoader(context) {
     const code = String(url).endsWith('.css') ? '' : stripTypeScriptTypes(readFileSync(url, 'utf8'), { mode: 'strip' });
     const mod = new vm.SourceTextModule(code, { context, identifier: String(url),
       importModuleDynamically(specifier) {
+        if (!specifier.startsWith('.')) throw new Error(`${specifier} needs a browser`); // the 3D graph: the map goes on with its list
         const ready = load(new URL(specifier, url)).then(async dep => { await dep.evaluate(); return dep; });
         pending.add(ready);
         return ready;

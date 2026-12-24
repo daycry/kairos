@@ -149,7 +149,7 @@ test('public entry and documentation never mount the private client', async () =
 
 test('search renders captured content as text, preserves exact tags and sends bounded details', async () => {
   const title = '<img src=x onerror=alert(1)> "Guía" 🚀';
-  const app = await portal({ handler: (path) => path === '/v1/search' ? { items: [{ ref: 'opaque-ref', item_id: 'item-1', project_id: 'alpha', layer: 'episodic', title, excerpt: '<script>data</script>', version: 1, validation_status: 'observed', tags: ['uno,dos', 'dijo:"sí"'], source: { uri: 'javascript:alert(1)' } }], partial: false, backends: { episodic: { status: 'succeeded' } } }
+  const app = await portal({ handler: (path) => path === '/v1/search' ? { items: [{ ref: 'opaque-ref', item_id: 'item-1', project_id: 'alpha', layer: 'documental', title, excerpt: '<script>data</script>', version: 1, validation_status: 'observed', tags: ['uno,dos', 'dijo:"sí"'], source: { uri: 'javascript:alert(1)' } }], partial: false, backends: { episodic: { status: 'succeeded' } } }
     : path === '/v1/details' ? { items: [{ title, content: '<b>raw captured</b>', evidence: ['prueba 1'] }] } : undefined });
   app.named('q').value = 'evitar error'; app.named('tags').value = 'uno,dos\ndijo:"sí"\nárea 🚀'; await app.submit('q');
   assert.deepEqual(app.calls.find(c => c.path === '/v1/search').body.tags, ['uno,dos', 'dijo:"sí"', 'área 🚀']);

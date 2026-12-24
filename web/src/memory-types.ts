@@ -86,7 +86,13 @@ export interface ContextResult extends SearchResult { context?: string; warnings
 export interface Payload {
   title: string; content: string; category?: string; tags?: string[]; source?: Source;
   problem?: string; correction?: string; evidence?: string[];
-  validation_status?: string; supersedes?: string;
+  validation_status?: string; supersedes?: string; facts?: unknown[]; structured?: unknown;
+}
+export interface NoteVersion { version: number; current: boolean; event_type: string; agent_id: string; session_id: string; occurred_at: string; title: string; content: string; category?: string | null; tags: string[]; validation_status: string }
+/** `GET /v1/notes/{id}/versions`, the newest first. `chain`: the memories this one replaced (`older`) or that replaced it (`newer`). */
+export interface NoteVersions {
+  project_id: string; item_id: string; superseded_by?: string | null; has_more: boolean; versions: NoteVersion[];
+  chain: { item_id: string; title: string; version: number; relation: 'newer' | 'older'; distance: number; validation_status: string }[];
 }
 export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;

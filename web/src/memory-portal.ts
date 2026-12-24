@@ -1,8 +1,9 @@
 import './memory-portal.css';
-import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, safeHttpUrl } from './memory-api.ts';
-import { el, button, badge, date, empty, formatError, field, check, submitButton, dialog, list, payload, rows, statusName, text } from './portal-ui.ts';
+import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
+import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, payload, rows, statusName, text } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountList } from './list-panel.ts';
+import { memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
@@ -47,10 +48,15 @@ let closeMenu = () => {};
 let content: HTMLElement;
 const activityCursors = new Map<string, string>();
 /** What is written in «Buscar», shared with «Contexto». It never goes to the address: a question may be private. */
+interface Place { project?: string; filter?: string }
 interface Draft { q: string; layers: Layer[]; category: string; tags: string }
 let draft: Draft | undefined;
 let keepDraft: (() => void) | undefined;
 let refreshLiveMemory: ((manual?: boolean) => Promise<boolean>) | undefined;
+/** Reads the view again without drawing it from scratch, in the views whose live activity waits for the person. */
+let refreshView: (() => Promise<boolean>) | undefined;
+/** What the view shows only (a state, a session), as the address says it. Each view reads its own values and ignores the rest. */
+let filter = '';
 
 function link(text: string, href: string, className = ''): HTMLAnchorElement { const a = el('a', className, text); a.href = href; return a; }
 function brand(home = false): HTMLElement {
@@ -71,6 +77,14 @@ async function loadIdentity(): Promise<void> {
   actor = identity.actor;
   capabilities = identity.capabilities ?? { actions: [], delegate: {}, delegate_keys: {} };
 }
+/** One set of tools for the only card of a memory, opened from any view. */
+function memoryTools(): MemoryTools {
+  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce,
+    correct: (memory, saved) => memoryDialog(memory, false, saved),
+    openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
+    changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
+}
+const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: string): void { if (notice) notice.textContent = message; }
 function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
   target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
@@ -174,27 +188,29 @@ function shell(): void {
 function selectProject(id: string, cat = ''): void {
   if (issuingKey) return;
   keepDraft?.(); if (draft) draft.category = cat; keepDraft = undefined;
-  projectId = id; category = cat; writeUrl(); shell(); main.focus();
+  projectId = id; category = cat; filter = ''; writeUrl(); shell(); main.focus();
 }
 /** Takes the view, the project and the category from the address. An old one is rewritten in place: going back must not find it again. Returns why the view is another one. */
 function openAddress(): string {
   const route = routeOf(location.search, capabilities); const params = new URLSearchParams(location.search);
-  view = route.view; tab = route.tab; category = params.get('category') ?? '';
+  view = route.view; tab = route.tab; category = params.get('category') ?? ''; filter = params.get('filter') ?? '';
   projectId = projects.find(p => p.id === params.get('project'))?.id ?? '';
   if (route.address !== undefined) history.replaceState(null, '', `${location.pathname}?${route.address}${location.hash}`);
   return route.refused ? 'Diagnóstico es solo para quien administra Kairos.' : '';
 }
-function writeUrl(): void {
+function writeUrl(replace = false): void {
   const p = new URLSearchParams(); p.set('view', view); if (tab && tab !== entries[view].tabs[0].id) p.set('tab', tab);
-  if (projectId) p.set('project', projectId); if (category) p.set('category', category);
-  if (location.search !== `?${p}`) history.pushState(null, '', `${location.pathname}?${p}`);
+  if (projectId) p.set('project', projectId); if (category) p.set('category', category); if (filter) p.set('filter', filter);
+  if (location.search !== `?${p}`) history[replace ? 'replaceState' : 'pushState'](null, '', `${location.pathname}?${p}`);
 }
-/** Opens a view. From one of its tabs the focus stays on the tab that was pressed. */
-function navigate(next: View, section?: string, fromTab = false): void {
+/** Opens a view, in the project and with the filter of `place`. From one of its tabs the focus stays on the tab that was pressed. */
+function navigate(next: View, section?: string, fromTab = false, place: Place = {}): void {
   if (issuingKey) return;
   const tabs = tabsOf(next, capabilities);
   view = next; tab = (tabs.find(item => item.id === section) ?? tabs[0])?.id ?? '';
-  writeUrl(); announce(''); closeMenu(); renderView(!fromTab);
+  filter = place.filter ?? ''; const moved = place.project !== undefined && place.project !== projectId;
+  if (moved) { projectId = place.project!; category = ''; }
+  writeUrl(); closeMenu(); if (moved) { shell(); main.focus(); } else { announce(''); renderView(!fromTab); }
   if (fromTab) mount.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(b => { if (b.dataset.tab === tab) b.focus(); });
 }
 /** Mounts a panel that is loaded on demand, unless the view has changed meanwhile. */
@@ -204,7 +220,7 @@ function open<T>(module: Promise<T>, mountPanel: (module: T, signal: AbortSignal
 }
 function renderView(focus = true): void {
   keepDraft?.(); keepDraft = undefined;
-  controller.abort(); controller = new AbortController(); refreshLiveMemory = undefined; main.replaceChildren();
+  controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; main.replaceChildren();
   mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const entry = entries[view]; const tabs = tabsOf(view, capabilities); const section = tabs.find(item => item.id === tab);
   const heading = el('div', 'page-heading'); const textBox = el('div'); const current = projects.find(p => p.id === projectId);
@@ -249,12 +265,12 @@ function renderView(focus = true): void {
     else searchView(tab === 'context');
   }
   else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs }));
-  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard }); });
+  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, filter, showAll: () => navigate('sessions') }); });
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
     open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
   }
-  else refreshLiveMemory = mountList({ ...panel, endpoint: tab === 'rules' ? 'rules' : 'notes', card: memoryCard, nothing: tab === 'rules'
+  else refreshLiveMemory = mountList({ ...panel, endpoint: tab === 'rules' ? 'rules' : 'notes', card, nothing: tab === 'rules'
     ? ['Todavía no hay reglas', 'Guarda una guía del proyecto con su evidencia. Sin validar sigue siendo una propuesta.']
     : ['Todavía no hay memoria aquí', 'La captura se activa por proyecto. Lo que aprendan tus agentes aparecerá aquí.'] });
 }
@@ -278,7 +294,10 @@ function activityView(): void {
   const signal = controller.signal; const selected = projectId;
   const bar = el('section', 'activity-bar'); bar.setAttribute('aria-label', 'Actividad en vivo');
   bar.dataset.state = 'connecting'; const status = el('span', 'hint', 'Conectando actividad en vivo…'); const news = el('span', 'activity-news');
-  news.setAttribute('role', 'status'); const update = button('Actualizar vista', () => { if (refreshLiveMemory) refreshLiveMemory(true); else renderView(false); }, 'button secondary'); update.hidden = true;
+  news.setAttribute('role', 'status'); const update = button('Actualizar vista', async () => {
+    const again = refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.(); if (!again) { renderView(false); return; }
+    if (await again && !signal.aborted) { news.textContent = ''; update.hidden = true; }
+  }, 'button secondary'); update.hidden = true;
   const reconnect = button('Reconectar actividad', () => { try { feed.connect(); reconnect.hidden = true; } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; } }, 'button secondary'); reconnect.hidden = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const feed = new ActivitySubscription({ api, projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
@@ -325,6 +344,7 @@ function mapView(): void {
       if (viewSignal.aborted || signal.aborted || current !== generation) return;
       mountMemoryMap({ target, api, input, signal, announce, openSource: node => {
         if (!node.ref) return;
+        const memory = memoryOf(node.ref, node.name); if (memory) { openMemory(memoryTools(), memory); return; }
         detailsDialog({ ref: node.ref, item_id: node.id, title: node.name, project_id: node.project_id,
           layer: node.type === 'document' ? 'documental' : node.type === 'memory' ? 'episodic' : 'temporal', excerpt: '', version: 0,
           validation_status: node.validation_status ?? 'unknown', source: node.source });
@@ -379,6 +399,7 @@ function searchView(contextMode: boolean): void {
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
+  refreshView = async () => { if (request) await run(); return true; };
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');
@@ -388,15 +409,15 @@ function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] =
 function source(parent: HTMLElement, sourceValue: unknown): void {
   if (!sourceValue || typeof sourceValue !== 'object') return;
   const s = sourceValue as Row; const uri = text(s.uri); if (!uri) return;
-  const row = el('p', 'source-line'); row.append(el('span', 'muted', 'Fuente: ')); const url = safeHttpUrl(uri);
-  if (url) { const a = link(text(s.label, uri), url); a.target = '_blank'; a.rel = 'noopener noreferrer'; row.append(a); }
-  else row.append(el('span', '', text(s.label, uri)));
+  const row = el('p', 'source-line'); row.append(el('span', 'muted', 'Fuente: ')); // text, never a link: whoever wrote the memory chose the address
+  if (s.label) row.append(isolated(text(s.label)), el('span', '', ' · ')); row.append(isolated(uri));
   if (s.sha256) row.append(el('span', 'source-hash', ` · SHA-256 ${text(s.sha256)}`)); parent.append(row);
 }
 function hitCard(hit: Hit): HTMLElement {
   const card = el('article', 'result-card'); const meta = el('div', 'card-meta'); meta.append(badge(hit.layer, layerNames[hit.layer] ? '' : 'Capa: ')); meta.firstElementChild!.textContent = layerNames[hit.layer] ?? hit.layer;
   meta.append(el('span', '', projects.find(p => p.id === hit.project_id)?.title ?? hit.project_id), badge(hit.validation_status), el('span', '', `Versión ${hit.version}`)); if (hit.superseded) meta.append(badge('superseded')); card.append(meta);
-  const title = el('h3'); title.append(button(hit.title || 'Sin título', () => detailsDialog(hit), 'title-button')); card.append(title, el('p', 'excerpt', hit.excerpt));
+  const memory = memoryOf(hit.ref, hit.title) ?? (hit.layer === 'episodic' ? { project_id: hit.project_id, item_id: hit.item_id, title: hit.title } : undefined);
+  const title = el('h3'); title.append(button(hit.title || 'Sin título', () => memory ? openMemory(memoryTools(), memory) : detailsDialog(hit), 'title-button')); card.append(title, el('p', 'excerpt', hit.excerpt));
   if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tag)); card.append(tags); }
   source(card, hit.source); return card;
 }
@@ -466,24 +487,9 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
-function memoryCard(raw: Row): HTMLElement {
-  const row = payload(raw); const card = el('article', 'result-card'); const meta = el('div', 'card-meta');
-  meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type ?? row.type, 'note')), badge(text(row.validation_status, 'unverified')), el('span', '', date(row.occurred_at ?? row.updated_at ?? row.created_at)));
-  card.append(meta, el('h3', '', text(row.title, 'Memoria sin título')), el('p', 'excerpt', text(row.content ?? row.excerpt)));
-  const tags = list(row.tags); if (tags.length) { const labels = el('div', 'card-meta'); labels.setAttribute('aria-label', 'Etiquetas'); for (const tag of tags) labels.append(el('span', 'badge', tag)); card.append(labels); }
-  if (row.problem) card.append(el('p', 'problem', `Problema: ${text(row.problem)}`)); if (row.correction) card.append(el('p', '', `Corrección: ${text(row.correction)}`));
-  const evidence = list(row.evidence); card.append(el('p', 'hint', evidence.length ? `Evidencia: ${evidence.join(' · ')}` : 'Sin evidencia adjunta'));
-  const provenance = el('p', 'hint', `${row.agent_id ? `Agente: ${text(row.agent_id)} · ` : ''}${row.session_id ? `Sesión: ${text(row.session_id)} · ` : ''}Versión: ${text(row.version, 'no disponible')}`); card.append(provenance); source(card, row.source);
-  if (row.supersedes || row.superseded) card.append(el('p', 'callout', row.superseded ? 'Esta memoria fue sustituida.' : `Sustituye al elemento ${text(row.supersedes)}.`));
-  const actions = el('div', 'card-actions'); if (row.ref) actions.append(button('Abrir fuente', () => detailsDialog(row as unknown as Hit), 'button secondary'));
-  if (may(text(row.project_id), 'write') && row.item_id && Number.isInteger(Number(row.version))) {
-    actions.append(button('Crear siguiente versión', () => memoryDialog(row), 'button secondary'), button('Retirar memoria', () => deleteDialog(row), 'button quiet danger'));
-  }
-  if (actions.childNodes.length) card.append(actions); return card;
-}
-function memoryDialog(existing?: Row, rule = false): void {
+function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const editing = !!existing; const old = existing ? payload(existing) : undefined;
-  const { dialog: d, body, status } = dialog(editing ? 'Crear siguiente versión' : rule ? 'Nueva regla del proyecto' : 'Nueva memoria', rule ? 'Guarda una guía con procedencia. Su validación exige permiso y evidencia; el texto no se ejecuta como una instrucción.' : 'Guarda una experiencia con su origen. El registro de una nota no la convierte en conocimiento aprobado.');
+  const { dialog: d, body, status } = dialog(editing ? 'Corregir memoria' : rule ? 'Nueva regla del proyecto' : 'Nueva memoria', rule ? 'Guarda una guía con procedencia. Su validación exige permiso y evidencia; el texto no se ejecuta como una instrucción.' : 'Guarda una experiencia con su origen. El registro de una nota no la convierte en conocimiento aprobado.');
   const form = el('form', 'memory-form'); const fields = el('fieldset'); fields.className = 'form-fields';
   const allowed = projects.filter(p => may(p.id, 'write'));
   const project = field(fields, 'Proyecto', { name: 'project', required: true, value: text(existing?.project_id, projectId || allowed[0]?.id), choices: allowed.map(p => [p.id, p.title]) });
@@ -505,7 +511,7 @@ function memoryDialog(existing?: Row, rule = false): void {
   };
   project.addEventListener('change', offerStates); offerStates();
   const cat = field(fields, 'Categoría', { name: 'category', max: 200, value: text(old?.category, category) });
-  const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: list(old?.tags).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
+  const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(old?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
   const origin = old?.source && typeof old.source === 'object' ? old.source as Row : {};
   const uri = field(fields, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(origin.uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
   const supersedes = field(fields, 'Elemento que corrige (opcional)', { name: 'supersedes', value: text(old?.supersedes), hint: 'Identificador del aprendizaje anterior que esta corrección sustituye.' });
@@ -524,35 +530,27 @@ function memoryDialog(existing?: Row, rule = false): void {
         const p: Payload = { title: title.value, content: contentField.value, category: cat.value, tags: [...new Set([...lines(tags.value), ...(rule ? ['kairos:rule'] : [])])], validation_status: validation.value,
           problem: problem.value, correction: correction.value, evidence: lines(evidence.value) };
         if (uri.value) p.source = { uri: uri.value }; if (supersedes.value) p.supersedes = supersedes.value;
+        // A fact quotes the text it comes from: the ones the new text no longer says are left behind.
+        const kept = (Array.isArray(old?.facts) ? old.facts as Row[] : []).filter(fact => text(fact.evidence_quote) && [contentField.value, problem.value, correction.value].join('\n').includes(text(fact.evidence_quote)));
+        if (kept.length) p.facts = kept;
         return createEvent({ projectId: project.value, sessionId: session.value, agentId: agent.value, type: type.value, payload: p,
           itemId: editing ? text(existing?.item_id) : undefined, version: editing ? Number(existing?.version) + 1 : 1 });
       });
       fields.disabled = true; send.hidden = true; abandon.hidden = true;
       if (receipt.redacted) for (const input of [title, contentField, session, agent, problem, correction, evidence, cat, tags, uri, supersedes]) input.value = '';
       status.textContent = `${receipt.redacted ? 'Memoria guardada con datos privados ocultos. ' : ''}${statusName(receipt.status)} · Versión ${receipt.version}. ${receipt.jobs.length} trabajos asociados.${whereToCheck()}`;
-      operationsButton(d, body); announce('Memoria recibida. Las proyecciones se verifican por separado.');
+      operationsButton(d, body); announce('Memoria recibida. Las proyecciones se verifican por separado.'); if (saved) saved(); else memoryTools().changed();
     } catch (err) {
       status.textContent = formatError(err); send.disabled = false;
       if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
     } finally { busy = false; }
   });
 }
-function deleteDialog(row: Row): void {
-  const { dialog: d, body, status } = dialog('Retirar memoria', 'La memoria dejará de aparecer en las consultas centrales. Las proyecciones se retirarán mediante operaciones verificables.');
-  body.append(el('p', '', text(row.title)), el('p', 'hint', `Elemento ${text(row.item_id)} · Se enviará la versión ${Number(row.version) + 1}.`));
-  const submission = new EventSubmission(); const remove = button('Confirmar retirada', async () => { remove.disabled = true;
-    try {
-      const receipt = await submission.submit(api, () => createEvent({ projectId: text(row.project_id), sessionId: text(row.session_id, 'portal-retirada'), agentId: text(actor?.username ?? actor?.id), type: 'delete', itemId: text(row.item_id), version: Number(row.version) + 1,
-        payload: { title: text(row.title, 'Retirada de memoria'), content: '' } }));
-      status.textContent = `Retirada recibida · Versión ${receipt.version}.${whereToCheck()}`; remove.hidden = true; renderView(false);
-    } catch (e) { status.textContent = formatError(e); remove.disabled = false; remove.textContent = 'Reintentar la misma retirada'; }
-  }, 'button danger'); body.append(remove, button('Cancelar', () => d.close(), 'button secondary'));
-}
 
 window.addEventListener('popstate', () => {
   if (issuingKey) { writeUrl(); return; }
   if (!actor) return;
-  const shown = () => [view, tab, projectId, category].join('\n'); const before = shown(); const redirected = openAddress();
+  const shown = () => [view, tab, projectId, category, filter].join('\n'); const before = shown(); const redirected = openAddress();
   if (shown() !== before) { shell(); main.focus(); } // a step that only changes the fragment redraws nothing
   if (redirected) announce(redirected);
 });
