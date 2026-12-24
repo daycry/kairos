@@ -554,3 +554,104 @@ SHA-256 del bloque: `22b0ce5e64c6a6274e0dfc8d7ddee347b6fe1e7638c7d1ed6ca4dd974d2
 **Cierre · 2026-12-21** Revisión de `886f365` (lentes B, C y D, Opus 5.5, esfuerzo medio) con 0 Críticos, 1 Importante y 2 Menores. El fix1 (`8384983`) cerró el Importante de rendimiento al buscar el evento de generación por clave sin recorrer `events` y el Menor del valor por defecto `observed`. Queda como límite menor la subconsulta del padre, acotada a su primer evento. El fix2 (`1f30108`) actualizó la regla de identidad del contrato MCP.
 
 **Fix3 · 2026-12-21** `278e5fb` y `a6be2f1` permiten pedir solo estados con `include_state: true` e `include_content: false` (REST y ambos MCP). Con contenido solicitado por defecto, ambos MCP conservan `states` al retirar `items` por presupuesto y lo indican con `structured_omitted: true`. Suite con PostgreSQL 2517/0/0 y MCP OK en `a6be2f1`.
+
+## Archivado 2026-12-24 — T-54 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `a91a17ff1e25ad1b6102ecde5dc588ec83c0df087d75d12796d78179e0509154`.
+
+**Notas**: medido el 2026-12-23 con Claude Code 2.1.357, Codex CLI 0.180.0 y OpenCode 1.19.6 en un contenedor desechable; una fila por cliente y las consecuencias C1 a C8 en «Valores medidos» de `improvement-plan.md`. P-21: `https://claude.ai/oauth/claude-code-client-metadata` y `https://chatgpt.com/oauth/codex/client.json`; OpenCode solo usa DCR. **Contradicción con DC-06 por decidir antes de T-59 (C1)**: los tres registran `grant_types` con `refresh_token`, y rechazarlo los deja fuera. Sin comprobar: el 401 con una sesión ya abierta (se midió al conectar) y `codex mcp logout`, que falla sin llavero en el contenedor.
+
+## Archivado 2026-12-24 — T-56 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `74474e6b94b542ccfa9bb54c782dec404c1a47309214fc3111bf62f447824e86`.
+
+**Notas**: Patrón: `mcp/kairos_mcp/auth.py:60,93` y `server/memory_platform/errors.py:14-16`. Son tres los 401 de `RequireBearer`, no dos (sin credencial, comprobación previa y rechazo durante la llamada), y los tres llevan la cabecera. Si llegó un token se mira en la petición, dentro de `error()`, y no en `Unauthorized`: así vale para todo 401 de `/v1`. **Actualizar desde la 0.6.0**: el Compose usa `${MEMORY_PUBLIC_URL:-}` y el paquete rápido lee el ajuste guardado, o vacío si no existe, de modo que ninguna instalación se queda sin MCP; quien tenga un Compose propio debe añadir la variable (`docs/operations-upgrade.es.md`). OpenAPI regenerado en `python:3.13`: 25 respuestas 401 ganan la cabecera (G4). **fix1** (revisión de la fase 15): `/mcp` sin barra final respondía 307 a `http://<Host>/mcp/`, y detrás de HTTPS el cliente perdía `Authorization`. `kairos-mcp` atiende ahora `/mcp` y `/mcp/` con el mismo endpoint; el MCP interno, igual. nginx no redirige: `location /mcp` pasa la ruta tal cual, también en el paquete rápido, que usa ese mismo fichero. La API y `kairos-mcp` ya no redirigen por una barra final (`redirect_slashes` apagado), así que sobra la ruta comodín de `/.well-known` de T-55. Corregida la nota C4 del plan.
+- RED (fix1): `WithoutTheSlashTests` falló con 307 y `Location: http://localhost:8791/mcp/` donde se espera 401 (6 fallos y 1 error en 13 pruebas), y `NoRedirectTests` con 307 y `Location: http://evil.example/…` donde se espera 404 (6 fallos en 2 pruebas) · 2026-12-23
+
+## Archivado 2026-12-24 — T-57 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `6146c4f6930825d48815c29d59f9ee7ee2da3fa3042acdcbde2fe8e97f585c8d`.
+
+**Notas**: Patrón: `server/memory_platform/auth.py:88-95` y `test_revocation_matrix.py`. Sin migración: el esquema 16 ya tenía las columnas. La matriz de revocación se repite entera con un token `oauth` (caducado, revocado, usuario deshabilitado, proyecto retirado y flujo abierto). Un `Auth` sin recursos rechaza todo token `oauth`. `issue_token` aún no tiene ruta: la usarán T-63 y T-69. Se adelanta de T-71 el 409 `reconnect_required` al rotar un `oauth`, porque la rotación daría una clave `mp_` sin recurso. **fix2** (revisión de la fase 15, CA-34): para `oauth` bastan los permisos del nivel en cada proyecto, sin `admin`; `ci` sigue con `_delegate`. **fix1** (CI de `896baa0`): los tipos del portal ganan `kind` y `client_name`, y `test_path_text` aparta el 404 de `/.well-known`. Una ruta nueva de la fase 16 tiene que entrar en las listas de `test_limits`, `test_capabilities`, `test_path_text` (si lleva parámetros) y `test_redaction_routes` (si escribe), y salir de `PENDING` en `test_oauth_metadata`.
+- RED (fix2): `test_a_member_connects_an_agent_without_being_an_administrator` falló con `Forbidden`, con sesión y sin ella · 2026-12-23
+
+## Archivado 2026-12-24 — T-59 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `21b1ebbe36d7fe2cedd678bfd4f4e5da49b9c10c5f00f828a57dfa4eb7ccac13`.
+
+**Notas**: T-59 fix1 (2026-12-23, Menores A-1, A-2, A-4 y A-5 de la revisión, y el recorrido de CSRF que falló en la CI de `b8e0a11`). RED: 31 fallos y 30 errores en 32 pruebas (`KeyError: 'retry-after'` y 201 donde se espera el rechazo; `/oauth/register` daba el sobre `/v1` en 413, 429 y 503). GREEN: `test_oauth_dcr`, `test_oauth_cimd`, `CsrfTests`, `test_redaction_routes` y `EveryTransactionTests`, 73 OK; nueve mutantes, todos detectados. Límite aceptado: quien ponga 10.000 registros desde muchas IP cierra el DCR a los clientes nuevos hasta que caduquen o un operador ejecute `prune-tables`; los que ya tienen `client_id`, CIMD y `kairos-mem` siguen. Patrón: `server/memory_platform/limits.py:142` (`RateLimiter`). La descripción nombraba también `custom-agents`; el diseño vigente (DC-06) y CA-48 lo excluyen, así que es un cliente desconocido. Decisiones: (1) sin `token_endpoint_auth_method` se rechaza, porque el RFC lo entiende como `client_secret_basic`; los tres clientes medidos envían `none`. (2) El cuerpo tiene que ser `application/json` y de 16 KB como máximo. (3) El host de loopback cuenta: `localhost` no vale por `127.0.0.1`. (4) Un host de `MEMORY_OAUTH_REDIRECT_HOSTS` solo vale en el puerto 443 y se vuelve a comprobar en cada uso. (5) Sin `MEMORY_PUBLIC_URL` o con `MEMORY_OAUTH_DCR=0`, la ruta responde 404. (6) Para `prune-tables`, «sin token» es `last_token_at` vacío, como en el diseño; además respeta un cliente con una concesión viva. No mira `api_keys`: la guarda del resolvedor de permisos no deja leerla desde `admin.py`. (7) El límite cuenta peticiones, también las rechazadas. El contrato de clientes decía 10 registros por hora; ahora dice 30, como la spec. **Para T-65**: un cliente registrado puede llamarse «Kairos Mem»; el consentimiento tiene que mostrar `Client.kind`. **Para T-63**: al emitir, poner `last_token_at` **en la misma transacción**: es lo único que salva a un cliente en uso de la limpieza de los 30 días.
+
+## Archivado 2026-12-24 — T-60 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `2729d4a2081c59519c81f4a7bc58c93f90e654db8969b9acdf074204ac324a5e`.
+
+**Notas**: T-60 fix1 (2026-12-23, Menor A-3): `test_five_kilobytes` publica el documento válido comprimido de verdad con gzip y con deflate, menor de 5 KB; quitar la defensa de `egress.py` la hace fallar. Decisiones: (1) la dirección del documento tiene una forma cerrada: `https`, host en minúsculas, ruta, y sin puerto, consulta, fragmento, usuario, escapes ni segmentos `.` o `..`. (2) La API comprueba la lista antes de leer la copia: quitar un host de la lista deja fuera a sus clientes en cuanto se reinicia. (3) Una descarga fallida no recurre a la copia caducada. Tampoco se recuerda el fallo: cada intento vuelve a descargar, con 4 descargas a la vez como máximo, porque el proxy comparte sus túneles con Google. (4) `no-store` y `no-cache` se tratan como 5 minutos, el mínimo del diseño. (5) Una `redirect_uri` del documento que este servidor no admite no invalida el documento, pero nunca se acepta. (6) El registro de eventos guarda solo el tipo del error, no la dirección ni el host. (7) Cada copia nueva borra hasta 20 caducadas. **Para T-62**: ninguna ruta usa todavía `app.state.oauth_clients.resolve()`; `/oauth/authorize` tiene que pasar por su límite por IP antes de llamarlo, y comprobar la vuelta con `Client.accepts(uri, settings.oauth_redirect_hosts)`. No comprobado: una descarga real de `claude.ai` o `chatgpt.com` (CA-55).
+
+## Archivado 2026-12-24 — T-62 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `208ed33aa351a173a5b897452bb15c1626cb002e4e28c1a269403713b9dd8529`.
+
+**Notas**: Sin migración: bastan las columnas del esquema 16. Decisiones: (1) el bloqueo de la decisión es `SELECT … WHERE status='pending' AND expires_at>… FOR UPDATE` y después el `UPDATE`, porque hay que leer `client_state` antes de borrarlo; el efecto es el de R4. (2) Un proyecto que no existe al decidir es 403, no 404: así 404 significa siempre «la petición ya no está». (3) Si el cliente ya no vale al decidir es 404, nunca su 401, que cerraría la sesión del portal. (4) Un parámetro vacío cuenta como ausente; un `scope` desconocido se ignora y solo es error si no queda ninguno. (5) Agotado el tope de descargas CIMD, 503 y no «cliente desconocido». (6) `redirect_to` viene siempre, y es `null` en el flujo de dispositivo. Límite aceptado: un cliente DCR sin token de más de 30 días puede borrarse entre la autorización y el canje; recibe `invalid_grant` y vuelve a registrarse. T-62 fix1 (2026-12-23): la CI de `6b73afe` (2.830 pruebas) falló solo en `test_no_except_exception_in_the_package_hides_a_failure_without_a_trace` (RED: `oauth_routes.py:190`): `authorize` guardaba la excepción y la registraba fuera del `except`. Ahora un solo `except Exception` registra y responde dentro; mismo evento, mismo 503 y mismo `Retry-After`. No hay más casos en los ficheros de OAuth. `test_observability`, `test_oauth_authorize` y `test_oauth_metadata`: 74 OK.
+
+## Archivado 2026-12-24 — T-63 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `6f51d69fbf12f4a2523a0d09ab7360845c52445d2db96f6aa79f7e058c179f07`.
+
+**Notas**: Decisiones: (1) un `resource` ajeno en el canje es `invalid_grant` (CA-33); el ejemplo del contrato decía `invalid_target` y se ha corregido. (2) `invalid_client` 401 solo si el `client_id` no tiene la forma de un cliente; si la tiene pero no es el de la concesión, `invalid_grant`, sin consultar ni descargar nada (R11). (3) El canje de una concesión guarda en `expires_at` las 24 h de conservación, así que el barrido y `prune-tables` miran una sola columna. (4) El actor del canje es el usuario que aprobó, como `bootstrap`: sus permisos se comprueban con los de ese momento. (5) `urn:…:device_code` responde `unsupported_grant_type` hasta la fase 18. (6) Redacción: un bloque PEM sin final se rechaza antes de buscar tokens, en el servidor y en `client/`; así vale para todos los prefijos cuyo alfabeto tiene guion. Fuera a propósito: `code=` en una consulta y `Bearer` con una palabra larga.
+
+## Archivado 2026-12-24 — T-65 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `d5a1ff9fb2e33d6b0aa27c9788be410e52f11a20aca11a685f5c72d402f56eed`.
+
+**Notas**: La página va en un módulo propio, `connect-page.ts`, y no en `entry-pages.ts`, porque el flujo de dispositivo (T-68) la reutiliza con `redirect_uri` nulo; por eso se amplía `Archivos`. Decisiones: (1) el título nunca lleva el nombre de una aplicación que no es la propia; un tipo desconocido se trata como sin verificar. (2) La vuelta solo se abre si es la dirección mostrada más la respuesta, y si es loopback, HTTPS o el esquema de una aplicación. (3) Un 403 al decidir relee la sesión y la petición y conserva lo elegido: cada `GET /v1/auth/me` renueva el token CSRF, así que otra pestaña abierta invalida el de esta. (4) No hay `<form>`: Intro en un campo no aprueba. Límites: un acceso con Google que falla vuelve a `/login` y hay que reabrir la petición desde el programa; si la sesión caduca con la página abierta, se vuelve a la misma petición pero lo elegido se pierde.
+
+## Archivado 2026-12-24 — T-68 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `0b92a621503e135272f0a62bf8634f3387a6fe41e83fceecfbce6bb061c94b3c`.
+
+**Notas**: Reglas y pruebas: R15 `StartTests` y `RegistrationTests`; R16 y R17 `StartTests`; R18 y R19 `VerifyTests`; R20 `OwnerTests`; R21 `device-page.test.mjs`, `ReturnToTests` y E2E-04; R22 y R23 `PollTests`; R24 `LifeTests` y `test_an_approval_lasts_sixty_seconds`. Decisiones: (1) un código correcto no cuenta como intento, y uno mal formado se rechaza en la página sin preguntar al servidor. (2) `POST /oauth/device_authorization` y el sondeo tienen límites por IP propios, para que un equipo que espera no gaste los de los demás. (3) Quien pierde la respuesta con el token empieza de nuevo: repetir la pregunta revoca el token (R22). (4) `Archivos` crece con la página, sus pruebas, las tablas de rutas y la guía de operación.
+
+## Archivado 2026-12-24 — T-69 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `cafb060bbb037a7e43a851f48edde313e0e4c9b13ca43d72741b0f896c6dc56b`.
+
+**Notas**: Patrón: `server/memory_platform/app.py:501`.
+- La rotación entera (R28, R29) y el escritor de claves de servicio se hacen aquí y no en T-71: sin ellos, rotar seguiría emitiendo `mp_` y el primer criterio no se cumpliría.
+- `create_key` ya no está en el servidor. `tests/issued_keys.py` se lo da a `Store` en las pruebas; cada módulo que lo usa solo gana un `import`.
+- `store_auth._delegate` rechaza cualquier clave, así que una clave tampoco puede crear usuarios desde el almacén; por HTTP ya no podía. `test_store` esperaba 404 fuera de su ámbito y ahora 403.
+- Corrección (2026-12-24): el commit de T-69 dejó en rojo `test_rehearse_access_control`, que no contaba el margen de reloj nuevo (`CLOCK_MARGIN_SECONDS`), aunque la línea de verificación lo daba por bueno. Corregido en el commit de T-71.
+- `expires_at: null` cuenta como ausente. Un JSON mal formado sigue siendo 422 antes de mirar quién llama; no dice nada de ninguna clave.
+- Los textos publicados del OpenAPI no cambian (regla F2): lo nuevo se describe en los campos nuevos.
+- `Archivos` ampliado: pruebas que usan `create_key`, módulo `web/src/credentials.ts` (niveles y validez, con un solo dueño) y documentos que explicaban el alta con `expires_at`.
+- **Revisión independiente (2026-12-24), M2, M3 y M6.** Los CHANGELOG ya no dicen que una clave recibe 403 al crear usuarios: `POST /v1/users` da 410 a cualquiera desde la 0.6.0. La guía de integración recomienda «Lectura y escritura», que es un nivel, y no `read`, `publish` y `validate`. `roundtrip` pregunta al servidor antes de pedir su clave: `ttl_days` solo si publica `apps.manage`, que llegó en la misma versión; así `--rollback --roundtrip` vale hacia la 0.6.0.
+- RED de M6: `test_rehearsal_three_components`, 2 fallos (envía `ttl_days` a un servidor que no lo conoce) · 2026-12-24
+
+## Archivado 2026-12-24 — T-70 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `e6e05da3c7d3faab1c5dca91c4bd029ab217ba89ce88ac164863339f44d555bf`.
+
+**Notas**:
+- `GET /v1/keys` gana `kind`, `client_id`, `client_name` y `owner` por fila, y `project_id` como parámetro. Una clave sigue viendo solo lo que ya veía.
+- `apps.manage` se publica para cualquier sesión y nunca para una clave. Sus rutas deciden clave a clave, así que no tiene rutas propias en `ACTION_ROUTES`.
+- El panel no enseña las revocadas: ya no entran. Siguen en «Tokens y claves». Las caducadas sí se ven, como «Caducada».
+- R33: los 90 días son fijos (`FIXED_WINDOWS`). `prune-tables` nunca borra una `legacy`, `ci` o `service`.
+- El OpenAPI generado escribe `1` donde antes `1.0` en dos `minimum` de `Retry-After`. Es la salida del guion, repetida dos veces con el mismo resultado; no se ha editado.
+- `test_auth_cache`: el borrado de `api_keys` entra en la lista cerrada, con el predicado exacto.
+- **Revisión independiente (2026-12-24), M1, M4 y M5.** `prune-tables` conserva un token de aplicación terminado mientras otra clave cuente en él su cuota diaria (`quota_root_id`) y entre o haya terminado hace menos de 90 días. Pasa tras volver a la 0.6.0 y rotar allí ese token. Una familia terminada entera se limpia; ninguna versión deja la raíz apuntándose a sí misma, y si lo hiciera también se borraría. El panel enseña cómo empieza cada token, también al confirmar, y el texto de `kairos-mem` vale para otro equipo (R21).
+- RED: M1, `test_prune_tables`, 1 fallo (borra 7 filas y debían ser 4); M4 y M5, `apps-panel.test.mjs`, 4 fallos de 9 · 2026-12-24
+- Mutantes de M1: 6, detectados 5. El otro (quitar `k.id <> t.id`) era equivalente, porque una raíz muerta no cuenta como clave en uso; la condición sobraba y se ha quitado.
+- Medida de M1 en PostgreSQL 17 con 130.000 claves: un solo recorrido por lote (`Hash Anti Join` o `Merge Anti Join`), 0,2 a 0,5 s cada uno; 70.000 borradas en 70 lotes, 13,8 s. `--dry-run` cuenta las mismas.
+
+## Archivado 2026-12-24 — T-71 · Notas (bytes sin cambios)
+
+SHA-256 del bloque: `40a342c558632ac4dff4542cc88b8f7d06fc62b01fd2d6122623582fc4a36b14`.
+
+**Notas**: Patrón: `store_access.py:290` (`rotate_key`). Patrón: `scripts/tests/test_contract_examples.py`.
+- La rotación (R28, R29) y la clave nueva de la sonda como `service` ya están en T-69; el tipo «heredada» del portal, en T-70. Las pruebas de portal pendientes son `E2E-05-applications` y `E2E-03-agent-keys`.
+- «Clave de una cuenta de servicio» se reconoce por la contraseña reservada de esas cuentas (`SERVICE_PASSWORD_HASH`), con la que nadie puede entrar. Por eso la orden respeta la clave de la sonda aunque `probe-provision` aún no la haya marcado.
+- Solo se cuentan y revocan las claves que todavía entran. Marcar la clave reutilizada deja el evento `key.kind_set`, y se hace una vez.
+- **Unión con T-68 (2026-12-24).** Los diez ejemplos del dispositivo se ejecutan contra el servidor, como los demás; se quitan `NOT_YET` y su guarda. Los diez coinciden. El único que no coincidía era `callback-declined`: el servidor escribe los espacios de la vuelta como `%20` (T-62 fix5) y el ejemplo llevaba `+`. Se corrige el ejemplo. El contrato es estable con todos sus ejemplos comprobados.
+- **Cursor.** Según su documentación registra a la vez una dirección de loopback y `https://www.cursor.com/agents/mcp/oauth/callback`. Sin ese host en `MEMORY_OAUTH_REDIRECT_HOSTS`, `/oauth/register` rechaza las dos con 400 `invalid_redirect_uri`; con él, 201 (`test_oauth_dcr`). El comportamiento no cambia; queda en la guía de configuración. Sin probar con un Cursor real.
+- Verificación de la unión: 64 módulos del servidor (los obligatorios, todos los `test_oauth_*` y los que usan `create_key`), 1356 pruebas, 0 fallos, errores y omitidas; web, 242 de 242 y `tsc` limpio; `e2e_portal` completo en Chromium, 29 de 29; `mcp/`, 189 OK; `scripts/tests`, 435 OK con 10 omitidas en Windows. OpenAPI regenerado en `python:3.13` sin cambios; respecto a `origin/main` no pierde ni cambia nada, y `kairos-mcp.json` es igual. `SUITE` completa: pendiente de la CI.
+- **Revisión independiente (2026-12-24), M7.** «Retirar las claves anteriores» avisa de que también se retiran la clave de `--verify-key-file` y las de los guiones del administrador, y dice cómo sustituirlas antes. «Desde la 0.6.0» enlaza el cambio de `POST /v1/keys`.
+- Verificación de M1 a M7: 28 módulos del servidor (los afectados y todos los de listas cerradas, con `test_no_password_reads`), 648 pruebas, 0 fallos, errores y omitidas; web, 243 de 243 y `tsc` limpio; `e2e_portal` completo en Chromium, 29 de 29; `scripts/tests`, 436 OK con 10 omitidas en Windows.
