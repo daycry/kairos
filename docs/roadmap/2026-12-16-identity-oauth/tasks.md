@@ -2340,7 +2340,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Trabajos fallidos**: con `write`, Reintentar en el propio aviso, hasta 50 cada vez; Revisar, solo para el administrador global; a quien no puede ninguna de las dos cosas no se le enseña.
 - **Pruebas adaptadas**: tres esperaban que Inicio no pidiera nada; ahora admiten solo `/v1/overview`. La de texto capturado en Buscar usa un documento, porque una memoria abre la ficha. La de permisos mira los botones en la ficha, no en la lista. La de publicar un documento, en su pestaña.
 - **Para T-91**: Captura ya dice si el servidor extrae hechos (CA-71). El filtro `filter=<credencial>` de Claves es el destino de Rotar.
-- **Límite**: validar o corregir una memoria crea una versión nueva, y el servidor retira las memorias que había extraído de la anterior. Ya era así.
+- **Límite**: validar o corregir una memoria crea una versión nueva, y el servidor retira las memorias que había extraído de la anterior. Ya era así. Corregido en T-90: si el texto no cambia, lo extraído sigue vivo.
 
 ### T-90 — Revisión y cierre de fase
 
@@ -2359,6 +2359,22 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+
+**Notas**:
+
+**Hallazgos de la revisión independiente de `b96627b` (1 crítico, 4 importantes, 13 menores)**. Los reproducidos por la revisión se repitieron antes de tocar y se sostienen; los que solo se habían leído (1, 2, 13 a 16) tienen ahora su prueba.
+
+- **1, crítico (validar borraba lo extraído)**: si la versión nueva dice lo mismo y no pide `generate`, las extraídas vivas se enlazan con ella en la misma transacción; si cambia el texto o se retira, se retiran como antes. Los vectores, el relleno de `admin.py` y la búsqueda comparan ese enlace y siguen valiendo; el corpus y el grafo no lo leen. Un trabajo `extract` de la versión anterior sirve mientras el texto no cambie. `GET /v1/notes/{id}/versions` gana `derived` (`total`, `validated`), y Corregir y Retirar lo avisan antes de guardar. Rojo: `test_extracted_link` (`ImportError` y `SET deleted=true` donde se esperaba el enlace) y «what was extracted from a memory is said before it goes».
+- **2 (fallidos que no lo son)**: `superseded`, `destination_retired` y `extraction_disabled` no cuentan en el aviso ni se reintentan. `GET /v1/jobs?retryable=true`, con el índice parcial `jobs_failed_retryable` (esquema 19). Reintentar sigue donde acabó la tanda anterior, así que uno antiguo no queda tapado. Diagnóstico los sigue enseñando con «Fallido». Rojo: `test_migrations_additive` (`ImportError`) y «with more failures than fit in one go».
+- **3, 4, 8, 9 y 13 (cifras y listas)**: la categoría no sigue a una cifra de Inicio; «En curso» incluye la lista que además espera respuesta; `GET /v1/sessions?agent_id=`; más de 20 proyectos se dice sin enviar la búsqueda; `work.own` separa las tareas propias y hay un botón para cada pestaña. Rojo: 6 pruebas de `home-panel` y `memory-panel`.
+- **5, 10 y 12 (ficha y Corregir)**: ante un 409, Validar lleva a la versión nueva y conserva la evidencia escrita; Corregir la relee, conserva lo escrito y guarda encima. Un rechazo desbloquea los campos. Se conservan `source.label`, `source.sha256` (si no cambia la fuente) y `structured` (si no cambia el texto; si cambia, se avisa). Un fallo tras cerrar la ficha se dice en la página. Rojo: 7 pruebas de `memory-card`.
+- **6, 7, 11, 14, 15 y 16 (avisos)**: un trabajo rechazado no para la tanda (sí 401, 403, 429 o red); un perfil sin `read` lo lee en la portada; dos clics son uno; «Ver la causa» y «Conciliar resultado» en Inicio; el foco va al estado, al título o al botón nuevo; un solo aviso para los proyectos sin captura, con elección. Rojo: 7 pruebas de `home-panel`.
+- **17**: las seis guías dicen «Diagnóstico → Salud». **18**: pasa a T-94.
+- **Revisión en cadena**: «Abrir la última» es ahora «Revisar una a una». Tras Validar, Corregir, Retirar o Siguiente se abre la siguiente, con «Quedan N después de esta», y al final se dice cuántas se han pasado. Rojo: 4 pruebas.
+- **Verde en local**: `npm test` 362 de 362, typecheck y build; `test_portal_parity` 3 y `test_docs_bilingual` 8; listas cerradas, contrato, resumen y colecciones del servidor: 453 pruebas, 251 ejecutadas y 202 omitidas por falta de PostgreSQL; `export-contracts.py --check` sin diferencias.
+- **En el navegador, con el build y una API falsa**, a 1280 y 375 px: avisos, causa, revisión completa, conflicto en Corregir y perfil sin lectura, sin desplazamiento lateral. Ahí salieron, y se corrigieron, el foco perdido tras un rechazo en Corregir, los botones de Retirar fuera de la vista y las casillas pegadas.
+- **Pendiente para la CI**: todo lo que necesita PostgreSQL, que aquí no hay: el enlace de las extraídas y sus dos escrituras a la vez, el índice 19 y su plan, `retryable`, `agent_id` y `work.own`. `KAIROS_MIN_TESTS` no se ha subido: hace falta el recuento de esa ejecución.
+- **Pendiente para T-93**: `E2E-07` y `E2E-09`, adaptadas a los textos nuevos y sin ejecutar (solo sintaxis).
 
 ---
 
@@ -2433,7 +2449,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Previsión IA**: 227 k in / 20 k out tok
 - **Dependencias**: T-93
 - **Tipo**: docs
-- **Archivos**: `docs/manual.md`, `docs/identity.md`, `scripts/tests/test_portal_parity.py`, `scripts/tests/test_manual_sections.py`
+- **Archivos**: `docs/manual.md`, `docs/identity.md`, `scripts/tests/test_portal_parity.py`, `scripts/tests/test_manual_sections.py`, y las guías con nombres del menú antiguo (abajo)
 - **Cubre (tests)**: M-03
 - **Verificación**:
   - `SCRIPTS -p test_portal_parity.py` → `OK`
@@ -2441,6 +2457,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 **Criterios de aceptación**
 - [ ] Ya no menciona Observaciones como vista ni los contadores de Buscar
+- [ ] Ninguna guía envía a un nombre del menú antiguo («Configuración → …», «Tokens y claves», «Observaciones», «Operaciones», «Actividad» o «Historia» como entradas)
+
+**Alcance añadido en T-90 (hallazgo 18 de la revisión)**, cada fichero en inglés y en español: `docs/manual`, `docs/install`, `docs/server-install`, `docs/configuration`, `docs/identity`, `docs/operations`, `docs/operations-access`, `docs/operations-troubleshooting`, `docs/operations-upgrade`, `README` y `packaging/standalone/README`. En las secciones que hablan de una versión anterior del portal, el nombre de entonces es correcto. En `operations-troubleshooting`, «Trabajos fallidos» debe decir también que quien no es administrador global ve la causa en Inicio.
 
 ### T-106 — Reconfigurar la generación de texto desde el portal sin deshacer el sellado
 
