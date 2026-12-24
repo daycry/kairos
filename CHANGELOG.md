@@ -8,9 +8,13 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 
 ### Changed — Portal (identity-oauth, milestone H4)
 
-- **A menu of seven entries.** Inicio (Home), Buscar (Search), Memoria (Memory), Trabajo (Work), Sesiones (Sessions), Proyecto (Project) and Diagnóstico (Diagnostics). Each list lives in one place only. The portal opens in Inicio, which reads no list. Your saved links still work: an old address opens its new home, with its project and its category.
+- **A menu of seven entries.** Inicio (Home), Buscar (Search), Memoria (Memory), Trabajo (Work), Sesiones (Sessions), Proyecto (Project) and Diagnóstico (Diagnostics). Each list lives in one place only. Your saved links still work: an old address opens its new home, with its project and its category.
 - **Diagnóstico is only for the global administrator.** It has the operations, the deliveries, the events, the users with their invitations and the state of the queue. The filter by state now looks at every operation, not only at the loaded ones.
-- **What changes for the rest.** Whoever is not a global administrator no longer sees the operations, nor retries them, nor sees the history of events in the portal. The API answers them as before.
+- **Inicio tells you what to do.** The portal opens there: the notices with their button, what waits for your answer, what each agent left in 24 hours or 7 days, and the tasks in progress. Each number opens the filtered list. If your project is empty, it tells you where to start.
+- **One card for each memory.** It is the same from Memoria, Buscar, Sesiones, the map and Inicio. It shows its state, its origin and its versions. From it you can validate, correct or retire, as your permissions allow. Validating no longer makes you fill in the form: it only asks for evidence if there is none.
+- **Memoria has a Documentos (Documents) tab**, and the memories and the rules are filtered by their validation. `GET /v1/projects/{id}/manifest` also gives the title and the category of each document in force.
+- **Sources are no longer links.** The address a memory keeps is shown as text: copy it if you trust it.
+- **What changes for the rest.** Whoever is not a global administrator no longer sees the operations or the history of events in the portal. If they can write, they retry the failed jobs from Inicio. The API answers them as before.
 - **Sesiones says what each one did.** Its memory, its tools, its tasks and its deliveries open when you ask for them.
 - **The buttons follow the permissions of each project.** You only see «Nueva memoria» (New memory) or «Retirar» (Retire) where you can use them.
 

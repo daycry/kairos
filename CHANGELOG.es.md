@@ -8,9 +8,13 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ### Cambiado — Portal (identity-oauth, hito H4)
 
-- **Un menú de siete entradas.** Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico. Cada lista está en un solo sitio. El portal se abre en Inicio, que no carga ninguna lista. Tus enlaces guardados siguen valiendo: una dirección antigua abre su casa nueva, con su proyecto y su categoría.
+- **Un menú de siete entradas.** Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico. Cada lista está en un solo sitio. Tus enlaces guardados siguen valiendo: una dirección antigua abre su casa nueva, con su proyecto y su categoría.
 - **Diagnóstico es solo para el administrador global.** Reúne las operaciones, las entregas, los eventos, los usuarios con sus invitaciones y el estado de la cola. El filtro por estado mira ahora todas las operaciones, no solo las cargadas.
-- **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones, ni las reintenta, ni ve el historial de eventos. La API les responde igual que antes.
+- **Inicio te dice qué hacer.** El portal se abre ahí: los avisos con su botón, lo que espera tu respuesta, lo que ha dejado cada agente en 24 horas o 7 días y las tareas en curso. Cada cifra abre la lista filtrada. Si tu proyecto está vacío, te dice por dónde empezar.
+- **Una sola ficha para cada memoria.** Es la misma desde Memoria, Buscar, Sesiones, el mapa e Inicio. Enseña su estado, su origen y sus versiones. Desde ella puedes validar, corregir o retirar, según tus permisos. Validar ya no te hace rellenar el formulario: solo pide evidencia si no la hay.
+- **Memoria tiene la pestaña Documentos**, y las memorias y las reglas se filtran por su validación. `GET /v1/projects/{id}/manifest` devuelve además el título y la categoría de cada documento vigente.
+- **Las fuentes ya no son enlaces.** La dirección que guarda una memoria se enseña como texto: cópiala si te fías de ella.
+- **Qué cambia para los demás.** Quien no es administrador global ya no ve en el portal las operaciones ni el historial de eventos. Si puede escribir, reintenta los trabajos fallidos desde Inicio. La API les responde igual que antes.
 - **Sesiones cuenta qué hizo cada una.** Su memoria, sus herramientas, sus tareas y sus entregas se abren cuando las pides.
 - **Los botones siguen los permisos de cada proyecto.** Solo ves «Nueva memoria» o «Retirar» donde puedes usarlos.
 
