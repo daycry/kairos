@@ -1,0 +1,42 @@
+// «Proyecto › Captura» (T-91): what a project keeps, and the extraction of the server (DC-16, CA-05).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { session } from './portal-fixture.mjs';
+import { both, caps, failed, open, words } from './project-fixture.mjs';
+
+test('Captura says when the server does not extract, and only the general administrator gets the way to change it', async () => {
+  const off = { server_enabled: false, pending_jobs: 0, disabled_jobs: 3 };
+  let app = await open('capture', { extraction: off });
+  assert.match(words(app.mount), /Este servidor no extrae hechos del texto.*solo.*los que envíen los agentes.*3 .*esperan.*quien administra Kairos/); assert.equal(app.button('Abrir Diagnóstico → Salud'), undefined); assert.equal(app.button('Extraer ahora'), undefined, 'it would be a 409');
+  app = await open('capture', { extraction: off, capabilities: caps({ actions: [...session.actions, 'projects.create', 'users.list'] }) }); await app.click('Abrir Diagnóstico → Salud'); assert.match(app.addresses.at(-1), /view=diagnostics&tab=health/);
+});
+
+test('with the extraction on there is no warning, and what stayed behind is extracted with a button', async () => {
+  let app = await open('capture'); assert.doesNotMatch(words(app.mount), /no extrae hechos/); assert.equal(app.button('Extraer ahora'), undefined);
+  let left = 3; const extraction = { server_enabled: true, pending_jobs: 0, get disabled_jobs() { return left; } };
+  app = await open('capture', { extraction, handler: path => { if (path.endsWith('/extraction/reprocess')) { left = 0; return { project_id: 'alpha', reprocessed: 3 }; } } });
+  await app.click('Extraer ahora'); assert.ok(app.calls.some(call => call.path === '/v1/projects/alpha/extraction/reprocess' && call.options.method === 'POST')); assert.match(words(app.mount), /En marcha: 3/); assert.equal(app.button('Extraer ahora'), undefined);
+  app = await open('capture', { extraction: { server_enabled: true, pending_jobs: 0, disabled_jobs: 1 }, handler: path => path.endsWith('/reprocess') ? failed(409, 'conflict') : undefined });
+  await app.click('Extraer ahora'); assert.match(words(app.mount), /ha dejado de extraer/); assert.doesNotMatch(words(app.mount), /versión o el identificador/);
+});
+
+test('each kind of capture says what it does before it is saved', async () => {
+  const app = await open('capture'); assert.match(words(app.mount), /no las conversaciones/);
+  const mode = app.named('capture_mode'); mode.value = 'off'; mode.dispatchEvent(new Event('change')); assert.match(words(app.mount), /No se guarda nada nuevo.*sigue ahí/);
+});
+
+test('whoever does not administer the project reads what it keeps and its own access, without a control', async () => {
+  const app = await open('capture', { project: 'beta' });
+  assert.match(words(app.mount), /Beta.*La captura está desactivada.*Tu acceso: Lectura.*Para cambiarlo o salir, pídeselo a quien administra el proyecto/); assert.equal(app.named('capture_mode'), undefined, 'the form of another project is not shown under this one');
+  assert.equal(app.calls.some(call => call.path.endsWith('/policy')), false);
+});
+
+test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
+  let projects = both; const app = await open('capture', { projects: both, handler: (path, body, options) => {
+    if (path === '/v1/projects' && options.method === 'POST') { projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }
+    if (path === '/v1/projects') return { projects };
+    if (path.endsWith('/capture-policy')) return { capture_mode: 'off', extraction: { server_enabled: true, pending_jobs: 0, disabled_jobs: 0 } };
+  } });
+  await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); await app.click('Crear proyecto'); assert.match(app.addresses.at(-1), /project=nuevo/); assert.match(words(app.mount), /Proyecto creado/);
+  const full = await open('capture', { capabilities: caps({ project_quota: { used: 10, limit: 10 } }) }); assert.equal(full.named('id'), undefined); assert.match(words(full.mount), /10 de 10 proyectos/);
+});

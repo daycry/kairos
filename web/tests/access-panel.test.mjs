@@ -84,7 +84,7 @@ test('administration is never inferred from actor flags or scopes', async () => 
   const source = await readFile(new URL('../src/memory-portal.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /is_admin|scopes\.includes\(['"]admin|has\(['"]admin/);
   const app = await portal({ route: '?view=settings', capabilities: session });
-  assert.deepEqual(app.tabs(), ['Captura', 'Claves', 'Conectar agente']); assert.match(app.mount.textContent, /Configuración administrada/);
+  assert.deepEqual(app.tabs(), ['Captura', 'Claves', 'Conectar agente']); assert.match(app.mount.textContent, /Qué se guarda.*pídeselo a quien administra/); assert.equal(app.named('capture_mode'), undefined);
   assert.equal(app.find(n => n.dataset.view === 'diagnostics'), undefined);
   assert.equal(app.calls.some(c => ['/v1/keys', '/v1/users', '/v1/users/directory'].includes(c.path)), false);
 });
@@ -187,7 +187,9 @@ test('invalid grants leave the editor open with its error', async () => {
 });
 
 test('project policy controls are limited to managed projects, without global creation', async () => {
-  const app = await open('capture', undefined, { ...delegated, delegate_keys: { beta: ['admin', 'read'] } });
+  const capabilities = { ...delegated, delegate_keys: { beta: ['admin', 'read'] } };
+  const other = await open('capture', undefined, capabilities); assert.equal(other.named('capture_mode'), undefined, 'alpha is the one in the menu, and beta the one it administers');
+  await other.click('Todos los proyectos autorizados'); const app = other;
   assert.equal(app.named('policy-project').value, 'beta');
   assert.equal(app.named('policy-project').children.length, 1);
   assert.doesNotMatch(app.mount.textContent, /Crear proyecto/);
@@ -340,6 +342,7 @@ for (const [kind, grant] of [['project', { project_id: 'gamma', permissions: ['r
 
 test('project policies list only the projects with admin among their key delegations', async () => {
   const app = await open('capture', undefined, { ...session, delegate_keys: { alpha: ['admin', 'read'], beta: ['read'] } });
+  assert.ok(app.named('capture_mode')); await app.click('Todos los proyectos autorizados');
   assert.deepEqual(app.named('policy-project').children.map(option => option.value), ['alpha']);
 });
 

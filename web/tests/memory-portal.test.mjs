@@ -188,7 +188,7 @@ test('read-only users see no mutation control and cannot open admin settings', a
   const app = await portal({ route: '?view=memory', scopes: ['read'], capabilities: session });
   assert.equal(app.find(n => n.textContent === '＋ Nueva memoria'), undefined);
   await app.click('⚙ Proyecto');
-  assert.match(app.mount.textContent, /Configuración administrada/); assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
+  assert.match(app.mount.textContent, /Qué se guarda.*Tu acceso: Lectura/); assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
 });
 
 test('the log of events unwraps the body of the server and keeps the content closed until it is asked for', async () => {

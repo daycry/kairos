@@ -294,11 +294,7 @@ function projectView(): void {
   }
   open(import('./project-panel.ts'), ({ mountCapture, mountConnect }, signal) => {
     if (tab === 'connect') { mountConnect({ target: content }); return; }
-    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, created: async current => {
-      await loadIdentity(); if (!current()) return;
-      await loadProjects(); if (!current()) return;
-      shell(); announce('Proyecto creado. Elígelo para configurar su captura.');
-    } });
+    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, created: id => projectsChanged(id, 'Proyecto creado. Ahora elige qué se guarda.') });
   });
 }
 function accessView(section: 'keys' | 'users'): void {
