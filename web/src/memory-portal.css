@@ -270,6 +270,15 @@ ol .card-actions { margin-top: 10px; }
 .key-dates dt { color: var(--muted); }
 .key-dates dd { margin: 0; }
 .key-prefix { margin-right: 10px; }
+.level-field { flex: 1 1 100%; }
+.ended-keys { margin-top: 16px; }
+.agent-way { margin-top: 26px; }
+.agent-way ol { margin: 0; padding-left: 20px; }
+.agent-way li { margin-top: 18px; }
+.agent-way h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.command { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.command pre { flex: 1; min-width: 0; margin: 0; padding: 10px 12px; overflow-x: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 7px; font-size: 12px; }
+.command .button { flex-shrink: 0; }
 .field-error { color: var(--danger); font-size: 13px; margin: 6px 0; }
 .field-error:empty { display: none; }
 [aria-invalid="true"] { border-color: var(--danger); }

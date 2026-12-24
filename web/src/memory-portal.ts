@@ -292,8 +292,8 @@ function projectView(): void {
       reload: async () => { await loadIdentity(); await loadProjects(); return { capabilities, projects }; } }));
     return;
   }
-  open(import('./project-panel.ts'), ({ mountCapture, mountConnect }, signal) => {
-    if (tab === 'connect') { mountConnect({ target: content }); return; }
+  if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }
+  open(import('./project-panel.ts'), ({ mountCapture }, signal) => {
     mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, created: id => projectsChanged(id, 'Proyecto creado. Ahora elige qué se guarda.') });
   });
 }
