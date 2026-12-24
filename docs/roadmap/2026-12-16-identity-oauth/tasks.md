@@ -2388,6 +2388,18 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Pendiente para la CI**: todo lo que necesita PostgreSQL, que aquí no hay: el enlace de las extraídas y sus dos escrituras a la vez, el índice 19 y su plan, `retryable`, `agent_id` y `work.own`. `KAIROS_MIN_TESTS` no se ha subido: hace falta el recuento de esa ejecución.
 - **Pendiente para T-93**: `E2E-07` y `E2E-09`, adaptadas a los textos nuevos y sin ejecutar (solo sintaxis).
 
+**Hallazgos de la segunda revisión, sobre `dc024a9` (2 importantes, 4 menores)**. Los seis se sostienen.
+
+- **I-1 (lo extraído sobrevivía a lo que se quitaba)**: sustituye la regla del hallazgo 1. Lo extraído se conserva solo si no cambian título, contenido, problema, corrección, `source`, `facts`, `structured`, `supersedes` ni ningún campo que no esté en la lista, y si `evidence` y `tags` solo crecen. Pueden cambiar el estado de validación, quien valida y la categoría. Una sola definición en el servidor, `store_ingest.keeps_extracted`, también para la extracción en espera o en curso: cada versión se compara con la anterior, porque el modelo pudo leer cualquiera de ellas. El portal la repite en `memory-card.ts`, y los dos responden a los mismos 26 casos, `docs/contracts/fixtures/extracted-memory.json`. Rojo: 13 de los 26 casos y 5 campos en la ingesta (`IngestDecisionTests`) con la regla anterior; en el portal, 3 pruebas de `memory-card`.
+- **Límites de I-1**: las marcas `capture:summary` y `capture:full` no cuentan como etiqueta quitada, porque una persona no puede firmarlas y Validar las quita siempre. Con más de 50 versiones por medio, una extracción en espera se da por sustituida. Si la memoria a la que sustituía ya no existe, Validar no puede nombrarla: cambia `supersedes`, lo extraído se retira y la ficha lo dice antes.
+- **I-2 (guardar encima deshacía lo ajeno)**: tras un 409, lo que la persona no tocó toma el valor de la versión nueva, y se dice qué se ha puesto al día. Lo que cambiaron los dos se queda como lo escribió, con el nombre del campo y su valor nuevo a la vista. Si la versión nueva no se puede leer, no se guarda encima. Corregir ya no rellena la categoría vacía con la del menú. Rojo: 3 pruebas de `memory-card`.
+- **M-1 (foco perdido)**: el diálogo solo devuelve el foco al cerrarse si nadie lo ha puesto ya en su sitio. `boundary-dom.mjs` lanza ahora `close` después, devuelve el foco en `close()` y no lo deja en lo que ya no está. Rojo: «after Corregir the focus is in the card», con la simulación nueva y una red lenta.
+- **M-2 («Ver sesiones» vacía)**: `agent_id` admite también las sesiones en las que trabajó ese agente según los 2.000 eventos más nuevos del proyecto, al menos los que cuenta Inicio. Usa `memory_events_activity`. **M-3**: `derived` deja fuera las ya sustituidas. Sus pruebas necesitan PostgreSQL: sin rojo observado.
+- **M-4**: el aviso compara con la versión recién leída. Rojo: «after a conflict, the notice compares…».
+- **En el navegador, con el build y una API falsa**: guardar en Corregir deja el foco en el título de la ficha; el conflicto enseña los campos y guarda la versión 5 con la validación ajena. A 375 px, sin desplazamiento lateral.
+- **Verde en local**: `npm test` 391 de 392 (la que falla, «Captura says whether the server extracts facts», es de T-91 y la corrige `01bfe4d` en su rama), typecheck y build; `test_extracted_link` 7 ejecutadas y 10 omitidas; `export-contracts.py --check` sin diferencias; `test_docs_bilingual` 8.
+- **Pendiente para la CI**: `ExtractedLinkTests` (2 pruebas nuevas), la de sesiones por agente en `test_overview` y en `test_portal_collections`, y `derived`.
+
 ---
 
 ## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76)
