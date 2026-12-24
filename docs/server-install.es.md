@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.6.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.6.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.7.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.6.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.7.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
 
@@ -262,7 +262,7 @@ En una instalación existente, trae el código de la versión nueva como en [Act
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.6.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.7.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py

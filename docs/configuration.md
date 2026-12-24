@@ -498,7 +498,7 @@ You manage them from **Configuración** (Settings) in the portal, with the admin
 
 ## Client configuration
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents and has its own documentation. What follows is about the [earlier client](../client/README.md) (`client/`), the one that connects to the server with a key today.
+[`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents and has its own documentation. What follows is about the [earlier client](../client/README.md) (`client/`), the one that connects to the server with a key.
 
 - The installer needs the base URL, the project, the local root and the path of a private key. It does not copy the key into the files of the project.
 - The MCP connection, the capture and the injection of context are separate options. The [local code analysis](code-analysis.md) is off unless you use `--code-analysis on`.

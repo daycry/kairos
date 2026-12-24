@@ -6,7 +6,7 @@ Esta página es el contrato para quien conecta un agente o un plugin con el serv
 
 | Quieres | Usa |
 |---|---|
-| Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Con Kairos 0.6.0 solo guarda memoria en tu disco: para sincronizarla necesita un servidor con OAuth para clientes, que llega en una versión posterior a la 0.6.0, y no tiene ninguna orden para usar una clave de API |
+| Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Desde Kairos 0.7.0 también sincroniza su memoria con el servidor, tras `kairos-mem login`. Con un servidor anterior solo guarda memoria en tu disco |
 | Conectar un agente con el servidor mediante una clave | [`kairos install`](install.es.md), del [cliente anterior](../client/README.es.md), o la configuración MCP directa de [esta página](#lista-corta-de-herramientas-para-agentes) |
 | Escribir tu propia integración | El contrato de esta página |
 
@@ -153,7 +153,7 @@ Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en
 
 ## Conectar con kairos-mcp
 
-kairos-mcp (servicio `memory-mcp`, versión 0.6.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
+kairos-mcp (servicio `memory-mcp`, versión 0.7.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
 
 - **Credencial.** Solo `Authorization: Bearer <clave>`. Sin cabecera, con otro esquema o con una clave que el servidor rechaza, recibes HTTP 401 con `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errores.** Un fallo de herramienta es un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. Una caída, un plazo agotado (30 s por petición) o un 5xx dan `Memory service temporarily unavailable`. Un cuerpo de más de 262144 bytes es un 413 `body_too_large`.
@@ -170,10 +170,9 @@ La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en c
 - Sin la cabecera, o con un valor desconocido, la lista llega completa y sin error. No se distinguen mayúsculas. Si la cabecera se repite, todos los valores deben coincidir; si no, la lista llega completa.
 - Funciona igual en kairos-mcp y en el MCP interno. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Si falta el campo, el servidor es anterior y puede ignorar la cabecera.
 
-**Quién puede usarla hoy.** Cualquier agente cuyo MCP registres a mano con una clave de API de Kairos, como en los ejemplos de abajo. El servidor ofrece la lista desde la versión 0.6.0, pero es el cliente quien tiene que pedirla: actualizar el servidor no cambia nada por sí solo. Estos dos no reciben la lista corta:
+**Quién puede usarla hoy.** `kairos-mem`, desde su versión 1.1.0, y cualquier agente cuyo MCP registres a mano, como en los ejemplos de abajo. El servidor ofrece la lista desde la versión 0.6.0, pero es el cliente quien tiene que pedirla: actualizar el servidor no cambia nada por sí solo. El puente que configura `kairos install` no recibe la lista corta: no envía la cabecera, así que sigue mostrando la completa. En cada proyecto usa el puente o el registro a mano, no los dos.
 
-- El puente que configura `kairos install`: no envía la cabecera, así que sigue mostrando la lista completa. En cada proyecto usa el puente o el registro a mano, no los dos.
-- `kairos-mem`: sabe pedir la lista (desde su versión 1.1.0), pero no puede conectarse a Kairos 0.6.0, que no tiene OAuth para clientes.
+Los ejemplos usan una clave. Si [inicias sesión](install.es.md#conectar-iniciando-sesión-sin-clave), quita la cabecera `Authorization` y deja la otra.
 
 En los ejemplos, sustituye la URL por la de tu portal. `KAIROS_API_KEY` es una variable de entorno con tu clave; defínela en la terminal desde la que abres el agente, leyéndola de su fichero privado:
 
@@ -280,7 +279,7 @@ En MCP llega el mensaje, no el código: por ejemplo, `Error executing tool remem
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
-`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.6.0 sigue ahí y se retirará en la 1.0.0.
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.7.0 sigue ahí y se retirará en la 1.0.0.
 
 - **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
 - **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.

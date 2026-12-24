@@ -480,7 +480,7 @@ Se gestionan desde **Configuración** en el portal, con permiso de administraci�
 
 ## Configuración de clientes
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes y trae su propia documentación. Lo que sigue es del [cliente anterior](../client/README.es.md) (`client/`), el que hoy conecta con el servidor mediante una clave.
+[`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes y trae su propia documentación. Lo que sigue es del [cliente anterior](../client/README.es.md) (`client/`), el que conecta con el servidor mediante una clave.
 
 - El instalador necesita la URL base, el proyecto, la raíz local y la ruta de una clave privada. No copia la clave en los archivos del proyecto.
 - La conexión MCP, la captura y la inyección de contexto son opciones separadas. El [análisis local de código](code-analysis.es.md) está apagado salvo con `--code-analysis on`.

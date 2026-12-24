@@ -2,9 +2,13 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.6.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.6.0.
+El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.7.0.
 
 ## [Sin publicar]
+
+## [0.7.0] - 2026-12-24
+
+**Conecta tus agentes sin copiar claves.** Claude Code, Codex, OpenCode y `kairos-mem` abren Kairos en el navegador, y tú eliges a qué llegan y durante cuánto tiempo. [Cómo conectar](docs/install.es.md#conectar-iniciando-sesión-sin-clave). Para actualizar: [instalación rápida](docs/server-install.es.md#actualizar-desde-la-060) o [despliegue avanzado](docs/operations-upgrade.es.md#desde-la-060-kairos_public_url).
 
 **Cambio incompatible: `POST /v1/keys` ya no crea claves `mp_`.** Ahora crea un token de CI (`mpo_`) que siempre caduca. Las claves que ya tienes siguen valiendo. Si un programa tuyo llama a esta ruta o rota claves, cámbialo antes de actualizar:
 

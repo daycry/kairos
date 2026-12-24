@@ -64,7 +64,7 @@ flowchart LR
 
 ## Inicio rápido
 
-Necesitas Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64, o Docker Desktop con contenedores Linux x86-64. Estos pasos son para una instalación **nueva** de la versión publicada, la 0.6.0.
+Necesitas Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64, o Docker Desktop con contenedores Linux x86-64. Estos pasos son para una instalación **nueva** de la versión publicada, la 0.7.0.
 
 Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía, abre una terminal allí y ejecuta:
 
@@ -82,13 +82,24 @@ El Compose fija sus cinco imágenes por digest, las descarga de `ghcr.io/daycry/
 Otras formas de instalar:
 
 - **Portainer Standalone:** crea un stack llamado `kairos` con **Upload** y el mismo archivo. [Pasos](docs/server-install.es.md#portainer-standalone).
-- **Sin conexión:** [ZIP de Kairos 0.6.0 para Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256)). [Pasos](docs/server-install.es.md#instalación-sin-conexión-con-el-zip).
+- **Sin conexión:** [ZIP de Kairos 0.7.0 para Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256)). [Pasos](docs/server-install.es.md#instalación-sin-conexión-con-el-zip).
 - **Desde el repositorio, con tu Ollama:** [despliegue avanzado](docs/server-install.es.md#despliegue-avanzado-desde-el-repositorio), también en un [VPS con HestiaCP](docs/server-install-hestia.es.md).
 
 ## Conecta Claude Code, Codex u OpenCode
 
+**Iniciando sesión, sin clave.** Registra la dirección de tu Kairos e inicia sesión. Por ejemplo, en Claude Code:
+
+```sh
+claude mcp add --transport http kairos https://kairos.example.com/mcp
+claude mcp login kairos
+```
+
+El navegador abre Kairos. Elige los proyectos, los permisos y durante cuánto tiempo, y pulsa **Permitir acceso**. Puedes terminar ese acceso cuando quieras en **Mi cuenta**. [Codex, OpenCode y otros casos](docs/install.es.md#conectar-iniciando-sesión-sin-clave).
+
+**Con una clave y el instalador.** Su puente sirve también para programas que no saben iniciar sesión.
+
 1. En **Configuración → Tokens y claves**, crea un token para tu proyecto con los permisos que necesite el agente. Guárdalo en un fichero privado fuera del repositorio.
-2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.6.0 y no está en npm: su paquete se genera desde un clon.
+2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.7.0 y no está en npm: su paquete se genera desde un clon.
 3. En tu proyecto, comprueba la conexión:
 
    ```sh
@@ -137,10 +148,10 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | Proyecto | Qué hace | Relación con Kairos |
 |---|---|---|
 | **Kairos** (este repositorio) | El servidor, el portal, el servidor MCP y el cliente `@daycry/kairos` | — |
-| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Plugin de memoria para Claude Code, Codex y OpenCode 2. Guarda en tu disco, sin cuenta, las decisiones y los pendientes de cada sesión, y se los da al agente en la siguiente | Puede sincronizar esa memoria con un servidor Kairos que incluya OAuth para clientes. La 0.6.0 no lo incluye: con ella, el plugin solo funciona en local |
+| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Plugin de memoria para Claude Code, Codex y OpenCode 2. Guarda en tu disco, sin cuenta, las decisiones y los pendientes de cada sesión, y se los da al agente en la siguiente | Sincroniza esa memoria con Kairos desde la 0.7.0, tras `kairos-mem login`. Con una versión anterior solo funciona en local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.es.md) |
 
-**`kairos-mem` no puede conectarse a Kairos 0.6.0.** `kairos-mem login` necesita que el servidor sea también servidor OAuth para clientes, y eso llega en una versión posterior a la 0.6.0 ([contrato](docs/contracts/kairos-oauth-clients.es.md)). Las claves de API de Kairos no lo sustituyen: `kairos-mem` no tiene ninguna orden para conectarse con una. Hoy los agentes llegan al servidor con el cliente y la clave descritos arriba, o con el [MCP registrado a mano](docs/integration.es.md#lista-corta-de-herramientas-para-agentes).
+**Para sincronizar `kairos-mem` con este servidor**, enlaza tu proyecto y ejecuta `kairos-mem login`. Abre el navegador, igual que los agentes, y no necesita clave. [Pasos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.es.md) · [Contrato](docs/contracts/kairos-oauth-clients.es.md).
 
 ## Seguridad y privacidad
 
@@ -180,9 +191,9 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.6.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.7.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
 
-**Instalación rápida.** Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
+**Instalación rápida.** Desde la 0.6.0, copia los volúmenes, sustituye el Compose y arráncalo. [Pasos](docs/server-install.es.md#actualizar-desde-la-060). Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
 
 Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
 
