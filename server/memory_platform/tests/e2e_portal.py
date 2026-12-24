@@ -744,6 +744,7 @@ def key_status(client, token):
 def keys_flow(page, _other, client):
     login(page, 'project-manager', keyboard=True)
     open_tab(page, 'project', 'connect')
+    activate(page.locator('summary', has_text='Otro programa, o una automatización'))
     endpoint = page.locator('input[name=agent-endpoint]')
     tab_to(endpoint)
     expect(endpoint).to_have_value(BASE)
@@ -798,8 +799,97 @@ def keys_flow(page, _other, client):
     assert key_status(client, immediate) == 200
     activate(button(access_row(page, 'fixture-read'), 'Revocar'))
     confirm(page)
+    activate(page.locator('summary', has_text='Revocados'))
     expect(access_row(page, 'fixture-read')).to_contain_text('Revocada')
     expect(page.locator('textarea[name=new-key]')).to_have_count(0)
+
+
+def sharing_flow(page, other, _client):
+    """E2E-06 of the identity-oauth test plan (CA-10, CA-11, CA-12, CA-66): a project of one's own is shared, and handed on, without giving more than the level says."""
+    everything = ['publish', 'read', 'validate', 'write']
+
+    def access(person):
+        return person.request.get(API + '/auth/me').json()['capabilities']['projects'].get('shared-e2e')
+
+    login(page, 'share-owner', keyboard=True)
+    activate(page.locator('[data-view=project]'))
+    expect(page.locator('[data-tab=share]')).to_have_count(0)  # nothing to administer yet
+    type_field(page.locator('input[name=id]'), 'shared-e2e')
+    type_field(page.locator('input[name=title]'), 'Compartido')
+    activate(button(page, 'Crear proyecto'))
+    expect(page.locator('body')).to_contain_text('Proyecto creado')
+    activate(page.locator('[data-tab=share]'))
+    expect(access_row(page, 'share-owner')).to_contain_text('Propietario')
+    expect(access_row(page, 'share-owner').get_by_role('button')).to_have_count(0)
+
+    login(other, 'share-member', keyboard=True)
+    assert access(other) is None
+    who = page.locator('input[name=member]')
+    type_field(who, 'share-member@example.invalid')
+    choose(page.locator('form', has=who).locator('select[name=member-level]'), 'Lectura')
+    activate(button(page, 'Dar acceso'))
+    row = access_row(page, 'share-member')
+    expect(row).to_contain_text('Lectura')
+    assert access(other)['permissions'] == ['read'] and not access(other).get('share')
+    snapshot(page, 'E2E-06-shared')
+
+    choose(row.locator('select[name=member-level]'), 'Lectura y escritura')
+    activate(button(row, 'Cambiar nivel'))
+    expect(row).to_contain_text('Lectura y escritura. ')
+    assert sorted(access(other)['permissions']) == everything and not access(other).get('share'), 'a level never gives admin'
+
+    activate(button(row, 'Quitar acceso'))
+    expect(page.get_by_role('dialog')).to_contain_text('en su próxima petición')
+    assert access(other) is not None
+    confirm(page)
+    expect(row).to_have_count(0)
+    assert access(other) is None
+
+    type_field(who, 'share-member@example.invalid')
+    activate(button(page, 'Dar acceso'))
+    expect(row).to_be_visible()
+    activate(button(page, 'Ofrecer el proyecto'))
+    confirm(page)
+    expect(button(page, 'Retirar la oferta')).to_be_visible()
+    assert access(page).get('owner') and not access(other).get('owner'), 'nothing changes until it is accepted'
+    snapshot(page, 'E2E-06-offered')
+
+    other.goto(BASE + '/app/')
+    activate(button(other, 'Ver la oferta'))
+    activate(button(other, 'Aceptar el proyecto'))
+    expect(other.locator('body')).to_contain_text('ya es tuyo')
+    expect(access_row(other, 'share-member')).to_contain_text('Propietario')
+    assert access(other)['owner'] and access(other)['share']
+    snapshot(other, 'E2E-06-accepted')
+
+    # The former owner still administers, and cannot remove the new one: no button, and the API refuses it.
+    activate(button(page, 'Actualizar la lista'))
+    expect(row).to_contain_text('Propietario')
+    expect(row.get_by_role('button')).to_have_count(0)
+    me = page.request.get(API + '/auth/me').json()
+    owner = page.request.get(API + '/users/lookup?q=share-member').json()['actor_id']
+    refused = page.request.delete(API + '/projects/shared-e2e/members/' + owner, headers={'Origin': BASE, 'X-CSRF-Token': me['csrf_token']})
+    assert (refused.status, refused.json()['error']['code']) == (409, 'project_owner')
+
+
+def connect_agent_flow(page, _other, _client):
+    """E2E-11 of the identity-oauth test plan, the part of T-91 (CA-08): connecting an agent never asks for a key."""
+    login(page, 'alice', keyboard=True)
+    open_tab(page, 'project', 'connect')
+    program = page.locator('select[name=connect-client]')
+    orders = page.locator('.command code')
+    for name, first in (('Claude Code', f'claude mcp add --transport http kairos {BASE}/mcp'), ('Codex', f'codex mcp add kairos --url {BASE}/mcp'),
+                        ('OpenCode 2', 'npm i -g '), ('OpenCode 1', '{"mcp": '), ('Cursor', 'npm i -g ')):
+        choose(program, name)
+        expect(orders.first).to_contain_text(first)
+        assert not re.search(r'mpo?_|KAIROS_MEM_TOKEN|Bearer', page.locator('main').inner_text())
+    expect(page.locator('main')).to_contain_text('Sin probar en un Cursor real')
+    choose(program, 'Claude Code')
+    expect(orders.filter(has_text=f'kairos-mem setup --url {BASE} --project project-a --yes')).to_have_count(1)
+    snapshot(page, 'E2E-11-connect-agent')
+    toggle(page.locator('input[name=connect-device]'))
+    expect(orders.filter(has_text='kairos-mem login --device')).to_have_count(1)
+    expect(page.get_by_role('link', name='Escribir el código', exact=True)).to_have_attribute('href', '/app/device')
 
 
 def applications_flow(page, other, client):
@@ -1356,7 +1446,7 @@ def run_access_views():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
         for name, flow in (('E2E-01-global-users', global_users_flow), ('E2E-02-my-account', account_flow),
-                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
+                           ('E2E-03-agent-keys', keys_flow), ('E2E-04-delegated-users', delegation_flow), ('E2E-05-invitation', invitation_flow), ('E2E-05-applications', applications_flow), ('E2E-06-sharing', sharing_flow), ('E2E-11-connect-agent', connect_agent_flow), ('E2E-03-connect-application', connect_flow), ('E2E-03-connect-accounts', connect_accounts_flow), ('E2E-04-device-code', device_flow)):
             page = browser.new_context(locale='es-ES', timezone_id='Europe/Madrid').new_page()  # its own context, where a flow may open another tab
             other = browser.new_page(locale='es-ES', timezone_id='Europe/Madrid')
             client = pw.request.new_context()
