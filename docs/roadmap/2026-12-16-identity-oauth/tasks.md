@@ -77,11 +77,11 @@ test-plan: test-plan.md
 | Fase 20 — K8-b en `kairos-mem`: `login`, integración y distribución (F3; CA-47, CA-72, CA-74, CA-75) | 3 | 7 | 42.9% | 0 / 168.0h | 0 / 21.0h | 0 / 5.2h | 0 / 5242 k |
 | Fase 21 — API aditiva del portal: A1 a A6 y A9 (CA-62 a CA-65, CA-67) | 3 | 3 | 100.0% | 0 / 93.0h | 0 / 9.5h | 0 / 2.4h | 0 / 2387 k |
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
-| Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 2 | 3 | 66.7% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
-| Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 1 | 6 | 16.7% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
+| Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 3 | 3 | 100.0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
+| Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 6 | 6 | 100.0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **88** | **109** | **80.7%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **94** | **109** | **86.2%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2263,7 +2263,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11)
 
-**Estado**: en-revision · **Hito**: H4 · **Estimado**: 87,0h (72,5h base) · **Real**: — · **Coste est.**: 4.350 € · **Tokens est.**: 2233 k
+**Estado**: completado · **Hito**: H4 · **Estimado**: 87,0h (72,5h base) · **Real**: — · **Coste est.**: 4.350 € · **Tokens est.**: 2233 k
 
 ### T-88 — Armazón de 7 entradas, redirecciones y Diagnóstico
 
@@ -2330,7 +2330,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-90 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 26,0 h de revisión + 0,5 h de cierre. Superficie: controles frente a `capabilities`, redirecciones y regresiones de hábitos (R-12).
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 26.5h · real —
 - **Tiempo IA (ejec.)**: est. 2.72h · real —
 - **Previsión IA**: 751 k in / 65 k out tok
@@ -2343,7 +2344,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — `review.md`, «Fases 23 y 24»
 
 **Notas**:
 
@@ -2379,12 +2380,13 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76)
 
-**Estado**: en-progreso · **Hito**: H4 · **Estimado**: 156,6h (130,5h base) · **Real**: — · **Coste est.**: 7.830 € · **Tokens est.**: 4022 k
+**Estado**: completado · **Hito**: H4 · **Estimado**: 156,6h (130,5h base) · **Real**: — · **Coste est.**: 7.830 € · **Tokens est.**: 4022 k
 
 ### T-91 — Proyecto: Captura, Compartir, Claves y Conectar agente
 
 - **Descripción**: Paneles de Proyecto (DC-11) con aviso de extracción apagada y «Conectar un agente» sin clave, incluida la instalación de `kairos-mem`.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 18h · real —
 - **Tiempo IA (ejec.)**: est. 1.85h · real —
 - **Previsión IA**: 510 k in / 44 k out tok
@@ -2414,7 +2416,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-92 — Mejoras P3 1, 2, 4, 5 y 6 del portal
 
 - **Descripción**: Iniciativa, título y fecha en sesiones; credencial y dueño en «Última edición»; casilla solo con captura completa; importar reglas con vista previa; archivar listas sin borrar filas.
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 36h · real —
 - **Tiempo IA (ejec.)**: est. 3.7h · real —
 - **Previsión IA**: 1020 k in / 89 k out tok
@@ -2447,7 +2450,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-93 — Reescribir las pruebas existentes del portal y el arnés de Chromium
 
 - **Descripción**: Los 117 casos de DOM y `e2e_portal.py` a la estructura nueva, en los dos niveles (CA-54).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 14h · real —
 - **Tiempo IA (ejec.)**: est. 1.44h · real —
 - **Previsión IA**: 397 k in / 34 k out tok
@@ -2482,7 +2486,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-94 — Manual del portal y tabla de paridad
 
 - **Descripción**: Manual con el menú nuevo y un test de una sección por entrada; tabla de paridad con las acciones nuevas.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -2551,7 +2556,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-95 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 38,0 h de revisión + 0,5 h de cierre. Superficie: controles por permiso, importación de reglas y archivo sin borrado.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 38.5h · real —
 - **Tiempo IA (ejec.)**: est. 3.95h · real —
 - **Previsión IA**: 1091 k in / 95 k out tok
@@ -2564,7 +2570,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — `review.md`, «Fases 23 y 24»
 
 ---
 
