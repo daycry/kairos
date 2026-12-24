@@ -100,7 +100,7 @@ Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de 
    docker compose -p kairos -f kairos-compose.yaml up -d
    ```
 
-El portal puede tardar un minuto en volver. Las personas y los agentes entran como antes.
+El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
 - **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa el mismo comando sin `-f kairos-compose.yaml`.
 - **Con Portainer**, actualiza el stack con el Compose nuevo.
@@ -149,7 +149,7 @@ Antes de actualizar, para el stack y haz una [copia de todos los volúmenes](#co
    docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
    ```
 
-El portal puede tardar un minuto en volver. Ábrelo y pulsa **Entrar con Google** antes de 72 horas. Vincula después las demás cuentas, como se explica en [cuentas](#cuentas).
+El portal puede tardar dos o tres minutos en volver. Ábrelo y pulsa **Entrar con Google** antes de 72 horas. Vincula después las demás cuentas, como se explica en [cuentas](#cuentas).
 
 - **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa los mismos comandos sin `-f kairos-compose.yaml`.
 - **Con Portainer**, actualiza el stack con el Compose nuevo. Portainer no puede hacer las preguntas del paso 2: ejecútalo en una terminal del host con el mismo archivo y el mismo nombre de stack en `-p`. Reinicia después `memory-api`, `memory-mcp` y, al final, `memory-web` desde **Containers**.

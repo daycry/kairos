@@ -156,7 +156,7 @@ To check the MCP connection, call `projects` with `{}` and then `capture_policy`
 
 **Applications that sign in by themselves.** An agent with OAuth needs no key: it [registers, asks for access and gets a token](configuration.md#oauth-applications). It opens a page of the portal in the browser. Sign in there, check which application asks and where it goes back to, choose **Nivel de acceso** (Access level), **Proyectos** (Projects) and **Duración del acceso** (Duration), and press **Permitir acceso** (Allow access) or **Rechazar** (Refuse). Allow it only if you have just started that connection. An application that registered itself is shown as not verified, even if it calls itself Kairos. The request is good for 10 minutes; if it expires, connect again from the program.
 
-**A computer without a browser.** On a server, or over SSH, `kairos-mem` will sign in with a code. Kairos has its part ready, but no published version of `kairos-mem` has the command `login --device` yet. With a version that has it:
+**A computer without a browser.** On a server, or over SSH, `kairos-mem` signs in with a code. You need Kairos 0.7.0 or later and `kairos-mem` 1.4.3 or later:
 
 1. On that computer, run `kairos-mem login --device`. It shows an address (`/app/device` of your Kairos) and a code of 8 letters, such as `BCDF-GHJK`.
 2. Open the address in the browser of any other device, such as your phone, and sign in with Google.
