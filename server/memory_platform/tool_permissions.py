@@ -40,6 +40,7 @@ SHAPE = {
     'observation_add': {'conditional': {'validate': 'the event payload has validation_status=validated'}},
     'observation_record_event': {'conditional': {'validate': 'the event payload has validation_status=validated, or it replaces or withdraws an item that is validated'}},
     'capture_policy': {'probed': ['write']},
+    **{name: {'probed': ['admin']} for name in ('team_brief', 'team_search', 'team_work_read')},  # whoever administers sees the names of the credentials of the others; the rest read the same without them
     'event_status': {'conditional': {'write': 'project_id is given (the receipt is read with the project, which asks for read and write); without it the project is the one of the receipt'}},
     'revoke_document': {'conditional': {'validate': 'the document being withdrawn is validated'}},
     'observation_generation_status': {'scope': 'resource'},
