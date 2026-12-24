@@ -27,6 +27,10 @@ export interface Capabilities {
 export function canOpenAccount({ actions }: Capabilities): boolean {
   return actions.includes('account.sessions');
 }
+/** Only the global administrator with a session gets `users.list` (`_capabilities` of the server): its routes answer 403 to anyone else. */
+export function canOpenDiagnostics({ actions }: Capabilities): boolean {
+  return actions.includes('users.list');
+}
 /** How a key was issued; a newer server may send others. */
 export type KeyKind = 'legacy' | 'oauth' | 'ci' | 'service' | (string & {});
 /** The key a bearer request was made with; never the token. */
