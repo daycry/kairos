@@ -22,6 +22,10 @@ JOB_STATES = ('pending', 'running', 'succeeded', 'failed', 'unknown')
 # The failed jobs that trying again may fix. Not the ones of a version that is no longer the current one, nor of a destination that no longer exists, nor the extractions of a server that does not
 # extract (`POST /v1/projects/{id}/extraction/reprocess` revives those). Literal, as the condition of the index `jobs_failed_retryable` (schema version 19) that serves it.
 RETRYABLE = "j.state='failed' AND COALESCE(j.error_code,'') NOT IN ('destination_retired','extraction_disabled','superseded')"
+AGENT_EVENTS = 2000  # the newest events of the project that say in which sessions an agent worked, as many as the overview counts
+# A session keeps the agent that opened it; its events say who else worked in it. Index `memory_events_activity`. Read once for each page, before the sessions.
+AGENT_SESSIONS = """(s.agent_id=%s OR s.id=ANY(ARRAY(SELECT e.body->>'session_id' FROM (SELECT v.body FROM memory.events v WHERE v.project_id=%s ORDER BY v.created_at DESC,v.id DESC LIMIT %s) e
+                        WHERE e.body->>'agent_id'=%s)))"""
 VALIDATION_KINDS = ('notes', 'rules')
 VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the status `Store._item` shows
 
@@ -137,7 +141,7 @@ class PortalStore:
                     stop, last = ('(i.occurred_at,i.id)>=(%s,%s)', (edge['occurred_at'], edge['id'])) if 'order' in filters else ('i.id<=%s', (edge['id'],))
                     by_validation, validation_value = f'{by_validation} AND {stop}', (*validation_value, *last)
             if kind == 'sessions':
-                by_agent, agent = ('AND s.agent_id=%s', (agent_id,)) if 'agent_id' in filters else ('', ())
+                by_agent, agent = ('AND '+AGENT_SESSIONS, (agent_id, project, AGENT_EVENTS, agent_id)) if 'agent_id' in filters else ('', ())
                 records = c.execute(f"""SELECT s.* FROM memory.sessions s WHERE s.project_id=%s
                     AND {seek} {by_agent} AND (%s='' OR s.id=%s)
                     AND (%s='' OR EXISTS(SELECT 1 FROM memory.memory_items i WHERE i.project_id=s.project_id AND i.session_id=s.id

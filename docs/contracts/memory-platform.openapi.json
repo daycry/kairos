@@ -788,7 +788,7 @@
       },
       "DerivedNotes": {
         "additionalProperties": false,
-        "description": "The live memories extracted from one: a new version with another text, or its removal, withdraws them; a version that says the same keeps them.",
+        "description": "The live memories extracted from one, without the ones another replaced. A new version keeps them if the only changes are its validation, its category, and more evidence or tags; any other change,\nor its removal, withdraws them.",
         "properties": {
           "total": {
             "minimum": 0,
@@ -11521,7 +11521,7 @@
             }
           },
           {
-            "description": "Only the sessions of this agent, filtered in the server before the page.",
+            "description": "Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.",
             "in": "query",
             "name": "agent_id",
             "required": false,
@@ -11535,7 +11535,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only the sessions of this agent, filtered in the server before the page.",
+              "description": "Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.",
               "title": "Agent Id"
             }
           },

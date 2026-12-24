@@ -308,6 +308,21 @@ class RecentOrderTests(unittest.TestCase):
         self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'x'*201}).status_code, 422)
         self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'nul\0'}).status_code, 422)
 
+    def test_the_sessions_an_agent_worked_in_come_from_a_bounded_read_of_the_newest_events(self):
+        seed_recent(self.store, self.project, 120)
+        with self.store.transaction() as c:
+            visited, old = (row['id'] for row in c.execute('SELECT id FROM memory.sessions WHERE project_id=%s ORDER BY started_at,id LIMIT 2', (self.project,)).fetchall())
+            newest, oldest = (c.execute('SELECT id FROM memory.events WHERE project_id=%s ORDER BY created_at '+way+',id LIMIT 1', (self.project,)).fetchone()['id'] for way in ('DESC', 'ASC'))
+            for identity, session in ((newest, visited), (oldest, old)):
+                c.execute("UPDATE memory.events SET body=body||jsonb_build_object('agent_id','visitor','session_id',%s::text) WHERE id=%s", (session, identity))
+            c.execute('ANALYZE memory.events')
+        plans = []
+        with explained(self.store, plans), patch('memory_platform.portal_store.AGENT_EVENTS', 50):
+            page = self.service.page(self.actor, self.project, 'sessions', limit=30, order='recent', agent_id='visitor')
+        self.assertEqual([item['id'] for item in page['items']], [visited], 'the oldest event is out of the ones that are read')
+        self.assertIn('memory_events_activity', plans[0])
+        self.assertEqual({item['id'] for item in self.service.page(self.actor, self.project, 'sessions', order='recent', agent_id='visitor')['items']}, {visited, old})
+
     def test_an_old_failure_that_can_be_retried_is_in_the_first_page_behind_hundreds_that_cannot(self):
         seed_recent(self.store, self.project, 300)
         client = self.client()
