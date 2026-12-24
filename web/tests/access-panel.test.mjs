@@ -17,6 +17,7 @@ async function open(section, handler, capabilities = global) {
   const app = await portal({ route: homes[section] + '&project=alpha', capabilities, scopes: ['read'], handler: (path, body, options) => {
     if (path === '/v1/projects') return { projects: ['alpha', 'beta', 'gamma'].map(id => ({ id, title: id })) };
     if (path === '/v1/users/directory') path = '/v1/users';
+    if (path === '/v1/keys?project_id=alpha') path = '/v1/keys';
     const result = handler?.(path, body, options);
     if (result !== undefined) return result;
     if (path === '/v1/users') return { items: [user] };
@@ -270,10 +271,10 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
 
 test('own inventory is available on request when the last delegation is gone', async () => {
   const app = await open('capture', undefined, session);
-  assert.equal(app.calls.some(c => c.path === '/v1/keys'), false);
+  assert.equal(app.calls.some(c => c.path.startsWith('/v1/keys')), false);
   await app.click('Claves');
   assert.match(app.mount.textContent, /Agente/);
-  assert.equal(app.calls.filter(c => c.path === '/v1/keys').length, 1);
+  assert.equal(app.calls.filter(c => c.path === '/v1/keys?project_id=alpha').length, 1);
   assert.equal(app.named('name'), undefined);
   assert.doesNotMatch(app.mount.textContent, /Crear token|Cambiar por/);
   assert.match(app.mount.textContent, /Revocar/);

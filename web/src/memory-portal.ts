@@ -299,7 +299,7 @@ function projectView(): void {
 }
 function accessView(section: 'keys' | 'users'): void {
   controller.signal.addEventListener('abort', () => protectNavigation(false), { once: true });
-  open(import('./access-panel.ts'), ({ mountKeys, mountUsers }, signal) => (section === 'keys' ? mountKeys : mountUsers)({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, protectNavigation, only: section === 'keys' && filter ? filter : undefined, showAll: () => navigate('project', 'keys'),
+  open(import('./access-panel.ts'), ({ mountKeys, mountUsers }, signal) => (section === 'keys' ? mountKeys : mountUsers)({ target: content, api, capabilities, signal, actorId: actor!.id, projects, projectId, protectNavigation, only: section === 'keys' && filter ? filter : undefined, showAll: () => navigate('project', 'keys'), everywhere: () => selectProject(''),
     signedOut: () => { api.clearSession(); actor = undefined; showLogin(); } }));
 }
 function activityView(): void {

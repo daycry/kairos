@@ -1,8 +1,8 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
-import type { ApiKey, Capabilities, IssuedKey, ListedUser, Project, ProjectGrant, Scope, ShareLevel } from './memory-types.ts';
+import { canOpenDiagnostics, type ApiKey, type Capabilities, type IssuedKey, type ListedUser, type Project, type ProjectGrant, type Scope, type ShareLevel } from './memory-types.ts';
 import { keyKind, keyOrigin, levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
-import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, sessionRows, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
   target: HTMLElement;
@@ -16,6 +16,8 @@ interface AccessPanel {
   protectNavigation: (busy: boolean) => void;
   /** Only this credential, the one a notice speaks of, and the way back to all. */
   only?: string; showAll?: () => void;
+  /** Leaves the chosen project: the credentials of all of them. */
+  everywhere?: () => void;
 }
 
 /** «Proyecto › Claves»: the credentials of this person and, for whoever may, a new one. */
@@ -73,6 +75,10 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
     mountInvitations({ ...options, target: invitations });
   }
   const listing = panel(keys ? 'Tokens y claves emitidos' : 'Usuarios de la instancia');
+  const chosen = keys && !only ? options.projectId : '';
+  if (chosen) listing.append(paragraph('', ['Los que llegan a «', isolated(options.projects.find(project => project.id === chosen)?.title ?? chosen), '».']));
+  if (keys && !only) listing.append(el('p', 'hint', canOpenDiagnostics(capabilities) ? 'Como administras Kairos, ves los de todas las personas.'
+    : 'Solo ves los tuyos. Para cortar el acceso de otra persona, quítaselo en Compartir si administras el proyecto.'));
   const list = el('div'); const status = formError(listing);
   const directoryView = { options, status, refresh };
   let generation = 0;
@@ -80,16 +86,22 @@ function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
     if (signal.aborted) return;
     const id = ++generation;
     try {
-      const items = keys ? (await api.keys()).filter(key => !only || key.id === only) : await api.users();
+      const items = keys ? (await api.keys(chosen)).filter(key => !only || key.id === only) : await api.users();
       if (signal.aborted || generation !== id) return;
       list.replaceChildren();
       if (!items.length) list.append(el('p', 'hint', only ? 'Esa credencial ya no está.' : keys ? 'Sin tokens ni claves.' : 'Sin usuarios en esta lista.'));
-      for (const item of items) list.append('username' in item ? userRow(directoryView, item) : keyRow(directoryView, item));
+      const ended = el('details', 'ended-keys'); // what no longer enters is there to be checked, not in the way
+      for (const item of items) {
+        if ('username' in item) list.append(userRow(directoryView, item));
+        else (item.revoked_at && !only ? ended : list).append(keyRow(directoryView, item));
+      }
+      if (ended.childNodes.length) { ended.prepend(el('summary', '', `Revocados (${ended.childNodes.length})`)); list.append(ended); }
     } catch (error) {
       if (!signal.aborted && generation === id) list.replaceChildren(el('p', 'field-error', formatError(error)));
     }
   }
   if (only && options.showAll) listing.append(button('Ver todas las claves', options.showAll, 'button secondary'));
+  if (chosen && options.everywhere) listing.append(button('Ver los de todos los proyectos', options.everywhere, 'button secondary'));
   listing.append(button('Actualizar lista', () => void refresh(), 'button secondary'), list);
   void refresh();
   if (creates) {
