@@ -49,7 +49,7 @@ Save the key without the `Bearer` prefix, quotes or JSON in a private file outsi
 
 ## Available distribution
 
-The package is `@daycry/kairos`, version `0.4.2`. **Version 0.4.2 is not published on npm**, and it works with the 0.7.0 server. A new clone does not contain the generated package, because `client/artifacts/` is in `.gitignore`. To install from a clone, first generate the tarball and then install that file.
+The package is `@daycry/kairos`, version `0.4.2`. **Version 0.4.2 is not published on npm**, and it works with the 0.8.0 server. A new clone does not contain the generated package, because `client/artifacts/` is in `.gitignore`. To install from a clone, first generate the tarball and then install that file.
 
 Clone the repository and move to the last published version, because `main` can be ahead of it:
 
@@ -116,9 +116,9 @@ Reopen the client if it needs to reload its servers. Check that `kairos` appears
 
 ## The three components and the MCP path
 
-Kairos is three components: the server (`memory-api` and `memory-worker`, the only one with access to PostgreSQL), **kairos-mcp** (`memory-mcp`, the service that publishes the 34 MCP tools and translates them to `/v1`) and the client (this package, the CLI and its stdio bridge). The server and kairos-mcp share a version, today 0.7.0; the client has its own, today 0.4.2. To install a client you only need the base address of the server and a key: the bridge builds `/mcp/`, and the web proxy routes it to kairos-mcp, which uses your same key against `/v1`. `doctor --online` checks that path.
+Kairos is three components: the server (`memory-api` and `memory-worker`, the only one with access to PostgreSQL), **kairos-mcp** (`memory-mcp`, the service that publishes the 34 MCP tools and translates them to `/v1`) and the client (this package, the CLI and its stdio bridge). The server and kairos-mcp share a version, today 0.8.0; the client has its own, today 0.4.2. To install a client you only need the base address of the server and a key: the bridge builds `/mcp/`, and the web proxy routes it to kairos-mcp, which uses your same key against `/v1`. `doctor --online` checks that path.
 
-The internal MCP of `memory-api` (`:8790/mcp/`) has been deprecated since 0.4.0. Version 0.7.0 keeps it in the advanced deployment, mounted while `MEMORY_MOUNT_MCP` is `1` (its default); the quick package unmounts it. Version 1.0.0 will remove it. A client installed with this version does not use it. If you have an old connection that points to `http://127.0.0.1:8790/mcp/` or to `/memory-api/mcp/`, install again with the base address of the web (`install --replace`); the migration guide and the way to find the stragglers are in [Integration](integration.md#the-internal-mcp-deprecated-removed-in-100) and [Operations](operations-upgrade.md#retire-the-internal-mcp).
+The internal MCP of `memory-api` (`:8790/mcp/`) has been deprecated since 0.4.0. Version 0.8.0 keeps it in the advanced deployment, mounted while `MEMORY_MOUNT_MCP` is `1` (its default); the quick package unmounts it. Version 1.0.0 will remove it. A client installed with this version does not use it. If you have an old connection that points to `http://127.0.0.1:8790/mcp/` or to `/memory-api/mcp/`, install again with the base address of the web (`install --replace`); the migration guide and the way to find the stragglers are in [Integration](integration.md#the-internal-mcp-deprecated-removed-in-100) and [Operations](operations-upgrade.md#retire-the-internal-mcp).
 
 ## Recover a local installation
 

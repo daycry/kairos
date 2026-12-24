@@ -2,9 +2,13 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.7.0.
+El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.8.0.
 
 ## [Sin publicar]
+
+## [0.8.0] - 2026-12-24
+
+**Un portal nuevo, ordenado por lo que necesitas hacer**, y la generación de texto se cambia sin volver a instalar. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-070).
 
 ### Añadido
 

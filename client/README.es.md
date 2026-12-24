@@ -10,7 +10,7 @@ Requiere **Node.js 20.12 o posterior**. No tiene dependencias npm, no necesita P
 
 ## Estado de distribución
 
-- Se llama `@daycry/kairos`, versión `0.4.2`, con el ejecutable `kairos`. Funciona con el servidor 0.7.0.
+- Se llama `@daycry/kairos`, versión `0.4.2`, con el ejecutable `kairos`. Funciona con el servidor 0.8.0.
 - **No está publicado en npm.** Un nombre parecido en el registro no es este proyecto. `npx @daycry/kairos install` solo servirá cuando se publique.
 - **El repositorio no contiene el paquete**: `artifacts/` está en `.gitignore`, así que tienes que generarlo.
 

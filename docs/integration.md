@@ -157,7 +157,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.7.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.8.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -313,7 +313,7 @@ In MCP you get the message, for example `Error executing tool remember: Serializ
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.7.0 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.8.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
