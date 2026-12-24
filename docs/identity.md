@@ -138,7 +138,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 **Portal.** As Lucía, open **Proyecto → Claves** (Project → Keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
 
-**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
+**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md#connect-with-a-key) with the file in `equipo_ruta`. The file name is the identifier of the key.
 
 ```python
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
@@ -182,7 +182,7 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses, so that it keeps its local queue. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
+The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
 
 ## 7. Lost laptop
 

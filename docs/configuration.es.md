@@ -490,15 +490,13 @@ Quien tiene `admin` en un proyecto lo gestiona en **Proyecto**: **Captura** y **
 
 ## Configuración de clientes
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes y trae su propia documentación. Lo que sigue es del [cliente anterior](../client/README.es.md) (`client/`), el que conecta con el servidor mediante una clave.
+Las opciones de un cliente están en el cliente. Este servidor solo decide qué puede hacer su credencial, la política de captura del proyecto y [los límites](#límites-de-peticiones-cuota-y-flujos).
 
-- El instalador necesita la URL base, el proyecto, la raíz local y la ruta de una clave privada. No copia la clave en los archivos del proyecto.
-- La conexión MCP, la captura y la inyección de contexto son opciones separadas. El [análisis local de código](code-analysis.es.md) está apagado salvo con `--code-analysis on`.
-- La captura admite hasta 64 entradas y 8 MiB en memoria. Por encima responde `ipc_busy` y cuenta el descarte, que muestran `kairos status` y `kairos doctor` (`capture_discarded`).
-- Una captura que el servidor rechaza con 422 `invalid_capture_text` se cuenta y se retira sin reintento.
-- `kairos doctor` avisa (`capture_queue_stale`) si la cola en disco lleva más de 900 segundos sin entregarse. `KAIROS_QUEUE_STALE_SECONDS` cambia ese umbral.
+- [`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para los agentes. Sus variables y ficheros están en [su configuración](https://github.com/daycry/kairos-mem/blob/main/docs/configuration.es.md).
+- Sin el plugin, [conecta el agente](install.es.md) iniciando sesión o con una clave.
+- El cliente anterior, `@daycry/kairos`, sigue conectando con su clave. Sus opciones están en la [configuración de la versión 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/docs/configuration.es.md#configuración-de-clientes), y [así se deja](install.es.md#dejar-el-cliente-anterior).
 
-[Instalación](install.es.md) explica los archivos de cada agente, la actualización y la recuperación. [Integración](integration.es.md) define herramientas, identidades, recibos y reintentos.
+[Integración](integration.es.md) define herramientas, identidades, recibos y reintentos.
 
 ## Redacción de secretos
 

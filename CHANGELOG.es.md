@@ -2,7 +2,7 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.8.0.
+El servidor y kairos-mcp están en la versión 0.8.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.8.0.
 
 ## [Sin publicar]
 
@@ -15,6 +15,13 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 - **Crear un proyecto dice lo que no aplicó.** `POST /v1/projects` aceptaba `capture_mode` y `temporal_projection` y los ignoraba en silencio. Un proyecto sigue naciendo con la captura desactivada, para que ningún programa empiece a guardar lo que escriben las personas sin que alguien lo decida. La respuesta nombra ahora esos campos en `ignored`: fíjalos con `PUT /v1/projects/{project_id}/policy`.
 - **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
 - **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
+
+### Retirado — El cliente anterior (identity-oauth, T-97)
+
+- **`client/`, el cliente `@daycry/kairos`, ya no está en este repositorio.** Lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones. [Cómo cambiar y qué no tiene sustituto](client/README.es.md).
+- **Sus guías se van con él**: análisis local de código, entrega CLI y decisión del parser. [Conectar un cliente](docs/install.es.md) explica ahora el inicio de sesión, `kairos-mem` y la conexión con una clave.
+- **En el servidor no cambia nada.** La API, las 34 herramientas y las claves son las mismas.
+- **El ensayo `--roundtrip` del despliegue ya no necesita la orden `kairos`.** Habla con kairos-mcp por HTTP, y su clave temporal nunca se escribe en disco.
 
 ### Corregido
 

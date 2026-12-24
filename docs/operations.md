@@ -133,7 +133,7 @@ After you install, update or go back:
 2. Enter the portal with Google and see that your projects are there.
 3. Search for something that you know exists and open its detail.
 4. In a test project with capture on, store a memory. Wait until **Diagnóstico → Operaciones** (Diagnostics → Operations) shows it as "Verificado" (Verified) and find it with other words.
-5. From a machine with an agent, run `kairos doctor --online`.
+5. From a machine with an agent, run `kairos-mem doctor --online`. Without the plugin, ask the agent to search in Kairos.
 6. Look in **Diagnóstico → Operaciones** for failed jobs.
 
 `admin probe` makes the [path of step 4](operations-monitoring.md#round-trip-probe-and-queue) automatically. An answer from `/health/ready` is not enough: it checks neither the worker nor the model.

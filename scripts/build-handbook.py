@@ -17,7 +17,6 @@ PAGES = {'index.md': 'index.html', 'README.md': 'documentacion.html', 'RAG-INDEX
          'operations-access.md': 'operaciones-acceso.html', 'operations-tuning.md': 'operaciones-ajuste.html',
          'operations-troubleshooting.md': 'operaciones-problemas.html', 'architecture.md': 'arquitectura.html',
          'extended-workflows.md': 'observaciones-equipo.html', 'corpus-generated-answers.md': 'consultas-corpus.html',
-         'code-analysis.md': 'analisis-codigo.html', 'release-cli.md': 'entrega-cli.html',
          'server-install.md': 'servidor-desde-cero.html', 'configuration.md': 'configuracion.html'}
 LANGUAGE_LINE = re.compile(r'\A\[English\]\([^)]*\) · \*\*Español\*\*\n+')  # first line of every Spanish page: the handbook has one language
 COMMENT_LINE = re.compile(r'(?m)^<!--.*-->\n')  # marks for the editors: the parser runs without HTML and would print them
@@ -111,8 +110,7 @@ def build(root, output):
                   [('index.html', 'Índice'), ('manual-kairos.html', 'Manual de uso'), ('servidor-desde-cero.html', 'Servidor desde cero'),
                    ('configuracion.html', 'Configuración'), ('identidad.html', 'Identidad y claves'), ('instalar-kairos.html', 'Clientes'),
                    ('custom-agents.html', 'Integración'), ('observaciones-equipo.html', 'Observaciones y equipo'),
-                   ('consultas-corpus.html', 'Consultas de corpus'), ('analisis-codigo.html', 'Análisis local'),
-                   ('entrega-cli.html', 'Entrega CLI'), ('operaciones.html', 'Operación'),
+                   ('consultas-corpus.html', 'Consultas de corpus'), ('operaciones.html', 'Operación'),
                    ('operaciones-actualizar.html', 'Actualizar y volver atrás'), ('operaciones-copias.html', 'Copias y restauración'),
                    ('operaciones-supervision.html', 'Supervisión y alertas'), ('operaciones-acceso.html', 'Claves y límites de acceso'),
                    ('operaciones-ajuste.html', 'Rendimiento y ajuste'), ('operaciones-problemas.html', 'Resolver problemas'), ('arquitectura.html', 'Arquitectura')])

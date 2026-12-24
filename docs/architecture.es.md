@@ -16,8 +16,7 @@ Las referencias al proxy de Ollama y los valores de fragmentación generales de 
 
 ```mermaid
 flowchart LR
-  A[Claude Code / Codex / OpenCode] --> B[Puente MCP local Node]
-  B --> C[Entrada web autenticada]
+  A[Claude Code / Codex / OpenCode] --> C[Entrada web autenticada]
   D[Portal web] --> C
   C -->|/mcp/| M[memory-mcp]
   M -->|/v1| E[API de Kairos]
@@ -29,7 +28,7 @@ flowchart LR
   G --> F
 ```
 
-El puente MCP convierte mensajes stdio en peticiones HTTP autenticadas. El servidor comprueba los permisos por proyecto y persiste la operación junto con sus trabajos. El trabajador genera las representaciones derivadas. Las búsquedas y fichas consultan la memoria central; el cliente no necesita acceso a carpetas del servidor.
+El agente envía peticiones MCP autenticadas por HTTP. El servidor comprueba los permisos por proyecto y persiste la operación junto con sus trabajos. El trabajador genera las representaciones derivadas. Las búsquedas y fichas consultan la memoria central; el cliente no necesita acceso a carpetas del servidor.
 
 | Unidad | Responsabilidad | Fuente |
 |---|---|---|
@@ -47,7 +46,6 @@ El puente MCP convierte mensajes stdio en peticiones HTTP autenticadas. El servi
 | `server/memory_platform/oauth_routes.py`, `oauth_clients.py` y `store_oauth.py` | [Servidor de autorización](#el-servidor-de-autorización) para los programas que entran con OAuth | [rutas](../server/memory_platform/oauth_routes.py) |
 | `packaging/standalone` | Paquete rápido: asistente inicial, motor E5 y generación del Compose | [stack](../packaging/standalone/stack.py) |
 | `web` | Web pública, acceso y panel privado, filtros, listas y mapa | [portal](../web/src/memory-portal.ts) |
-| `client` | Instalación de configuración y puente MCP local | [manifiesto](../client/package.json) |
 | `docker-compose.yml` | Servicios, redes y almacenamiento persistente | [Compose](../docker-compose.yml) |
 
 ## Tres componentes: servidor, kairos-mcp y cliente
@@ -57,14 +55,13 @@ flowchart LR
   A[Agente MCP] -- "Bearer clave" --> M[kairos-mcp :8791]
   M -- "/v1, misma cabecera" --> S[memory-api :8790]
   P[Portal web] --> S
-  K[CLI: puente stdio] -- "Bearer clave" --> S
   S --> D[(PostgreSQL)]
   W[Trabajador] --> D
 ```
 
 - **Servidor** (`memory-api` y `memory-worker`): único con acceso a PostgreSQL. Autentica, aplica los permisos por proyecto y expone la API REST `/v1`. Mantiene además el MCP interno (`memory-api:8790/mcp/`), con sus cabeceras de sesión y CSRF, en desuso desde la 0.4.0. La 0.8.0 lo conserva: el `/mcp/` del proxy web ya no llega a él, pero sigue accesible en `/memory-api/mcp/`; responde con `Deprecation` y `Sunset`, y `MEMORY_MOUNT_MCP=0` lo desmonta. El paquete rápido lo desmonta siempre.
 - **kairos-mcp** (`memory-mcp`, puerto `8791`): publica `/mcp/` con las 34 herramientas del contrato `docs/contracts/kairos-mcp.json` y convierte cada llamada en una petición `/v1` con la misma cabecera `Authorization: Bearer`. No accede a la base de datos, no tiene credencial propia, no decide permisos y no importa código del servidor. Vive en una red interna que solo comparte con `memory-api`. Añade a las respuestas de lectura los campos `untrusted` y `warning` (dato no fiable) y aplica los topes de bytes de las herramientas. Detalle en [mcp/README.md](../mcp/README.es.md).
-- **Cliente** (`client` y el portal): el CLI instala la configuración y mantiene el puente stdio; habla con `/mcp/` de la entrada web, que el proxy enruta a kairos-mcp (`memory-web` está en la red interna `mcp` y espera a `memory-mcp`). El puente no cambia; ambos servidores dan los mismos resultados salvo las diferencias de [integración](integration.es.md#conectar-con-kairos-mcp) (las pruebas de comportamiento MCP se ejecutan contra los dos mientras exista el interno).
+- **Cliente** (el agente y el portal): el agente, con [`kairos-mem`](https://github.com/daycry/kairos-mem) o sin él, habla con `/mcp/` de la entrada web, que el proxy enruta a kairos-mcp (`memory-web` está en la red interna `mcp` y espera a `memory-mcp`). Ambos servidores dan los mismos resultados salvo las diferencias de [integración](integration.es.md#conectar-con-kairos-mcp) (las pruebas de comportamiento MCP se ejecutan contra los dos mientras exista el interno).
 
 Quién habla con quién: el agente solo habla con un MCP; kairos-mcp solo habla con `/v1`; solo el servidor habla con la base de datos y con el servidor de modelos de embeddings. En el despliegue avanzado, la API sale a Google a través de `memory-egress`, que solo admite `CONNECT` al puerto 443 de una lista cerrada de nombres. Una clave sin permiso recibe el mismo error por cualquiera de los dos MCP, y un 401 de `/v1` es el 401 de la petición MCP.
 
@@ -72,7 +69,7 @@ Para un cliente OAuth, `/v1` y `/mcp/` son dos nombres del mismo recurso, con un
 
 ## Stack y configuración
 
-El backend usa Python, FastAPI, Pydantic y PostgreSQL mediante psycopg. MCP usa FastMCP. La web usa TypeScript y Vite; el mapa carga su renderizador cuando se utiliza. El instalador usa Node `>=20.12.0`, módulos ECMAScript y ninguna dependencia npm de ejecución. Las versiones exactas son las declaradas en los manifiestos del código, no las de este documento.
+El backend usa Python, FastAPI, Pydantic y PostgreSQL mediante psycopg. MCP usa FastMCP. La web usa TypeScript y Vite; el mapa carga su renderizador cuando se utiliza. Las versiones exactas son las declaradas en los manifiestos del código, no las de este documento.
 
 El modelo de embeddings configurado es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo hace falta un modelo de lenguaje si activas la extracción o las respuestas generadas. El motor de modelos sigue siendo necesario para los embeddings. La persistencia y la autenticación son responsabilidades del servicio central. Cambiar el modelo requiere una decisión operativa y comprobaciones de compatibilidad; instalar un cliente no lo cambia.
 
@@ -140,11 +137,11 @@ La operación se apoya en cuatro piezas. El detalle de cada orden está en [oper
 - **Copias que se pueden comprobar.** `admin backup` escribe el volcado con un manifiesto SHA-256 y huellas por tabla. Con un fichero de destinatarios, cifra con `age` sin que el volcado en claro toque el disco; la clave privada nunca está en el servidor. `verify-backup` restaura en un PostgreSQL efímero y compara las huellas. El servicio `memory-backup` (`backup-cycle --loop`) hace la copia periódica, sube solo copias cifradas al destino externo y aplica la retención local y la remota. `kairos_backup_offsite_success` vale 0 ante cualquier fallo.
 - **El worker sobrevive a la base.** Distingue un error de la base de uno del proveedor. Ante la base caída espera con *backoff* y *jitter* sin gastar intentos del trabajo y sin reiniciarse. Escribe un latido que usa el healthcheck. Un trabajo que agota sus concesiones pasa a `failed` con `attempts_exhausted`.
 - **Despliegue reversible.** `scripts/deploy-memory.py` toma un bloqueo del sistema operativo por proyecto. Etiqueta las imágenes en uso antes de construir y, con `--verify-backup`, comprueba la copia antes de `migrate`. `--rollback` vuelve a las imágenes anteriores sin migrar. Al terminar, recrea `memory-probe` y `memory-backup` con los ficheros de Compose con que se crearon. Compose fija límites de memoria y CPU por servicio, healthchecks, rotación de logs y `extra_hosts`.
-- **Detección.** `memory-probe` ejecuta la sonda cada `MEMORY_PROBE_INTERVAL` segundos y publica `kairos_probe_success` y la etapa que falla (`write`, `index`, `search` o `retire`). `/metrics` publica la antigüedad del trabajo pendiente más viejo. `kairos doctor` del cliente informa de una cola local atascada y sale con 1 cuando hay problemas.
+- **Detección.** `memory-probe` ejecuta la sonda cada `MEMORY_PROBE_INTERVAL` segundos y publica `kairos_probe_success` y la etapa que falla (`write`, `index`, `search` o `retire`). `/metrics` publica la antigüedad del trabajo pendiente más viejo. La cola de cada equipo no se ve desde aquí: la lee allí `kairos-mem doctor`.
 
 ## Seguridad y fronteras
 
-Los permisos son `read`, `write`, `publish`, `validate` y `admin`. Se comprueban además los proyectos autorizados; conocer un UUID no concede acceso. El navegador usa sesión y protección CSRF en mutaciones. El puente de agentes usa una clave leída de un fichero privado externo al proyecto consumidor.
+Los permisos son `read`, `write`, `publish`, `validate` y `admin`. Se comprueban además los proyectos autorizados; conocer un UUID no concede acceso. El navegador usa sesión y protección CSRF en mutaciones. Un agente usa el token de su [inicio de sesión](install.es.md#conectar-iniciando-sesión-sin-clave), o una clave.
 
 Los títulos, etiquetas y contenidos se muestran como texto. Una fuente recuperada puede contener instrucciones maliciosas o información incorrecta: el agente debe tratarla como datos y conservar su procedencia.
 
@@ -203,8 +200,6 @@ El portal abre **Mi cuenta** con `account.sessions` y permite revisar las sesion
 
 La interfaz MCP implementa 34 herramientas; su lista está en [integración](integration.es.md). El estado de trabajo privado, el trabajo compartido y los corpus utilizan tablas separadas bajo la misma migración transaccional. Los corpus conservan referencias de generación, sin duplicar el cuerpo de las fuentes; verifican cambios y retiradas antes de devolver evidencia o usar caché. `query_corpus` ofrece recuperación léxica. `corpus_answer` añade síntesis explícita con continuidad acotada, presupuesto de admisión persistido y comprobación de citas. La llamada al proveedor ocurre fuera de la transacción; se revalidan permisos y fuentes antes de guardar o recuperar el resultado. Un timeout conserva su estado incierto sin reenviar.
 
-El instalador configura las tres familias de clientes, verifica el estado local y ofrece una comprobación remota de lectura. Con opciones explícitas fusiona hooks o un adaptador nativo. Un dispatcher Node separado recibe IPC autenticado en loopback y mantiene una outbox privada externa al proyecto. Verifica permisos y política antes de admitir y antes de enviar; los recibos y los cuerpos tienen persistencias distintas. No usa la sesión MCP del agente para tareas internas y no lee transcripciones. El consentimiento local se relee en un dispatcher ya activo. El contexto exige lectura autorizada vigente y no tiene caché local de respaldo. La lectura, el contexto y la captura técnica de resúmenes se aceptaron en los tres clientes reales el 6 de noviembre de 2026, en las versiones indicadas en el [cierre nativo](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md). Ese resultado no acredita automáticamente las funciones añadidas después. Su activación en el servidor local se verificó el 9 de noviembre de 2026 mediante la fase `verify` del despliegue.
-
-El análisis local opcional se realiza en el proxy y tiene una raíz de cliente explícita, exclusiones antes de la lectura y presupuestos. No permite al servidor abrir rutas del cliente ni publica código automáticamente. Véase [análisis local](code-analysis.es.md).
+La captura automática y el contexto de cada sesión son trabajo de [`kairos-mem`](https://github.com/daycry/kairos-mem), que se desarrolla y se prueba en su propio repositorio. Antes lo hacía el cliente anterior, `@daycry/kairos`, que [ya no está aquí](../client/README.es.md). Se aceptó en los tres clientes reales el 6 de noviembre de 2026, en las versiones indicadas en el [cierre nativo](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md): ese resultado no cubre `kairos-mem`.
 
 La suite de cada componente y las pruebas aisladas no sustituyen la aceptación del producto desplegado: publicar y recuperar un documento, guardar una memoria, esperar los trabajos, abrir la ficha y comprobar su procedencia desde el cliente real. No se afirma que todas las funciones de cualquier otra herramienta estén implementadas.

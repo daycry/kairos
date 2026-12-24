@@ -134,7 +134,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 **Portal.** Como Lucía, abre **Proyecto → Claves**, pon `lucia-portatil`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad **90 días**. Pulsa **Crear token**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Tokens y claves emitidos**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
 
-**API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
+**API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md#conectar-con-una-clave) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
 
 ```python
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
@@ -178,7 +178,7 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-La última línea sustituye el fichero del paso 4 en el mismo directorio privado. Conserva la ruta configurada en el cliente para mantener su cola local. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
+La última línea sustituye el fichero del paso 4 en el mismo directorio privado. Conserva la ruta configurada en el cliente. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
 
 ## 7. Portátil perdido
 

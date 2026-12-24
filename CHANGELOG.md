@@ -2,7 +2,7 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays at 0.4.2; this changelog does not record an npm publication of it. The deprecated internal MCP is still available in 0.8.0.
+The server and kairos-mcp are at version 0.8.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.8.0.
 
 ## [Unreleased]
 
@@ -15,6 +15,13 @@ The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays a
 - **Creating a project says what it did not apply.** `POST /v1/projects` accepted `capture_mode` and `temporal_projection` and ignored them in silence. A project is still created with the capture off, so no program starts to save what people write without somebody choosing it. The answer now names those fields in `ignored`: set them with `PUT /v1/projects/{project_id}/policy`.
 - **The setup jobs of the quick package use a lock file of their own**, `change.lock`, in the settings volume. There is nothing to do, and you can go back to 0.8.0.
 - **For custom-agents.** `ignored` is an optional field of the answer, and nothing else of the contract changes.
+
+### Removed — The earlier client (identity-oauth, T-97)
+
+- **`client/`, the `@daycry/kairos` client, is no longer in this repository.** [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. An installation that you already have goes on working with its `mp_` key, but it gets no more fixes. [How to change, and what has no replacement](client/README.md).
+- **Its guides go with it**: local code analysis, CLI release and parser decision. [Connect a client](docs/install.md) now covers signing in, `kairos-mem` and connecting with a key.
+- **Nothing changes in the server.** The API, the 34 tools and the keys are the same.
+- **The rehearsal `--roundtrip` of the deployment no longer needs the `kairos` command.** It talks to kairos-mcp over HTTP, and its temporary key is never written to disk.
 
 ### Fixed
 

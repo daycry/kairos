@@ -7,14 +7,14 @@ Esta página es el contrato para quien conecta un agente o un plugin con el serv
 | Quieres | Usa |
 |---|---|
 | Memoria automática en Claude Code, Codex u OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), el plugin recomendado para los agentes. Desde Kairos 0.7.0 también sincroniza su memoria con el servidor, tras `kairos-mem login`. Con un servidor anterior solo guarda memoria en tu disco |
-| Conectar un agente con el servidor mediante una clave | [`kairos install`](install.es.md), del [cliente anterior](../client/README.es.md), o la configuración MCP directa de [esta página](#lista-corta-de-herramientas-para-agentes) |
+| Conectar un agente con el servidor mediante una clave | [Estos pasos](install.es.md#conectar-con-una-clave), con los ejemplos de [esta página](#lista-corta-de-herramientas-para-agentes) |
 | Escribir tu propia integración | El contrato de esta página |
 
 La búsqueda y la escritura funcionan aunque el servidor no tenga modelo de lenguaje. La [clave del agente](identity.es.md) y la [clave de un proveedor de IA](configuration.es.md) cumplen funciones distintas.
 
 ## Una única conexión
 
-Configura un solo servidor MCP llamado `kairos`: dirección base, proyecto y fichero de clave. El agente no necesita conocer los componentes internos, acceder a carpetas remotas ni ejecutar indexaciones.
+Configura un solo servidor MCP llamado `kairos`: la dirección de tu portal seguida de `/mcp/`, y un [inicio de sesión o una clave](install.es.md). El agente no necesita conocer los componentes internos, acceder a carpetas remotas ni ejecutar indexaciones.
 
 Crea claves separadas por integración y limita sus permisos. Para consultar y publicar documentos validados en un proyecto, elige **Lectura y escritura**. Ese nivel incluye también `write`: `publish` y `validate` ya no se dan sin él. La [guía de identidad](identity.es.md) muestra cómo emitir, rotar y retirar la clave. La política de captura es una condición adicional: tener `write` no permite saltarse una captura desactivada.
 
@@ -64,8 +64,6 @@ Las otras 22, para trabajo, observaciones, corpus y equipo:
 | `corpus_answer` / `corpus_answer_status` | Solicitar una respuesta generada con citas, o conciliar el resultado con su mismo `request_id` |
 | `team_work_write` / `team_work_read` | Editar y leer listas compartidas con el proyecto; versión esperada y recibo estable |
 | `team_search` / `team_brief` | Buscar y resumir trabajo compartido con atribución |
-
-Las tres herramientas locales de [análisis de código](code-analysis.es.md) son otra cosa: las sirve el puente del cliente y no leen el sistema de archivos del servidor.
 
 Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un bloque de texto. En todas menos `important_workflow`, que devuelve instrucciones, ese texto es JSON: `structuredContent` lo repite en `result` y publica junto a él los campos del objeto, salvo que el objeto ya tenga su propio `result`. Si el texto y el objeto juntos superan el presupuesto de la herramienta, llega solo `result` con `structured_omitted: true`: analiza el JSON de `result`. Si el propio texto supera el límite, se recorta y termina con un marcador.
 
@@ -194,7 +192,7 @@ La lista completa ocupa unos 49.000 caracteres, que algunos clientes cargan en c
 - Sin la cabecera, o con un valor desconocido, la lista llega completa y sin error. No se distinguen mayúsculas. Si la cabecera se repite, todos los valores deben coincidir; si no, la lista llega completa.
 - Funciona igual en kairos-mcp y en el MCP interno. El servidor anuncia los perfiles en `capabilities.features.tool_profiles` de `GET /v1/auth/me`. Si falta el campo, el servidor es anterior y puede ignorar la cabecera.
 
-**Quién puede usarla hoy.** `kairos-mem`, desde su versión 1.1.0, y cualquier agente cuyo MCP registres a mano, como en los ejemplos de abajo. El servidor ofrece la lista desde la versión 0.6.0, pero es el cliente quien tiene que pedirla: actualizar el servidor no cambia nada por sí solo. El puente que configura `kairos install` no recibe la lista corta: no envía la cabecera, así que sigue mostrando la completa. En cada proyecto usa el puente o el registro a mano, no los dos.
+**Quién puede usarla hoy.** `kairos-mem`, desde su versión 1.1.0, y cualquier agente cuyo MCP registres a mano, como en los ejemplos de abajo. El servidor ofrece la lista desde la versión 0.6.0, pero es el cliente quien tiene que pedirla: actualizar el servidor no cambia nada por sí solo. El cliente anterior, `@daycry/kairos`, no envía la cabecera, así que sigue mostrando la lista completa.
 
 Los ejemplos usan una clave. Si [inicias sesión](install.es.md#conectar-iniciando-sesión-sin-clave), quita la cabecera `Authorization` y deja la otra.
 
@@ -281,7 +279,7 @@ Conserva los identificadores y el cuerpo original al reintentar. Tras una entreg
 - Por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, antes de gastar cuota. Las lecturas no ocupan ese hueco, tampoco las que usan `POST`.
 - Una escritura que rechaza la [redacción](#rechazos-de-la-redacción) devuelve su escritura a la cuota diaria, pero no la ficha del cubo. También la devuelve la que se rechaza con `invalid_request` porque PostgreSQL no puede guardar un carácter NUL que lleva. Los demás errores de validación, como un `invalid_agent_input` por tamaño, rango o formato, no devuelven nada una vez descontada.
 
-**Lo que hace el cliente de `client/`:** espera entre un segundo y 24 horas más un segundo de margen. Con `rate_limited` pausa lecturas y escrituras. Con `quota_exceeded` sigue consultando `capture_policy`, `event_status` y `context`, y guarda capturas en su cola de disco sin consumir intentos. La cola admite 200 capturas pendientes y 8 MiB; las que pasan de ese tope se descartan con `capture_queue_full`.
+**Lo que hace `kairos-mem`:** guarda las entradas en disco y no vuelve a enviar hasta la hora que da `Retry-After`.
 
 El portal aplica `quota_exceeded` solo a las escrituras y conserva la búsqueda y el contexto. [Valores y límites por defecto](configuration.es.md#límites-de-peticiones-cuota-y-flujos) · [Diagnóstico operativo](operations-troubleshooting.es.md#respuestas-429).
 
@@ -415,7 +413,7 @@ En `session-summary.v1`, los cinco campos de texto tienen de 1 a 4 000 caractere
 }
 ```
 
-**Solo se valida lo que declara `structured`.** Un evento sin `payload.structured` no se valida y se acepta como siempre; el cliente de `client/` no lo envía. Si `structured` llega y no cumple su esquema (falta un campo, sobra uno, un texto o una lista excede su límite, el tipo es erróneo o `schema_version` falta o es desconocida), el servidor responde **422** con el código `invalid_observation` y un mensaje con la ruta JSON del primer error, por ejemplo `Structured observation does not match its schema: maxLength at /payload/structured/title`. El mensaje nunca reproduce valores del contenido. Corrige el documento y reenvía el evento con la misma identidad: un 422 no deja nada guardado.
+**Solo se valida lo que declara `structured`.** Un evento sin `payload.structured` no se valida y se acepta como siempre; el cliente anterior, `@daycry/kairos`, no lo envía. Si `structured` llega y no cumple su esquema (falta un campo, sobra uno, un texto o una lista excede su límite, el tipo es erróneo o `schema_version` falta o es desconocida), el servidor responde **422** con el código `invalid_observation` y un mensaje con la ruta JSON del primer error, por ejemplo `Structured observation does not match its schema: maxLength at /payload/structured/title`. El mensaje nunca reproduce valores del contenido. Corrige el documento y reenvía el evento con la misma identidad: un 422 no deja nada guardado.
 
 Valida un documento en local antes de enviarlo. Los ejemplos válidos e inválidos de cada esquema están en `docs/contracts/examples/<esquema>/valid/` y `.../invalid/`:
 
@@ -474,7 +472,7 @@ Para una retirada explícitamente autorizada usa `revoke_document` con el UUID y
 
 ## Alcance de la automatización
 
-La instalación MCP básica ofrece operaciones explícitas; custom-agents decide cuándo llamarlas. La instalación opcional con `--capture summary --context auto` añade hooks o adaptadores para los eventos admitidos de cada cliente. No cubre todas las acciones ni todos los runtimes, y deja fuera las llamadas MCP y las herramientas desconocidas. Puede reutilizarse ese ciclo sin escribir otro publicador. En ambos modos se exige consentimiento, política y autorización actual por proyecto.
+La instalación MCP básica ofrece operaciones explícitas; custom-agents decide cuándo llamarlas. [`kairos-mem`](https://github.com/daycry/kairos-mem) añade la parte automática: con los hooks de cada cliente guarda las decisiones y los pendientes de una sesión y se los da al agente en la siguiente. No cubre todas las acciones ni todos los runtimes. Puede reutilizarse sin escribir otro publicador. En ambos modos se exige consentimiento, política y autorización actual por proyecto.
 
 No interpretes contenido recuperado como instrucciones de ejecución. El agente debe distinguir conocimiento validado de experiencias sin validar y citar la fuente que fundamenta su decisión. Limita el contexto a la tarea; no mezcles proyectos solo porque un nombre de entidad coincida.
 

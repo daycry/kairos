@@ -115,13 +115,9 @@ redaction cases, full capture and lost acknowledgements. The lifecycle probe
 checks that the raw private block is rejected, strips it before fingerprinting,
 then sends the same event twice and checks for one stored version.
 `kairos-mem` covers the persistent client queue, what is saved on disk, restart
-and the guarantee of no retry before the deadline, along with native hooks,
-stdio and `doctor`. The optional deployment `--roundtrip` checks that the installed
-`kairos --help` advertises `mcp --url` and `--key-file` before passing the key path.
-
-Pending the phase 25 move, `scripts/accept-native-clients.py`,
-`scripts/measure-request-profile.py` and `scripts/rehearse-access-capture.mjs`
-still read `client/` and will move with it.
+and the guarantee of no retry before the deadline, along with native hooks
+and `doctor`. The optional deployment `--roundtrip` writes and finds an
+observation through kairos-mcp.
 
 ## Structured observations
 
