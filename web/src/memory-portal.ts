@@ -233,6 +233,8 @@ function renderView(focus = true): void {
     const actions = el('div', 'heading-actions'); const rule = tab === 'rules';
     if ((view === 'home' || tab === 'documents') && inView().some(publishes)) actions.append(button('Publicar documento', () => publishDialog(), 'button secondary'));
     if (tab !== 'documents' && inView().some(p => may(p.id, 'write'))) actions.append(button(rule ? '＋ Nueva regla' : '＋ Nueva memoria', () => memoryDialog(undefined, rule), 'button primary'));
+    const keeping = rule ? inView().filter(p => may(p.id, 'write') && p.capture_mode !== 'off') : [];
+    if (keeping.length) actions.append(button('Importar reglas', () => open(import('./rules-import.ts'), ({ importRules }, signal) => importRules({ api, signal, projects: keeping, projectId, author: actor?.username ?? actor?.id ?? 'portal', changed: memoryTools().changed })), 'button secondary'));
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
