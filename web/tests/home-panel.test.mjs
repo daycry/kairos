@@ -283,5 +283,5 @@ test('the live activity of a project waits for the person and then reads only th
 
 test('Captura says whether the server extracts facts', async () => {
   const text = async server_extraction => (await portal({ route: '?view=project&project=alpha', capabilities: { ...admin, features: { observation_state: true, server_extraction } } })).mount.textContent;
-  assert.match(await text(false), /El servidor no extrae hechos/); assert.match(await text(true), /El servidor extrae hechos/); assert.doesNotMatch(await text(undefined), /extrae hechos/);
+  assert.match(await text(false), /Este servidor no extrae hechos/); assert.match(await text(true), /El servidor extrae hechos/); assert.doesNotMatch(await text(undefined), /extrae hechos/);
 });
