@@ -34,6 +34,10 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 ### Corregido
 
 - **Validar una memoria ya no borra lo que Kairos extrajo de ella.** Lo extraído sigue vivo, con su validación, si solo cambias la validación o la categoría, o añades evidencia o etiquetas. Si cambias o quitas cualquier otra cosa, o retiras la memoria, se retira como antes, y el portal te avisa antes de guardar. `GET /v1/notes/{id}/versions` dice cuántas son en `derived`.
+- **Puedes usar el portal en dos pestañas.** Al abrir Kairos en otra, o al dar acceso a un agente desde el navegador, la primera contestaba «Tu acceso no permite esta acción» a todo, también a una búsqueda, hasta que la recargabas. Si en la otra pestaña entra otra cuenta, nada de la primera se guarda en su nombre.
+- **El navegador comprueba el identificador de un proyecto nuevo** antes de enviarlo. La regla estaba puesta, pero el navegador no la entendía y no la aplicaba.
+- **Si Kairos rechaza una validación o una retirada, el teclado sigue en su botón**, y de lo que ya no existe, o ya no compartes, se dice eso, sin pedirte que vuelvas a intentarlo.
+- **«Hay actividad nueva» solo sale cuando la hay.** Al abrir un proyecto, el portal contaba como nuevo todo su historial: Inicio ofrecía actualizar una vista recién leída, y las listas se leían dos veces.
 
 ### Seguridad
 

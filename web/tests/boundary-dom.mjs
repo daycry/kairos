@@ -28,6 +28,7 @@ export function createDom() {
   const focusable = node => { if (!node.isConnected || node.disabled) return false; for (let at = node; at; at = at.parent) if (at.hidden || at.tagName === 'dialog' && !at.open) return false; return true; };
   Object.defineProperty(document, 'activeElement', { get: () => active && focusable(active) ? active : document.body });
   class Element extends EventTarget {
+    #disabled = false;
     constructor(tag = 'div') {
       super(); this.tagName = tag; this.children = []; this.dataset = {}; this.style = {}; this.attributes = {}; this.value = ''; this.text = ''; this.checked = false;
       this.className = ''; this.disabled = false; this.hidden = false;
@@ -51,6 +52,9 @@ export function createDom() {
     setAttribute(name, value) { this.attributes[name] = value; }
     getAttribute(name) { return this.attributes[name]; }
     removeAttribute(name) { delete this.attributes[name]; }
+    // Disabling what has the focus loses it, and enabling it again does not give it back.
+    get disabled() { return this.#disabled; }
+    set disabled(value) { this.#disabled = !!value; if (value && active === this) active = undefined; }
     focus(options) { if (!focusable(this)) return; this.focused = true; this.focusOptions = options; active = this; }
     blur() { this.focused = false; if (active === this) active = undefined; }
     select() { this.focus(); }

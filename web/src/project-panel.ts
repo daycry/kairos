@@ -41,7 +41,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
   function creation(): HTMLElement {
     const quota = capabilities.project_quota; const create = panel('Crear proyecto', 'Empieza con la captura desactivada: la activas cuando lo revises.');
     if (quota && quota.used >= quota.limit) { create.append(el('p', 'hint', `Tienes ${quota.used} de ${quota.limit} proyectos: no cabe otro. Puedes pasar uno a otra persona en Compartir.`)); return create; }
-    const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_-]{0,63}';
+    const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_\\-]{0,63}';
     const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 }); const status = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (send.disabled) return;

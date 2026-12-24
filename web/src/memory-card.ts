@@ -243,6 +243,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
           status.textContent = formatError(error); send.disabled = false; cancel.disabled = unsaved = !refused;
           if (refused) submission = new EventSubmission(); else send.textContent = 'Reintentar el mismo envío';
           for (const input of asked.querySelectorAll('textarea')) input.disabled = !refused;
+          if (document.activeElement === document.body) send.focus(); // it was disabled while it was sent: the keyboard would start again from the top
         }
       }, kind);
       asked.replaceChildren(said, ...inputs, send, cancel); asked.hidden = false; bar.hidden = true; queue.hidden = true; (asked.querySelector('textarea') ?? said).focus(); asked.scrollIntoView({ block: 'nearest' });

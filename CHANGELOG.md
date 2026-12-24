@@ -34,6 +34,10 @@ The server and kairos-mcp are at version 0.7.0. The `@daycry/kairos` CLI stays a
 ### Fixed
 
 - **Validating a memory no longer deletes what Kairos extracted from it.** What was extracted stays, with its validation, if you only change the validation or the category, or add evidence or tags. If you change or remove anything else, or retire the memory, it is retired as before, and the portal tells you before saving. `GET /v1/notes/{id}/versions` says how many there are in `derived`.
+- **You can use the portal in two tabs.** When you opened Kairos in another tab, or gave access to an agent from the browser, the first tab answered «Tu acceso no permite esta acción» (Your access does not allow this action) to everything, also to a search, until you reloaded it. If another account enters in the other tab, nothing of the first one is saved in its name.
+- **The browser checks the identifier of a new project** before it is sent. The rule was there, but the browser did not understand it and ignored it.
+- **If Kairos refuses a validation or a retirement, the keyboard stays on its button**, and what is no longer there, or no longer shared with you, is said as it is, without asking you to try again.
+- **«Hay actividad nueva» (There is new activity) only appears when there is.** When you opened a project, the portal counted its whole history as new: Inicio offered to update a view it had just read, and the lists were read twice.
 
 ### Security
 

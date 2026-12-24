@@ -242,6 +242,14 @@ test('the focus is never left on something that is gone', async () => {
   assert.equal(app.body.querySelectorAll('dialog').length, 1, 'saved: the form closes'); assert.equal(app.document.activeElement, heading()); assert.match(app.dialog().textContent, /Corrección guardada/);
 });
 
+test('a refused answer keeps the focus on what the person pressed: the button was disabled while it was sent', async () => {
+  for (const [status, label] of [[403, 'Confirmar retirada'], [503, 'Reintentar el mismo envío']]) {
+    const server = memory(); const app = await portal({ route: '?view=memory', handler: (path, body, options) => path === '/v1/events' ? Response.json({ error: { code: 'x' } }, { status }) : server.handler(path, body, options) });
+    await app.click(stored.title); await app.confirm('Retirar'); app.find(n => n.textContent === 'Confirmar retirada').focus(); await app.confirm('Confirmar retirada');
+    assert.equal(app.document.activeElement?.textContent, label);
+  }
+});
+
 test('after Corregir the focus is in the card, also when the network is slower than the closing of the form', async () => {
   const server = memory(); const app = await portal({ route: '?view=memory', handler: async (path, ...rest) => { if (server.sent.length && path !== '/v1/events') await tick(3); return server.handler(path, ...rest); } });
   await app.click(stored.title); app.find(n => n.textContent === 'Corregir').focus(); await app.confirm('Corregir'); await app.fill('content', 'Otro'); await app.submit('title'); await tick(20);

@@ -31,6 +31,11 @@ test('whoever does not administer the project reads what it keeps and its own ac
   assert.equal(app.calls.some(call => call.path.endsWith('/policy')), false);
 });
 
+test('the browser checks the identifier: it reads the pattern with the flag `v`, and without a valid one it checks nothing', async () => {
+  const app = await open('capture'); const pattern = new RegExp(`^(?:${app.named('id').pattern})$`, 'v');
+  for (const id of ['tienda', 'tienda-1_b', '9']) assert.match(id, pattern); for (const id of ['Tienda', '-tienda', 'mi tienda', 'año', 'a'.repeat(65)]) assert.doesNotMatch(id, pattern);
+});
+
 test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
   let projects = both; const app = await open('capture', { projects: both, handler: (path, body, options) => {
     if (path === '/v1/projects' && options.method === 'POST') { projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }

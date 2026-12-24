@@ -39,6 +39,7 @@ export class MemoryApiError extends Error {
   publicUrl?: string;
   constructor(status: number, code: string, requestId?: string, retryAt?: number) {
     const fallback = status === 401 ? messages.unauthorized : status === 403 ? messages.forbidden
+      : status === 404 ? 'No se encuentra: ya no existe, o ya no tienes acceso.'
       : status === 409 ? messages.conflict : status === 422 || status === 400 ? messages.validation_error
       : status === 503 ? 'El servicio no está disponible. Puedes volver a intentarlo.'
       : status === 429 ? 'El servidor ha rechazado la petición por un límite. Puedes volver a intentarlo más tarde.'
@@ -66,6 +67,8 @@ const OWN_WAIT_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start', '/v1/us
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
+  private actor = '';
+  private renewing?: Promise<void>;
   private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
   private readonly fetcher: typeof fetch;
@@ -118,7 +121,11 @@ export class MemoryApi {
     return error;
   }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
-    const response = await this.send(path, method, 'application/json', body, signal);
+    const used = this.csrf;
+    let response = await this.send(path, method, 'application/json', body, signal);
+    // Every page that opens renews the only CSRF token of the session, and leaves this one with the old. A 403 has changed nothing: it is sent once more.
+    // Not the answer to an application: that page shows the request again before the person decides again.
+    if (response.status === 403 && method !== 'GET' && used && !path.startsWith('/v1/oauth/') && await this.renewed(used)) response = await this.send(path, method, 'application/json', body, signal);
     if (response.status === 204) return undefined as T;
     let data: unknown;
     try { data = await response.json(); }
@@ -129,7 +136,18 @@ export class MemoryApi {
     }
     return data as T;
   }
-  async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  /** Whether there is another token than `used`. Those that are refused at the same time read it once. */
+  private async renewed(used: string): Promise<boolean> {
+    if (this.csrf === used) await (this.renewing ??= this.renew().finally(() => { this.renewing = undefined; }));
+    return !!this.csrf && this.csrf !== used;
+  }
+  private async renew(): Promise<void> {
+    const turn = this.sessions; const found = await this.request<Auth>('/v1/auth/me').catch(() => undefined);
+    // Another account may have entered in the other page: what this one shows is never sent in its name.
+    if (found?.actor?.id === this.actor && typeof found.csrf_token === 'string' && turn === this.sessions) this.csrf = found.csrf_token;
+  }
+  /** `at`: the time of the server when it answered; not a number when it does not say it. */
+  async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<{ body: ReadableStream<Uint8Array>; at: number }> {
     const query = new URLSearchParams({ project_id: projectId });
     if (cursor) query.set('cursor', cursor);
     const response = await this.send(`/v1/activity?${query}`, 'GET', 'text/event-stream', undefined, signal);
@@ -138,7 +156,7 @@ export class MemoryApi {
       await response.body?.cancel();
       throw new MemoryApiError(502, 'activity_unavailable');
     }
-    return response.body;
+    return { body: response.body, at: Date.parse(response.headers.get('Date') ?? '') };
   }
   /** Who the session cookie belongs to. The only way to open a session is Google (`googleStart`). */
   async authenticate(): Promise<Auth> {
@@ -146,7 +164,7 @@ export class MemoryApi {
     const result = await this.request<Auth>('/v1/auth/me');
     if (!result.actor || !Array.isArray(result.actor.scopes) || typeof result.csrf_token !== 'string') throw new MemoryApiError(502, 'invalid_response');
     // An answer that a newer read has left behind may be of another session: its token is not used.
-    if (turn === this.sessions) this.csrf = result.csrf_token;
+    if (turn === this.sessions) { this.csrf = result.csrf_token; this.actor = result.actor.id; }
     return result;
   }
   /** The address of Google where a login starts; the cookie that ties it to this browser stays with the browser. */
@@ -292,6 +310,8 @@ export class ActivitySubscription {
   private cursor = '';
   private disposed = false;
   private seen = new Set<string>();
+  /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
+  private before?: number;
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
@@ -305,8 +325,10 @@ export class ActivitySubscription {
   }
   private async read(signal: AbortSignal): Promise<void> {
     try {
-      const body = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
+      const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
       if (signal.aborted) { await body.cancel(); return; }
+      // The first connection only. The view was read at about the same time: ten seconds say again, rather than hide, what was written between the two.
+      this.before ??= this.cursor ? NaN : at - 10_000;
       this.options.state('live');
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
@@ -342,6 +364,7 @@ export class ActivitySubscription {
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
+    if (Date.parse(String(value.created_at)) < this.before!) return;
     this.options.receive({ event_id: value.event_id, project_id: value.project_id,
       event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
       ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });
