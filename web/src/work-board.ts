@@ -238,7 +238,7 @@ export function mountWorkBoard(options: {
           const known = entries.find(e => e.project.id === project.value && e.list.list === list)?.list
             ?? (await api.request<WorkResponse>(`${path}?include_closed=true&list=${encodeURIComponent(list)}`, 'GET', undefined, signal)).lists.find(found => found.list === list);
           if (signal.aborted) return;
-          pending = {path, body: {list, fields: {task: task.value.trim(), status: 'todo', description: description.value, assignee: owner.value, ...(options.category ? {category: options.category} : {})},
+          pending = {path: path, /* in full: portal-operations.mjs reads it */ body: {list, fields: {task: task.value.trim(), status: 'todo', description: description.value, assignee: owner.value, ...(options.category ? {category: options.category} : {})},
             expected_version: known?.version ?? 0, request_id: crypto.randomUUID()}};
         }
         await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
