@@ -2296,8 +2296,19 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Verificación**: `WEB` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Exactamente Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico, en ese orden
-- [ ] Sus rutas responden 403 a los demás aunque se llamen a mano
+- [x] Exactamente Inicio, Buscar, Memoria, Trabajo, Sesiones, Proyecto y Diagnóstico, en ese orden — `portal-routes.test.mjs` y `portal-shell.test.mjs`
+- [ ] Sus rutas responden 403 a los demás aunque se llamen a mano — ya era así en el servidor. `DiagnosticsRoutesTests` (`test_access_authz.py`) lo pide ruta por ruta: usuarios, directorio, invitaciones y cola. Falta verla en la CI: necesita PostgreSQL. `/v1/jobs`, `/v1/activity-log` y `/v1/history` siguen con `read` del proyecto («El de hoy», DC-11): un lector recibe 200 en su proyecto y 404 en uno ajeno
+
+**Notas**:
+
+- **Rojos observados**: `portal-routes.test.mjs`, sin módulo; `portal-shell.test.mjs`, 22 de 23; `list-panel.test.mjs`, 3 de 3. Las pruebas adaptadas y las de los paneles nuevos, contra el código anterior: 62 de 94. Las de Salud y del resumen de sesión se escribieron después de su panel; su rojo es solo ese.
+- **Verde**: `npm test` 291 de 291; typecheck y build sin errores; `test_portal_parity` 3 y `test_docs_bilingual` 8.
+- **En Chromium, con una API falsa**: las siete entradas, «Mi cuenta» y todas las pestañas caben en 375 px; foco, títulos, atrás y adelante correctos.
+- **Sin comprobar aquí**: `e2e_portal.py` (caso nuevo `E2E-08-seven-entries-redirects`) y las pruebas del servidor.
+- **Módulos**: el menú y las redirecciones, en `portal-routes.ts`; las listas, en `list-panel.ts`.
+- **Pestañas que faltan**: Documentos (T-89) y Compartir (T-91). No se enseñan vacías; se añaden con una fila en `portal-routes.ts`.
+- **Hasta T-89**: quien no es administrador global no tiene en el portal el historial de versiones ni el reintento de operaciones.
+- **T-106**: «Generación de texto» se monta en Diagnóstico › Salud, en `data-slot="text-generation"` de `diagnostics-panel.ts`.
 
 ### T-89 — Inicio con avisos y ficha de memoria única
 
