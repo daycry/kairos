@@ -45,7 +45,7 @@ Open [the portal on the Docker host](http://127.0.0.1:5173/) or the final HTTPS 
 3. **Memoria** (Memory). Leave text generation off, or choose a provider and the functions.
 4. **Confirmación** (Confirmation). Review the address and press **Instalar Kairos** (Install Kairos).
 
-When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Configuración** (Settings) and create your first project.
+When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Proyecto → Captura** (Project → Capture) and create your first project.
 
 If the 72 hours run out, or you typed the wrong e-mail, prepare another link with the right one. With the ZIP, leave out `-f kairos-compose.yaml`; with Portainer, run in the console of `memory-api` the part that starts with `python`:
 
@@ -88,6 +88,27 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 3. Press **Deploy the stack**. The jobs `prepare` and `memory-migrate` end with code 0. It is normal that the other services wait for the assistant. The `seal` job waits for it too, and ends with code 0 when the setup finishes.
 4. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`. Follow the steps of the [first access](#first-access).
 
+## Update from 0.7.0
+
+Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.7.0.yaml`. The programs that you connected with OAuth stay connected.
+
+### Go back to 0.7.0
+
+**If you ran `reconfigure` and it was cut halfway, finish it first.** Version 0.7.0 cannot finish that change: it could use the new model with the earlier provider, and the extraction of learnings would fail. With the new version still in place, do one of these two things:
+
+- Run [`reconfigure`](#change-it-after-the-setup) again.
+- Or start the new Compose file again, which finishes the change by itself: `docker compose -p kairos -f kairos-compose.yaml up -d`.
+
+Then start the Compose file of 0.7.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-compose.yaml) with that name:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
+```
+
+With the ZIP, run it in the folder of 0.7.0 without `-f kairos-compose-0.7.0.yaml`. With Portainer, put the 0.7.0 file back in the stack.
+
+Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
+
 ## Update from 0.6.0
 
 Data, accounts, keys, permissions, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to [change it](#change-the-client-the-e-mail-or-the-address).
@@ -109,7 +130,7 @@ The portal can take two or three minutes to come back. People and agents enter a
 
 ### Go back to 0.6.0
 
-First revoke the `mpo_` tokens you have created (connected applications and CI). Version 0.6.0 [lets them in until they expire, without its protections](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-060). Do it in **Configuración → Tokens y claves** (Settings → Tokens and keys), or revoke everything of a person, **including their `mp_` keys**:
+First revoke the `mpo_` tokens you have created (connected applications and CI). Version 0.6.0 [lets them in until they expire, without its protections](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-060). Do it in **Proyecto → Claves** (Project → Keys), or revoke everything of a person, **including their `mp_` keys**:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
@@ -192,7 +213,7 @@ Get-Content -Raw google.json | docker compose -p kairos -f kairos-compose.yaml r
 
 ## Accounts
 
-Invite other people from **Configuración → Usuarios** (Settings → Users). For a user that already existed in 0.5.0, prepare the link from the console. It lasts 72 hours:
+Invite other people from **Diagnóstico → Usuarios** (Diagnostics → Users). For a user that already existed in 0.5.0, prepare the link from the console. It lasts 72 hours:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username lucia --email lucia@example.com
@@ -254,7 +275,7 @@ You can turn text generation on or off, or change the provider, the model or the
    ```
 
 3. The command shows the change. Check the address and answer `s` (yes). If it needs a key, type it there: it is not shown.
-4. `memory-api` and `memory-worker` restart by themselves. The portal can take half a minute, or a little more, to come back: the API first ends the connections that are open. If a long job is running, the worker ends it first.
+4. `memory-api` and `memory-worker` restart by themselves. The API stops answering for between 30 and 65 seconds, measured on a busy computer, because it first ends the connections that are open. During that time the portal and the agents do not work. If a long job is running, the worker ends it first.
 
 The key never goes through the portal: it is not in the database, the audit, the command or the variables. The panel only says whether there is one. If the provider or the address changes, the command asks for a key again: the earlier one is never sent to another place.
 
@@ -278,7 +299,9 @@ Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.ya
 
 To remove the key of your own `https://` server, type `-` when the command asks for it, or send `"key": ""` in the JSON.
 
-If it is cut halfway, repeat it: either the earlier configuration or the new one stays, whole, and the command says which one. Portainer cannot ask the questions: run the command in a terminal of the host, with the same file and the name of your stack in `-p`.
+**If it is cut halfway, repeat it.** Either the earlier configuration or the new one stays, whole. The command usually says whether the earlier attempt was finished or discarded. If it says nothing, it was cut at the very beginning or at the very end: look at **En uso** (In use) in **Diagnóstico → Salud** to see which one you have. If it is the new one, leave the command with Ctrl+C: it changes nothing until you confirm.
+
+Portainer cannot ask the questions: run the command in a terminal of the host, with the same file and the name of your stack in `-p`.
 
 ## Where the secrets are kept
 

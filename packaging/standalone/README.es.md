@@ -43,7 +43,7 @@ Abre [el portal en el host Docker](http://127.0.0.1:5173/) o la dirección HTTPS
 3. **Memoria.** Deja la generación de texto desactivada o elige proveedor y funciones.
 4. **Confirmación.** Revisa la dirección y pulsa **Instalar Kairos**.
 
-Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Configuración** y crea tu primer proyecto.
+Cuando el portal vuelva, pulsa **Entrar con Google** con ese correo: serás el usuario `admin`. Tienes 72 horas para esa primera entrada. Después abre **Proyecto → Captura** y crea tu primer proyecto.
 
 Si se pasan las 72 horas, o escribiste mal el correo, prepara otro vínculo con el correcto. Con el ZIP, omite `-f kairos-compose.yaml`; con Portainer, ejecuta en la consola de `memory-api` la parte que empieza por `python`:
 
@@ -86,6 +86,27 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
 
+## Actualizar desde la 0.7.0
+
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`. Los programas que conectaste con OAuth siguen conectados.
+
+### Volver a la 0.7.0
+
+**Si ejecutaste `reconfigure` y se cortó a medias, termínalo antes.** La 0.7.0 no sabe terminar ese cambio: podría usar el modelo nuevo con el proveedor anterior, y la extracción de aprendizajes fallaría. Con la versión nueva todavía puesta, haz una de estas dos cosas:
+
+- Ejecuta otra vez [`reconfigure`](#cambiarla-después-del-alta).
+- O arranca de nuevo el Compose nuevo, que termina el cambio solo: `docker compose -p kairos -f kairos-compose.yaml up -d`.
+
+Después arranca el Compose de la 0.7.0, con el mismo `.env`. Usa el que renombraste, o guarda con ese nombre [el publicado](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-compose.yaml):
+
+```sh
+docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
+```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.7.0 sin `-f kairos-compose-0.7.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.7.0.
+
+Se conservan los datos, las claves, los programas conectados y el modelo en uso. La 0.7.0 no conoce las listas de trabajo archivadas, así que las enseña otra vez con las demás. Si allí ya falla la extracción, vuelve a la versión nueva, ejecuta `reconfigure` y repite.
+
 ## Actualizar desde la 0.6.0
 
 Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para [cambiarlo](#cambiar-de-cliente-de-correo-o-de-dirección).
@@ -107,7 +128,7 @@ El portal puede tardar dos o tres minutos en volver. Las personas y los agentes 
 
 ### Volver a la 0.6.0
 
-Revoca antes los tokens `mpo_` que hayas creado (aplicaciones conectadas y CI). La 0.6.0 [los deja entrar hasta que caducan, sin sus protecciones](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#volver-a-la-060). Hazlo en **Configuración → Tokens y claves**, o revoca todo lo de una persona, **incluidas sus claves `mp_`**:
+Revoca antes los tokens `mpo_` que hayas creado (aplicaciones conectadas y CI). La 0.6.0 [los deja entrar hasta que caducan, sin sus protecciones](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#volver-a-la-060). Hazlo en **Proyecto → Claves**, o revoca todo lo de una persona, **incluidas sus claves `mp_`**:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
@@ -190,7 +211,7 @@ Get-Content -Raw google.json | docker compose -p kairos -f kairos-compose.yaml r
 
 ## Cuentas
 
-Invita a otras personas desde **Configuración → Usuarios**. Para un usuario que ya existía en la 0.5.0, prepara el vínculo desde la consola. Dura 72 horas:
+Invita a otras personas desde **Diagnóstico → Usuarios**. Para un usuario que ya existía en la 0.5.0, prepara el vínculo desde la consola. Dura 72 horas:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin link-identity --username lucia --email lucia@example.com
@@ -252,7 +273,7 @@ Puedes activar o apagar la generación de texto, o cambiar el proveedor, el mode
    ```
 
 3. La orden muestra el cambio. Comprueba la dirección y responde `s`. Si hace falta una clave, escríbela ahí: no se muestra.
-4. `memory-api` y `memory-worker` se reinician solos. El portal puede tardar en volver medio minuto o algo más: antes, la API termina las conexiones abiertas. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
+4. `memory-api` y `memory-worker` se reinician solos. La API deja de responder entre 30 y 65 segundos, medidos con el equipo cargado, porque antes termina las conexiones abiertas. Durante ese tiempo no funcionan ni el portal ni los agentes. Si hay un trabajo largo en marcha, el trabajador lo termina antes.
 
 La clave nunca pasa por el portal: no está en la base de datos, la auditoría, la orden ni las variables. El panel solo dice si hay una. Si cambia el proveedor o la dirección, la orden vuelve a pedir la clave: la anterior nunca se envía a otro sitio.
 
@@ -276,7 +297,9 @@ Get-Content -Raw generation.json | docker compose -p kairos -f kairos-compose.ya
 
 Para quitar la clave de un servidor propio con `https://`, escribe `-` cuando la orden la pida, o envía `"key": ""` en el JSON.
 
-Si se corta a medias, repítela: queda entera la configuración anterior o la nueva, y la orden dice cuál. Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
+**Si se corta a medias, repítela.** Queda entera la configuración anterior o la nueva. La orden suele decir si el intento anterior se terminó o se descartó. Si no dice nada, se cortó al principio del todo o al final del todo: mira **En uso** en **Diagnóstico → Salud** para saber cuál tienes. Si es la nueva, sal de la orden con Ctrl+C: no cambia nada hasta que confirmas.
+
+Portainer no puede hacer las preguntas: ejecuta la orden en una terminal del host, con el mismo fichero y el nombre de tu stack en `-p`.
 
 ## Dónde se guardan los secretos
 

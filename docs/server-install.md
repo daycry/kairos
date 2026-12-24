@@ -46,7 +46,7 @@ Open [the portal on the Docker host](http://127.0.0.1:5173/). On a remote server
 4. Copy the ID and the secret of the client into the assistant, and type your Google e-mail.
 5. In **Memoria** (Memory), leave generation off or select the functions and the provider. Review the address and press **Instalar Kairos** (Install Kairos).
 
-When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Configuración** (Settings) to create your first project. The code disappears after the setup. If the portal does not come back, see [operations](operations.md).
+When the portal comes back, press **Entrar con Google** (Sign in with Google) with that e-mail: you will be the user `admin`. You have 72 hours for that first sign-in. Then open **Proyecto → Captura** (Project → Capture) to create your first project. The code disappears after the setup. If the portal does not come back, see [operations](operations.md).
 
 If the 72 hours run out, or you typed the wrong e-mail, prepare another link with the right one. With the ZIP, leave out `-f kairos-compose.yaml`:
 
@@ -91,6 +91,20 @@ If the API is still starting, wait a few seconds and repeat the last command.
 ### Finish the setup
 
 Follow the steps of the [first access](#first-access). Search and agents work without a connection. To sign in to the portal, the server and the browser must reach Google.
+
+## Update from 0.7.0
+
+Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.7.0.yaml`.
+
+### Go back to 0.7.0
+
+If you ran `reconfigure` to change the language model and it was cut halfway, **run it again before you go back**, or start the new Compose file again with `up -d`. Version 0.7.0 cannot finish that change, and the extraction of learnings would fail. Then, from the same folder and with the same `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
+```
+
+The [package guide](../packaging/standalone/README.md#go-back-to-070) has the details, also for the ZIP and Portainer.
 
 ## Update from 0.6.0
 
@@ -230,7 +244,7 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin link-ident
 
 On Windows, restrict the NTFS permissions of the private folder to the operator and to the access Docker Desktop needs. The [identity guide](identity.md) explains how to invite other people.
 
-From **Configuración** (Settings), create the project, assign permissions and choose its capture policy. The installation does not import repositories, conversations or pending candidates. Capture starts off in new projects. Create a key limited to the project and follow [client installation](install.md) to connect Claude Code, Codex or OpenCode.
+In **Proyecto → Captura** (Project → Capture), create the project and choose its capture policy. In **Proyecto → Compartir** (Project → Share), give access to other people. The installation does not import repositories, conversations or pending candidates. Capture starts off in new projects. To connect Claude Code, Codex, OpenCode or Cursor, copy the commands of **Proyecto → Conectar agente** (Project → Connect an agent): you do not need a key. [Client installation](install.md) has the other cases.
 
 Try a synthetic memory, check its receipt and its processing, and find it by its project and origin. The [user manual](manual.md) explains the views, filters, rules, work and queries.
 
