@@ -176,6 +176,6 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 | M-4, M-5 | Minor | El portal no distinguía dos equipos con `kairos-mem` y decía «de tu equipo» de uno ajeno | `c529680` |
 | M-6 | Minor | `--rollback --roundtrip` enviaba `ttl_days` a un servidor que no lo conoce | `c529680` |
 
-- **Programas reales** (laboratorio sobre `c529680`): Claude Code, Codex y OpenCode, por HTTP y HTTPS, con `/mcp` y `/mcp/`: 12 de 12 inician sesión, leen, escriben, dejan de entrar al revocar y vuelven a iniciar sesión.
+- **Programas reales** (laboratorio sobre `c529680`): Claude Code, Codex y OpenCode, por HTTP y HTTPS, con `/mcp` y `/mcp/`: 12 de 12 inician sesión, leen, escriben y dejan de entrar al revocar. Claude Code y Codex vuelven a iniciar sesión en las ocho suyas; OpenCode pide antes una confirmación, y se comprobó aparte, por HTTP y con `/mcp`.
 - **CI**: `c529680` con los seis trabajos en verde y 2.947 pruebas del servidor, sin omitidas. El mínimo sube a 2.947.
 - **Sin comprobar**: Google detrás de un dominio HTTPS, Cloudflare, lectores de pantalla, Firefox y Safari, un Cursor real, y el código de 8 letras con `kairos-mem`, que aún no lo tiene (T-77).

@@ -1971,6 +1971,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos
 
+**Notas**: 2026-12-24, arreglados los seis menores de la revisión (rama `feat/oauth-h3-t74`): `revoke-keys` anula también las aprobaciones pendientes de canje; el paquete rápido toma de `.env` las tres `MEMORY_OAUTH_*`; `MEMORY_PUBLIC_URL` pierde el `:80` de `http://`; y las guías cuentan cómo actualizar el paquete desde la 0.6.0 y cómo volver a ella. `unlink-identity`, `disable-user` y `revoke-legacy-keys` no anulan aprobaciones: por diseño, tampoco quitan los tokens ya emitidos.
+
 ### T-75 — Imagen candidata de H3 en GHCR fijada por digest (requiere OK)
 
 - **Descripción**: **Requiere OK expreso del usuario.** `kairos-api` y `kairos-mcp` con etiqueta `0.5.0-rc.h3` para la CI de `kairos-mem`. Sin OK, K8-b usa imágenes locales y su trabajo de CI espera a H4.

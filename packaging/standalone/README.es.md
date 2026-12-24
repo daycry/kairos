@@ -53,17 +53,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.6.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-0.6.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.7.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-0.7.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión para verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.6.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.7.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.6.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.7.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva y elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional. La búsqueda y los agentes funcionan sin conexión; para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
@@ -85,6 +85,43 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
+
+## Actualizar desde la 0.6.0
+
+Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para [cambiarlo](#cambiar-de-cliente-de-correo-o-de-dirección).
+
+Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de actualizar](https://github.com/daycry/kairos/blob/main/CHANGELOG.es.md).
+
+1. Para el stack y haz una [copia de sus seis volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el paso 3: lo que tarden la copia y la descarga de las imágenes.
+2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+3. Desde la misma carpeta y con el mismo `.env`, actualiza:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml up -d
+   ```
+
+El portal puede tardar un minuto en volver. Las personas y los agentes entran como antes.
+
+- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa el mismo comando sin `-f kairos-compose.yaml`.
+- **Con Portainer**, actualiza el stack con el Compose nuevo.
+
+### Volver a la 0.6.0
+
+Revoca antes los tokens `mpo_` que hayas creado (aplicaciones conectadas y CI). La 0.6.0 [los deja entrar hasta que caducan, sin sus protecciones](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#volver-a-la-060). Hazlo en **Configuración → Tokens y claves**, o revoca todo lo de una persona, **incluidas sus claves `mp_`**:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
+```
+
+Después arranca de nuevo el Compose de la 0.6.0, con el mismo `.env`. Usa el que renombraste, o guarda con ese nombre [el publicado](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-compose.yaml):
+
+```sh
+docker compose -p kairos -f kairos-compose-0.6.0.yaml up -d
+```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.6.0 sin `-f kairos-compose-0.6.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.6.0.
+
+Se conservan los datos, las demás claves y la entrada con Google. También lo escrito después de actualizar.
 
 ## Actualizar desde la 0.5.0
 
@@ -173,6 +210,17 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `KAIROS_NET` | `10.245.238` | Tres primeros octetos de una red privada libre. Se usan las subredes .0/29 y .8/29 |
 | `KAIROS_EMBED_THREADS` | `2` | Hilos de CPU del motor semántico, entre 1 y 32 |
 | `KAIROS_TRUSTED_PROXIES` | `<KAIROS_NET>.2/32,<KAIROS_NET>.9/32` | Proxies cuya cabecera `X-Forwarded-For` acepta la API para conocer la IP del cliente. El valor sustituye la lista completa: si añades un proxy HTTPS de otro equipo, conserva las dos direcciones predeterminadas y añade solo la IP exacta de ese proxy. Sin él, todos sus clientes comparten la IP del proxy y su bloqueo de inicio de sesión. Usa direcciones o redes de al menos /24 (IPv4) o /64 (IPv6) y nunca las de los clientes |
+| `MEMORY_OAUTH_DCR` | `1` | `0` impide que se registren solas nuevas aplicaciones OAuth. Las ya registradas se quedan |
+| `MEMORY_OAUTH_REDIRECT_HOSTS` | Vacía | Hosts, además del equipo del usuario, a los que una aplicación puede devolver el navegador. Nombres exactos, separados por comas |
+| `MEMORY_OAUTH_CIMD_HOSTS` | Vacía | Hosts cuyos documentos de aplicación (CIMD) puede descargar el servidor. Nombres exactos, separados por comas |
+
+Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
+
+```sh
+MEMORY_OAUTH_REDIRECT_HOSTS=www.cursor.com
+```
+
+Tras cualquier cambio en `.env`, ejecuta otra vez `docker compose -p kairos -f kairos-compose.yaml up -d` (con el ZIP, sin `-f kairos-compose.yaml`). En Portainer, cambia las variables del stack y actualízalo.
 
 Si el proxy HTTPS está en el propio host, puede dirigirse a `127.0.0.1:5173`. Si está en otro equipo, elige en `KAIROS_BIND` una IP privada accesible solo desde el proxy. El portal registra el origen exacto del navegador, incluido el puerto, y utiliza cookies seguras en HTTPS. No expongas directamente el puerto HTTP a Internet.
 

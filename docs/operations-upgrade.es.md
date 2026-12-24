@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue [sus propios pasos](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -241,6 +241,22 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.6.0
+
+**Revoca los tokens `mpo_` antes de volver**, tanto los de las aplicaciones conectadas como los de CI. La 0.6.0 los deja entrar hasta que caducan, como si fueran claves de API:
+
+- No comprueba que un token se emitiera para la dirección de este servidor.
+- No tiene `/oauth/revoke`: una aplicación no puede terminar su propio token.
+- No los oculta en los registros ni en las memorias que guarda.
+
+Como administrador general, revócalos en **Configuración → Tokens y claves**. También puedes revocar desde la consola todo lo de una persona, **incluidas sus claves `mp_`**:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
+```
+
+Si ya has vuelto, hazlo igualmente: la 0.6.0 tiene la misma orden. Las aplicaciones no pueden conectarse con OAuth en la 0.6.0, así que da a cada agente una clave de API ([instalación de clientes](install.es.md)).
 
 ### Volver a una versión con contraseñas
 

@@ -344,8 +344,10 @@ class AccessMixin:
         return {'username': username, 'administrator': administrator}
 
     def operator_revoke_keys(self, username):
-        """`admin revoke-keys`: every key of the user that is not revoked, also the ones in the grace of a rotation."""
+        """`admin revoke-keys`: every key of the user that is not revoked, also the ones in the grace of a rotation, and the approvals that no application has exchanged for its token yet.
+        The approvals go before the row of the user, in the order of an exchange (`_issue_grant`): one in progress is waited for and its token is revoked below; a later one finds nothing."""
         with self.transaction() as c:
+            c.execute("UPDATE memory.oauth_grants g SET status='denied' FROM memory.actors a WHERE a.id=g.actor_id AND a.username=%s AND g.status='approved' AND g.expires_at>clock_timestamp()", (username,))
             user = self._operator_target(c, username)
             revoked = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE actor_id=%s AND revoked_at IS NULL', (user['id'],)).rowcount
             self._access_changed(c, {'id': None}, 'keys.revoked', resource_id=user['id'])
