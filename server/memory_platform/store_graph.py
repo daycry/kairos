@@ -3,6 +3,7 @@ from collections import Counter
 import hashlib
 import re
 
+from .auth_scope import require_each
 from .errors import NotFound
 from .store_common import as_dict, clean, fts_inline
 
@@ -42,6 +43,15 @@ def _entity_node(project_id,name,ref,validation_status):
 
 def _anchor_node(project_id,kind,name):
     return {'id':kind+':'+project_id+':'+hashlib.sha256(name.encode()).hexdigest()[:24],'name':name,'type':kind,'project_id':project_id,'category':'','tags':[]}
+
+
+def _documents(store,actor,projects,limit,content):
+    """What `list_documents` gives for each project, in that order and with `limit` for each, in one query. Without `content` the text stays in the database: a map without a search does not look at it."""
+    with store.transaction() as c:
+        require_each(store,c,actor,projects,'read')
+        rows=c.execute("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
+            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(content,projects,min(limit,100))).fetchall()
+    return [(row['asked'],row['body']) for row in rows]
 
 
 def _related(store,actor,projects,memories,documents,cited_too):
@@ -187,8 +197,7 @@ class GraphMixin:
         if isinstance(project_ids,str):
             project_ids=[project_ids]
         with self.transaction() as c:
-            for pid in project_ids:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,project_ids,'read')
             rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,f.fact,f.ordinality FROM memory.memory_items i
                 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.payload->'facts','[]'::jsonb)) WITH ORDINALITY AS f(fact,ordinality)
                 JOIN memory.projects p ON p.id=i.project_id
@@ -225,8 +234,7 @@ class GraphMixin:
         layers=request.get('layers',['episodic','documental','temporal'])
         view=_Map(limit)
         with self.transaction() as c:
-            for pid in projects:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,projects,'read')
             projected={row['id'] for row in c.execute("SELECT id FROM memory.projects WHERE id=ANY(%s) AND COALESCE((policy->>'temporal_projection')::boolean,false)",(projects,))} if 'temporal' in layers else set()
         memories,documents,facts=[],{},[]
         if 'episodic' in layers:
@@ -236,17 +244,16 @@ class GraphMixin:
                 if view.node({'id':item['ref'],'name':item.get('title',''),'type':'memory','project_id':item['project_id'],'category':item.get('category',''),'tags':item.get('tags',[]),'ref':item['ref'],'validation_status':item['validation_status']}):
                     memories.append(item)
         if 'documental' in layers:
-            for pid in projects:
-                for doc in self.list_documents(actor,pid,limit):
-                    if q and q.casefold() not in (doc.get('title','')+' '+doc.get('content','')).casefold():
-                        continue
-                    if request.get('categories') and doc.get('category') not in request['categories']:
-                        continue
-                    if request.get('tags') and not set(doc.get('tags',[])).intersection(request['tags']):
-                        continue
-                    found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
-                    if view.node(found):
-                        documents[pid,doc['document_id']]=found
+            for pid,doc in _documents(self,actor,projects,limit,bool(q)):
+                if q and q.casefold() not in (doc.get('title','')+' '+doc.get('content','')).casefold():
+                    continue
+                if request.get('categories') and doc.get('category') not in request['categories']:
+                    continue
+                if request.get('tags') and not set(doc.get('tags',[])).intersection(request['tags']):
+                    continue
+                found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
+                if view.node(found):
+                    documents[pid,doc['document_id']]=found
         if 'temporal' in layers:
             found=self.search_native_facts(actor,projects,q,MAX_FACT_LINKS+1,request.get('categories'),request.get('tags'))
             view.truncated['links']=len(found)>MAX_FACT_LINKS

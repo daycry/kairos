@@ -292,6 +292,58 @@ class GraphPermissionTests(GraphFixture):
             with self.subTest(refusal=refusal.__name__, projects=len(ids)), self.assertRaises(refusal):
                 store_graph._related(self.store, actor, ids, [], {}, False)
 
+    def test_the_whole_map_does_not_ask_per_project(self):
+        """The reads of a map with 20 projects are the ones of a map with two, for whoever asks and with or without a search; a project that may not be read refuses it all."""
+        projects = [self.project, *(f'{self.project}-{n:02d}' for n in range(19))]
+        for project in projects[1:]:
+            self.store.create_project(self.actor, {'id': project, 'title': 'P'})
+            self.store.set_policy(self.actor, project, {'capture_mode': 'summary', 'temporal_projection': True})
+        for project in projects:
+            self.store.publish_document(self.actor, project, document(title='Doc of ' + project))
+            self.ingest('Memory of ' + project, project=project, facts=[FACT])
+
+        def key(scope, ids):
+            return Auth(self.store).authenticate_bearer(self.store.create_key(self.actor, {'name': scope, 'project_ids': ids, 'scopes': [scope]})['token'])
+        person = {**self.store.create_user(self.actor, {'username': self.project + '-reader', 'project_ids': projects, 'scopes': ['read']}), 'credential_type': 'bootstrap'}
+        original = self.store.transaction
+        for name, actor in (('administrator', self.actor), ('person', person), ('key', key('read', projects))):
+            for q in ('', 'of'):
+                counted = []
+                for ids in (projects[:2], projects):
+                    executed = []
+
+                    @contextmanager
+                    def spied():
+                        with original() as c, patch.object(c, 'execute', lambda *args, run=c.execute, **kw: executed.append(args) or run(*args, **kw)):
+                            yield c
+                    with patch.object(self.store, 'transaction', spied):
+                        graph = self.graph(actor, project_ids=ids, q=q)
+                    counted.append(len(executed))
+                    self.assertEqual([node['project_id'] for node in graph['nodes'] if node['type'] == 'document'], ids, 'the documents come project by project, in the order asked for')
+                with self.subTest(actor=name, q=q):
+                    self.assertEqual(counted[0], counted[1])
+                    self.assertLessEqual(counted[1], 30)
+        for actor, ids, refusal in ((self.actor, [*projects, 'nowhere'], NotFound), (person, [*projects, 'nowhere'], NotFound), (key('read', projects[:-1]), projects, NotFound), (key('write', projects), projects, Forbidden)):
+            for layers in (['episodic'], ['documental'], ['temporal'], ['episodic', 'documental', 'temporal']):
+                with self.subTest(refusal=refusal.__name__, layers=layers), self.assertRaises(refusal):
+                    self.graph(actor, project_ids=ids, layers=layers)
+
+    def test_each_project_gives_up_to_the_limit_of_its_documents_and_the_search_reads_their_text(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(3):
+                self.store.publish_document(self.actor, project, document(f'Text with asterion {number}', title=f'{project} {number}'))
+        gone = document(title='Gone')
+        self.store.publish_document(self.actor, other, gone)
+        self.store.delete_document(self.actor, other, gone['document_id'], 2)
+        for q in ('', 'ASTERION'):
+            for limit in (1, 2, 4, 100):
+                expected = [f"documental:{project}:{doc['document_id']}:1" for project in (other, self.project) for doc in self.store.list_documents(self.actor, project, limit)][:limit]
+                with self.subTest(q=q, limit=limit):
+                    self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'])['nodes']], expected)
+        self.assertEqual(self.graph(q='nothing like this', layers=['documental'])['nodes'], [])
+
     def test_the_map_does_not_ask_per_memory(self):
         original, counted = self.store.transaction, []
 
