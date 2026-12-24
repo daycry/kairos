@@ -65,7 +65,7 @@ Its volumes hold keys and passwords. Keep them together and protect the copies.
 
 ### Change the text generation
 
-An administrator asks for the change in **Diagnóstico → Generación de texto** (Diagnostics → Text generation). Apply it on the server:
+An administrator asks for the change in **Diagnóstico → Salud** (Diagnostics → Health). Apply it on the server:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure

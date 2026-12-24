@@ -65,7 +65,7 @@ Sus volúmenes contienen claves y contraseñas. Consérvalos juntos y protege la
 
 ### Cambiar la generación de texto
 
-Un administrador pide el cambio en **Diagnóstico → Generación de texto**. Aplícalo en el servidor:
+Un administrador pide el cambio en **Diagnóstico → Salud**. Aplícalo en el servidor:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml run --rm reconfigure

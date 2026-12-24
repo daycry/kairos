@@ -244,7 +244,7 @@ No escribas nunca una clave en el modelo ni en la dirección. Kairos rechaza lo 
 
 Puedes activar o apagar la generación de texto, o cambiar el proveedor, el modelo o la clave, en cualquier momento. Un administrador prepara el cambio en el portal y lo aplica quien tiene Docker en el servidor:
 
-1. En el portal, abre **Diagnóstico → Generación de texto**, rellena el cambio y pulsa **Pedir el cambio**. Queda como **Pendiente**: todavía no ha cambiado nada.
+1. En el portal, abre **Diagnóstico → Salud**, rellena el cambio y pulsa **Pedir el cambio**. Queda como **Pendiente**: todavía no ha cambiado nada.
 2. En el servidor, ejecuta la orden que muestra el panel. Con el ZIP, quita `-f kairos-compose.yaml`:
 
    ```sh

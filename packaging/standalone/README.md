@@ -246,7 +246,7 @@ Never type a key in the model or in the address. Kairos refuses what looks like 
 
 You can turn text generation on or off, or change the provider, the model or the key, at any time. An administrator prepares the change in the portal, and whoever has Docker on the server applies it:
 
-1. In the portal, open **Diagnóstico → Generación de texto** (Diagnostics → Text generation), fill in the change and press **Pedir el cambio** (Request the change). It stays as **Pendiente** (Pending): nothing has changed yet.
+1. In the portal, open **Diagnóstico → Salud** (Diagnostics → Health), fill in the change and press **Pedir el cambio** (Request the change). It stays as **Pendiente** (Pending): nothing has changed yet.
 2. On the server, run the command that the panel shows. With the ZIP, leave out `-f kairos-compose.yaml`:
 
    ```sh

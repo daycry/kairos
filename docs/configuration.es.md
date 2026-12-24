@@ -141,7 +141,7 @@ Por defecto el servidor solo usa el modelo de embeddings: ni extrae ni genera te
 
 Si activas alguna de las dos funciones, pon también `OLLAMA_ALLOW_CHAT=1`: sin ello el proxy interno responde 403 a `/api/chat`. Un valor distinto de los admitidos impide arrancar.
 
-El portal muestra estos valores, en solo lectura, en **Diagnóstico → Generación de texto**. Para cambiarlos, edita `.env` y vuelve a desplegar. En el paquete rápido no son variables: un administrador pide el cambio en ese panel y lo aplica [`reconfigure`](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
+El portal muestra estos valores, en solo lectura, en **Diagnóstico → Salud**. Para cambiarlos, edita `.env` y vuelve a desplegar. En el paquete rápido no son variables: un administrador pide el cambio en ese panel y lo aplica [`reconfigure`](../packaging/standalone/README.es.md#cambiarla-después-del-alta).
 
 ## Opciones avanzadas de los procesos
 

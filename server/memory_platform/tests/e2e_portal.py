@@ -391,6 +391,8 @@ def run_browser(store,admin):
             notices=page.locator('.home-notices')
             expect(notices).to_contain_text('fallido')
             expect(notices.get_by_text('Reintentar',exact=True)).to_be_visible()
+            notices.get_by_text('Ver la causa',exact=True).first.click()
+            expect(notices.locator('.home-causes li').first).to_be_visible()
             expect(notices.get_by_text('Revisar',exact=True)).to_have_count(0)
             for name in ('Pendiente de ti','Desde tu última visita','Trabajo en curso','Accesos rápidos'):
                 expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
@@ -402,7 +404,7 @@ def run_browser(store,admin):
             # The administrator is taken to the operations that failed, and is asked before the capture is turned on.
             as_admin('home')
             root.locator('.home-notices').get_by_text('Revisar',exact=True).click()
-            expect(root.get_by_role('combobox',name='Estado de las operaciones',exact=True)).to_have_value('failed')
+            expect(root.get_by_role('combobox',name='Estado de las operaciones',exact=True)).to_have_value('retryable')
             root.goto(BASE+'/app/')
             row=root.locator('.home-notices li').filter(has_text='Captura apagada')
             row.get_by_text('Activar',exact=True).click()
@@ -506,14 +508,19 @@ def run_browser(store,admin):
             reading.context.close()
             # From Inicio, by who may validate: the next version, without the whole form.
             validating=visitor('connect-user')
-            validating.get_by_text('Abrir la última',exact=True).click()
+            validating.get_by_text('Revisar una a una',exact=True).click()
             d=validating.get_by_role('dialog')
             expect(d.get_by_role('heading',name=title,exact=True)).to_be_visible()
             d.get_by_role('button',name='Validar',exact=True).click()
             expect(d.get_by_label('Título',exact=True)).to_have_count(0)
             d.get_by_role('button',name='Confirmar validación',exact=True).click()
+            # The next one, or the end: this one is not offered again.
+            expect(d.get_by_text('Ahora es la versión 4')).to_be_visible()
+            expect(d.get_by_role('heading',name=title,exact=True)).to_have_count(0)
+            d.get_by_role('button',name='Cerrar',exact=True).click()
+            validating.goto(BASE+'/portal.html?project=project-a&view=memory')
+            validating.get_by_role('button',name=title,exact=True).first.click()
             expect(d.locator('.memory-versions button')).to_have_text(['v4','v3','v2','v1'])
-            expect(d.get_by_role('status')).to_contain_text('Ahora es la versión 4')
             current=next(row for row in store.list_notes(admin,'project-a',100) if row['item_id']==written[0]['item_id'])
             assert (current['version'],current['validation_status'],current['content'])==(4,'validated','Texto de la versión 3 <b>literal</b>'),current
             validating.set_viewport_size({'width':375,'height':812})
