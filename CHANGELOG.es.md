@@ -37,6 +37,7 @@ El servidor y kairos-mcp están en la versión 0.7.0. El CLI `@daycry/kairos` si
 
 ### Seguridad
 
+- **Quitar el acceso también retira la oferta.** Si una persona pierde el acceso a un proyecto que se le había ofrecido, el servidor retira la oferta en el mismo paso y lo anota en la auditoría.
 - **Se comprueba la dirección de tu propio servidor de generación de texto.** El asistente y `reconfigure` rechazan `localhost`, los servicios de Kairos y la dirección de metadatos de una nube.
 
 ## [0.7.0] - 2026-12-24

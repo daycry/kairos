@@ -611,11 +611,6 @@ class AccessMixin:
             raise Forbidden('Only a signed-in session may share a project')
         self._delegate(c, actor, [project_id], list(permissions))
 
-    def _member_exit_authorize(self, c, actor, project_id, member_id):
-        """The rule of `DELETE .../members/{actor_id}`: whoever administers the project (`_share_authorize`), or the member itself, to leave (`_may_leave`, T-92)."""
-        if member_id != actor['id'] or not self._may_leave(c, actor, project_id):
-            self._share_authorize(c, actor, project_id, ['admin'])
-
     def list_members(self, actor, project_id):
         """`GET /v1/projects/{id}/members` (T-16): whoever holds a permission on the project, with the level it amounts to and whether it is the owner; for an administrator of the project (the
         rule of `_share_authorize`) and for it alone: no user outside the project is listed. An invited user may have an e-mail address as its username."""
@@ -664,11 +659,12 @@ class AccessMixin:
 
     def remove_member(self, actor, project_id, member_id):
         """`DELETE /v1/projects/{id}/members/{actor_id}` (T-16, CA-11, CA-12): every permission of the member on the project goes, `admin` too. For an administrator of the project, or for the member itself
-        with its session, to leave (`_member_exit_authorize`, T-92). A project offered to the member stops being offered in the same transaction (`_withdraw_offers`). The owner is 409
+        with its session, to leave (`_may_leave`, T-92). A project offered to the member stops being offered in the same transaction (`_withdraw_offers`). The owner is 409
         `project_owner` (a transfer is how it stops being one); a user that holds nothing there is 404, as one that does not exist (`user_not_found`). A disabled member may be removed. The session and
         the keys of the member answer 404 or 403 on that project on their next request (`_require` reads the grants, and the cache is emptied here). The event is `member.removed`."""
         def authorize(c):
-            self._member_exit_authorize(c, actor, project_id, member_id)
+            if member_id != actor['id'] or not self._may_leave(c, actor, project_id):
+                self._share_authorize(c, actor, project_id, ['admin'])
         with self.transaction() as c:
             authorize(c)
             member = self._lock_member(c, actor, project_id, member_id, authorize)
