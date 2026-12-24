@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, offering, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
 import { extractedNote, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -254,8 +254,8 @@ function renderView(focus = true): void {
     return;
   }
   if (view === 'project') { projectView(); return; }
-  if (view === 'home') for (const { id } of offersTo(capabilities, actor!.id)) {
-    const box = el('div', 'callout'); box.append(paragraph('', ['Te ofrecen el proyecto «', isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
+  if (view === 'home') for (const { id, offer } of offersTo(capabilities, actor!.id)) {
+    const box = el('div', 'callout'); box.append(paragraph('', [...offering(offer), isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
   }
   if (view === 'diagnostics' && tab === 'health') { open(import('./diagnostics-panel.ts'), ({ mountHealth }) => mountHealth({ target: content, api, signal })); return; }
   if (view === 'diagnostics' && tab === 'users') { accessView('users'); return; }
@@ -294,7 +294,7 @@ function projectView(): void {
   }
   if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }
   open(import('./project-panel.ts'), ({ mountCapture }, signal) => {
-    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, created: id => projectsChanged(id, 'Proyecto creado. Ahora elige qué se guarda.') });
+    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged });
   });
 }
 function accessView(section: 'keys' | 'users'): void {

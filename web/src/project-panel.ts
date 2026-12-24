@@ -2,13 +2,13 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project } from './memory-types.ts';
 import { permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, check, el, field, formatError, formError, isolated, panel, paragraph, projectChoice, submitButton } from './portal-ui.ts';
+import { button, check, el, field, formatError, formError, isolated, panel, paragraph, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
 
 interface CapturePanel {
-  target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; projects: Project[]; projectId: string;
+  target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; projects: Project[]; projectId: string; actorId: string;
   failure: (target: HTMLElement, error: unknown, retry?: () => void) => void;
-  /** Reads the projects again and draws the portal in the new one. */
-  created: (id: string) => Promise<void>;
+  /** The projects of this person have changed: reads them again, draws the portal in this one and says why. */
+  moved: (projectId: string, message: Sentence) => Promise<void>;
   go: (view: View, tab?: string) => void;
 }
 
@@ -20,7 +20,7 @@ const modes: [Policy['capture_mode'], string, string][] = [
 const extractions = (count: number) => count === 1 ? '1 extracción' : `${count} extracciones`;
 
 /** «Proyecto › Captura»: what a project keeps, for whoever decides it; what it is and one's own access, for the rest; and a new project. */
-export function mountCapture({ target, api, signal, capabilities, projects, projectId, failure, created, go }: CapturePanel): void {
+export function mountCapture({ target, api, signal, capabilities, projects, projectId, actorId, failure, moved, go }: CapturePanel): void {
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   const managed = projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
   const known = projects.find(project => project.id === projectId) ?? (projects.length === 1 ? projects[0] : undefined);
@@ -32,11 +32,23 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     else { projectChoice(policy, 'policy-project', mine, show); policy.append(area); }
   } else if (known) {
     const box = panel('Qué se guarda'); const mode = modes.find(([id]) => id === known.capture_mode);
+    const may = capabilities.projects?.[known.id];
     box.append(paragraph('', ['En «', isolated(known.title), '»: ', mode?.[0] === 'off' ? 'La captura está desactivada: los agentes no guardan nada nuevo.' : mode?.[2] ?? 'No disponible.']),
-      el('p', 'hint', `Tu acceso: ${permissionNames(capabilities.projects?.[known.id]?.permissions ?? [])}. Para cambiarlo o salir, pídeselo a quien administra el proyecto.`));
+      el('p', 'hint', `Tu acceso: ${permissionNames(may?.permissions ?? [])}. Para cambiarlo${may?.leave ? '' : ' o salir'}, pídeselo a quien administra el proyecto.`));
+    if (may?.leave) box.append(leaving(known));
     grid.append(box);
   } else if (projects.length) grid.append(panel('Qué se guarda', 'Elige un proyecto en el menú para ver qué guarda.'));
   if (capabilities.actions.includes('projects.create')) grid.append(creation());
+
+  function leaving(project: Project): HTMLElement {
+    const box = el('div'); const said = el('p', 'form-status'); said.setAttribute('role', 'status'); const name = () => isolated(project.title);
+    const leave = button('Salir del proyecto', () => confirmAction(signal, 'Salir del proyecto', ['Dejarás de ver «', name(), '» en tu próxima petición, y tus agentes y tokens también. Lo que has guardado se queda. Para volver, alguien que lo administre tendrá que darte acceso.'], async () => {
+      if (leave.disabled) return; leave.disabled = true; said.textContent = '';
+      try { await api.removeMember(project.id, actorId); if (!signal.aborted) await moved('', ['Has salido de «', name(), '».']); }
+      catch (error) { if (!signal.aborted) { leave.disabled = false; said.textContent = formatError(error); } }
+    }), 'button danger quiet');
+    box.append(leave, said); return box;
+  }
 
   function creation(): HTMLElement {
     const quota = capabilities.project_quota; const create = panel('Crear proyecto', 'Empieza con la captura desactivada: la activas cuando lo revises.');
@@ -49,7 +61,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
       try {
         await api.request('/v1/projects', 'POST', { id: id.value, title: title.value, capture_mode: 'off', temporal_projection: false });
         // A late response must never replace a different view or its form.
-        if (form.isConnected) await created(id.value);
+        if (form.isConnected) await moved(id.value, 'Proyecto creado. Ahora elige qué se guarda.');
       } catch (error) {
         if (form.isConnected) status.textContent = error instanceof MemoryApiError && error.code === 'conflict' ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
       } finally { send.disabled = false; }

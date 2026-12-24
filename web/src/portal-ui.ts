@@ -81,6 +81,8 @@ export function put(target: HTMLElement, sentence: Sentence): void {
 }
 export function paragraph(className: string, sentence: Sentence): HTMLElement { const p = el('p', className); put(p, sentence); return p; }
 
+/** «Ana te ofrece el proyecto «», up to the name of the project. An older server does not say who. */
+export function offering(offer: { by_username?: string | null }): Sentence[number][] { return offer.by_username ? ['«', isolated(offer.by_username), '» te ofrece el proyecto «'] : ['Te ofrecen el proyecto «']; }
 /** With all the projects in view, a tab that is about one lets the person say which. The first is shown at once. */
 export function projectChoice(target: HTMLElement, name: string, projects: { id: string; title: string }[], show: (id: string) => void): void {
   const selector = field(target, 'Proyecto', { name, value: projects[0].id, choices: projects.map(project => [project.id, project.title]) });

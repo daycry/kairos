@@ -2,7 +2,7 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, offersTo, type Capabilities, type Project, type ProjectMember, type ShareLevel } from './memory-types.ts';
 import { adminHelp, levelHelp, levelNames, levelScopes, permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
+import { button, confirmAction, date, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
 
 interface MembersPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; actorId: string; projects: Project[]; projectId: string;
@@ -50,7 +50,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
 
   function drawOffers(): void {
     offers.replaceChildren(...offersTo(capabilities, actorId).map(({ id, offer, fits }) => {
-      const box = panel('Te ofrecen un proyecto'); box.append(paragraph('', ['Te ofrecen el proyecto «', title(id), '», desde el ' + date(offer.at) + '. Si aceptas, pasa a ser tuyo: decides qué se guarda y quién entra.']));
+      const box = panel('Te ofrecen un proyecto'); box.append(paragraph('', [...offering(offer), title(id), '», desde el ' + date(offer.at) + '. Si aceptas, pasa a ser tuyo: decides qué se guarda y quién entra.']));
       const quota = capabilities.project_quota; const accept = button('Aceptar el proyecto', () => void answer(true), 'button primary'); const decline = button('Rechazar', () => void answer(false), 'button secondary');
       box.append(el('p', 'hint', fits ? 'Si no lo esperabas, recházalo: no cambia nada.' : quota ? `Tienes ${quota.used} de ${quota.limit} proyectos: no cabe otro. Pasa antes uno tuyo a otra persona.` : 'Ahora no puedes aceptarlo.'));
       const bar = el('div', 'card-actions'); bar.append(...(fits ? [accept] : []), decline); box.append(bar);
@@ -109,11 +109,9 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
     return box;
 
     function remove(): void {
-      // Without access it could still accept, and would come back as the owner: the server keeps the offer.
       const offered = capabilities.projects?.[id]?.owner_offer?.to === member.actor_id;
       confirmAction(signal, 'Quitar el acceso', ['«', name(), '» dejará de ver «', title(id), '» en su próxima petición, y sus agentes y tokens también. Lo que ha guardado se queda. Si vuelves a darle acceso, sus tokens vigentes volverán a servir.', ...(offered ? [' También se retira la oferta de pasarle el proyecto.'] : [])], () => void act(controls, async () => {
-        if (offered) try { await api.withdrawOffer(id); } catch (error) { if (!refused(error, 'invalid_owner_offer')) throw error; }
-        if (signal.aborted) return; await api.removeMember(id, member.actor_id); if (signal.aborted) return;
+        await api.removeMember(id, member.actor_id); if (signal.aborted) return;
         const said: Sentence = ['Acceso quitado a «', name(), '».']; if (offered) await refresh(said); else { await load(); if (!signal.aborted) say(said); }
       }));
     }

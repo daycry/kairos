@@ -31,7 +31,7 @@ async function open(state = {}, { route = '?view=project&tab=share&project=alpha
       const known = state.members.find(item => item.actor_id === one); const next = { ...(known ?? member(one, Object.values(state.people).find(item => item.actor_id === one).username, body.level)), level: body.level, permissions: levels[body.level] };
       state.members = [...state.members.filter(item => item !== known), next]; return next;
     }
-    if (one && options.method === 'DELETE') { state.members = state.members.filter(item => item.actor_id !== one); if (one === 'ana-id') { state.projects = state.projects.filter(id => id !== 'alpha'); state.shares = []; } return { project_id: 'alpha', actor_id: one, removed: true }; }
+    if (one && options.method === 'DELETE') { if (state.offer?.to === one) delete state.offer; /* the server withdraws it with the access (T-92) */ state.members = state.members.filter(item => item.actor_id !== one); if (one === 'ana-id') { state.projects = state.projects.filter(id => id !== 'alpha'); state.shares = []; } return { project_id: 'alpha', actor_id: one, removed: true }; }
     if (to === 'PUT /v1/projects/alpha/owner') { state.offer = offer(body.actor_id); return { project_id: 'alpha', owner_offer: state.offer }; }
     if (to === 'DELETE /v1/projects/alpha/owner/offer') { delete state.offer; return none(); }
     if (/\/owner\/accept$/.test(path)) { const id = state.offer.id; delete state.offer; state.projects = [...new Set([...state.projects, id])]; state.shares = [...state.shares, id]; return { project_id: id, owner_actor_id: 'ana-id' }; }
@@ -109,9 +109,10 @@ test('the project is offered to a member and stays as it is until it is accepted
   await app.click('Retirar la oferta'); assert.deepEqual(app.writes().at(-1), ['DELETE', '/v1/projects/alpha/owner/offer', undefined]); assert.ok(app.named('new-owner')); assert.match(words(app.mount), /Oferta retirada/);
 });
 
-test('removing whoever has the offer withdraws it before anything else', async () => {
+test('removing whoever has the offer is one request: the server withdraws the offer with the access', async () => {
   const app = await open({ offer: offer('bea-id') }); await app.press(app.row('bea@example.com'), 'Quitar acceso'); await app.confirm('Confirmar');
-  assert.deepEqual(app.writes().map(([method, path]) => `${method} ${path}`), ['DELETE /v1/projects/alpha/owner/offer', 'DELETE /v1/projects/alpha/members/bea-id']);
+  assert.deepEqual(app.writes().map(([method, path]) => `${method} ${path}`), ['DELETE /v1/projects/alpha/members/bea-id']); assert.match(words(app.mount), /Acceso quitado/);
+  assert.doesNotMatch(words(app.mount), /esperando su respuesta/, 'and the page shows that there is no offer');
 });
 
 test('whoever administers without being the owner neither transfers nor is stuck: it may leave', async () => {
@@ -130,6 +131,12 @@ test('an offer reaches whoever has no access yet, from Inicio, and only the serv
   app = await open({ projects: ['beta'], shares: [], offer: { ...offer('ana-id', 'bea-id'), id: 'gamma' }, quota: { used: 10, limit: 10 } }, { route: '?view=project&tab=share' });
   assert.match(words(app.mount), /Tienes 10 de 10 proyectos/); assert.equal(app.find(node => node.textContent === 'Aceptar el proyecto'), undefined); await app.click('Rechazar');
   assert.deepEqual(app.writes(), [['POST', '/v1/projects/gamma/owner/decline', undefined]]); assert.deepEqual(app.tabs(), ['Captura', 'Claves', 'Conectar agente'], 'nothing left for this person in Compartir');
+});
+
+test('an offer says who makes it, in Inicio and in Compartir, and its name is only text', async () => {
+  const waiting = { projects: ['beta'], shares: [], offer: { ...offer('ana-id', 'bea-id'), by_username: '<b>bea@example.com</b>', id: 'gamma' }, accepts: true };
+  const app = await open(waiting, { route: '?view=home' }); assert.match(words(app.mount), /<b>bea@example\.com<\/b>.*te ofrece el proyecto.*gamma/); await app.click('Ver la oferta');
+  assert.match(words(app.mount), /<b>bea@example\.com<\/b>.*te ofrece el proyecto.*gamma/); assert.ok(app.mount.querySelectorAll('bdi').some(node => node.textContent === '<b>bea@example.com</b>'));
 });
 
 test('an offer that is gone is said, and the page shows how things are now', async () => {

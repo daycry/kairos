@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { session } from './portal-fixture.mjs';
-import { both, caps, failed, open, words } from './project-fixture.mjs';
+import { both, caps, everything, failed, open, words } from './project-fixture.mjs';
 
 test('Captura says when the server does not extract, and only the general administrator gets the way to change it', async () => {
   const off = { server_enabled: false, pending_jobs: 0, disabled_jobs: 3 };
@@ -29,6 +29,19 @@ test('whoever does not administer the project reads what it keeps and its own ac
   const app = await open('capture', { project: 'beta' });
   assert.match(words(app.mount), /Beta.*La captura está desactivada.*Tu acceso: Lectura.*Para cambiarlo o salir, pídeselo a quien administra el proyecto/); assert.equal(app.named('capture_mode'), undefined, 'the form of another project is not shown under this one');
   assert.equal(app.calls.some(call => call.path.endsWith('/policy')), false);
+});
+
+test('whoever only takes part may leave, after it says what is lost; a refusal leaves everything as it was', async () => {
+  let projects = both; let refuse = true; const capabilities = caps({ projects: { alpha: { permissions: everything }, beta: { permissions: ['read'], leave: true } } });
+  const app = await open('capture', { project: 'beta', capabilities, handler: (path, _body, { method }) => {
+    if (path === '/v1/projects/beta/members/ana-id' && method === 'DELETE') { if (refuse) return failed(403, 'forbidden'); projects = [both[0]]; return { project_id: 'beta', actor_id: 'ana-id', removed: true }; }
+    if (path === '/v1/projects') return { projects };
+  } });
+  assert.match(words(app.mount), /Para cambiarlo, pídeselo a quien administra el proyecto/); await app.click('Salir del proyecto'); assert.match(words(app.dialog()), /Dejarás de ver.*Beta.*tus agentes y tokens.*Lo que has guardado se queda.*tendrá que darte acceso/);
+  await app.confirm('Cerrar'); assert.equal(app.calls.some(call => call.options.method === 'DELETE'), false);
+  await app.click('Salir del proyecto'); await app.confirm('Confirmar'); assert.match(words(app.mount), /Tu acceso no permite/); assert.equal(app.button('Salir del proyecto').disabled, false);
+  refuse = false; await app.click('Salir del proyecto'); await app.confirm('Confirmar'); assert.match(words(app.mount), /Has salido de.*Beta/); assert.doesNotMatch(app.addresses.at(-1), /beta/);
+  assert.equal((await open('capture', { project: 'beta' })).button('Salir del proyecto'), undefined, 'only when the server says that it may');
 });
 
 test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
