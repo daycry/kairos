@@ -1357,11 +1357,10 @@ class Deployment:
         portal.enter(session)
 
     def run_roundtrip(self):
-        """CLI -> memory-web (`/mcp/`) -> kairos-mcp -> `/v1` -> PostgreSQL, then the worker and the stub: write one observation and find it by search (T-72, CA-31)."""
+        """memory-web (`/mcp/`) -> kairos-mcp -> `/v1` -> PostgreSQL, then the worker and the stub: write one observation and find it by search (T-72, CA-31)."""
         origin = f'http://127.0.0.1:{self.web_port}'
         before = self.spy_report()
-        with tempfile.TemporaryDirectory(prefix='roundtrip-', dir=self.secret_dir) as directory:
-            result = roundtrip(origin, self.enter_isolated, Path(directory), self.root, warnings=self.report.setdefault('warnings', []))
+        result = roundtrip(origin, self.enter_isolated, warnings=self.report.setdefault('warnings', []))
         after = self.spy_report()
         if after['chat_calls']:
             raise DeploymentError(f"The server asked a language model {after['chat_calls']} time(s) during the round trip; there must be none")
@@ -1849,6 +1848,32 @@ def revoke_key(portal, key_id, name, warnings):
     return None
 
 
+class McpClient:
+    """`/mcp/` of the web entry as an agent uses it: JSON-RPC over HTTP with a Bearer."""
+
+    def __init__(self, portal, bearer):
+        self.portal, self.bearer, self.serial = portal, bearer, 0
+
+    def rpc(self, method, params=None):
+        self.serial += 1
+        answer = self.portal.request('/mcp/', {'jsonrpc': '2.0', 'id': self.serial, 'method': method, 'params': params or {}}, bearer=self.bearer)
+        if answer.get('error') or 'result' not in answer or answer['result'].get('isError'):
+            raise DeploymentError(f"MCP verification returned a protocol or tool error ({(params or {}).get('name') or method})")
+        return answer['result']
+
+    def initialize(self, name):
+        return self.rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': name, 'version': '0.1.0'}})
+
+    def tool(self, name, arguments):
+        result = self.rpc('tools/call', {'name': name, 'arguments': arguments})
+        if 'structuredContent' in result:
+            return result['structuredContent']
+        for block in result.get('content', []):
+            if block.get('type') == 'text':
+                return decode_json(block['text'])
+        raise DeploymentError('MCP tool returned no structured result')
+
+
 def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1:5173', warnings=None,
                    *, login_origin=None, check_client_ip=True, rollback=False):
     """Read actual MCP tools, projects and complete paginated document manifests.
@@ -1892,28 +1917,10 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})
             temporary_key = created['id']  # before the token: from here on the key has to be revoked
             bearer = created['token']
-        serial = 0
-
-        def rpc(method, params):
-            nonlocal serial
-            serial += 1
-            result = request('/mcp/', {'jsonrpc': '2.0', 'id': serial, 'method': method, 'params': params}, bearer=bearer)
-            if result.get('error') or 'result' not in result or result['result'].get('isError'):
-                raise DeploymentError('MCP verification returned a protocol or tool error')
-            return result['result']
-
-        def call(name, arguments):
-            result = rpc('tools/call', {'name': name, 'arguments': arguments})
-            if 'structuredContent' in result:
-                return result['structuredContent']
-            for block in result.get('content', []):
-                if block.get('type') == 'text':
-                    return decode_json(block['text'])
-            raise DeploymentError('MCP tool returned no structured result')
-
-        rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {},
-                           'clientInfo': {'name': 'kairos-deploy', 'version': '0.1.0'}})
-        tools = rpc('tools/list', {})['tools']
+        mcp = McpClient(portal, bearer)
+        call = mcp.tool
+        mcp.initialize('kairos-deploy')
+        tools = mcp.rpc('tools/list')['tools']
         names = {tool['name'] for tool in tools}
         required = {'projects', 'document_manifest', 'search', 'remember', 'capture_policy', 'event_status',
                     'list_corpora', 'observation_add', 'observation_record_event', 'get_tool_uses',
@@ -1977,90 +1984,27 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
                         raise
 
 
-class CliBridge:
-    """`kairos mcp --url <web entry> --key-file <file>` as an MCP client launches it: JSON-RPC lines on stdin and stdout."""
+def roundtrip(origin, enter, wait_seconds=90, warnings=None):
+    """The server end to end through the web entry (T-72, CA-31): `/mcp/` of nginx is kairos-mcp, which calls `/v1`.
 
-    def __init__(self, root, origin, key_file):
-        import queue
-        import shutil
-        import threading
-        cli = shutil.which('kairos')
-        if not cli or not os.path.isabs(cli):  # a place relative to the current folder is not the PATH
-            raise DeploymentError('The round trip needs the kairos CLI on PATH')
-        error = 'The round trip requires a kairos CLI advertising mcp --url and --key-file in kairos --help'
-        try:
-            help_text = subprocess.run([cli, '--help'], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            raise DeploymentError(error) from None
-        if help_text.returncode or not any({'mcp', '--url', '--key-file'} <= set(line.split()) for line in help_text.stdout.splitlines()):
-            raise DeploymentError(error)
-        self.child = subprocess.Popen([cli, 'mcp', '--url', origin, '--key-file', str(key_file)], stdin=subprocess.PIPE,
-                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', cwd=root)
-        self.lines, self.serial = queue.Queue(), 0
-        threading.Thread(target=lambda: [self.lines.put(line) for line in self.child.stdout], daemon=True).start()
-
-    def send(self, method, params=None, notification=False):
-        import queue
-        self.serial += 1
-        message = {'jsonrpc': '2.0', 'method': method, 'params': params or {}}
-        if not notification:
-            message['id'] = self.serial
-        self.child.stdin.write(json.dumps(message) + '\n')
-        self.child.stdin.flush()
-        if notification:
-            return None
-        try:
-            answer = json.loads(self.lines.get(timeout=60))
-        except queue.Empty:
-            raise DeploymentError('The CLI bridge did not answer ' + method + ' in 60 s') from None
-        if answer.get('id') != self.serial or 'result' not in answer:
-            raise DeploymentError('The CLI bridge answered ' + method + ' with an error')
-        return answer['result']
-
-    def tool(self, name, arguments):
-        result = self.send('tools/call', {'name': name, 'arguments': arguments})
-        if result.get('isError'):
-            raise DeploymentError('The tool ' + name + ' returned an error')
-        if 'structuredContent' in result:
-            return result['structuredContent']
-        return decode_json(next(block['text'] for block in result['content'] if block.get('type') == 'text'))
-
-    def close(self):
-        try:
-            self.child.stdin.close()
-            self.child.wait(timeout=10)
-        except Exception:
-            self.child.kill()
-            self.child.wait()
-        self.child.stdout.close()
-
-
-def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None):
-    """The three components end to end through the web entry (T-72, CA-31): the CLI talks to `/mcp/` of nginx, which is kairos-mcp, which calls `/v1`.
-
-    `enter(portal)` signs the administrator in. A project and a read/write key are created through the portal; the CLI bridge writes one observation with `remember` and searches for it until the worker
-    has indexed it. `allowed_hosts` parity: nginx forwards the `Host` it received, so kairos-mcp must accept the host names of the published origins and refuse any other.
+    `enter(portal)` signs the administrator in. A project and a read/write key are created through the portal; with that key and without the session, as an agent does, it writes one observation with
+    `remember` and searches for it until the worker has indexed it. The key is never written to disk. `allowed_hosts` parity: nginx forwards the `Host` it received, so kairos-mcp must accept the host
+    names of the published origins and refuse any other.
     """
-    key_directory = validate_secret_dir(key_directory, root)
     portal = Portal(origin)
     enter(portal)
-    key_id = key_file = bridge = None
+    key_id = None
     try:
         if REHEARSAL_PROJECT_ID not in {project['id'] for project in portal.request('/v1/projects')['projects']}:  # a retry of a failed rehearsal finds it
             portal.request('/v1/projects', {'id': REHEARSAL_PROJECT_ID, 'title': 'Three-component rehearsal'})
         portal.request('/v1/projects/' + REHEARSAL_PROJECT_ID + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')  # capture is off by default
         # A rollback leaves an earlier server: 0.6.0 and before have no `ttl_days` and refuse a field they do not know. `apps.manage` came in the release that asks for it.
-        may = (portal.request('/v1/auth/me').get('capabilities') or {}).get('actions') or []
+        me = portal.request('/v1/auth/me')
+        portal.headers['X-CSRF-Token'] = me['csrf_token']  # each answer brings a new token and ends the previous one
+        may = (me.get('capabilities') or {}).get('actions') or []
         validity = {'ttl_days': 90} if 'apps.manage' in may else {}
         created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, **validity})
         key_id, token = created['id'], created['token']
-        key_directory.mkdir(parents=True, exist_ok=True)
-        path = safe_path(key_directory / 'roundtrip.key')
-        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        key_file = path
-        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
-            stream.write(token + '\n')
         host = origin.split('//', 1)[1]
         listing = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
         hosts = {}
@@ -2069,10 +2013,9 @@ def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None
             hosts[name] = status
         if hosts['ip'] != 200 or hosts['localhost'] != 200 or hosts['foreign'] not in (400, 403, 421):
             raise DeploymentError('allowed_hosts of kairos-mcp does not match the Host that nginx forwards: ' + json.dumps(hosts, sort_keys=True))
-        bridge = CliBridge(root, origin, key_file)
-        info = bridge.send('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'kairos-rehearsal', 'version': '1'}})
-        bridge.send('notifications/initialized', notification=True)
-        tools = {tool['name'] for tool in bridge.send('tools/list')['tools']}
+        mcp = McpClient(Portal(origin), token)  # another portal: no session cookie goes with the key
+        info = mcp.initialize('kairos-rehearsal')
+        tools = {tool['name'] for tool in mcp.rpc('tools/list')['tools']}
         if len(tools) != 34 or not {'remember', 'search', 'event_status'} <= tools:
             raise DeploymentError(f'kairos-mcp listed {len(tools)} tools through nginx; expected 34')
         marker = 'rehearsal-' + uuid.uuid4().hex
@@ -2081,10 +2024,10 @@ def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None
                  'occurred_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'item_id': item_id, 'version': 1, 'generate': False,
                  'payload': {'title': 'Rehearsal observation ' + marker, 'content': 'The observation ' + marker + ' was written through kairos-mcp and the web entry.',
                              'source': {'uri': 'fixture://rehearsal'}}}
-        receipt = bridge.tool('remember', {'event': event})
+        receipt = mcp.tool('remember', {'event': event})
         deadline, found = time.monotonic() + wait_seconds, None
         while time.monotonic() < deadline and not found:
-            hits = bridge.tool('search', {'project_ids': [REHEARSAL_PROJECT_ID], 'q': marker, 'limit': 5})
+            hits = mcp.tool('search', {'project_ids': [REHEARSAL_PROJECT_ID], 'q': marker, 'limit': 5})
             found = next((hit for hit in hits.get('items', []) if hit.get('item_id') == item_id), None)
             if not found:
                 time.sleep(2)
@@ -2095,20 +2038,14 @@ def roundtrip(origin, enter, key_directory, root, wait_seconds=90, warnings=None
     finally:
         failing = sys.exc_info()[0] is not None
         try:
-            if bridge:
-                bridge.close()
+            if key_id:
+                revoke_key(portal, key_id, 'rehearsal-roundtrip', warnings)
         finally:
             try:
-                if key_id:
-                    revoke_key(portal, key_id, 'rehearsal-roundtrip', warnings)
-            finally:
-                if key_file and key_file.exists():
-                    key_file.unlink()
-                try:
-                    portal.logout()
-                except Exception:
-                    if not failing:
-                        raise
+                portal.logout()
+            except Exception:
+                if not failing:
+                    raise
 
 
 def good_recorded(report):
@@ -2181,7 +2118,7 @@ def main(argv=None, root=ROOT):
     parser.add_argument('--embed-stub', action='store_true',
                         help='Isolated rehearsal only: a simulated embedding provider instead of the Ollama of the host; it also counts any language-model call (must be 0)')
     parser.add_argument('--roundtrip', action='store_true',
-                        help='Isolated rehearsal only (needs --embed-stub): the CLI writes an observation through memory-web -> kairos-mcp -> /v1 and finds it by search')
+                        help='Isolated rehearsal only (needs --embed-stub): write an observation through memory-web -> kairos-mcp -> /v1 and find it by search')
     parser.add_argument('--backup-timeout', type=int, default=None,
                         help=f'Seconds the content-manifest, backup and verify-backup commands may take (1..{BACKUP_TIMEOUT_MAX_SECONDS}, default {BACKUP_TIMEOUT_SECONDS}); '
                              'the container of a command that exceeds it is stopped and removed')

@@ -6,8 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
-import importlib.util
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIABLE = 'NoDefaultCurrentDirectoryInExePath'
@@ -62,16 +60,6 @@ class OperatorProgramsTests(unittest.TestCase):
                     done = subprocess.run([sys.executable, '-c', load, str(ROOT / name)], cwd=ROOT, env=environment, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
                     self.assertEqual((done.returncode, done.stdout.strip()), (0, chosen or '1'), done.stderr[-2000:])
 
-    def test_the_round_trip_only_uses_a_cli_found_in_the_path(self):
-        spec = importlib.util.spec_from_file_location('kairos_deploy_programs', ROOT / 'scripts/deploy-memory.py')
-        deploy = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(deploy)
-        for found in (None, 'kairos', os.path.join('.', 'kairos.cmd')):
-            with self.subTest(found=found), patch('shutil.which', return_value=found), patch.object(deploy.subprocess, 'run') as check, patch.object(deploy.subprocess, 'Popen') as launch:
-                with self.assertRaisesRegex(deploy.DeploymentError, 'kairos CLI on PATH'):
-                    deploy.CliBridge(ROOT, 'http://localhost', Path('fixture.key'))
-                check.assert_not_called()
-                launch.assert_not_called()
 
 
 if __name__ == '__main__':
