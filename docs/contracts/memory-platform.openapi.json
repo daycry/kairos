@@ -11496,6 +11496,25 @@
             }
           },
           {
+            "description": "Only the sessions of this agent, filtered in the server before the page.",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the sessions of this agent, filtered in the server before the page.",
+              "title": "Agent Id"
+            }
+          },
+          {
             "description": "`recent`: the newest first, by `(date, id)`, with a cursor of its own. Without it the order is by id, as before.",
             "in": "query",
             "name": "order",

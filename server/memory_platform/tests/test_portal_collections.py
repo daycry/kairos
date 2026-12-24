@@ -278,7 +278,7 @@ class RecentOrderTests(unittest.TestCase):
             with self.subTest(path=path, params=params):
                 self.assertEqual(client.get('/v1/'+path, params={'project_id': self.project, **params}).status_code, 422)
         self.assertEqual(client.get('/v1/jobs', params={'project_id': self.project, 'retryable': 'maybe'}).status_code, 422)
-        for arguments in ({'kind': 'notes', 'retryable': True}, {'kind': 'rules', 'order': 'recent'}, {'kind': 'notes', 'state': 'failed'}, {'kind': 'jobs', 'validation_status': 'validated'}, {'kind': 'jobs', 'state': 'broken'}, {'kind': 'notes', 'order': 'oldest'}):
+        for arguments in ({'kind': 'notes', 'retryable': True}, {'kind': 'notes', 'agent_id': 'claude'}, {'kind': 'rules', 'order': 'recent'}, {'kind': 'notes', 'state': 'failed'}, {'kind': 'jobs', 'validation_status': 'validated'}, {'kind': 'jobs', 'state': 'broken'}, {'kind': 'notes', 'order': 'oldest'}):
             with self.subTest(arguments=arguments), self.assertRaises(MemoryError):
                 self.service.page(self.actor, self.project, **arguments)
 
@@ -295,6 +295,18 @@ class RecentOrderTests(unittest.TestCase):
                 page = client.get('/v1/jobs', params={'project_id': self.project, 'limit': 30, 'state': 'failed', **order}).json()
                 self.assertEqual([item['id'] for item in page['items']], [target])
                 self.assertFalse(page['has_more'])
+
+    def test_the_sessions_of_an_agent_are_all_of_them_and_only_its_own(self):
+        seed_recent(self.store, self.project, 120)
+        with self.store.transaction() as c:
+            oldest = c.execute('SELECT id FROM memory.sessions WHERE project_id=%s ORDER BY started_at,id LIMIT 1', (self.project,)).fetchone()['id']
+            c.execute("UPDATE memory.sessions SET agent_id='claude-code' WHERE project_id=%s", (self.project,))
+            c.execute("UPDATE memory.sessions SET agent_id='claude' WHERE project_id=%s AND id=%s", (self.project, oldest))
+        client = self.client()
+        self.assertEqual(self.walk(client, 'sessions', order='recent', agent_id='claude'), [oldest])
+        self.assertEqual(len(self.walk(client, 'sessions', order='recent', agent_id='claude-code')), 119)
+        self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'x'*201}).status_code, 422)
+        self.assertEqual(client.get('/v1/sessions', params={'project_id': self.project, 'agent_id': 'nul\0'}).status_code, 422)
 
     def test_an_old_failure_that_can_be_retried_is_in_the_first_page_behind_hundreds_that_cannot(self):
         seed_recent(self.store, self.project, 300)

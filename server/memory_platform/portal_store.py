@@ -29,7 +29,7 @@ VALIDATION = "COALESCE(i.payload->>'validation_status','observed')"  # the statu
 VALIDATION_SCAN = 10_000
 
 
-def added_filters(kind, order, since, validation_status, state, retryable=None):
+def added_filters(kind, order, since, validation_status, state, retryable=None, agent_id=None):
     """The filters of A2 and A3 that were asked for (CA-62, CA-64), checked. Only those that are present: without them the binding of a cursor, and so the answer, is the one of before."""
     found = {}
     if order is not None:
@@ -57,6 +57,10 @@ def added_filters(kind, order, since, validation_status, state, retryable=None):
         if kind != 'jobs':
             raise MemoryError('invalid_filter', 'Unsupported retryable filter', 422)
         found['retryable'] = True
+    if agent_id:
+        if kind != 'sessions' or not isinstance(agent_id, str) or len(agent_id) > 200:
+            raise MemoryError('invalid_filter', 'Unsupported agent filter', 422)
+        found['agent_id'] = agent_id
     return found
 
 
@@ -102,7 +106,7 @@ class PortalStore:
     def __init__(self, store):
         self.store = store
 
-    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None):
+    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None, agent_id=None):
         if kind not in ('notes', 'observations', 'rules', 'activity-log', 'sessions', 'jobs', 'history'):
             raise MemoryError('invalid_collection', 'Unknown portal collection', 422)
         if not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -111,7 +115,7 @@ class PortalStore:
         for key, maximum in (('category', 200), ('session_id', 200), ('query', 4000)):
             if not isinstance(filters[key], str) or len(filters[key]) > maximum:
                 raise MemoryError('invalid_filter', 'Collection filter exceeds its bound', 422)
-        added = added_filters(kind, order, since, validation_status, state, retryable)
+        added = added_filters(kind, order, since, validation_status, state, retryable, agent_id)
         filters.update(added)
         binding = digest(filters)
         date, anchor = cursor_anchor(cursor, binding, 'order' in filters)
@@ -133,12 +137,13 @@ class PortalStore:
                     stop, last = ('(i.occurred_at,i.id)>=(%s,%s)', (edge['occurred_at'], edge['id'])) if 'order' in filters else ('i.id<=%s', (edge['id'],))
                     by_validation, validation_value = f'{by_validation} AND {stop}', (*validation_value, *last)
             if kind == 'sessions':
+                by_agent, agent = ('AND s.agent_id=%s', (agent_id,)) if 'agent_id' in filters else ('', ())
                 records = c.execute(f"""SELECT s.* FROM memory.sessions s WHERE s.project_id=%s
-                    AND {seek} AND (%s='' OR s.id=%s)
+                    AND {seek} {by_agent} AND (%s='' OR s.id=%s)
                     AND (%s='' OR EXISTS(SELECT 1 FROM memory.memory_items i WHERE i.project_id=s.project_id AND i.session_id=s.id
                         AND NOT i.deleted AND i.superseded_by IS NULL AND i.payload->>'category'=%s))
                     AND (%s='' OR {fts_inline(SESSION_TEXT)})
-                    ORDER BY {ordering} LIMIT %s""", (project, *place, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
+                    ORDER BY {ordering} LIMIT %s""", (project, *place, *agent, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
                 items = clean(records[:limit])
             elif kind == 'jobs':
                 records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at

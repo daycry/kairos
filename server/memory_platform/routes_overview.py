@@ -39,11 +39,15 @@ async def note_filters(validation: dict = Depends(validation_filter), recent: di
     return {**validation, **recent}
 
 
+async def session_filters(agent_id: Annotated[str | None, Query(max_length=200, description='Only the sessions of this agent, filtered in the server before the page.')] = None, recent: dict = Depends(recent_filters)):
+    return {'agent_id': agent_id or None, **recent}
+
+
 async def no_filters():
     return {}
 
 
-COLLECTION_FILTERS = {'notes': note_filters, 'rules': validation_filter, 'jobs': job_filters, 'sessions': recent_filters, 'activity-log': recent_filters, 'history': recent_filters}
+COLLECTION_FILTERS = {'notes': note_filters, 'rules': validation_filter, 'jobs': job_filters, 'sessions': session_filters, 'activity-log': recent_filters, 'history': recent_filters}
 
 
 def collection_filters(kind):
