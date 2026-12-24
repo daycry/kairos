@@ -25,6 +25,16 @@ test('each kind of capture says what it does before it is saved', async () => {
   const mode = app.named('capture_mode'); mode.value = 'off'; mode.dispatchEvent(new Event('change')); assert.match(words(app.mount), /No se guarda nada nuevo.*sigue ahí/);
 });
 
+test('the confirmation of full content is only there with full content, and it is asked again when it comes back', async () => {
+  const app = await open('capture'); const consent = () => app.find(node => node.tagName === 'label' && /consentimiento explícito/.test(node.textContent)); const mode = app.named('capture_mode');
+  const choose = value => { mode.value = value; mode.dispatchEvent(new Event('change')); };
+  assert.equal(consent(), undefined); choose('full'); assert.ok(consent());
+  await app.click('Guardar política'); assert.match(words(app.mount), /Confirma la revisión del consentimiento/); assert.equal(app.calls.some(call => call.path.endsWith('/policy') && call.options.method === 'PUT'), false);
+  const box = app.find(node => node.type === 'checkbox' && node.parentElement === consent()) ?? consent().children[0]; box.checked = true;
+  choose('summary'); assert.equal(consent(), undefined); assert.doesNotMatch(words(app.mount), /Confirma la revisión/); choose('full'); assert.equal(consent().children[0].checked, false);
+  consent().children[0].checked = true; await app.click('Guardar política'); assert.equal(app.calls.filter(call => call.path.endsWith('/policy') && call.options.method === 'PUT').length, 1);
+});
+
 test('whoever does not administer the project reads what it keeps and its own access, without a control', async () => {
   const app = await open('capture', { project: 'beta' });
   assert.match(words(app.mount), /Beta.*La captura está desactivada.*Tu acceso: Lectura.*Para cambiarlo o salir, pídeselo a quien administra el proyecto/); assert.equal(app.named('capture_mode'), undefined, 'the form of another project is not shown under this one');

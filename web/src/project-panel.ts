@@ -81,14 +81,18 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
   function policyForm(id: string, now: Policy, found: CapturePolicy['extraction']): HTMLElement {
     const form = el('form'); const capture = field(form, 'Memoria que se puede capturar', { name: 'capture_mode', value: now.capture_mode, choices: modes.map(([mode, label]) => [mode, label]) });
     const help = el('p', 'hint'); help.id = `mode-${crypto.randomUUID()}`; capture.setAttribute('aria-describedby', help.id); form.append(help);
-    const tell = () => { help.textContent = modes.find(([mode]) => mode === capture.value)?.[2] ?? ''; }; capture.addEventListener('change', tell); tell();
     const temporal = check(form, 'Conservar hechos y relaciones de los nuevos eventos', now.temporal_projection);
     const extraction = el('div'); form.append(extraction); drawExtraction(id, extraction, found);
-    const consent = check(form, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.', false);
+    const asked = el('div'); form.append(asked); let consent: HTMLInputElement | undefined; // only full content asks for it
     const feedback = formError(form); const save = submitButton(form, 'Guardar política');
+    const tell = () => {
+      help.textContent = modes.find(([mode]) => mode === capture.value)?.[2] ?? ''; feedback.textContent = ''; asked.replaceChildren(); consent = undefined;
+      if (capture.value === 'full') consent = check(asked, 'He revisado la captura de contenido completo y su consentimiento explícito en los clientes.');
+    };
+    capture.addEventListener('change', tell); tell();
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (save.disabled) return;
-      if (capture.value === 'full' && !consent.checked) { feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
+      if (consent && !consent.checked) { feedback.textContent = 'Confirma la revisión del consentimiento para activar contenido completo.'; return; }
       save.disabled = true;
       try {
         const saved = await api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'PUT', { capture_mode: capture.value, temporal_projection: temporal.checked });
