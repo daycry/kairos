@@ -204,13 +204,6 @@ class AuxiliaryJobsTests(unittest.TestCase):
                 self.assertNotEqual(mutant, original, 'the mutation changed nothing')
                 self.assertTrue(eval_step_problems(mutant), 'mutant survived: ' + name)
 
-    def test_client_job_runs_tests_and_release_check_in_the_package(self):
-        self.assertIn('client', self.jobs)
-        block = self.jobs['client']
-        self.assertIn('working-directory: client', block)
-        self.assertIn('npm test', block)
-        self.assertIn('npm run release:check', block)
-
     def test_web_job_runs_typecheck_test_build_and_the_web_image_test_target(self):
         self.assertIn('web', self.jobs)
         block = self.jobs['web']
@@ -250,7 +243,6 @@ class ComponentTests(unittest.TestCase):
     COMPONENTS = {
         'server': ('server/memory_platform/Dockerfile', 'server', 'docker build --target test -f server/memory_platform/Dockerfile'),
         'mcp': ('mcp/Dockerfile', 'mcp', 'docker run --rm kairos-mcp:ci python -m unittest discover -s tests'),
-        'client': ('client/Dockerfile.test', 'client', 'npm test'),
         'web': ('web/Dockerfile', 'web', 'docker build --target test -f web/Dockerfile'),
     }
 
@@ -265,6 +257,18 @@ class ComponentTests(unittest.TestCase):
         for old in ('memory_platform', 'packages/kairos-cli'):
             with self.subTest(path=old):
                 self.assertFalse((self.ROOT / old).exists(), old)
+
+    def test_the_earlier_client_is_only_its_move_note(self):
+        """T-97: `client/` moved to daycry/kairos-mem. Nothing here runs or reads its code."""
+        tracked = subprocess.run(['git', '-C', str(self.ROOT), 'ls-files', '-z', '--', 'client', 'scripts', 'server', 'mcp', 'web', 'packaging', '.github', '*.yml', '*.yaml', '*Dockerfile*'],
+                                 capture_output=True, check=True).stdout.decode('utf-8').split('\0')
+        present = {name for name in tracked if name and (self.ROOT / name).is_file()}
+        self.assertEqual({name for name in present if name.startswith('client/')}, {'client/README.md', 'client/README.es.md'})
+        self.assertNotIn('client', jobs(read()))
+        uses = re.compile(rb"""(?<![\w/.-])client/(?:bin|lib|tests|artifacts|package|Dockerfile)|kairos\.mjs|working-directory: client\b|/ ?['"]client['"]""")
+        others = sorted(name for name in present if not name.startswith('client/') and name != 'scripts/tests/test_ci_workflow.py')
+        self.assertGreater(len(others), 100, 'the walk sees them')
+        self.assertEqual([name for name in others if uses.search((self.ROOT / name).read_bytes())], [])
 
 
 class PipeFailureTests(unittest.TestCase):
