@@ -44,7 +44,7 @@ body { margin: 0; }
 .work-task .button { flex-shrink: 0; padding: 8px; }
 .work-fields { display: grid; grid-template-columns: minmax(70px, .5fr) minmax(0, 1fr); gap: 8px; font-size: 12px; }
 .work-fields dt { color: var(--muted); }.work-fields dd { margin: 0; overflow-wrap: anywhere; }
-.work-card-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.work-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 button, input, textarea, select { font: inherit; }
 button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
 button, summary, label.check { cursor: pointer; }
