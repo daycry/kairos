@@ -6,6 +6,8 @@ import io
 import json
 import re
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -516,7 +518,7 @@ class PortalAccessWarningTests(unittest.TestCase):
                 (directory / name).write_text('synthetic-only', encoding='utf-8')
             (directory / 'google_client_secret').write_text(secret, encoding='utf-8')
             environment = {'MEMORY_PUBLIC_URL': public_url, 'MEMORY_OIDC_GOOGLE_CLIENT_ID': client_id, 'MEMORY_ALLOWED_ORIGINS': origins}
-            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'services': {'memory-api': {'environment': environment}},
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'services': {'memory-api': {'image': 'kairos-api:latest', 'environment': environment}},
                          'volumes': {name: {'name': name} for name in deploy.VOLUMES}}
             answers = {'inspect': '{"tables":{"actors":1}}', 'content-manifest': '{"sha256":"s","documents":[],"projects":[]}', 'migrate': '{"status":"migrated"}',
                        'backup': '{"status":"backed_up","path":"/backups/x.dump","bytes":1}', 'backfill-chunks': '{"status":"backfilled","enqueued":0}'}
@@ -524,6 +526,8 @@ class PortalAccessWarningTests(unittest.TestCase):
             def run(instance, command, **options):
                 if command[-3:] == ['config', '--format', 'json']:
                     return json.dumps(effective)
+                if command[:2] == ['docker', 'run']:
+                    return '{}'
                 verb = next((part for part in command if part in answers), None) if 'memory-admin' in command else None
                 return answers[verb] if verb else ''
             verification = {'mcp_checked': False, 'reason': deploy.NO_PASSWORD}
@@ -574,6 +578,87 @@ class PortalAccessWarningTests(unittest.TestCase):
             self.deploy(client_id='')
         self.assertIn('Kairos deployment verified', said[-2])
         self.assertTrue(said[-1].startswith('WARNING: '), said[-1])
+
+
+class SettingsPhaseTests(unittest.TestCase):
+    """A value that a service refuses stops the deployment before the copy and the migration, not when the services start on a database that is already migrated."""
+    ROOT = Path(__file__).parents[3]
+
+    def deploy(self, **variables):
+        """`--apply` with the environment that docker-compose.yml gives to each service with those variables in `.env`. The check really runs, in a Python of this machine."""
+        from memory_platform.tests.test_compose_environment import environment
+        images = {'memory-egress': 'api', 'memory-api': 'api', 'memory-worker': 'worker', 'memory-mcp': 'mcp', 'memory-admin': 'operator'}
+        commands, checked = [], []
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir(mode=0o700)
+            for name in ('postgres_password', 'dsn', 'google_client_secret'):
+                (directory / name).write_text('synthetic-only', encoding='utf-8')
+            services = {name: {'image': f'kairos-{image}:latest', 'environment': {key: value.split('${')[0] for key, value in environment(name, **variables).items()}}
+                        for name, image in images.items()}
+            for service in services.values():  # a file of the image
+                service['environment'].pop('MEMORY_PROJECT_MAP_FILE', None)
+            effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'services': services, 'volumes': {name: {'name': name} for name in deploy.VOLUMES}}
+            answers = {'inspect': '{"tables":{"actors":1}}', 'content-manifest': '{"sha256":"s","documents":[],"projects":[]}', 'migrate': '{"status":"migrated"}',
+                       'backup': '{"status":"backed_up","path":"/backups/x.dump","bytes":1}', 'backfill-chunks': '{"status":"backfilled","enqueued":0}'}
+
+            def run(instance, command, timeout=120, extra_env=None):
+                commands.append(command)
+                if command[-3:] == ['config', '--format', 'json']:
+                    return json.dumps(effective)
+                if command[:2] == ['docker', 'run']:
+                    checked.append(command)
+                    image = next(n for n, part in enumerate(command) if part.startswith('kairos-') and part.endswith(':latest'))
+                    self.assertEqual({command[n + 1] for n, part in enumerate(command[:image]) if part == '-e'}, set(extra_env), 'the names in the command, the values in its environment')
+                    kept = {name: value for name, value in deploy.os.environ.items() if not name.startswith(('MEMORY_', 'KAIROS_'))}
+                    done = subprocess.run([sys.executable, *command[image + 1:]], capture_output=True, text=True, timeout=60,
+                                          env=dict(kept, **extra_env, PYTHONPATH=deploy.os.pathsep.join((str(self.ROOT / 'server'), str(self.ROOT / 'mcp')))))
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    return done.stdout
+                verb = next((part for part in command if part in answers), None) if 'memory-admin' in command else None
+                return answers[verb] if verb else ''
+            with patch.object(deploy.Deployment, 'run', run), patch.object(deploy, 'verify_runtime', return_value={'mcp_checked': False, 'reason': deploy.NO_PASSWORD}), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                code = deploy.main(['--apply', '--secret-dir', str(directory)], root)
+            return code, err.getvalue(), json.loads((root / '.private/deployment-status.json').read_text(encoding='utf-8')), commands, checked
+
+    def test_the_settings_are_checked_after_the_build_and_before_the_copy(self):
+        self.assertEqual(deploy.PHASES[deploy.PHASES.index('build'):deploy.PHASES.index('backup') + 1], ('build', 'settings', 'database', 'inspect', 'backup'))
+        code, err, report, commands, checked = self.deploy()
+        self.assertEqual((code, report['status']), (0, 'complete'), err)
+        self.assertEqual(tuple(report['phases']), deploy.PHASES)
+        self.assertEqual([command[command.index('-c') - 1] for command in checked], ['kairos-api:latest', 'kairos-api:latest', 'kairos-worker:latest', 'kairos-operator:latest', 'kairos-mcp:latest'])
+        for command in checked:
+            self.assertEqual(command[command.index('--network') + 1], 'none')
+            self.assertFalse({'-v', '--volume', '--mount'} & set(command))
+        copy = next(n for n, command in enumerate(commands) if 'memory-admin' in command and 'backup' in command)
+        self.assertLess(next(n for n, command in enumerate(commands) if 'build' in command), commands.index(checked[0]))
+        self.assertLess(commands.index(checked[-1]), copy)
+
+    def test_the_guide_has_a_row_for_each_phase_in_its_order(self):
+        for name in ('operations-upgrade.md', 'operations-upgrade.es.md'):
+            table = re.findall(r'^\| `([a-z_]+)` \|', (self.ROOT / 'docs' / name).read_text(encoding='utf-8'), re.MULTILINE)
+            self.assertEqual([phase for phase in table if phase in deploy.PHASES], list(deploy.PHASES), name)
+
+    def test_a_value_that_a_service_refuses_stops_there_and_is_named_without_the_value(self):
+        for variables, services in (({'MEMORY_REQUEST_TIMEOUT': '-8191'}, ('memory-api',)), ({'MEMORY_MAX_ATTEMPTS': 'eight-thousand'}, ('memory-worker',)), ({'MEMORY_POOL_MIN': '40'}, ('memory-api, memory-worker',)),
+                                    ({'MEMORY_CHUNK_MAX': '8191'}, ('memory-api, memory-worker, memory-admin',)), ({'MEMORY_VECTOR_INDEXES': 'synthetic-secret'}, ('memory-api, memory-worker, memory-admin',)),
+                                    ({'KAIROS_API_TIMEOUT': '8191'}, ('memory-mcp',)), ({'MEMORY_SESSION_TTL': '8191d', 'MEMORY_WORKER_DB_BACKOFF_MAX': '-8191'}, ('memory-api', 'memory-worker'))):
+            with self.subTest(variables=variables):
+                code, err, report, commands, _ = self.deploy(**variables)
+                self.assertEqual((code, report['status'], report['failed_phase']), (1, 'failed', 'settings'), err)
+                for name, service in zip(variables, services):
+                    self.assertIn(f'{name} ({service})', report['message'])
+                self.assertNotRegex(err + json.dumps(report), '8191|eight-thousand|synthetic-secret')
+                self.assertIn('was not migrated', err)
+                self.assertIn('--rollback reads the same .env', err)
+                self.assertFalse([command for command in commands if {'up', 'stop', 'memory-admin'} & set(command[command.index('compose') + 1:] if 'compose' in command else [])
+                                  and not {'config', 'build', 'exec', 'ps'} & set(command)], 'neither the database nor a service was touched')
+
+    def test_a_failure_to_start_says_that_a_rollback_reads_the_same_env(self):
+        for phase in ('settings', 'start', 'rollback'):
+            self.assertIn('--rollback reads the same .env', deploy.failure_hints({}, phase)[-1])
 
 
 class BackupTimeoutTests(unittest.TestCase):
@@ -644,17 +729,35 @@ class BackupTimeoutTests(unittest.TestCase):
                 self.assertEqual(deploy.main(argv), 0)
             self.assertEqual(json.loads(output.getvalue())['backup_timeout_seconds'], expected)
 
-    def test_the_copy_before_a_migration_stays_in_the_clear_whatever_env_says_of_the_ones_made_by_hand(self):
-        """memory-admin takes MEMORY_BACKUP_* from `.env`: an encrypted copy, or a refusal, would stop `--verify-backup` and the deployment itself."""
-        with workspace() as root:
-            instance = deploy.Deployment(arguments(), root)
-            with patch.object(instance, 'run', return_value='{}') as run:
-                instance.long_operator('backup', '--output', '/backups/x.dump')
-                instance.operator('inspect')
-            backup, inspect = (call.args[0] for call in run.call_args_list)
-            service = backup.index('memory-admin', backup.index('run'))
-            self.assertEqual(backup[service - 4:service], ['-e', 'MEMORY_BACKUP_RECIPIENTS_FILE=', '-e', 'MEMORY_BACKUP_REQUIRE_ENCRYPTION=0'])
-            self.assertNotIn('-e', inspect)
+    def test_a_retention_that_env_sets_is_named_in_the_plan_and_in_the_report_without_its_value(self):
+        """Up to 0.8.0 it did nothing there. Now the next `prune-tables` deletes by it."""
+        def run(argv, root):
+            seen = []
+            with patch.object(deploy.subprocess, 'run'), patch.object(deploy.Deployment, 'apply', lambda self: seen.append(self.report)), patch.object(deploy.Deployment, 'rollback', lambda self: seen.append(self.report)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(deploy.main(argv, root), 0)
+            return out.getvalue(), err.getvalue(), seen
+        with workspace() as root, patch.dict(deploy.os.environ):
+            for name in [name for name in deploy.os.environ if name.startswith('MEMORY_RETENTION_')]:
+                del deploy.os.environ[name]
+            for quiet in ('', 'MEMORY_POOL_MAX=20\n#MEMORY_RETENTION_EVENTS_DAYS=8191\nMEMORY_RETENTION_EVENTS_DAYS=\nMEMORY_RETENTION_JOBS_FAILED_DAYS= # not yet\nMEMORY_RETENTION_NO_SUCH_DAYS=5\n'):
+                (root / '.env').write_text(quiet, encoding='utf-8')
+                self.assertNotIn('RETENTION', run([], root)[1])
+            (root / '.env').write_text('MEMORY_RETENTION_EVENTS_DAYS=8191\r\nexport MEMORY_RETENTION_AUDIT_EVENTS_DAYS="8192"\r\n', encoding='utf-8')
+            for argv in ([], ['--rollback'], ['--apply'], ['--apply', '--rollback']):
+                with self.subTest(argv=argv):
+                    out, err, seen = run(argv, root)
+                    self.assertEqual(err.count('WARNING: MEMORY_RETENTION_AUDIT_EVENTS_DAYS, MEMORY_RETENTION_EVENTS_DAYS: '), 2 if '--apply' in argv else 1)
+                    for text in ('cannot be undone', 'prune-tables --dry-run'):
+                        self.assertIn(text, err)
+                    for report in seen:
+                        self.assertIn('MEMORY_RETENTION_EVENTS_DAYS', report['warnings'][0])
+                    self.assertEqual(len(seen), '--apply' in argv)
+                    self.assertNotRegex(out + err + json.dumps(seen), '819[12]')
+            known = set(re.findall(r'MEMORY_RETENTION_[A-Z_]+_DAYS', (Path(__file__).parents[3] / 'docker-compose.yml').read_text(encoding='utf-8')))
+            (root / '.env').write_text(''.join(f'{name}=5\n' for name in known), encoding='utf-8')
+            self.assertEqual(set(deploy.retention_warning(root, deploy.DEFAULT_PROJECT).split(': ')[0].split(', ')), known, 'the ones that Compose passes, and no other')
+            self.assertIsNone(deploy.retention_warning(root, 'kairos-rehearsal-synthetic'), 'a rehearsal does not read the .env of the installation')
 
     def test_an_override_file_that_compose_would_read_is_never_ignored_in_silence(self):
         def run(argv, root):
@@ -670,7 +773,9 @@ class BackupTimeoutTests(unittest.TestCase):
                     with self.subTest(name=name, argv=argv):
                         out, err = run(argv, root)
                         self.assertEqual(err.count(name + ': not used.'), 2 if '--apply' in argv else 1, 'and again at the end of what changed the services')
-                        self.assertIn('docker compose --profile memory up -d', err)
+                        self.assertIn('docker compose --profile memory up -d (', err)  # every service: the deployment recreates ollama too
+                        self.assertIn('ollama', err)
+                        self.assertIn('"Changes that are not a variable"', err)
                         if '--apply' not in argv:
                             self.assertNotIn('override', json.dumps(json.loads(out)))
                 self.assertIsNone(deploy.override_warning(root, 'kairos-rehearsal-synthetic'), 'a rehearsal never touches the installation')
