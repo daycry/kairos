@@ -49,7 +49,7 @@ For OpenCode, the entry is:
 2. Install its command too. The plugins of Claude Code and Codex do not put it in your terminal:
 
    ```sh
-   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.8.0/daycry-kairos-mem-1.8.0.tgz
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.9.0/daycry-kairos-mem-1.9.0.tgz
    ```
 
    Without it, ask your agent to connect the project with Kairos: the plugin has a skill that says how to run each step.
