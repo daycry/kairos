@@ -177,13 +177,15 @@ Notes, learnings, corrections and session summaries that are current. **Validaci
 | Validado (Validated, `validated`) | A person validated it, with evidence |
 | Sustituido (Replaced, `superseded`) | Look at the version or the correction that replaces it |
 
-**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory) and fill in:
+**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory), write a descriptive title and the content, with the case in which it is useful, and press **Guardar memoria** (Save the memory). Nothing else is needed.
 
-- The project, the type and a descriptive title.
-- The content, with the case in which it is useful. A learning and a correction also need the problem and the correction.
-- The session it comes from and the agent or author.
+The rest is in **Avanzado** (Advanced), already filled in, in case you want to be precise:
+
+- The type. A learning and a correction also need the problem and the correction.
+- The session it comes from (`portal`, unless you write another one) and the agent or author (you).
 - The evidence, one reference per line. The state **Validado** requires it, and the `validate` permission.
-- The category, the tags (one per line) and the reference of origin, if you know them.
+- The category, the tags (one per line) and the reference of origin.
+- **Memoria que corrige** (Memory it corrects). Write something of the earlier memory, press **Buscar memoria** (Find a memory) and choose it. The new one replaces it. You need `read`; if the earlier one is validated, also `validate`.
 
 A good example. Title: "Check the result of a delivery before you retry". Problem: "The connection expired after sending". Correction: "Look up the receipt before you repeat". Evidence: "Reconciliation test". It is easier to reuse than a whole conversation.
 

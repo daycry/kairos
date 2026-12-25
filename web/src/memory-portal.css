@@ -156,6 +156,14 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .form-fields { min-width: 0; border: 0; padding: 0; }
 .form-status { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--accent); font-size: 12px; margin-top: 14px; }
 .form-status:empty { display: none; }
+.form-advanced { border-top: 1px solid var(--line); margin-bottom: 18px; padding-top: 10px; }
+.form-advanced > summary { width: fit-content; min-height: 32px; padding: 4px 0; color: var(--accent); font-size: 13px; }
+.form-advanced[open] > summary { margin-bottom: 12px; }
+.memory-picker { margin-bottom: 18px; }
+.memory-picker .search-line input { font-size: inherit; min-height: 42px; }
+.memory-picker .search-line .button { margin-top: 24px; }
+.memory-picker .home-list { margin-top: 14px; }
+.memory-picker .home-list:empty { display: none; }
 .results-heading { display: flex; gap: 14px; align-items: baseline; justify-content: space-between; margin: 29px 0 15px; }
 .results-heading h2 { font-size: 16px; margin: 0; }
 .result-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }

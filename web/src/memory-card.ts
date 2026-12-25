@@ -217,7 +217,8 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
           { ...next, evidence: all, validation_status: 'validated' });
       }, version => { announce('Memoria validada.'); settled(ref, `Validada. Ahora es la versión ${version}.`); });
     }, 'button primary'));
-    if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
+    if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived,
+      supersedes_title: versions?.chain.find(item => item.relation === 'older' && item.item_id === memory.supersedes)?.title }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
     bar.append(button('Retirar', () => ask(['La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
       () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } area.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
     if (off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
