@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   server:
-    # Full backend suite in the isolated PostgreSQL test image (same command as docs/operations.md).
+    # Full backend suite in the isolated PostgreSQL test image (same command as docs/extended-workflows.md).
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

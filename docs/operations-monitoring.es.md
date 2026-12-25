@@ -191,7 +191,7 @@ En el informe, `retired` dice si la nota se retiró: `false` si no pudo y `null`
 | `MEMORY_PROBE_HEARTBEAT_FILE` | `--heartbeat-file` | `kairos-probe.heartbeat`, junto a las métricas |
 | `MEMORY_PROBE_MEM_LIMIT`, `MEMORY_PROBE_CPUS` | | `256m` y `0` (sin límite) |
 
-El servicio `memory-probe` toma de `.env` los cuatro primeros y los límites. `memory-admin` no los recibe: para una ejecución a mano, pásalos con `-e`.
+El servicio `memory-probe` toma de `.env` los cuatro primeros y los límites. `memory-admin` toma también los cuatro primeros, así que una ejecución a mano comprueba lo mismo que el servicio. Para otro valor en una sola ejecución, usa la opción o `-e`.
 
 ### Cuánto puede durar
 

@@ -120,6 +120,8 @@ A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis 
 
 **API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
 
+La política se fija en su propia llamada. Si envías `capture_mode` o `temporal_projection` al crear el proyecto, no se aplican: la respuesta los nombra en `ignored`. Así, un script nunca empieza a guardar lo que escriben las personas sin que alguien lo decida.
+
 ```python
 titular = entrar("lucia")
 _ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()

@@ -54,9 +54,44 @@ VERIFY_PROJECT_LABEL = 'com.kairos.project'
 VERIFY_NAME_PROJECT = 24  # the longest project text in a verify container name: `kairos-verify-pg-<project>-<mark>` is a hostname and must stay within 63 characters
 VERIFY_MAINTENANCE_WORK_MEM = '256MB'  # the restore rebuilds the vector indexes: the 64 MB default makes a big one slow enough to exhaust the plazo
 BACKUP_TIMEOUT_MAX_SECONDS = 86400  # a timeout is a bound: 0 or "no limit" would let a stuck copy hang the deployment
-EXIT_LOCKED, EXIT_NO_PREVIOUS_IMAGES, EXIT_ALREADY_AT_PREVIOUS = 3, 4, 5  # exit codes of `deployment_locked`, `no_previous_images` and `already_at_previous` (documented in docs/operations.md)
+EXIT_LOCKED, EXIT_NO_PREVIOUS_IMAGES, EXIT_ALREADY_AT_PREVIOUS = 3, 4, 5  # exit codes of `deployment_locked`, `no_previous_images` and `already_at_previous` (docs/operations-upgrade.md, "Exit codes")
 LOCK_OFFSET = 1 << 30  # Windows: the byte that is locked lies far beyond the content, because a locked region cannot be read by other processes (a refusal reads the owner)
 LOCK_FILE = 'deployment.lock'  # in the private directory of the project: held with an operating-system lock by the deployment that runs, emptied (never deleted) when it ends (T-61, CA-23)
+# What `docker compose` adds by itself to docker-compose.yml when it gets no `-f`. The deployment always gives one, so it never reads them: `override_warning` says so.
+OVERRIDE_FILES = ('compose.override.yml', 'compose.override.yaml', 'docker-compose.override.yml', 'docker-compose.override.yaml')
+RETENTION_NAME = re.compile(r'(?:export\s+)?(MEMORY_RETENTION_(?:LOGIN_ATTEMPTS|WEB_SESSIONS|AUDIT_EVENTS|JOBS_FAILED|EVENTS)_DAYS)')
+# The `settings` phase: how each service reads its environment when it starts. memory-admin is the one that migrates.
+SERVER_SETTINGS = 'from memory_platform import config\ndef read(): config.Settings.from_env(), config.vector_indexes(), config.migration_maintenance_work_mem()\n'
+SETTINGS_READERS = {'memory-egress': 'from memory_platform.egress_proxy import allowed_hosts\ndef read(): allowed_hosts(os.environ["MEMORY_EGRESS_ALLOW"])\n',
+                    'memory-api': SERVER_SETTINGS, 'memory-worker': SERVER_SETTINGS, 'memory-admin': SERVER_SETTINGS, 'memory-mcp': 'from kairos_mcp.config import from_env as read\n'}
+# Runs in the new image. The refused variables are the ones that the message names or, if it names none, the one that is accepted once it is gone; they are taken away to find the next. It never
+# writes a value: a message that repeats the one of its variable is left out.
+SETTINGS_CHECK = '''
+def problem():
+    try:
+        read()
+    except Exception as error:
+        return str(error) or type(error).__name__
+def without(name):
+    value = os.environ.pop(name)
+    try:
+        return problem()
+    finally:
+        os.environ[name] = value
+refused = {}
+while (text := problem()) is not None:
+    names = [name for name in sorted(os.environ) if name.startswith(('MEMORY_', 'KAIROS_'))]
+    named = [name for name in names if name in re.findall('[A-Z0-9_]+', text)]
+    guilty = [name for name in named if without(name) != text] or named or [name for name in names if without(name) is None]
+    if not guilty:
+        if not refused:
+            refused[''] = ''
+        break
+    for name in guilty:
+        value = os.environ.pop(name)
+        refused[name] = '' if value and re.search(r'(?<![\\w.])' + re.escape(value) + r'(?![\\w.])', text) else text
+print(json.dumps(refused))
+'''
 ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deployment-status.json', 'deployment-status.tmp', LOCK_FILE)
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
 SERVICES = ('memory-egress', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
@@ -78,7 +113,7 @@ TAG_VERSION = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.]*')  # the version part of s
 TAG_MAX_LENGTH = 128
 IMAGE_ID = re.compile(r'sha256:[0-9a-f]{64}')  # an image id read from deployment-status.json: data on disk is never passed to docker as anything else (an option, a space, another reference)
 LOCK_ATTEMPTS = 5  # the lock file was deleted or replaced between our open and our lock: the open is repeated a few times
-PHASES = ('engine', 'configuration', 'build', 'database', 'inspect', 'backup',
+PHASES = ('engine', 'configuration', 'build', 'settings', 'database', 'inspect', 'backup',
           'migrate', 'bootstrap', 'backfill', 'start', 'verify')
 ROLLBACK_PHASES = ('engine', 'configuration', 'rollback', 'verify')  # `--rollback`: no backup, no migrate, no bootstrap, no backfill
 
@@ -1034,10 +1069,10 @@ class Deployment:
     def container_name(self, what):
         return f'kairos-deploy-{what}-{uuid.uuid4().hex[:10]}'
 
-    def run_reaping(self, command, name, timeout=120):
+    def run_reaping(self, command, name, timeout=120, **options):
         """`run(command)`; if it raises anything (an interruption included) the container `name` it started is reaped."""
         try:
-            return self.run(command, timeout=timeout)
+            return self.run(command, timeout=timeout, **options)
         except BaseException:
             if name:
                 self.reap(name)
@@ -1540,7 +1575,7 @@ class Deployment:
         """`--rollback` (T-63, CA-24, O-06): restore the previous images. No backup, migration, bootstrap or backfill, and no password is touched:
         this release never changed the hashes that the previous one stored (T-43), so its accounts enter there as before.
 
-        See docs/operations.md for the rollback requirements. Without recorded tags (or if one is gone) it ends with
+        The requirements are in docs/operations-upgrade.md, "Go back to the previous version". Without recorded tags (or if one is gone) it ends with
         `no_previous_images` before any service, image or volume is touched. The images are put back in `:latest` and only the services of the four tagged images are recreated, with
         `--no-deps --no-build`; the content manifest is read before and after and must be equal; the runtime check (and the round trip with `--roundtrip`) closes it.
         """
@@ -1617,6 +1652,27 @@ class Deployment:
         print('Kairos rolled back to the images ' + ', '.join(previous.values()) + '; nothing was migrated. ' + verified_message(self.report['verification']) + ' Report: '
               + ('.private/rehearsal-' + self.project + '/' if self.isolated else '.private/') + 'deployment-status.json')
 
+    def check_settings(self, services):
+        """The new images read the environment that Compose gives to each service, before the copy, the migration and any change of a service: a value that they refuse would stop them once the
+        database is migrated, and `--rollback` reads the same `.env`. Without network, volumes or secrets: the DSN is not looked at."""
+        found = {}
+        for service, reader in SETTINGS_READERS.items():
+            if service not in services:
+                continue
+            values = {key: str(value) for key, value in (services[service].get('environment') or {}).items()
+                      if value is not None and key.startswith(('MEMORY_', 'KAIROS_')) and key != 'MEMORY_DSN_FILE'}
+            values['MEMORY_DSN'] = 'postgresql://settings-check'
+            name = self.container_name('settings')
+            refused = decode_json(self.run_reaping(
+                ['docker', 'run', '--rm', '--name', name, '--pull', 'never', '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--entrypoint', 'python',
+                 *(part for key in sorted(values) for part in ('-e', key)), services[service]['image'], '-c', 'import json, os, re\n' + reader + SETTINGS_CHECK], name, extra_env=values))
+            for key, text in refused.items():
+                found.setdefault((key, text), []).append(service)
+        if found:
+            raise DeploymentError('The new version refuses these settings: ' + '; '.join(f"{key or 'unknown variable'} ({', '.join(names)}){': ' + printable(text, 300) if text else ''}"
+                                                                                         for (key, text), names in found.items())
+                                  + '. The database was not migrated and the services were not changed.')
+
     def apply(self):
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
@@ -1644,6 +1700,8 @@ class Deployment:
         self.save_report()
         self.run(self.compose + ['build', 'memory-postgres', *SERVICES, 'memory-admin'], timeout=1800)
         self.record_current_images()
+        self.step('settings')
+        self.check_settings(effective.get('services', {}))
         self.step('database')
         self.run(self.compose + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'memory-postgres'])
         name = self.container_name('files')
@@ -1665,7 +1723,7 @@ class Deployment:
                 print(f"PASS verify-backup: {self.report['verify_backup']['status']} in {self.report['verify_backup']['duration_seconds']} s", flush=True)
         self.step('migrate')
         if getattr(self.args, 'stop_services_before_migrate', False):
-            # Opt-in: the migration holds ACCESS EXCLUSIVE locks until its COMMIT (docs/operations.md); the services of the
+            # Opt-in: the migration holds ACCESS EXCLUSIVE locks until its COMMIT (docs/operations-upgrade.md, "What each migration blocks"); the services of the
             # previous release would only queue behind them. `start` brings the services back up; if the deployment stops
             # before `start` they stay stopped.
             self.report['services_stopped_before_migrate'] = True  # before the command: a stop that fails half way may have stopped one of them
@@ -2119,7 +2177,7 @@ def no_previous_reason(report, status):
     if good_recorded(report):
         return 'The release that runs is recorded as good (images.good) but no deployment has tagged it yet, so the containers and :latest already are it.'
     return (f'No release is recorded as good (images.good): the last deployment ended {printable(status) if status else "without a report"} and the installation predates the record, so the script cannot tell which images were '
-            'good and invents none; a deployment that ends well records them (docs/operations.md, «Etiquetas locales de las imágenes»).')
+            'good and invents none; a deployment that ends well records them (docs/operations-upgrade.md, "Image tags and the good version").')
 
 
 def rollback_note(report):
@@ -2148,7 +2206,38 @@ def failure_hints(report, phase):
     if report.get('worker_stopped_before_backfill') and phase in ('backfill', 'start', 'verify') and not hints:  # the hint above already covers the worker
         hints.append('memory-worker was stopped before the backfill (the previous release would complete its jobs without fragments) and may still be '
                      'stopped; start it again (docker compose ... up -d memory-worker) or retry the deployment. Queued jobs stay pending meanwhile.')
+    if phase in ('settings', 'start', 'rollback'):
+        hints.append('If a service does not start, read its log and check .env: a value that it refuses stops it. --rollback reads the same .env, so correct it before you retry or go back.')
     return hints
+
+
+def env_files(root, project):
+    """The files that Compose takes the variables from, for the installation or for a rehearsal."""
+    root = Path(root)
+    return [root / '.env', root / '.private/memory-platform.env'] if project == DEFAULT_PROJECT else [root / '.private' / ('rehearsal-' + project) / 'memory-platform.env']
+
+
+def retention_warning(root, project):
+    """The warning about the MEMORY_RETENTION_* that are set, or None. They did nothing in `.env` up to 0.8.0, and what they delete does not come back. Only the names: never a value."""
+    values = {}
+    for source in (*(read_env(path) for path in env_files(root, project)), os.environ):
+        values.update({found[1]: value for key, value in source.items() for found in [RETENTION_NAME.fullmatch(key)] if found})
+    names = sorted(name for name, value in values.items() if value.strip() and not value.startswith('#'))
+    if not names:
+        return None
+    return (f"{', '.join(names)}: set in your configuration, and did nothing up to 0.8.0. Now prune-tables, and backup-cycle with --prune-tables, delete the rows older than that value, and it cannot be undone. "
+            'Before the next one, look at how many: docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run '
+            '(docs/operations-tuning.md, "Delete old data").')
+
+
+def override_warning(root, project):
+    """The warning about the override files of the installation, or None. They are not used on purpose: one that is forgotten, or half edited, could open a port, change an image or a volume in the middle
+    of a deployment, and every check of this program is about docker-compose.yml. A rehearsal has a file of its own and never the ones of the installation."""
+    found = [name for name in OVERRIDE_FILES if (Path(root) / name).is_file()] if project == DEFAULT_PROJECT else []
+    if not found:
+        return None
+    return (f"{', '.join(found)}: not used. The deployment and --rollback only read docker-compose.yml, so the services that they recreate, ollama too, lose what that file changes. Move the variables to .env "
+            'if you can; for the rest, when this ends run: docker compose --profile memory up -d (docs/operations-tuning.md, "Changes that are not a variable").')
 
 
 def main(argv=None, root=ROOT):
@@ -2201,6 +2290,8 @@ def main(argv=None, root=ROOT):
             deployment_secret_dir(args, root, private)
         except DeploymentError as exc:
             parser.error(str(exc))
+        for warning in filter(None, (retention_warning(root, args.project_name), override_warning(root, args.project_name))):
+            print('WARNING: ' + warning, file=sys.stderr)  # the plan on stdout stays JSON
         verifying = args.verify_backup if args.verify_backup is not None else args.project_name != DEFAULT_PROJECT
         if args.rollback:
             print(json.dumps({'mode': 'dry-run', 'phases': ROLLBACK_PHASES + (('roundtrip',) if args.roundtrip else ()), 'rollback': True, 'services': [ROLLBACK_SERVICES[n] for n in ROLLBACK_SERVICES],
@@ -2230,7 +2321,12 @@ def main(argv=None, root=ROOT):
             elif lock.leftover is not None:  # CA-23 «se informa»: the file was not empty, so the deployment that wrote it did not end (or, on a shared disk, may still be running)
                 deployment.report['previous_run_interrupted'] = owner_fields(lock.leftover)
                 print(lock.leftover_warning(lock.leftover), file=sys.stderr)
+            standing = [warning for warning in (retention_warning(root, deployment.project), override_warning(root, deployment.project)) if warning]
+            for warning in standing:
+                deployment.warn(warning)
             deployment.rollback() if args.rollback else deployment.apply()
+            for warning in standing:  # again, as the last lines: what they warn about begins now
+                print('WARNING: ' + warning, file=sys.stderr, flush=True)
             return 0
         except (NoPreviousImages, AlreadyAtPrevious) as exc:  # nothing was touched, and the report (with the tags) is left as it is
             with ignoring_signals():

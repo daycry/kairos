@@ -56,7 +56,7 @@ def fuzzy_status(status, values):
 
 def lexical_complete(status):
     """A lexical layer gave its whole signal: `ok` (not `unavailable`, `partial`, `off` or degraded) and, in it and in every provider, without the trigram
-    fallback running out of time (`fuzzy_timeout`). Only then does the absence of a match mean something (abstention, docs/architecture.md)."""
+    fallback running out of time (`fuzzy_timeout`). Only then does the absence of a match mean something (docs/architecture.md, "Abstention: the signal")."""
     if status.get('status') != 'ok' or status.get('fuzzy_timeout'):
         return False
     return all(lexical_complete(provider) for provider in status.get('providers', {}).values())
@@ -236,7 +236,7 @@ class Retrieval:
         answer['confidence'] = confidence
 
     def _abstain(self, answer, signal, backends, lexical):
-        """Abstention (docs/architecture.md, "Abstención: la señal"): `abstained: true` and no items only with a complete semantic answer whose best
+        """Abstention (docs/architecture.md, "Abstention: the signal"): `abstained: true` and no items only with a complete semantic answer whose best
         cosine is below the threshold of its model, no lexical layer hit and every lexical layer complete (`lexical_complete`); no signal (semantic layer
         off, degraded, truncated), a lexical layer that failed or ran out of time, or no threshold never abstains. `abstention: uncalibrated` = asked, the
         semantic layer is complete and its model has no threshold."""

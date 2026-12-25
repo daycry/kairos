@@ -1,5 +1,5 @@
 """Abstention (C-05, M-01, CA-27, CA-29): the search answers `abstained: true` and no items only when the best semantic cosine is below the
-threshold of the model AND no lexical layer returned anything. The decision is in `docs/architecture.md` («Abstención: la señal»)."""
+threshold of the model AND no lexical layer returned anything. The decision is in `docs/architecture.md`, "Abstention: the signal"."""
 import asyncio
 import itertools
 import unittest

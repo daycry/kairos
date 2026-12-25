@@ -52,6 +52,8 @@ USER_GRANTS_ERRORS = {
     422: {'model': m.Error, 'description': 'invalid_grants: Unknown or duplicate project. invalid_request: Invalid request body'},
 }
 PROJECT_CREATE_ERRORS = {**ACCESS_ERRORS, 409: {'model': m.Error, 'description': 'conflict: The project already exists. project_quota_exceeded: The user already owns MEMORY_PROJECTS_PER_USER projects (the personal one does not count; the global administrator has no quota)'}}
+PROJECT_CREATED = {200: {'content': {'application/json': {'schema': {'description': '`id`, `title` and the policy of the new project (`capture_mode`: `off`, `temporal_projection`: `false`). `ignored` comes only if the request asked for another '
+                   'policy: the names of the fields that were not applied. Set them with `PUT /v1/projects/{project_id}/policy`.'}}}}}
 PROJECT_OWNER_ERRORS = {
     401: ACCESS_ERRORS[401],
     403: {'model': m.Error, 'description': 'Not the owner of the project nor the global administrator (a project without owner is the global administrator\'s), a key, or a session without an allowed origin and the CSRF token'},
@@ -533,7 +535,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     def projects(actor=Depends(identity)):
         return {'projects': store.list_projects(actor)}
 
-    @app.post('/v1/projects', operation_id='memory_create_project', responses=PROJECT_CREATE_ERRORS)
+    @app.post('/v1/projects', operation_id='memory_create_project', responses={**PROJECT_CREATED, **PROJECT_CREATE_ERRORS})
     def project(payload: m.ProjectInput, actor=Depends(identity)):
         # Any session (T-14, CA-10): the creator owns the project and gets the five permissions; the global administrator has no quota and no owner; a key gets 403.
         return store.create_project(actor, payload)

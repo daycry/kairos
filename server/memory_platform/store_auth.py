@@ -334,7 +334,11 @@ class AuthMixin:
         owned projects (`store.projects_per_user`, 0 = none; the personal project does not count): 409 `project_quota_exceeded`. The count is taken under an advisory lock of the user
         and the row of the user is held `FOR SHARE` (a disabling waits), then the credential is checked AGAIN with the cache emptied, so two creations at the edge make one and a
         disabled user creates nothing. The global administrator has no quota and, as in 0.4.2, no owner and no grants of its own: it manages every project already and can assign an owner
-        (`transfer_project`). The audit event is `project.created`, with the project."""
+        (`transfer_project`). The audit event is `project.created`, with the project.
+
+        `capture_mode` and `temporal_projection` are accepted, as always, and never applied: a client that sent them for months would start to store what people write without anybody having
+        chosen it, and the consent for the full content is asked by whoever shows the policy, not here. The answer names in `ignored` the ones that asked for something else; without them
+        it is the answer of before. Capture is opened by `set_policy`."""
         p = as_dict(project)
         try:
             with self.transaction() as c:
@@ -367,7 +371,8 @@ class AuthMixin:
                 self._access_changed(c, actor, 'project.created', p['id'])
         except pg_errors.UniqueViolation:  # two creations of one id at once: the one that lost is a 409 as well
             raise Conflict('Project already exists') from None
-        return dict(id=p['id'], title=p['title'], **policy)
+        ignored = [name for name, value in policy.items() if p.get(name) not in (None, value)]
+        return dict(id=p['id'], title=p['title'], **policy, **({'ignored': ignored} if ignored else {}))
 
     def get_policy(self, actor, project_id):
         with self.transaction() as c:
