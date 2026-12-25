@@ -28,11 +28,11 @@ export function mountUsers(options: AccessPanel): void { mountDirectory(guarded(
 /** While a one-time token is being made nothing may take the page away from it. */
 function guarded(options: AccessPanel): DirectoryOptions {
   const area = el('div'); const progress = formError(options.target); options.target.append(area);
-  return { ...options, target: area, setIssuing(busy) {
+  return { ...options, target: area, setIssuing(busy, said = 'Creando el token. Espera a guardarlo antes de cambiar de vista.') {
     options.protectNavigation(busy);
     area.inert = busy;
     area.setAttribute('aria-busy', String(busy));
-    progress.textContent = busy ? 'Creando el token. Espera a guardarlo antes de cambiar de vista.' : '';
+    progress.textContent = busy ? said : '';
   } };
 }
 
@@ -62,7 +62,7 @@ function projectSelection(form: HTMLFormElement, options: AccessPanel) {
 }
 
 interface DirectoryOptions extends AccessPanel {
-  setIssuing: (busy: boolean) => void;
+  setIssuing: (busy: boolean, said?: string) => void;
 }
 
 function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
