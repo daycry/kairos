@@ -25,6 +25,8 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
 | Cambiar el modelo que genera texto | Paquete rápido: [cambiarla después del alta](../packaging/standalone/README.es.md#cambiarla-después-del-alta). Avanzado: [servidor sin modelo de lenguaje](configuration.es.md#servidor-sin-modelo-de-lenguaje) |
+| Configurar Google, la dirección pública o la salida hacia Google | [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api) y [salida](operations-access.es.md#salida-hacia-google) |
+| Poner Cloudflare delante | [Regla que necesitan los agentes](server-install.es.md#cloudflare-delante-del-servidor) |
 | Conocer todas las variables | [Configuración](configuration.es.md) |
 
 ## Qué instalación tienes
@@ -131,7 +133,7 @@ Después de instalar, actualizar o volver atrás:
 2. Entra al portal con Google y mira que están tus proyectos.
 3. Busca algo que sabes que existe y abre su detalle.
 4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Diagnóstico → Operaciones** la muestre como «Verificado» y búscala con otras palabras.
-5. Desde un equipo con un agente, ejecuta `kairos doctor --online`.
+5. Desde un equipo con un agente, ejecuta `kairos-mem doctor --online`. Sin el plugin, pide al agente que busque en Kairos.
 6. Revisa en **Diagnóstico → Operaciones** si hay trabajos fallidos.
 
 `admin probe` hace automáticamente el [recorrido del paso 4](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola). Que `/health/ready` responda no basta: no comprueba el trabajador ni el modelo.

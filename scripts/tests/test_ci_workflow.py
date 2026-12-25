@@ -204,13 +204,6 @@ class AuxiliaryJobsTests(unittest.TestCase):
                 self.assertNotEqual(mutant, original, 'the mutation changed nothing')
                 self.assertTrue(eval_step_problems(mutant), 'mutant survived: ' + name)
 
-    def test_client_job_runs_tests_and_release_check_in_the_package(self):
-        self.assertIn('client', self.jobs)
-        block = self.jobs['client']
-        self.assertIn('working-directory: client', block)
-        self.assertIn('npm test', block)
-        self.assertIn('npm run release:check', block)
-
     def test_web_job_runs_typecheck_test_build_and_the_web_image_test_target(self):
         self.assertIn('web', self.jobs)
         block = self.jobs['web']
@@ -250,7 +243,6 @@ class ComponentTests(unittest.TestCase):
     COMPONENTS = {
         'server': ('server/memory_platform/Dockerfile', 'server', 'docker build --target test -f server/memory_platform/Dockerfile'),
         'mcp': ('mcp/Dockerfile', 'mcp', 'docker run --rm kairos-mcp:ci python -m unittest discover -s tests'),
-        'client': ('client/Dockerfile.test', 'client', 'npm test'),
         'web': ('web/Dockerfile', 'web', 'docker build --target test -f web/Dockerfile'),
     }
 
@@ -265,6 +257,52 @@ class ComponentTests(unittest.TestCase):
         for old in ('memory_platform', 'packages/kairos-cli'):
             with self.subTest(path=old):
                 self.assertFalse((self.ROOT / old).exists(), old)
+
+    # What reads or runs something of `client/`, the folder at the root. A dictionary key, a variable, a module or an address with that name is not one.
+    EARLIER_CLIENT = re.compile(rb"""
+        kairos\.mjs
+        | (?<![\w/.-]) (?:(?:\.\.?|\$\w+|\$\{\w+\}|\$\{\{[^}\n]*\}\})/)* client/ (?!server\b)       # client/lib, ../client/lib, $ROOT/client/lib
+        | (?<![\w/.-]) (?<!from\ ['"]) (?<!import\ ['"]) (?:\.\.?/)+ client (?![\w.-])             # ./client, ../client
+        | (?:\b(?:cd|pushd) | \b(?:COPY|ADD)(?:\ --\S+)* | \b(?:context|working-directory):         # cd client, COPY client, context: client
+           | --(?:prefix|workspace|cwd|directory)\b | (?<!\S)-[Cs] | \bdocker\ (?:buildx\ )?build\b[^\n]*)
+          [\ =]+ ['"]? client (?![\w.:,()-])
+        | / \ ? ['"] client (?:/[^'"\n]*)? ['"]                                                  # ROOT / 'client'
+        | (?: \bpath\. | (?<![\w.'"\])]) ) (?:join|resolve) \( [^\n]*? ['"] client ['"]           # path.join(root, 'client'); ' '.join([...]) is not a path
+        | \b (?:Path|joinpath) \( [^()\n]*? ['"] client ['"]
+    """, re.VERBOSE)
+
+    def test_the_guard_of_the_earlier_client_sees_each_way_to_use_it(self):
+        for use in ('node client/bin/kairos.mjs', "import x from '../client/lib/files.mjs';", "import x from '../../client/lib/files.mjs';", 'python -m unittest discover -s client',
+                    'docker build ./client', 'docker build -t kairos-cli:ci client', 'docker build -f client/Dockerfile.test .', 'COPY client/ /app/client/', 'COPY --chown=node:node client /app/client',
+                    'ADD client /app', 'run: cd client && node --test', 'cd "client"', 'cd ../client', 'npm --prefix client test', 'npm --prefix=client test', 'npm ci --prefix ./client', 'git -C client log',
+                    'context: ./client', 'context: client', 'working-directory: client', 'working-directory: ./client', "hashFiles('client/package.json')", 'cat "$ROOT/client/package.json"',
+                    'cat "${ROOT}/client/package.json"', 'path: ${{ github.workspace }}/client/artifacts', "path.join(root, 'client', 'lib')", "join(root, 'client')", "resolve(dirname(here), '..', 'client')",
+                    "os.path.join(ROOT, 'client', 'lib')", "ROOT / 'client' / 'package.json'", 'ROOT/"client"', "ROOT / 'client/lib/files.mjs'", "Path('client')", "ROOT.joinpath('client', 'lib')",
+                    "new URL('../client/lib/', import.meta.url)"):
+            with self.subTest(use=use):
+                self.assertRegex(use.encode(), self.EARLIER_CLIENT)
+
+    def test_the_guard_of_the_earlier_client_leaves_other_clients_alone(self):
+        for other in ("'https://api.example.com/client/v4/accounts/'", "'https://app.example.com/client.json'", '"types": ["vite/client"]', 'from fastapi.testclient import TestClient', 'from . import egress, client',
+                      "scope['client']", "{'client': ('127.0.0.1', 1)}", "patch.object(egress, 'client', stub)", "('client', 'import socket')", "' '.join(['client', 'server'])", "', '.join(('client',))",
+                      "import { send } from './client'", "import { send } from './client.ts'", 'the client/server contract', 'COPY mcp/kairos_mcp/client.py /app/', 'docker build -t client:ci mcp/',
+                      'context: client.context', 'python scripts/memory-client.py', 'cd client-tools', 'mcp/kairos_mcp/client.py', 'the client reads it'):
+            with self.subTest(other=other):
+                self.assertNotRegex(other.encode(), self.EARLIER_CLIENT)
+
+    def test_the_earlier_client_is_only_its_move_note(self):
+        """T-97: `client/` moved to daycry/kairos-mem. Nothing here runs or reads its code."""
+        tracked = subprocess.run(['git', '-C', str(self.ROOT), 'ls-files', '-z', '--', 'client', 'scripts', 'server', 'mcp', 'web', 'packaging', '.github', '*.yml', '*.yaml', '*Dockerfile*'],
+                                 capture_output=True, check=True).stdout.decode('utf-8').split('\0')
+        present = {name for name in tracked if name and (self.ROOT / name).is_file()}
+        self.assertEqual({name for name in present if name.startswith('client/')}, {'client/README.md', 'client/README.es.md'})
+        self.assertNotIn('client', jobs(read()))
+        # This file, and the one that compares the install command of the move note with the portal: it reads the two README and nothing else.
+        readers = {'scripts/tests/test_ci_workflow.py', 'scripts/tests/test_recommended_kairos_mem.py'}
+        others = sorted(name for name in present if not name.startswith('client/') and name not in readers)
+        self.assertGreater(len(others), 100, 'the walk sees them')
+        used = [name for name in others if any(self.EARLIER_CLIENT.search(line) for line in (self.ROOT / name).read_bytes().split(b'\n') if b'client' in line or b'kairos.mjs' in line)]
+        self.assertEqual(used, [])
 
 
 class PipeFailureTests(unittest.TestCase):

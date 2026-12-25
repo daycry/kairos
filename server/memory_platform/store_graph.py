@@ -6,7 +6,7 @@ import re
 
 from psycopg import Rollback
 
-from .auth_scope import require_each
+from .auth_scope import require_each,savepoint
 from .errors import NotFound
 from .store_common import as_dict, clean, fts_inline
 
@@ -55,7 +55,7 @@ def _documents(store,actor,projects,limit,q,categories,tags):
     with store.transaction() as c:
         require_each(store,c,actor,projects,'read')
         # A savepoint: to leave before the last row cancels the query, and that would end the transaction.
-        with c.transaction() as reading,closing(c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
+        with savepoint(c),closing(c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
             CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(bool(q),projects,min(limit,100)))) as rows:
             for row in rows:
                 doc=row['body']
@@ -68,7 +68,7 @@ def _documents(store,actor,projects,limit,q,categories,tags):
                     continue
                 found.append((row['asked'],doc))
                 if len(found)>=limit:
-                    raise Rollback(reading)
+                    raise Rollback()
     return found
 
 

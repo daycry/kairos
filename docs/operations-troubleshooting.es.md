@@ -21,7 +21,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 | Una persona no puede entrar | No tiene usuario, está deshabilitada o su cuenta no está vinculada | `list-identities`, y después `link-identity` o una invitación ([identidad](identity.es.md)) |
 | Lo guardado no aparece en la búsqueda | El trabajador no avanza | [Cola atascada](operations-monitoring.es.md#cola-atascada) |
 | La búsqueda encuentra palabras pero no significados | Ollama no responde o falta el modelo | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
-| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Proyecto → Captura**, y `kairos doctor --online` en el equipo |
+| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Proyecto → Captura**, y `kairos-mem doctor --online` en el equipo |
 | `memory-worker` en `unhealthy` | No llega a la base o el bucle se paró | [Healthchecks](operations-monitoring.es.md#healthchecks-de-los-servicios) |
 | Todos reciben 429 | La API ve la IP del proxy | [IP del cliente](operations-access.es.md#si-todos-reciben-429-a-la-vez) |
 | `migrate` falla a los 5 s | Otra sesión o una copia usa las tablas | [Si la migración falla](operations-upgrade.es.md#si-la-migración-falla) |
@@ -46,7 +46,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 
 ## Respuestas 429
 
-Todas llevan `Retry-After` con los segundos de espera. El cliente de Kairos espera solo y conserva las capturas; `kairos status` enseña el motivo (`error_code`) y cuándo lo intentará (`next_attempt_at`).
+Todas llevan `Retry-After` con los segundos de espera. `kairos-mem` conserva las entradas, y su sincronización en segundo plano espera sola. Un `kairos-mem sync` lanzado a mano no espera; `kairos-mem doctor` enseña cuántas esperan.
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|

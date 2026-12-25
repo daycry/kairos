@@ -59,7 +59,7 @@ La sustituta es un token de CI: conserva dueño, nombre, proyectos, permisos y l
 
 1. En **Proyecto → Claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
 2. Escribe el nuevo en el fichero privado del cliente.
-3. Comprueba el cliente con `kairos doctor --online`.
+3. Comprueba que el cliente sigue conectando: pídele sus proyectos.
 4. Revoca la antigua, o deja que venza la gracia.
 
 Pueden rotarla, desde una sesión, su dueño o el administrador general, con `admin` en sus proyectos. Una clave ya rotada, revocada o caducada responde 409. También responden 409 las que no se rotan:

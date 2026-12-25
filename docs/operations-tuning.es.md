@@ -8,35 +8,32 @@ La lista completa de variables está en [configuración](configuration.es.md). L
 
 ## Cómo cambiar un valor
 
-Compose solo pasa a los contenedores las variables que declara. Hay dos casos:
+1. Pon la variable en `.env`. La [tabla por servicio](configuration.es.md#qué-variables-llegan-a-los-contenedores) dice quién la lee.
+2. Recrea ese servicio:
 
-**Variables que sí llegan desde `.env`.** Cambia el valor y recrea el servicio:
+   ```sh
+   docker compose --profile memory up -d memory-api memory-worker
+   ```
+
+3. Comprueba qué recibe:
+
+   ```sh
+   docker compose exec memory-api env
+   ```
+
+Un valor fuera de rango impide arrancar, y el registro nombra la variable. `memory-admin` lee `.env` en cada orden, así que no hay nada que recrear.
+
+### Cambios que no son una variable
+
+Para otro puerto, red o etiqueta puedes escribir un `docker-compose.override.yml`. Compose lo lee por sí solo, pero **`deploy-memory.py` no lo usa nunca**. Despliega lo que dice el repositorio, y así un fichero olvidado no puede abrir un puerto ni cambiar un volumen en mitad de una actualización.
+
+No lo ignora en silencio. Si hay uno, avisa en el plan, al empezar y al terminar, y el informe guarda el aviso en `warnings`. Después de cada despliegue o `--rollback`, vuelve a aplicar tu fichero. Sin nombres de servicio, para no dejarte `ollama`:
 
 ```sh
-docker compose --profile memory up -d memory-api memory-worker
+docker compose --profile memory up -d
 ```
 
-**Variables que Compose no pasa.** Ponerlas solo en `.env` no hace nada. Las que más importan:
-
-- `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS`, `MEMORY_TCP_*`
-- `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS`, `MEMORY_EMBED_WORKER_TIMEOUT`
-- `MEMORY_REQUEST_TIMEOUT`, `MEMORY_SESSION_TTL`, `MEMORY_LOGIN_IPV6_PREFIX` y `MEMORY_RETENTION_*`
-
-Para estas, crea un fichero, por ejemplo `docker-compose.override.yml`, con el valor en cada servicio que lo use:
-
-```yaml
-services:
-  memory-api:
-    environment:
-      MEMORY_POOL_MAX: '20'
-  memory-worker:
-    environment:
-      MEMORY_LEASE_SECONDS: '600'
-```
-
-Compose lee `docker-compose.override.yml` por sí solo, pero **`deploy-memory.py` no**: usa únicamente `docker-compose.yml`. Después de cada despliegue o retroceso, vuelve a aplicarlo con `docker compose --profile memory up -d memory-api memory-worker`. Para una orden suelta de `memory-admin`, usa `docker compose run -e VARIABLE=valor`.
-
-Comprueba qué recibe un servicio con `docker compose exec memory-api env`. Un valor fuera de rango impide arrancar, y el registro nombra la variable.
+Lo mismo vale para `docker-compose.override.yaml`, `compose.override.yml` y `compose.override.yaml`.
 
 ## Conexiones y plazos de la base
 
@@ -141,7 +138,7 @@ Después ejecútalo sin `--dry-run`. **El borrado es definitivo**: haz antes una
 | `jobs` | Trabajos fallidos que ningún cliente puede consultar ya | 90 días | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
 | `invitations`, `pending_links` | Nada: **guardan el correo** de la persona, también cuando ya se han usado, revocado o caducado | **No se borran nunca**, tampoco con esta orden | — |
 
-Cada variable acepta de 1 a 36500 días. Pásalas en la orden, porque `memory-admin` no las toma de `.env`:
+Cada variable acepta de 1 a 36500 días. Ponlas en `.env`, o en una sola orden con `-e`. **Hasta la 0.8.0 las de `.env` no hacían nada. Ahora borran**, también cuando se ejecuta `backup-cycle --prune-tables`, así que después de actualizar mira antes `--dry-run`.
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables

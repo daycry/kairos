@@ -30,7 +30,7 @@ def requests():
 class KeyRequestTests(unittest.TestCase):
     def test_every_new_key_has_a_validity_and_the_permissions_of_a_level(self):
         found = list(requests())
-        self.assertGreaterEqual(len(found), 9)
+        self.assertGreaterEqual(len(found), 8)
         self.assertLessEqual(EARLIER_SERVERS | EITHER_SERVER, {(script, function) for script, function, _ in found})
         for script, function, fields in found:
             with self.subTest(script=script, function=function):
@@ -47,7 +47,7 @@ class KeyRequestTests(unittest.TestCase):
                 self.assertIn(sorted(scopes), LEVELS)
 
     def test_the_constants_of_the_scripts_are_a_level_of_the_server(self):
-        for script in ('accept-native-clients.py', 'deploy-memory.py', 'measure-request-profile.py', 'rehearse-access-control.py', 'rehearse-reliable-operations.py'):
+        for script in ('deploy-memory.py', 'measure-request-profile.py', 'rehearse-access-control.py', 'rehearse-reliable-operations.py'):
             tree = ast.parse((SCRIPTS / script).read_text(encoding='utf-8'))
             values = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'READ_WRITE']
             self.assertEqual(values, [LEVELS[2]], script)

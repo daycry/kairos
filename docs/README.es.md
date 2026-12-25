@@ -2,7 +2,7 @@
 
 # Documentación de Kairos
 
-[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.9.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 | Si quieres… | Sigue esta ruta |
 |---|---|

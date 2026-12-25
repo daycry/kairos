@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearsal of the restore runbook of docs/operations.md (C-01, CA-07), in an isolated project that is removed at the end.
+"""Rehearsal of the restore procedure of docs/operations-backup.md, "Restore from the external copy" (C-01, CA-07), in an isolated project that is removed at the end.
 
 It follows the runbook step by step with a SIMULATED destination (a directory):
 

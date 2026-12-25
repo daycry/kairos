@@ -25,6 +25,8 @@ This is the entry to the operations guide: what to look at, what to do and where
 | <a id="diagnosticar-los-429-de-trabajo"></a><a id="el-worker-sin-base-de-datos-y-los-trabajos-agotados"></a><a id="recuperar-operaciones-de-memoria"></a>Understand an error or a warning | [Troubleshooting](operations-troubleshooting.md) |
 | <a id="redacción-en-rutas-de-escritura"></a>Know which text is stored and which is hidden | [Redaction](operations-troubleshooting.md#redaction-on-write-routes) |
 | Change the model that writes text | Quick package: [change it after the setup](../packaging/standalone/README.md#change-it-after-the-setup). Advanced: [server without a language model](configuration.md#server-without-a-language-model) |
+| Set up Google, the public address or the way out to Google | [Google setup](configuration.md#google-setup-in-memory-api) and [way out](operations-access.md#way-out-to-google) |
+| Put Cloudflare in front | [Rule that agents need](server-install.md#cloudflare-in-front-of-the-server) |
 | Know all the variables | [Configuration](configuration.md) |
 
 ## Which installation you have
@@ -131,7 +133,7 @@ After you install, update or go back:
 2. Enter the portal with Google and see that your projects are there.
 3. Search for something that you know exists and open its detail.
 4. In a test project with capture on, store a memory. Wait until **Diagnóstico → Operaciones** (Diagnostics → Operations) shows it as "Verificado" (Verified) and find it with other words.
-5. From a machine with an agent, run `kairos doctor --online`.
+5. From a machine with an agent, run `kairos-mem doctor --online`. Without the plugin, ask the agent to search in Kairos.
 6. Look in **Diagnóstico → Operaciones** for failed jobs.
 
 `admin probe` makes the [path of step 4](operations-monitoring.md#round-trip-probe-and-queue) automatically. An answer from `/health/ready` is not enough: it checks neither the worker nor the model.

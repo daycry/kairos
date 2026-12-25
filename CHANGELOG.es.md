@@ -2,11 +2,32 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.8.0.
+El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.9.0.
 
 ## [Sin publicar]
 
-### Cambiado
+**Si tu `.env` tiene una variable que empieza por `MEMORY_RETENTION_`, borrará datos.** Hasta la 0.8.0 ahí no hacía nada. Desde esta versión, el siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y **no se puede deshacer**. Quítala de `.env`, o ejecuta antes esto, que solo cuenta: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [Qué mirar antes de actualizar](docs/operations-upgrade.es.md#desde-la-080-las-variables-de-env-cuentan).
+
+**Revisa también el resto de tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
+
+### Cambiado — Despliegue y operación (identity-oauth, T-96)
+
+- **Las variables de `.env` llegan a los servicios.** Sesiones, plazos, conexiones con la base, reintentos del worker, antigüedades de `prune-tables` y sonda. Los ajustes de la copia programada siguen contando solo para ella: una copia hecha a mano no cambia. Sin un valor tuyo, todo sigue igual. El paquete rápido admite las que tienen sentido en él: [la lista](packaging/standalone/README.es.md#variables-opcionales).
+- **`deploy-memory.py` comprueba tu configuración antes de migrar.** Un valor que un servicio rechaza aparecía al final, con la base migrada y los servicios parados. Ahora se detiene antes de la copia y nombra la variable. También nombra las `MEMORY_RETENTION_*` que tienes, en el plan y en el informe.
+- **Seis ajustes tienen un rango**: la duración de una sesión, cuatro plazos y el cuerpo más grande. Un 0, un número negativo o uno desmesurado impide arrancar. [Los rangos](docs/configuration.es.md#base-sesiones-y-proveedores).
+- **`deploy-memory.py` dice que no usa `docker-compose.override.yml`.** Sigue desplegando solo lo que dice el repositorio, pero avisa en el plan, al empezar y al terminar. [Qué hacer con tus cambios](docs/operations-tuning.es.md#cambios-que-no-son-una-variable).
+- **Crear un proyecto dice lo que no aplicó.** `POST /v1/projects` aceptaba `capture_mode` y `temporal_projection` y los ignoraba en silencio. Un proyecto sigue naciendo con la captura desactivada, para que ningún programa empiece a guardar lo que escriben las personas sin que alguien lo decida. La respuesta nombra ahora esos campos en `ignored`: fíjalos con `PUT /v1/projects/{project_id}/policy`.
+- **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
+- **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
+
+### Retirado — El cliente anterior (identity-oauth, T-97)
+
+- **`client/`, el cliente `@daycry/kairos`, ya no está en este repositorio.** Lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones. [Cómo cambiar y qué no tiene sustituto](client/README.es.md).
+- **Sus guías se van con él**: análisis local de código, entrega CLI y decisión del parser. [Conectar un cliente](docs/install.es.md) explica ahora el inicio de sesión, `kairos-mem` y la conexión con una clave.
+- **En el servidor no cambia nada.** La API, las 34 herramientas y las claves son las mismas.
+- **El ensayo `--roundtrip` del despliegue ya no necesita la orden `kairos`.** Habla con kairos-mcp por HTTP, y su clave temporal nunca se escribe en disco.
+
+### Cambiado — Portal
 
 - **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
 - **Conectar agente avisa de que marques todos tus proyectos al entrar con kairos-mem.** Cada entrada sustituye a la anterior, y el que falte deja de sincronizar.
@@ -22,6 +43,18 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 - **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
 - **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
+- **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
+- **Las guías de restauración dicen los pasos que faltaban.** Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
+- **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
+
+### Documentación
+
+- [Cómo está hecho Kairos](docs/architecture.es.md#quién-es-quién-identidades) explica las identidades y el servidor de autorización.
+
+### Pruebas
+
+- Una base escrita por la propia 0.4.2 migra a esta versión con todas sus filas intactas. Sus claves y sus sesiones abiertas siguen entrando, y el worker continúa los trabajos que esperaban.
+- Los proxies del repositorio y del paquete rápido solo dejan salir los tres documentos públicos de `/.well-known/`, también detrás de `/mcp/` y `/memory-api/`.
 
 ## [0.8.0] - 2026-12-24
 

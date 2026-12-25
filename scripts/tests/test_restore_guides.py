@@ -1,0 +1,66 @@
+"""T-96: the recovery of the guides leaves nothing out of what Compose really has. They are followed by hand on the worst day, so a service that keeps writing, a copy that never starts again or a volume
+that is missing from a list is found here and not there."""
+from pathlib import Path
+import re
+import sys
+import unittest
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'packaging/standalone'))
+import stack  # noqa: E402
+
+GUIDES = {'docs/operations-backup.md': ('### Put the restored database into service', '## Copy the quick package'),
+          'docs/operations-backup.es.md': ('### Poner en servicio la base restaurada', '## Copiar el paquete rápido')}
+
+
+def section(text, heading):
+    """From the heading to the next one of its level or above."""
+    level = len(heading.split()[0])
+    body = text.split(heading + '\n', 1)[1]
+    return re.split(rf'^#{{1,{level}}} ', body, maxsplit=1, flags=re.MULTILINE)[0]
+
+
+class RestoreGuideTests(unittest.TestCase):
+    def each(self):
+        return [tuple(section((ROOT / name).read_text(encoding='utf-8'), heading) for heading in headings) for name, headings in GUIDES.items()]
+
+    def test_the_swap_stops_every_service_of_the_database_and_starts_again_the_optional_ones(self):
+        services = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))['services']
+        running = {name: service for name, service in services.items() if 'memory_dsn' in service.get('secrets', ()) and service.get('restart') not in (None, 'no')}
+        optional = {name: service['profiles'][0] for name, service in running.items() if 'memory' not in service['profiles']}
+        self.assertEqual(set(optional), {'memory-backup', 'memory-probe'})
+        for restore, _ in self.each():
+            stop = next(line for line in restore.splitlines() if ' stop ' in line)
+            self.assertLessEqual(set(running), set(stop.split()))
+            for name, profile in optional.items():
+                self.assertIn(f'--profile {profile} ', stop, 'without its profile Compose does not know the service')
+                self.assertIn(f'docker compose --profile {profile} up -d {name}', restore, 'a deployment does not start what was stopped (refresh_operator_services)')
+
+    def test_the_folder_of_the_restore_is_one_and_is_made_before_it_is_used(self):
+        """With a copy that is still in the volume, nobody goes through the steps that make the folder."""
+        for name, (restore, _) in zip(GUIDES, self.each()):
+            with self.subTest(guide=name):
+                made = re.search(r'mkdir -m 700 (\S+) && cd (\S+)\n', (ROOT / name).read_text(encoding='utf-8'))
+                self.assertEqual(made[1], made[2])
+                self.assertRegex(restore, rf'\n +RESTORE=/\S+/{re.escape(made[1])}/restore\n')
+                self.assertLess(restore.index('mkdir -p "$RESTORE"'), restore.index('> "$RESTORE/target.dsn"'))
+
+    def test_the_lists_of_volumes_are_the_ones_of_the_package(self):
+        volumes = set(stack.stack('model', 384)['volumes'])
+        for _, copy in self.each():
+            lists = [set(line.split(' in ', 1)[1].split(';')[0].split()) for line in copy.splitlines() if line.strip().startswith('for v in ')]
+            lists += [set(re.findall(r"'([a-z-]+)'", line)) for line in copy.splitlines() if line.strip().startswith('foreach ')]
+            self.assertEqual(lists, [volumes] * 4, 'copy and restore, for a shell and for PowerShell')
+
+    def test_the_quick_package_can_be_restored_next_to_damaged_volumes_and_without_a_connection(self):
+        for _, copy in self.each():
+            self.assertIn('docker compose -p kairos -f kairos-compose.yaml down\n', copy)
+            self.assertNotRegex(copy, r'(?m)^\s*docker compose .*down (-v|--volumes)')
+            for entry in ('tar', 'sh'):
+                self.assertIn(f'--user 0 --entrypoint {entry} kairos-local/api:', copy)
+
+
+if __name__ == '__main__':
+    unittest.main()

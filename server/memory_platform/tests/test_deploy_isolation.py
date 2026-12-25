@@ -316,7 +316,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
 
     def test_a_failure_after_stopping_the_services_says_they_are_still_stopped(self):
         self.assertEqual(deploy.failure_hints({}, 'migrate'), [])
-        self.assertEqual(deploy.failure_hints({'services_stopped_before_migrate': True}, 'start'), [])
+        self.assertNotIn('stopped before', ''.join(deploy.failure_hints({'services_stopped_before_migrate': True}, 'start')))
         hints = deploy.failure_hints({'worker_stopped_before_backfill': True}, 'backfill')
         self.assertEqual(len(hints), 1)
         self.assertIn('memory-worker was stopped before the backfill', hints[0])
@@ -332,7 +332,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
         self.assertEqual(len(hints), 1)
         self.assertIn('memory-api', hints[0])
         self.assertEqual(len(deploy.failure_hints({'services_stopped_before_migrate': True}, 'backfill')), 1)
-        self.assertEqual(len(deploy.failure_hints({'worker_stopped_before_backfill': True}, 'start')), 1)
+        self.assertIn('memory-worker was stopped', deploy.failure_hints({'worker_stopped_before_backfill': True}, 'start')[0])
         instance, _ = self.migrate_run(fail_stop=True, stop_services_before_migrate=True)  # the stop itself fails: it may have stopped one of them
         self.assertTrue(instance.report['services_stopped_before_migrate'])
         self.assertTrue(deploy.failure_hints(instance.report, 'migrate'))

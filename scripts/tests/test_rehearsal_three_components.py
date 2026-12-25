@@ -7,8 +7,8 @@ import contextlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path
+import signal
 import sys
 from types import SimpleNamespace
 import unittest
@@ -56,29 +56,7 @@ class OverrideTests(unittest.TestCase):
         deploy.check_isolation_names(PROJECT, compose)  # does not raise
 
 
-OLD, INSTALLED = (os.path.abspath(name) for name in ('old-kairos', 'installed-kairos'))
-
-
 class DeploymentOptionTests(unittest.TestCase):
-    def test_incompatible_cli_never_receives_the_key(self):
-        with patch('shutil.which', return_value=OLD), patch.object(deploy.subprocess, 'run') as check, \
-                patch.object(deploy.subprocess, 'Popen') as launch:
-            check.return_value.stdout = 'kairos mcp --url URL'
-            check.return_value.returncode = 0
-            with self.assertRaisesRegex(deploy.DeploymentError, '--key-file'):
-                deploy.CliBridge(ROOT, 'http://localhost', Path('fixture.key'))
-            launch.assert_not_called()
-
-    def test_roundtrip_launches_the_installed_cli(self):
-        with patch('shutil.which', return_value=INSTALLED) as which, patch.object(deploy.subprocess, 'Popen') as launch, \
-                patch.object(deploy.subprocess, 'run') as check:
-            check.return_value.stdout = 'kairos mcp --url URL --key-file FILE'
-            check.return_value.returncode = 0
-            bridge = deploy.CliBridge(ROOT, 'http://localhost', Path('fixture.key'))
-            bridge.close()
-        which.assert_called_once_with('kairos')
-        self.assertEqual(launch.call_args.args[0], [INSTALLED, 'mcp', '--url', 'http://localhost', '--key-file', 'fixture.key'])
-
     def test_the_installed_project_cannot_use_the_stub_or_the_round_trip(self):
         for options in ({'embed_stub': True}, {'roundtrip': True, 'embed_stub': True}):
             with self.assertRaises(deploy.DeploymentError, msg=str(options)):
@@ -119,7 +97,7 @@ class DeploymentOptionTests(unittest.TestCase):
 class FakePortal:
     """Records every request of `verify_runtime`; answers like a stack whose `/mcp/` takes a Bearer and never the session."""
     instances = []
-    me = {'capabilities': {'actions': ['account.sessions', 'apps.manage']}}
+    me = {'csrf_token': 'second-token', 'capabilities': {'actions': ['account.sessions', 'apps.manage']}}
 
     def __init__(self, origin, *, login_origin=None):
         self.calls, self.headers = [], {}
@@ -198,16 +176,27 @@ class RevocationTests(unittest.TestCase):
     """T-72 fix: the temporary keys are revoked on every path and a failed revocation never hides the error that was already propagating."""
 
     @staticmethod
-    def portal(fail_mcp=False, fail_delete=False, project_ids=None, fail_create=False, roundtrip_projects=None):
+    def portal(fail_mcp=False, fail_delete=False, project_ids=None, fail_create=False, roundtrip_projects=None, lost=None, fail_list=False, during_delete=None):
+        """`lost`: the server creates the key and this exception comes instead of its answer. `during_delete` runs while the DELETE is on its way."""
         class Portal(FakePortal):
-            keys_body = None
+            keys_body = keys_csrf = None
+            keys = [{'id': 'other', 'name': 'rehearsal-roundtrip', 'revoked_at': None}]
 
             def request(self, path, value=None, method=None, bearer=None, host=None):
+                if path == '/v1/keys' and value is None:
+                    self.calls.append(('GET', path, bearer))
+                    if fail_list:
+                        raise deploy.DeploymentError('the list is not available')
+                    return {'items': Portal.keys}
                 if path == '/v1/keys':
-                    Portal.keys_body = value
+                    Portal.keys_body, Portal.keys_csrf = value, self.headers.get('X-CSRF-Token')
                     if fail_create:
                         self.calls.append(('POST', path, None))
                         raise deploy.DeploymentError('422')
+                    if lost:
+                        self.calls.append(('POST', path, None))
+                        Portal.keys = [*Portal.keys, {'id': 'key-old', 'name': value['name'], 'revoked_at': '2026-01-01T00:00:00Z'}, {'id': 'key-1', 'name': value['name'], 'revoked_at': None}]
+                        raise lost
                 if path == '/v1/projects' and method is None and value is None and roundtrip_projects is not None:
                     return {'projects': [{'id': name} for name in roundtrip_projects]}
                 if path.endswith('/policy'):
@@ -215,6 +204,8 @@ class RevocationTests(unittest.TestCase):
                 if path == '/mcp/' and fail_mcp:
                     self.calls.append(('POST', path, bearer))
                     raise deploy.DeploymentError('MCP verification returned a protocol or tool error')
+                if method == 'DELETE' and during_delete:
+                    during_delete()
                 if method == 'DELETE' and fail_delete:
                     self.calls.append(('DELETE', path, bearer))
                     raise deploy.DeploymentError('Runtime verification failed; check access and service status without resending data')
@@ -304,37 +295,90 @@ class RevocationTests(unittest.TestCase):
         self.assertEqual(str(error), '422')
         self.assertEqual(FakePortal.instances[0].calls[-1][0], 'logout')
 
-    def test_roundtrip_revokes_its_key_removes_the_key_file_and_logs_out_when_it_fails(self):
-        import tempfile
+    def test_roundtrip_revokes_its_key_and_logs_out_when_it_fails(self):
         portal = self.portal(roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID])
-        with tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal):
-            private = Path(directory) / 'private'
-            with self.assertRaises(deploy.DeploymentError):  # `exchange` answers 500: the Host check fails before the bridge starts
-                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), private, ROOT)
-            self.assertFalse((private / 'roundtrip.key').exists())
+        with patch.object(deploy, 'Portal', portal), self.assertRaises(deploy.DeploymentError):  # `exchange` answers 500: the Host check fails before the MCP calls
+            deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'))
         calls = FakePortal.instances[0].calls
         self.assertIn(('DELETE', '/v1/keys/key-1', None), calls)
         self.assertEqual(calls[-1][0], 'logout')
 
     def test_the_roundtrip_asks_for_its_key_as_the_server_it_went_back_to_takes_it(self):
         """0.6.0 and earlier refuse a field they do not know, and a later one asks for `ttl_days` (review, M6). `apps.manage` came with it."""
-        import tempfile
         for actions, validity in ((['account.sessions', 'users.manage'], {}), (['account.sessions', 'apps.manage', 'tokens.ci'], {'ttl_days': 90}), (None, {})):
             portal = self.portal(roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID])
-            portal.me = {'capabilities': {'actions': actions}} if actions else {}
-            with self.subTest(actions=actions), tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal):
+            portal.me = {'csrf_token': 'second-token', **({'capabilities': {'actions': actions}} if actions else {})}
+            with self.subTest(actions=actions), patch.object(deploy, 'Portal', portal):
                 with self.assertRaises(deploy.DeploymentError):  # `exchange` answers 500, after the key
-                    deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), Path(directory), ROOT)
-                self.assertEqual(portal.keys_body, {'name': 'rehearsal-roundtrip', 'project_ids': [deploy.REHEARSAL_PROJECT_ID], 'scopes': ['publish', 'read', 'validate', 'write'], **validity})
+                    deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'))
+                self.assertEqual(portal.keys_body, {'name': portal.keys_body['name'], 'project_ids': [deploy.REHEARSAL_PROJECT_ID], 'scopes': ['publish', 'read', 'validate', 'write'], **validity})
+                self.assertRegex(portal.keys_body['name'], r'\Arehearsal-roundtrip-[0-9a-f]{8}\Z')
+                self.assertEqual(portal.keys_csrf, 'second-token')  # `/v1/auth/me` ended the one of the session
 
     def test_a_failed_roundtrip_revocation_keeps_the_original_error(self):
-        import tempfile
         portal, warnings = self.portal(fail_delete=True, roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID]), []
-        with tempfile.TemporaryDirectory() as directory, patch.object(deploy, 'Portal', portal), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(deploy, 'Portal', portal), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(deploy.DeploymentError) as caught:
-                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), Path(directory), ROOT, warnings=warnings)
+                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), warnings=warnings)
         self.assertIn('allowed_hosts', str(caught.exception))
         self.assertEqual(warnings[0]['key_id'], 'key-1')
+
+    def both(self, portal, error):
+        """Run the check and the round trip against `portal`; both have to end with `error`. Yields the calls of each one, its warnings and what it printed."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'bootstrap_password').write_text('synthetic-password\n', encoding='utf-8')
+            for name, run in (('verify', lambda warnings: deploy.verify_runtime({'projects': [{'id': 'p1'}], 'documents': []}, Path(directory), warnings=warnings)),
+                              ('roundtrip', lambda warnings: deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'), warnings=warnings))):
+                FakePortal.instances.clear()
+                warnings = []
+                with self.subTest(run=name), patch.object(deploy, 'Portal', portal()), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(type(error)) as caught:
+                        run(warnings)
+                    self.assertIs(caught.exception, error)
+                    calls = FakePortal.instances[0].calls
+                    self.assertEqual(calls[-1][0], 'logout')
+                    yield calls, warnings, stderr.getvalue()
+
+    def test_a_key_whose_answer_was_lost_is_found_by_its_name_and_revoked(self):
+        for error in (deploy.DeploymentError('the connection was cut'), KeyboardInterrupt()):
+            for calls, warnings, _ in self.both(lambda: self.portal(lost=error, roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID]), error):
+                self.assertEqual([call[1] for call in calls if call[0] == 'DELETE'], ['/v1/keys/key-1'])  # neither the one of another run nor a revoked one
+                self.assertEqual(warnings, [])
+
+    def test_a_key_that_can_be_neither_known_nor_looked_for_is_a_warning_with_its_name(self):
+        error = deploy.DeploymentError('the connection was cut')
+        for calls, warnings, stderr in self.both(lambda: self.portal(lost=error, fail_list=True, roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID]), error):
+            self.assertNotIn('DELETE', [call[0] for call in calls])
+            self.assertEqual([(w['code'], w['key_id']) for w in warnings], [('temporary_key_not_revoked', None)])
+            self.assertRegex(warnings[0]['key_name'], r'\A(?:deployment-verify|rehearsal-roundtrip)-[0-9a-f]{8}\Z')
+            self.assertIn(warnings[0]['key_name'], stderr)
+
+    def test_a_key_that_the_server_refused_to_create_leaves_no_warning(self):
+        portal, warnings = self.portal(fail_create=True), []
+        _, error, stderr = self.verify(portal, warnings=warnings)
+        self.assertEqual((str(error), warnings, stderr), ('422', [], ''))
+
+    def test_a_signal_during_the_revocation_does_not_stop_it(self):
+        """Ctrl-C and SIGTERM, as they arrive: while the DELETE is on its way they are ignored, and the handlers come back at the end."""
+        def interrupt():
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGTERM)
+        handler = lambda number, frame: self.fail(f'signal {number} was not held off')  # noqa: E731
+        previous = {number: signal.signal(number, handler) for number in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            portal = self.portal(during_delete=interrupt, roundtrip_projects=[deploy.REHEARSAL_PROJECT_ID])
+            report, error, _ = self.verify(portal, warnings=[])
+            self.assertEqual((error, report['projects']), (None, 1))
+            self.assertEqual([call[1] for call in FakePortal.instances[0].calls if call[0] == 'DELETE'], ['/v1/keys/key-1'])
+            FakePortal.instances.clear()
+            with patch.object(deploy, 'Portal', portal), self.assertRaisesRegex(deploy.DeploymentError, 'allowed_hosts'):
+                deploy.roundtrip('http://127.0.0.1:15173', lambda portal: portal.login('synthetic-password'))
+            self.assertIn(('DELETE', '/v1/keys/key-1', None), FakePortal.instances[0].calls)
+            self.assertEqual({signal.getsignal(number) for number in previous}, {handler})
+        finally:
+            for number, earlier in previous.items():
+                signal.signal(number, earlier)
 
 
 class ConsoleMessageTests(unittest.TestCase):

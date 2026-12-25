@@ -51,7 +51,7 @@ UNCHUNKED = " AND NOT e.chunked"
 # Identities (project, item, type) the item route is restricted to; parameters: item ids, projects, item ids, types (see rank_exact `only`).
 ONLY_IDENTITIES = " AND e.item_id=ANY(%s) AND EXISTS (SELECT 1 FROM unnest(%s::text[],%s::text[],%s::text[]) AS u(p,i,t) WHERE u.p=e.project_id AND u.i=e.item_id AND u.t=e.resource_type)"
 UNCHUNKED_ONLY_LIMIT = 500  # up to this many current resources without fragments are scored by themselves; more and the item route scans the scope
-CHUNK_EXACT_FACTOR = 10  # exact route over fragments: up to this many fragments per candidate element (EXACT_CANDIDATE_LIMIT x factor), see docs/operations.md
+CHUNK_EXACT_FACTOR = 10  # exact route over fragments: up to this many fragments per candidate element (EXACT_CANDIDATE_LIMIT x factor), see docs/configuration.md, "Vector search"
 
 
 def chunk_candidate_limit():

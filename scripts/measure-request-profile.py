@@ -9,9 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -26,6 +24,7 @@ READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`:
 DATA_PROJECT = 'profile'
 BASE = '/v1/projects/' + DATA_PROJECT
 IDENTITY = '/v1/auth/me'
+SYNC_PASS = 50  # the entries that one pass of `kairos-mem sync` sends at most, unless it is given `--max`
 RATE, BURST = 160, 60
 IDENTITY_RATE, IDENTITY_BURST = 12, 12
 WRITES = {'/v1/events', '/v1/projects/{project_id}/documents', '/v1/projects/{project_id}/corpora',
@@ -170,8 +169,6 @@ class Profile(access.AccessRehearsal):
         self.check_subnet()
         self.web_origin = f'http://127.0.0.1:{self.web_port}'
         self.web = access.Portal(self.web_origin)
-        if not shutil.which('node'):
-            raise RehearsalError('Node.js is required for the real Kairos client')
         reserved = False
         try:
             with deployment.ignoring_signals():
@@ -200,7 +197,7 @@ class Profile(access.AccessRehearsal):
         failures = self.report['scenario_failures'] = {}
         scenarios = self.report['scenarios'] = {}
         for name, scenario, period in (
-            ('hooks', self.hooks, 300),
+            ('capture', self.capture, SYNC_PASS * 30),  # ten new entries every five minutes, the pace that the daily quota was chosen with (T-35)
             ('reindex', self.reindex, 86400),
             ('memory_probe', self.probe, 300),
             ('publication', self.publish, 86400),
@@ -235,86 +232,39 @@ class Profile(access.AccessRehearsal):
         self.web.request('/v1/projects', {'id': DATA_PROJECT, 'title': 'Request profile'})
         self.web.request(BASE + '/policy', {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.keys = {}
-        self.key_files = {}
         self.key_ids = []
-        for name in ('hooks', 'reindex', 'publication'):
+        for name in ('capture', 'reindex', 'publication'):
             key_record = self.web.request('/v1/keys', {'name': name, 'project_ids': [DATA_PROJECT], 'scopes': READ_WRITE, 'ttl_days': 90})
             self.key_ids.append(key_record['id'])
-            token = key_record['token']
-            self.keys[name] = token
-            key = self.work / f'{name}.key'
-            with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as stream:
-                stream.write(token + '\n')
-            self.key_files[name] = key
+            self.keys[name] = key_record['token']
         probe = self.probe_provision()
         if probe.get('key') == 'created':
             self.key_ids.append(probe['key_id'])
 
-    def client_command(self, command, *args):
-        return ['node', str(self.root / 'client/bin/kairos.mjs'), command, '--root', str(self.work / 'client'), *args]
+    def agent(self, name):
+        """An agent that uses `/mcp/` with the key `name`: it has no session of the portal."""
+        client = deployment.McpClient(access.Portal(self.web_origin), self.keys[name])
+        client.initialize('request-profile')
+        return client
 
-    def client(self, command, *args, data=None, check=True):
-        completed = subprocess.run(self.client_command(command, *args), cwd=self.root, input=data or '',
-                                   capture_output=True, encoding='utf-8', timeout=30)
-        if check and (completed.returncode or completed.stderr.strip()):
-            diagnostic = re.findall(r'kairos: ([a-z_]+)', completed.stderr)
-            raise RehearsalError(f'Client {command} failed ({completed.returncode}, {diagnostic})')
-        return completed
+    def capture(self):
+        """A full pass of `kairos-mem sync`, as its version 1.6.0 does it: one MCP session, an entry after another with `remember`, and the state of all of them in one `get_observations`.
 
-    def hooks(self):
-        consumer = self.work / 'client'
-        consumer.mkdir()
-        self.client('install', '--client', 'claude', '--url', self.web_origin,
-                    '--project', DATA_PROJECT, '--key-file', str(self.key_files['hooks']),
-                    '--state-dir', str(self.work / 'state'), '--capture', 'full', '--context', 'auto', '--yes')
-        events = [('SessionStart', {}), ('UserPromptSubmit', {'prompt': 'How should I measure fencing?'})]
-        events += [('PostToolUse', {'tool_name': 'Bash', 'tool_input': {'command': 'git status'},
-                                   'tool_response': {'exit_code': 0}}) for _ in range(6)]
-        events += [('Stop', {}), ('SessionEnd', {})]
-        diagnostics = Counter()
-        daemon_log = self.work / 'dispatcher.log'
-        with daemon_log.open('wb') as errors:
-            daemon = subprocess.Popen(self.client_command('daemon'), cwd=self.root, stdout=subprocess.DEVNULL,
-                                      stderr=errors)
-        def read_status():
-            if daemon.poll() is not None:
-                raise RehearsalError('The fixture dispatcher exited during the hook session')
-            result = self.client('status', check=False)
-            if result.returncode == 0:
-                return json.loads(result.stdout)
-            diagnostics.update(re.findall(r'kairos: ([a-z_]+)', result.stderr))
-            return None
-
-        try:
-            self.wait_for('client dispatcher', read_status, 15, 0.2)
-            session = str(uuid4())
-            for count, (event, fields) in enumerate(events, 1):
-                identity = str(uuid4())
-                data = {'cwd': str(consumer), 'session_id': session, 'event_id': identity, 'tool_use_id': identity, **fields}
-                for _ in range(3):
-                    hook = self.client('hook', '--runtime', 'claude', '--event', event, data=json.dumps(data), check=False)
-                    diagnostics.update(re.findall(r'kairos: ([a-z_]+)', hook.stderr))
-                    if self.wait_for('dispatcher status', read_status, 12, 0.3)['records'] == count:
-                        break
-                else:
-                    raise RehearsalError(f'The dispatcher did not admit hook {count} ({event})')
-
-            def receipts_complete():
-                status = read_status()
-                return status and status['phases']['complete'] == len(events)
-
-            # The dispatcher delivers on its own timer, as it does for a normal session.
-            self.wait_for('hook capture receipts', receipts_complete, 70, 0.4)
-        finally:
-            daemon.terminate()
-            try:
-                daemon.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                daemon.kill()
-                daemon.wait()
-            diagnostics.update(re.findall(r'kairos: ([a-z_]+)', daemon_log.read_text(encoding='utf-8', errors='replace')))
-            self.report['hook_diagnostics'] = dict(diagnostics)
-        return {'hooks': len(events)}
+        It waits for no job, and asks `event_status` only about an entry whose upload was cut: here there is none."""
+        agent = self.agent('capture')
+        agent.portal.exchange('/mcp/', {'jsonrpc': '2.0', 'method': 'notifications/initialized'}, bearer=agent.bearer)
+        items = [str(uuid4()) for _ in range(SYNC_PASS)]
+        for index, item_id in enumerate(items, 1):
+            agent.tool('remember', {'event': {
+                'event_id': str(uuid4()), 'item_id': item_id, 'project_id': DATA_PROJECT, 'agent_id': 'request-profile',
+                'session_id': 'capture', 'event_type': 'note', 'version': 1, 'generate': False,
+                'occurred_at': datetime.now(timezone.utc).isoformat(),
+                'payload': {'title': f'Captured memory {index}', 'content': f'Synthetic decision {index} of the session.',
+                            'source': {'uri': 'fixture://capture'}}}})
+        states = agent.tool('get_observations', {'project_id': DATA_PROJECT, 'ids': items, 'include_state': True, 'include_content': False})['states']
+        if [(row['id'], row['state']) for row in states] != [(item_id, 'live') for item_id in items]:
+            raise RehearsalError('Kairos does not have every entry that the pass sent')
+        return {'captures': len(items)}
 
     def reindex(self):
         token = self.keys['reindex']
@@ -337,36 +287,30 @@ class Profile(access.AccessRehearsal):
         return {'probe_cycle_seconds': result['total_seconds']}
 
     def publish(self):
-        bridge = deployment.CliBridge(self.root, self.web_origin, self.key_files['publication'])
-        try:
-            bridge.send('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {},
-                                       'clientInfo': {'name': 'request-profile', 'version': '1'}})
-            bridge.send('notifications/initialized', notification=True)
-            bridge.send('tools/list')
-            bridge.tool('projects', {})
-            bridge.tool('capture_policy', {'project_id': DATA_PROJECT})
-            bridge.tool('document_manifest', {'project_id': DATA_PROJECT})
-            for index in range(10):
-                title = f'Approved synthetic document {index + 1}'
-                content = f'# {title}\n\nUse a fencing token before publishing a version.\n'
-                document = {'document_id': str(uuid4()), 'version': 1, 'title': title, 'content': content,
-                            'source': {'uri': f'file://docs/knowledge/approved/document-{index + 1}.md',
-                                       'sha256': sha256(content.encode()).hexdigest()},
-                            'validation': {'status': 'validated', 'evidence': ['Synthetic Curator decision'],
-                                           'validated_by': 'fixture-curator'}}
-                bridge.tool('publish_document', {'project_id': DATA_PROJECT, 'document': document})
-                def indexed():
-                    receipt = bridge.tool('document_status', {'project_id': DATA_PROJECT, 'document_id': document['document_id']})
-                    if receipt['source_sha256'] != document['source']['sha256'] or receipt['version'] != 1:
-                        raise RehearsalError('The indexed document differs from the approved fixture')
-                    return all(job['state'] == 'succeeded' for job in receipt['jobs'])
+        agent = self.agent('publication')
+        agent.rpc('tools/list')
+        agent.tool('projects', {})
+        agent.tool('capture_policy', {'project_id': DATA_PROJECT})
+        agent.tool('document_manifest', {'project_id': DATA_PROJECT})
+        for index in range(10):
+            title = f'Approved synthetic document {index + 1}'
+            content = f'# {title}\n\nUse a fencing token before publishing a version.\n'
+            document = {'document_id': str(uuid4()), 'version': 1, 'title': title, 'content': content,
+                        'source': {'uri': f'file://docs/knowledge/approved/document-{index + 1}.md',
+                                   'sha256': sha256(content.encode()).hexdigest()},
+                        'validation': {'status': 'validated', 'evidence': ['Synthetic Curator decision'],
+                                       'validated_by': 'fixture-curator'}}
+            agent.tool('publish_document', {'project_id': DATA_PROJECT, 'document': document})
+            def indexed():
+                receipt = agent.tool('document_status', {'project_id': DATA_PROJECT, 'document_id': document['document_id']})
+                if receipt['source_sha256'] != document['source']['sha256'] or receipt['version'] != 1:
+                    raise RehearsalError('The indexed document differs from the approved fixture')
+                return all(job['state'] == 'succeeded' for job in receipt['jobs'])
 
-                self.wait_for('published document indexing', indexed, 45, 0.3)
-            manifest = bridge.tool('document_manifest', {'project_id': DATA_PROJECT})
-            if len(manifest['items']) != 10:
-                raise RehearsalError('The manifest does not confirm the ten published documents')
-        finally:
-            bridge.close()
+            self.wait_for('published document indexing', indexed, 45, 0.3)
+        manifest = agent.tool('document_manifest', {'project_id': DATA_PROJECT})
+        if len(manifest['items']) != 10:
+            raise RehearsalError('The manifest does not confirm the ten published documents')
         return {'documents': 10}
 
 

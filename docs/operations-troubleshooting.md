@@ -21,7 +21,7 @@ The last command is only for the advanced deployment. It gathers the state and t
 | One person cannot enter | They have no user, are disabled or their account is not linked | `list-identities`, and then `link-identity` or an invitation ([identity](identity.md)) |
 | What was saved does not appear in the search | The worker makes no progress | [Stuck queue](operations-monitoring.md#stuck-queue) |
 | The search finds words but not meanings | Ollama does not answer or the model is missing | [Connect to Ollama](operations-tuning.md#connect-to-ollama) |
-| An agent saves nothing | Capture is off in the project, or a queue on the machine | Policy of the project in **Proyecto → Captura** (Project → Capture), and `kairos doctor --online` on the machine |
+| An agent saves nothing | Capture is off in the project, or a queue on the machine | Policy of the project in **Proyecto → Captura** (Project → Capture), and `kairos-mem doctor --online` on the machine |
 | `memory-worker` in `unhealthy` | It does not reach the database or the loop stopped | [Healthchecks](operations-monitoring.md#healthchecks-of-the-services) |
 | Everybody gets a 429 | The API sees the address of the proxy | [Client address](operations-access.md#if-everybody-gets-a-429-at-once) |
 | `migrate` fails after 5 s | Another session or a copy is using the tables | [If the migration fails](operations-upgrade.md#if-the-migration-fails) |
@@ -46,7 +46,7 @@ The last command is only for the advanced deployment. It gathers the state and t
 
 ## 429 answers
 
-All of them have `Retry-After` with the seconds to wait. The Kairos client waits by itself and keeps the captures; `kairos status` shows the reason (`error_code`) and when it will try again (`next_attempt_at`).
+All of them have `Retry-After` with the seconds to wait. `kairos-mem` keeps the entries, and its background sync waits by itself. A `kairos-mem sync` run by hand does not wait; `kairos-mem doctor` shows how many are waiting.
 
 | Code | What it means | What to do |
 |---|---|---|

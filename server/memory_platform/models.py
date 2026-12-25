@@ -36,8 +36,8 @@ class Source(Model):
 class ProjectInput(Model):
     id: Annotated[str, Field(pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]
     title: Annotated[str, Field(max_length=200)]
-    capture_mode: Literal['off', 'summary', 'full'] | None = None
-    temporal_projection: bool | None = None
+    capture_mode: Literal['off', 'summary', 'full'] | None = Field(default=None, description='Accepted and not applied: a project is always created with `off`. Use `PUT /v1/projects/{project_id}/policy`.')
+    temporal_projection: bool | None = Field(default=None, description='Accepted and not applied: a project is always created with `false`. Use `PUT /v1/projects/{project_id}/policy`.')
 
 class ProjectOwnerInput(Model):
     """`PUT /v1/projects/{id}/owner`: the user invited to accept ownership and get `admin`."""

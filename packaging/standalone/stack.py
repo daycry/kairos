@@ -9,6 +9,12 @@ VERSION = (ROOT / 'server/VERSION').read_text().strip()
 TAGS = {name: 'kairos-local/' + name + ':' + VERSION for name in ('api', 'postgres', 'mcp', 'web', 'inference')}
 NETWORK = '$' + '{KAIROS_NET:-10.245.238}'
 READY = '/state/installed.json'
+# What an operator of the package can also set in `.env`, with the names and the defaults of the advanced deployment: sessions, deadlines, database connections and jobs. The rest of the Compose
+# file keeps the value of the package: the model and the fragments go with its images, and the body limit with its nginx.
+OPTIONS = ('MEMORY_SESSION_TTL', 'MEMORY_LOGIN_IPV6_PREFIX', 'MEMORY_REQUEST_TIMEOUT', 'MEMORY_PROVIDER_TIMEOUT', 'MEMORY_EMBED_QUERY_TIMEOUT', 'MEMORY_EMBED_WORKER_TIMEOUT',
+           'MEMORY_LEASE_SECONDS', 'MEMORY_MAX_ATTEMPTS', 'MEMORY_WORKER_DB_BACKOFF_MAX', 'MEMORY_WORKER_WRITE_RETRY_SECONDS',
+           'MEMORY_POOL_MIN', 'MEMORY_POOL_MAX', 'MEMORY_POOL_TIMEOUT', 'MEMORY_CONNECT_TIMEOUT', 'MEMORY_STATEMENT_TIMEOUT_MS',
+           'MEMORY_TCP_KEEPALIVES_IDLE', 'MEMORY_TCP_KEEPALIVES_INTERVAL', 'MEMORY_TCP_KEEPALIVES_COUNT', 'MEMORY_TCP_USER_TIMEOUT_MS')
 WAIT = 'import os, time\nwhile not os.path.exists("/state/installed.json"): time.sleep(1)\n'
 
 
@@ -73,6 +79,7 @@ def stack(model, dimensions):
         if role != 'migrate':
             service['entrypoint'] = ['python', '-m', 'first_run', role]
             service['volumes'].append('settings:/state' + (':ro' if role == 'worker' else ''))
+        env.update({name: value for name, value in base['services']['memory-'+role]['environment'].items() if name in OPTIONS})
     api = services['memory-api']
     for name in ('MEMORY_OAUTH_DCR', 'MEMORY_OAUTH_REDIRECT_HOSTS', 'MEMORY_OAUTH_CIMD_HOSTS'):  # from `.env`, as in the advanced deployment; memory-egress reads the last one too
         api['environment'][name] = base['services']['memory-api']['environment'][name]

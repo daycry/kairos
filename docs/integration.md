@@ -7,14 +7,14 @@ This page is the contract for whoever connects an agent or a plugin to the Kairo
 | You want | Use |
 |---|---|
 | Automatic memory in Claude Code, Codex or OpenCode | [`kairos-mem`](https://github.com/daycry/kairos-mem), the recommended plugin for agents. From Kairos 0.7.0 it also syncs its memory with the server, after `kairos-mem login`. With an earlier server it only keeps memory on your disk |
-| Connect an agent to the server with a key | [`kairos install`](install.md), from the [earlier client](../client/README.md), or the direct MCP configuration on [this page](#short-list-of-tools-for-agents) |
+| Connect an agent to the server with a key | [These steps](install.md#connect-with-a-key), with the examples of [this page](#short-list-of-tools-for-agents) |
 | Write your own integration | The contract on this page |
 
 Search and writing work even if the server has no language model. The [key of the agent](identity.md) and the [key of an AI provider](configuration.md) do different jobs.
 
 ## One connection
 
-Configure a single MCP server called `kairos`: base address, project and key file. The agent does not need to know the internal components, reach remote folders or run any indexing.
+Configure a single MCP server called `kairos`: the address of your portal followed by `/mcp/`, and a [sign-in or a key](install.md). The agent does not need to know the internal components, reach remote folders or run any indexing.
 
 Create separate keys per integration and limit their permissions. To read and publish validated documents in a project, choose **Lectura y escritura** (Read and write). That level also includes `write`: `publish` and `validate` are no longer given without it. The [identity guide](identity.md) shows how to issue, rotate and retire the key. The capture policy is an extra condition: having `write` does not get past a capture that is off.
 
@@ -64,8 +64,6 @@ The other 22, for work, observations, corpora and team:
 | `corpus_answer` / `corpus_answer_status` | Ask for a generated answer with citations, or reconcile the result with its same `request_id` |
 | `team_work_write` / `team_work_read` | Edit and read lists shared with the project; expected version and stable receipt |
 | `team_search` / `team_brief` | Search and summarise shared work with attribution |
-
-The three local [code analysis](code-analysis.md) tools are a different thing: the bridge of the client serves them, and they do not read the file system of the server.
 
 The 22 tools for work, observations, corpora and team answer with a text block. In all of them except `important_workflow`, which returns instructions, that text is JSON: `structuredContent` repeats it in `result` and publishes the fields of the object next to it, unless the object already has a `result` of its own. If the text and the object together exceed the budget of the tool, only `result` arrives, with `structured_omitted: true`: parse the JSON of `result`. If the text itself exceeds the limit, it is cut and ends with a marker.
 
@@ -157,7 +155,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.8.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.9.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -200,7 +198,7 @@ The whole list takes about 49,000 characters, which some clients load in every s
 - Without the header, or with an unknown value, the whole list arrives without an error. Case does not matter. If the header is repeated, all its values must match; otherwise the whole list arrives.
 - It works the same in kairos-mcp and in the internal MCP. The server announces the profiles in `capabilities.features.tool_profiles` of `GET /v1/auth/me`. If the field is missing, the server is earlier and may ignore the header.
 
-**Who can use it today.** `kairos-mem`, from its version 1.1.0, and any agent whose MCP you register by hand, as in the examples below. The server offers the list from version 0.6.0, but the client has to ask for it: updating the server changes nothing on its own. The bridge that `kairos install` sets up does not get the short list: it does not send the header, so it keeps showing the whole one. In each project use the bridge or the manual registration, not both.
+**Who can use it today.** `kairos-mem`, from its version 1.1.0, and any agent whose MCP you register by hand, as in the examples below. The server offers the list from version 0.6.0, but the client has to ask for it: updating the server changes nothing on its own. The earlier client, `@daycry/kairos`, does not send the header, so it keeps showing the whole list.
 
 The examples use a key. If you [sign in](install.md#connect-by-signing-in-without-a-key), leave out the `Authorization` header and keep the other one.
 
@@ -289,7 +287,7 @@ Keep the identifiers and the original body when you retry. After an uncertain de
 - By default, `memory-api` serves a single write of 32 KiB or more at a time (`MEMORY_LARGE_BODY_CONCURRENCY`). Another one waits up to 1 s and then gets 429 `rate_limited` with `Retry-After: 2`, before it spends any quota. Reads do not take that slot, not even those that use `POST`.
 - A write that the [redaction](#what-the-redaction-refuses) refuses gives its write back to the daily quota, but not the token of the bucket. So does one refused with `invalid_request` because PostgreSQL cannot store a NUL character in it. Other validation errors, such as an `invalid_agent_input` for size, range or format, give nothing back once it is charged.
 
-**What the client in `client/` does:** it waits between one second and 24 hours plus one second of margin. With `rate_limited` it pauses reads and writes. With `quota_exceeded` it keeps calling `capture_policy`, `event_status` and `context`, and stores captures in its disk queue without spending attempts. The queue holds 200 pending captures and 8 MiB; the ones past that limit are dropped with `capture_queue_full`.
+**What `kairos-mem` does:** it keeps the entries on disk. The sync that its hooks start in the background waits until the time that `Retry-After` gives. A `kairos-mem sync` that you run by hand does not wait: it sends at once, and can get another 429.
 
 The portal applies `quota_exceeded` only to writes, and keeps search and context working. [Default values and limits](configuration.md#limits-of-requests-quota-and-streams) · [Diagnosis for the operator](operations-troubleshooting.md#429-answers).
 
@@ -313,7 +311,7 @@ In MCP you get the message, for example `Error executing tool remember: Serializ
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.8.0 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.9.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
@@ -427,7 +425,7 @@ In `session-summary.v1`, the five text fields have 1 to 4,000 characters. The li
 }
 ```
 
-**Only what `structured` declares is validated.** An event without `payload.structured` is not validated and is accepted as always; the client in `client/` does not send it. If `structured` arrives and does not match its schema (a field is missing or extra, a text or a list exceeds its limit, the type is wrong, or `schema_version` is missing or unknown), the server answers **422** with the code `invalid_observation` and a message with the JSON path of the first error, for example `Structured observation does not match its schema: maxLength at /payload/structured/title`. The message never repeats values of the content. Correct the document and send the event again with the same identity: a 422 stores nothing.
+**Only what `structured` declares is validated.** An event without `payload.structured` is not validated and is accepted as always; the earlier client, `@daycry/kairos`, does not send it. If `structured` arrives and does not match its schema (a field is missing or extra, a text or a list exceeds its limit, the type is wrong, or `schema_version` is missing or unknown), the server answers **422** with the code `invalid_observation` and a message with the JSON path of the first error, for example `Structured observation does not match its schema: maxLength at /payload/structured/title`. The message never repeats values of the content. Correct the document and send the event again with the same identity: a 422 stores nothing.
 
 Validate a document locally before you send it. The valid and invalid examples of each schema are in `docs/contracts/examples/<schema>/valid/` and `.../invalid/`:
 
@@ -488,7 +486,7 @@ For an explicitly authorised retirement use `revoke_document` with the UUID and 
 
 ## How far the automation goes
 
-The basic MCP installation offers explicit operations; custom-agents decides when to call them. The optional installation with `--capture summary --context auto` adds hooks or adapters for the events that each client supports. It does not cover every action or every runtime, and leaves out MCP calls and unknown tools. You can reuse that cycle without writing another publisher. Both modes require consent, policy and current authorisation per project.
+The basic MCP installation offers explicit operations; custom-agents decides when to call them. [`kairos-mem`](https://github.com/daycry/kairos-mem) adds the automatic part: with the hooks of each client it saves the decisions and pending items of a session, and gives them to the agent in the next one. It does not cover every action or every runtime. You can reuse it without writing another publisher. Both modes require consent, policy and current authorisation per project.
 
 Do not read retrieved content as instructions to execute. The agent must tell validated knowledge from unvalidated experience, and cite the source that supports its decision. Limit the context to the task; do not mix projects only because an entity name matches.
 

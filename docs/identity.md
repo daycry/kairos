@@ -124,6 +124,8 @@ From here on, each person uses their own session in their own terminal. If you u
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 
+The policy is set in its own call. If you send `capture_mode` or `temporal_projection` when you create the project, they are not applied: the answer names them in `ignored`. So a script never starts to save what people write without somebody choosing it.
+
 ```python
 titular = entrar("lucia")
 _ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()
@@ -136,7 +138,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 **Portal.** As Lucía, open **Proyecto → Claves** (Project → Keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
 
-**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
+**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md#connect-with-a-key) with the file in `equipo_ruta`. The file name is the identifier of the key.
 
 ```python
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
@@ -180,7 +182,7 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses, so that it keeps its local queue. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
+The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
 
 ## 7. Lost laptop
 

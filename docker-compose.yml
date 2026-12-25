@@ -33,6 +33,29 @@ x-memory-environment: &memory-environment
   MEMORY_ABSTAIN_THRESHOLDS: ${MEMORY_ABSTAIN_THRESHOLDS:-}  # abstention (parameter `abstain`): cosine threshold per embeddings model, `model=threshold,...`; empty = none yet (uncalibrated)
   MEMORY_ABSTAIN_DEFAULT: ${MEMORY_ABSTAIN_DEFAULT:-off}  # `on` abstains when the request does not say; `off` keeps the answer identical to before
 
+# What memory-api and memory-worker read besides the above. Every default here and below is the one of the code: a test (test_compose_environment.py) compares them, and every variable of
+# config.py either reaches the service that reads it or has a reason there.
+x-memory-service: &memory-service
+  <<: *memory-environment
+  MEMORY_PROVIDER_TIMEOUT: ${MEMORY_PROVIDER_TIMEOUT:-180}
+  MEMORY_POOL_MIN: ${MEMORY_POOL_MIN:-1}
+  MEMORY_POOL_MAX: ${MEMORY_POOL_MAX:-10}
+  MEMORY_POOL_TIMEOUT: ${MEMORY_POOL_TIMEOUT:-5}
+  MEMORY_CONNECT_TIMEOUT: ${MEMORY_CONNECT_TIMEOUT:-3}
+  MEMORY_STATEMENT_TIMEOUT_MS: ${MEMORY_STATEMENT_TIMEOUT_MS:-}  # empty: 15000 in the API and 30000 in the worker
+  MEMORY_TCP_KEEPALIVES_IDLE: ${MEMORY_TCP_KEEPALIVES_IDLE:-30}
+  MEMORY_TCP_KEEPALIVES_INTERVAL: ${MEMORY_TCP_KEEPALIVES_INTERVAL:-10}
+  MEMORY_TCP_KEEPALIVES_COUNT: ${MEMORY_TCP_KEEPALIVES_COUNT:-3}
+  MEMORY_TCP_USER_TIMEOUT_MS: ${MEMORY_TCP_USER_TIMEOUT_MS:-30000}
+
+# Only `prune-tables` and `backup-cycle --prune-tables` read them, so only the two services that can run those commands take them. Nothing is pruned by itself.
+x-memory-retention: &memory-retention
+  MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS: ${MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS:-30}
+  MEMORY_RETENTION_WEB_SESSIONS_DAYS: ${MEMORY_RETENTION_WEB_SESSIONS_DAYS:-30}
+  MEMORY_RETENTION_AUDIT_EVENTS_DAYS: ${MEMORY_RETENTION_AUDIT_EVENTS_DAYS:-365}
+  MEMORY_RETENTION_JOBS_FAILED_DAYS: ${MEMORY_RETENTION_JOBS_FAILED_DAYS:-90}
+  MEMORY_RETENTION_EVENTS_DAYS: ${MEMORY_RETENTION_EVENTS_DAYS:-}  # empty: the events are not pruned
+
 # json-file rotation of every service (T-55): 3 files of 10 MB each, so no container fills the disk with its log.
 x-logging: &logging
   driver: json-file
@@ -174,7 +197,11 @@ services:
     profiles: [memory]
     restart: unless-stopped
     environment:
-      <<: *memory-environment
+      <<: *memory-service
+      MEMORY_SESSION_TTL: ${MEMORY_SESSION_TTL:-43200}
+      MEMORY_REQUEST_TIMEOUT: ${MEMORY_REQUEST_TIMEOUT:-30}
+      MEMORY_MAX_BODY_BYTES: ${MEMORY_MAX_BODY_BYTES:-262144}
+      MEMORY_EMBED_QUERY_TIMEOUT: ${MEMORY_EMBED_QUERY_TIMEOUT:-10}
       MEMORY_EGRESS_PROXY: http://memory-egress:3128
       MEMORY_PUBLIC_URL: ${MEMORY_PUBLIC_URL:-}
       MEMORY_OIDC_GOOGLE_CLIENT_ID: ${MEMORY_OIDC_GOOGLE_CLIENT_ID:-}
@@ -186,6 +213,7 @@ services:
       MEMORY_TRUSTED_PROXIES: "${MEMORY_TRUSTED_PROXIES:-${MEMORY_PORTAL_WEB_IP:-10.245.237.2}/32,${MEMORY_PORTAL_EDGE_GATEWAY:-10.245.237.9}/32}"
       MEMORY_LOGIN_MAX_FAILURES: ${MEMORY_LOGIN_MAX_FAILURES:-10}
       MEMORY_LOGIN_WINDOW: ${MEMORY_LOGIN_WINDOW:-900}
+      MEMORY_LOGIN_IPV6_PREFIX: ${MEMORY_LOGIN_IPV6_PREFIX:-64}
       MEMORY_RATE_LIMIT_PER_MINUTE: ${MEMORY_RATE_LIMIT_PER_MINUTE:-160}
       MEMORY_RATE_LIMIT_BURST: ${MEMORY_RATE_LIMIT_BURST:-60}
       MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE: ${MEMORY_RATE_LIMIT_AUTH_ME_PER_MINUTE:-12}
@@ -250,7 +278,13 @@ services:
     build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: worker}
     profiles: [memory]
     restart: unless-stopped
-    environment: *memory-environment
+    environment:
+      <<: *memory-service
+      MEMORY_LEASE_SECONDS: ${MEMORY_LEASE_SECONDS:-240}
+      MEMORY_MAX_ATTEMPTS: ${MEMORY_MAX_ATTEMPTS:-3}
+      MEMORY_WORKER_DB_BACKOFF_MAX: ${MEMORY_WORKER_DB_BACKOFF_MAX:-60}
+      MEMORY_WORKER_WRITE_RETRY_SECONDS: ${MEMORY_WORKER_WRITE_RETRY_SECONDS:-}  # empty: that of MEMORY_LEASE_SECONDS
+      MEMORY_EMBED_WORKER_TIMEOUT: ${MEMORY_EMBED_WORKER_TIMEOUT:-120}
     secrets: [memory_dsn]
     networks: [memory-data, inference]
     depends_on:
@@ -299,7 +333,13 @@ services:
     cpus: ${MEMORY_ADMIN_CPUS:-0}
     build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: operator}
     profiles: [memory-admin]
-    environment: *memory-environment
+    environment:
+      <<: [*memory-environment, *memory-retention]
+      # No MEMORY_BACKUP_*: in `.env` they are the settings of memory-backup. Here a copy by hand would fail, or keep another number of copies, because of them. For one command: `-e`.
+      MEMORY_PROBE_URL: ${MEMORY_PROBE_URL:-http://memory-api:8790}
+      MEMORY_PROBE_INTERVAL: ${MEMORY_PROBE_INTERVAL:-300}
+      MEMORY_PROBE_TIMEOUT: ${MEMORY_PROBE_TIMEOUT:-120}
+      MEMORY_QUEUE_STUCK_SECONDS: ${MEMORY_QUEUE_STUCK_SECONDS:-900}
     secrets: [memory_dsn]
     entrypoint: [python, -m, memory_platform.admin]
     volumes: [memory-backups:/backups]
@@ -319,7 +359,7 @@ services:
     profiles: [backup]
     restart: unless-stopped
     environment:
-      <<: *memory-environment
+      <<: [*memory-environment, *memory-retention]
       MEMORY_BACKUP_DESTINATION: ${MEMORY_BACKUP_DESTINATION:-}
       MEMORY_BACKUP_INTERVAL: ${MEMORY_BACKUP_INTERVAL:-24h}
       MEMORY_BACKUP_REMOTE_KEEP: ${MEMORY_BACKUP_REMOTE_KEEP:-30}
@@ -342,8 +382,8 @@ services:
   # Round-trip probe (C-06), opt-in: `docker compose --profile probe up -d memory-probe` (the installed project picks it up only at its next `up`).
   # `probe --loop` writes a synthetic note through /v1 with the probe key, waits for its embed receipt, searches for it and retires it, then waits MEMORY_PROBE_INTERVAL seconds (the period is
   # the duration of a run plus the interval), and writes kairos_probe_* to the textfile of the volume (it also warns with `queue_stuck` above MEMORY_QUEUE_STUCK_SECONDS). The key is the FILE `probe-provision`
-  # leaves in /backups/probe (the default of the command, never a variable); the DSN secret only purges the retired notes of the `kairos-probe` project (the one role of the installation: see docs/operations.md,
-  # `memory_dsn` of the service). No ports: nothing reaches it, and it reaches memory-api over the internal database network.
+  # leaves in /backups/probe (the default of the command, never a variable); the DSN secret only purges the retired notes of the `kairos-probe` project (the one role of the installation: see docs/operations-monitoring.md,
+  # "What it writes and what it deletes"). No ports: nothing reaches it, and it reaches memory-api over the internal database network.
   memory-probe:
     <<: *process
     image: kairos-operator:latest
@@ -375,7 +415,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 120s
-    stop_grace_period: 15s  # the retirement after a SIGTERM has 8 s (docs/operations.md, "Sonda de ida y vuelta")
+    stop_grace_period: 15s  # the retirement after a SIGTERM has 8 s (docs/operations-monitoring.md, "How long it can take")
 
 networks:
   memory-data: {internal: true}

@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   server:
-    # Full backend suite in the isolated PostgreSQL test image (same command as docs/operations.md).
+    # Full backend suite in the isolated PostgreSQL test image (same command as docs/extended-workflows.md).
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -73,24 +73,6 @@ jobs:
           # C-05 (CA-28): the line carries the abstention measurement and no abstention kept its items; the goals themselves are in the gate (`thresholds.json`).
           echo "$line" | grep -q '"abstention": {[^}]*"correct_abstention": [0-9.]*, "false_abstention": [0-9.]*'
           echo "$line" | grep -q '"abstention": {"abstained_with_items": 0,'
-
-  client:
-    # Installable CLI: its tests and the offline release check (it prepares the package, it never publishes).
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - name: Tests
-        working-directory: client
-        run: npm test
-      - name: Release check
-        working-directory: client
-        run: npm run release:check
 
   mcp:
     # kairos-mcp: its image carries no database driver and its own tests run inside it (the in-process chain tests are in `server`).
