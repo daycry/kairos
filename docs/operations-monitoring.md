@@ -191,7 +191,7 @@ In the report, `retired` says whether the note was retired: `false` if it could 
 | `MEMORY_PROBE_HEARTBEAT_FILE` | `--heartbeat-file` | `kairos-probe.heartbeat`, next to the metrics |
 | `MEMORY_PROBE_MEM_LIMIT`, `MEMORY_PROBE_CPUS` | | `256m` and `0` (no limit) |
 
-The service `memory-probe` takes the first four and the limits from `.env`. `memory-admin` does not receive them: for a run by hand, pass them with `-e`.
+The service `memory-probe` takes the first four and the limits from `.env`. `memory-admin` takes the first four too, so a run by hand checks the same as the service. For another value in one run, use the option or `-e`.
 
 ### How long it can take
 

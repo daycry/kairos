@@ -166,10 +166,21 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 | Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` and `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
-| `MEMORY_RETENTION_*_DAYS` and `MEMORY_BACKUP_*` | `memory-admin` and `memory-backup` |
+| `MEMORY_RETENTION_*_DAYS` | `memory-admin` and `memory-backup` |
+| `MEMORY_BACKUP_*` | `memory-backup` |
 | `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe` |
 
-**Until 0.8.0, many of these did nothing in `.env`.** If you wrote one there and forgot it, it counts from the next version on. Check yours before you update: a value out of range stops the start.
+**Until 0.8.0, many of these did nothing in `.env`.** If you wrote one there and forgot it, it counts from the next version on. Check yours before you update:
+
+- **A `MEMORY_RETENTION_*_DAYS` deletes data.** The next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and it cannot be undone. Take the variable away if you do not want that, or see first how much it would delete:
+
+  ```bash
+  docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
+  ```
+
+- **A value out of range stops the start.** `deploy-memory.py` checks them before it migrates, and names the one that is wrong.
+
+**The `MEMORY_BACKUP_*` of `.env` are only for the scheduled copy.** `memory-admin` does not receive them: with them, a copy made by hand would fail because it has no public keys, or `--prune` would keep another number of copies. To use one in a copy made by hand, give it with `-e`; [encrypt a manual copy](operations-backup.md#encrypt-a-manual-copy) has the whole command.
 
 These do not come from `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` and `MEMORY_EMBED_ENABLED`, which Compose fixes, and the paths of the probe, which are options of its command.
 
@@ -186,10 +197,10 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_DSN_FILE` | `/run/secrets/memory_dsn` in Compose | Mounted file that contains the DSN |
 | `MEMORY_PROJECT_MAP_FILE` | `projects.example.json` in Compose | JSON map of the server. It does not replace the project permissions |
 | `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL of the provider. In Compose it is the internal proxy, and the value is fixed |
-| `MEMORY_SESSION_TTL` | `43200` seconds | How long a portal session lasts (12 hours) |
-| `MEMORY_REQUEST_TIMEOUT` | `30` seconds | Deadline of a search. The web entry cuts any request at 45 seconds, so a higher value changes nothing there |
-| `MEMORY_PROVIDER_TIMEOUT` | `180` seconds | Deadline of the language model. Corpus answers cap it at 180 seconds |
-| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Largest HTTP body. It is also the limit of the web entry, so a higher value changes nothing there |
+| `MEMORY_SESSION_TTL` | `43200` seconds (60 to 31536000) | How long a portal session lasts (12 hours) |
+| `MEMORY_REQUEST_TIMEOUT` | `30` seconds (0.1 to 3600) | Deadline of a search. The web entry cuts any request at 45 seconds, so a higher value changes nothing there |
+| `MEMORY_PROVIDER_TIMEOUT` | `180` seconds (0.1 to 3600) | Deadline of the language model. Corpus answers cap it at 180 seconds |
+| `MEMORY_MAX_BODY_BYTES` | `262144` bytes (1024 to 104857600) | Largest HTTP body. It is also the limit of the web entry, so a higher value changes nothing there |
 
 ### Jobs of the worker
 
@@ -277,8 +288,8 @@ How long texts are split is in [operations](operations-tuning.md#search-and-frag
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds | Deadline of the embeddings of a search |
-| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds | Deadline of a single-text embedding in the worker |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search |
+| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds (0.1 to 3600) | Deadline of a single-text embedding in the worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |
 | `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` seconds (1 to 3600; not less than that of a batch) | Cap of the fragment requests of a job. The whole job can last a little longer: up to 1,030 seconds with the defaults |
@@ -302,7 +313,7 @@ See [observability](operations-monitoring.md#logs).
 
 ### Retention of tables
 
-Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations-tuning.md#delete-old-data-prune-tables) before you use them.
+**Up to 0.8.0 they did nothing in `.env`; now they delete.** Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations-tuning.md#delete-old-data-prune-tables) before you use them.
 
 | Variable | Default | What it deletes |
 |---|---|---|
@@ -314,11 +325,11 @@ Nothing is deleted by itself: these variables count when you run `admin prune-ta
 
 ### Backups
 
-`backup`, `verify-backup` and `backup-cycle` read them. The commands and the restore are in [operations](operations-backup.md#make-a-copy-now).
+`backup`, `verify-backup` and `backup-cycle` read them. From `.env` they only reach `memory-backup`; for a command of `memory-admin`, use `-e`. The commands and the restore are in [operations](operations-backup.md#make-a-copy-now).
 
 | Variable | Default | Use |
 |---|---|---|
-| `MEMORY_BACKUP_RECIPIENTS_FILE` | No value: the copy is not encrypted | Path, inside the container, of a file of `age` **public** keys, one per line. In `memory-admin` it must be in `/backups` or mounted with `-v`; in `memory-backup` it is always `/config/recipients.txt`. With it, the copy is encrypted and published as `<name>.age`. A file that is unreadable, has no keys or has a private key stops the copy. The private key goes neither to the server nor to the repository |
+| `MEMORY_BACKUP_RECIPIENTS_FILE` | No value: the copy is not encrypted | Path, inside the container, of a file of `age` **public** keys, one per line. In `memory-backup` it is always `/config/recipients.txt`. In `memory-admin`, give it with `-e`, with the file in `/backups` or mounted with `-v`. With it, the copy is encrypted and published as `<name>.age`. A file that is unreadable, has no keys or has a private key stops the copy. The private key goes neither to the server nor to the repository |
 | `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | With `1`, `backup` fails (`backup_encryption_required`) if there are no recipients. `backup-cycle` always requires them. The copy that `deploy-memory.py` makes before a migration takes neither of these two variables: it is always in the clear, inside the volume |
 | `MEMORY_BACKUP_KEEP` | `7` (1 to 100000) | Local copies that `backup --prune` keeps without `--keep N`. It never deletes other files or the last verified copy |
 | `MEMORY_BACKUP_DESTINATION` | No value: `backup-cycle` does not run | External destination: `dir:<absolute path>` or `rclone:<remote>:<path>`. **For one installation only**, because the retention deletes by the manifests it finds. It only receives encrypted copies |

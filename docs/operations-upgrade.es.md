@@ -16,17 +16,30 @@ Ejecuta las órdenes desde la raíz del repositorio. En Linux el intérprete sue
 ## Antes de actualizar
 
 1. Lee las entradas nuevas del [CHANGELOG](../CHANGELOG.es.md).
-2. Comprueba que `MEMORY_SECRETS_DIR` apunta a tu directorio privado, fuera del repositorio y de carpetas sincronizadas. Una ruta insegura termina con `secrets_dir_unsafe`.
-3. Comprueba el [espacio libre](#espacio-y-memoria-para-migrar) y si alguna migración pendiente [necesita una ventana](#qué-bloquea-cada-migración).
-4. Mira cuándo se hace la copia programada (`memory-backup`). Una copia en curso puede hacer fallar la migración; véase [si la migración falla](#si-la-migración-falla).
-5. Prepara una clave de API con lectura en todos los proyectos si quieres que el despliegue compruebe `/mcp/` y los documentos.
-6. Si el cambio es grande, [ensáyalo](#ensayar-un-despliegue) antes.
+2. **Desde la 0.8.0 o anterior, busca `MEMORY_RETENTION_` en tu `.env`.** Ahí no hacía nada. Después de actualizar, el siguiente `prune-tables` borra las filas más antiguas que ese valor, y no se puede deshacer: mira [qué hacer antes](#desde-la-080-las-variables-de-env-cuentan).
+3. Comprueba que `MEMORY_SECRETS_DIR` apunta a tu directorio privado, fuera del repositorio y de carpetas sincronizadas. Una ruta insegura termina con `secrets_dir_unsafe`.
+4. Comprueba el [espacio libre](#espacio-y-memoria-para-migrar) y si alguna migración pendiente [necesita una ventana](#qué-bloquea-cada-migración).
+5. Mira cuándo se hace la copia programada (`memory-backup`). Una copia en curso puede hacer fallar la migración; véase [si la migración falla](#si-la-migración-falla).
+6. Prepara una clave de API con lectura en todos los proyectos si quieres que el despliegue compruebe `/mcp/` y los documentos.
+7. Si el cambio es grande, [ensáyalo](#ensayar-un-despliegue) antes.
 
 Las migraciones solo añaden: conservan memorias, documentos, identidades y hashes, y no obligan a reenviar fuentes. **Nunca uses `down -v`, limpiezas de volúmenes ni una restauración sobre la base en uso como parte de una actualización.** Los volúmenes contienen todos tus datos.
 
 El Compose conserva el nombre `knowledge-graphs` para el proyecto y sus volúmenes. No lo cambies: Docker crearía una base vacía junto a la tuya.
 
 Actualiza primero el servidor y después los clientes. Las colas locales de los clientes se conservan, pero están ligadas a la dirección del servidor y al proyecto: no copies una cola a otra conexión.
+
+### Desde la 0.8.0: las variables de `.env` cuentan
+
+Muchas variables que nombraban las guías no hacían nada en `.env`. Ahora llegan a [los servicios](configuration.es.md#qué-variables-llegan-a-los-contenedores), con lo que escribieras y olvidaras ahí.
+
+**Las que empiezan por `MEMORY_RETENTION_` borran datos.** La actualización no borra nada, pero el siguiente `prune-tables` sí, y también la copia programada si la ejecutas con `--prune-tables`: en ese caso, párala o quita la variable antes de actualizar. El script nombra en el plan y en el informe las que tienes. Quítalas de `.env`, o mira cuánto borrarían antes de podar:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
+```
+
+Si un servicio rechaza un valor, el script se detiene en la fase `settings`, antes de la copia y de la migración. Corrige `.env` y repítelo.
 
 ### Desde la 0.6.0: `KAIROS_PUBLIC_URL`
 
@@ -90,6 +103,7 @@ Después, haz la [comprobación funcional](operations.es.md#comprobar-una-instal
 | `engine` | Comprueba Docker y los volúmenes originales. Se niega a arrancar una base vacía en lugar de la tuya | 120 s por orden |
 | `configuration` | Lee la configuración y los secretos. No sustituye ningún secreto existente | 120 s |
 | `build` | Etiqueta las imágenes de la última versión buena y construye las nuevas | 1.800 s |
+| `settings` | Comprueba con las imágenes nuevas que cada servicio acepta tu configuración. Si uno la rechaza, nombra la variable, nunca su valor | 120 s por servicio |
 | `database` | Arranca PostgreSQL con la imagen nueva | 120 s |
 | `inspect` | Lee el estado y el manifiesto del contenido | `--backup-timeout` (3.600 s) para el manifiesto |
 | `backup` | Hace la copia `/backups/kairos-before-<fecha>.dump` y comprueba su huella | `--backup-timeout` |

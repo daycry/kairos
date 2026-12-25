@@ -64,6 +64,30 @@ def hosts_from_env(name: str) -> tuple:
     return hosts
 
 
+# Times and sizes of the API and of the worker: (type, default, lowest, highest, unit). Wide on purpose: they stop a 0, a negative number or one with zeros too many, not a slow machine.
+SERVICE_RANGES = {
+    'MEMORY_SESSION_TTL': (int, 43200, 60, 31536000, 'seconds'),
+    'MEMORY_REQUEST_TIMEOUT': (float, 30, 0.1, 3600, 'seconds'),
+    'MEMORY_PROVIDER_TIMEOUT': (float, 180, 0.1, 3600, 'seconds'),
+    'MEMORY_EMBED_QUERY_TIMEOUT': (float, 10, 0.1, 3600, 'seconds'),
+    'MEMORY_EMBED_WORKER_TIMEOUT': (float, 120, 0.1, 3600, 'seconds'),
+    'MEMORY_LEASE_SECONDS': (int, 240, 1, 86400, 'seconds'),
+    'MEMORY_MAX_BODY_BYTES': (int, 262144, 1024, 104857600, 'bytes'),
+}
+
+
+def service_setting(name, environ=None):
+    environ = os.environ if environ is None else environ
+    kind, default, low, high, unit = SERVICE_RANGES[name]
+    try:
+        value = kind(environ.get(name, default))
+        if low <= value <= high:  # NaN is not
+            return value
+    except ValueError:
+        pass
+    raise ValueError(f"{name} must be a {'whole ' if kind is int else ''}number of {unit} between {low} and {high}")
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -846,21 +870,21 @@ class Settings:
             oauth_redirect_hosts=hosts_from_env('MEMORY_OAUTH_REDIRECT_HOSTS'), oauth_cimd_hosts=hosts_from_env('MEMORY_OAUTH_CIMD_HOSTS'),
             oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
-            cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),
+            cookie_secure=secure, session_ttl=service_setting('MEMORY_SESSION_TTL'),
             project_maps=maps,
             ollama_url=endpoint('MEMORY_OLLAMA_URL', 'http://ollama:11434'),
             llm_model=llm_model, extract_enabled=extract_enabled, corpus_answer_enabled=corpus_answer_enabled,
             embedding_model=os.environ.get('MEMORY_EMBEDDING_MODEL', 'nomic-embed-text'),
-            request_timeout=float(os.environ.get('MEMORY_REQUEST_TIMEOUT', '30')),
-            provider_timeout=float(os.environ.get('MEMORY_PROVIDER_TIMEOUT', '180')),
-            lease_seconds=int(os.environ.get('MEMORY_LEASE_SECONDS', '240')),
+            request_timeout=service_setting('MEMORY_REQUEST_TIMEOUT'),
+            provider_timeout=service_setting('MEMORY_PROVIDER_TIMEOUT'),
+            lease_seconds=service_setting('MEMORY_LEASE_SECONDS'),
             max_attempts=max_attempts(),
             worker_db_backoff_max=worker_db_backoff_max(),
-            worker_write_retry_seconds=worker_write_retry_seconds(None, int(os.environ.get('MEMORY_LEASE_SECONDS', '240'))),
-            max_body_bytes=int(os.environ.get('MEMORY_MAX_BODY_BYTES', '262144')),
+            worker_write_retry_seconds=worker_write_retry_seconds(None, service_setting('MEMORY_LEASE_SECONDS')),
+            max_body_bytes=service_setting('MEMORY_MAX_BODY_BYTES'),
             embed_enabled=os.environ.get('MEMORY_EMBED_ENABLED', '1') == '1',
-            embedding_query_timeout=float(os.environ.get('MEMORY_EMBED_QUERY_TIMEOUT', '10')),
-            embedding_worker_timeout=float(os.environ.get('MEMORY_EMBED_WORKER_TIMEOUT', '120')),
+            embedding_query_timeout=service_setting('MEMORY_EMBED_QUERY_TIMEOUT'),
+            embedding_worker_timeout=service_setting('MEMORY_EMBED_WORKER_TIMEOUT'),
             chunk_chars=chunk_chars, chunk_overlap=chunk_overlap, chunk_max=chunk_max, embedding_batch_size=batch_size,
             embedding_batch_timeout=batch_timeout, embedding_job_timeout_max=job_timeout_max,
             fusion_k=fusion_k, fusion_validated_bonus=fusion_bonus, fusion_weights=fusion_weights,

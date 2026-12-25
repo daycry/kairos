@@ -160,10 +160,21 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 | Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` y `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` y `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
-| `MEMORY_RETENTION_*_DAYS` y `MEMORY_BACKUP_*` | `memory-admin` y `memory-backup` |
+| `MEMORY_RETENTION_*_DAYS` | `memory-admin` y `memory-backup` |
+| `MEMORY_BACKUP_*` | `memory-backup` |
 | `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` y `memory-probe` |
 
-**Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar: un valor fuera de rango impide arrancar.
+**Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar:
+
+- **Una `MEMORY_RETENTION_*_DAYS` borra datos.** El siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y no se puede deshacer. Quita la variable si no lo quieres, o mira antes cuánto borraría:
+
+  ```bash
+  docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
+  ```
+
+- **Un valor fuera de rango impide arrancar.** `deploy-memory.py` los comprueba antes de migrar y nombra el que está mal.
+
+**Las `MEMORY_BACKUP_*` de `.env` son solo para la copia programada.** `memory-admin` no las recibe: con ellas, una copia hecha a mano fallaría por no tener las claves públicas, o `--prune` conservaría otro número de copias. Para usar una en una copia a mano, dala con `-e`; [cifrar una copia manual](operations-backup.es.md#cifrar-una-copia-manual) tiene la orden completa.
 
 Estas no salen de `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` y `MEMORY_EMBED_ENABLED`, que fija el Compose, y las rutas de la sonda, que son opciones de su orden.
 
@@ -180,10 +191,10 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_DSN_FILE` | `/run/secrets/memory_dsn` en Compose | Archivo montado que contiene el DSN |
 | `MEMORY_PROJECT_MAP_FILE` | `projects.example.json` en Compose | Mapa JSON del servidor. No sustituye los permisos de proyecto |
 | `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL del proveedor. En Compose es el proxy interno y el valor es fijo |
-| `MEMORY_SESSION_TTL` | `43200` segundos | Duración de una sesión del portal (12 horas) |
-| `MEMORY_REQUEST_TIMEOUT` | `30` segundos | Plazo de una búsqueda. La entrada web corta cualquier petición a los 45 segundos, así que un valor mayor no cambia nada allí |
-| `MEMORY_PROVIDER_TIMEOUT` | `180` segundos | Plazo del modelo de lenguaje. Las respuestas de corpus lo limitan a 180 segundos como máximo |
-| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de un cuerpo HTTP. Es también el límite de la entrada web, así que un valor mayor no cambia nada allí |
+| `MEMORY_SESSION_TTL` | `43200` segundos (60 a 31536000) | Duración de una sesión del portal (12 horas) |
+| `MEMORY_REQUEST_TIMEOUT` | `30` segundos (0,1 a 3600) | Plazo de una búsqueda. La entrada web corta cualquier petición a los 45 segundos, así que un valor mayor no cambia nada allí |
+| `MEMORY_PROVIDER_TIMEOUT` | `180` segundos (0,1 a 3600) | Plazo del modelo de lenguaje. Las respuestas de corpus lo limitan a 180 segundos como máximo |
+| `MEMORY_MAX_BODY_BYTES` | `262144` bytes (1024 a 104857600) | Tamaño máximo de un cuerpo HTTP. Es también el límite de la entrada web, así que un valor mayor no cambia nada allí |
 
 ### Trabajos del worker
 
@@ -271,8 +282,8 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fijo en Compose | Indexación semántica |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos | Plazo de los embeddings de una búsqueda |
-| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos | Plazo de un embedding de texto único en el worker |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda |
+| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos (0,1 a 3600) | Plazo de un embedding de texto único en el worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 a 64) | Fragmentos por petición a `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` segundos (1 a 600) | Plazo de cada lote |
 | `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` segundos (1 a 3600; no menor que el de un lote) | Tope de las peticiones de fragmentos de un trabajo. El trabajo entero puede durar algo más: hasta 1.030 segundos con los valores por defecto |
@@ -296,7 +307,7 @@ Ver [observabilidad](operations-monitoring.es.md#registros).
 
 ### Retención de tablas
 
-Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) antes de usarlas.
+**Hasta la 0.8.0 no hacían nada en `.env`; ahora borran.** Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) antes de usarlas.
 
 | Variable | Por defecto | Qué borra |
 |---|---|---|
@@ -308,11 +319,11 @@ Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o
 
 ### Copias
 
-Las leen `backup`, `verify-backup` y `backup-cycle`. Los comandos y la restauración están en [operaciones](operations-backup.es.md#hacer-una-copia-ahora).
+Las leen `backup`, `verify-backup` y `backup-cycle`. Desde `.env` solo llegan a `memory-backup`; en una orden de `memory-admin`, usa `-e`. Los comandos y la restauración están en [operaciones](operations-backup.es.md#hacer-una-copia-ahora).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
-| `MEMORY_BACKUP_RECIPIENTS_FILE` | Sin valor: la copia queda en claro | Ruta, dentro del contenedor, de un fichero de claves **públicas** `age`, una por línea. En `memory-admin` tiene que estar en `/backups` o montado con `-v`; en `memory-backup` es siempre `/config/recipients.txt`. Con él, la copia se cifra y se publica como `<nombre>.age`. Un fichero ilegible, sin claves o con una clave privada detiene la copia. La clave privada no va al servidor ni al repositorio |
+| `MEMORY_BACKUP_RECIPIENTS_FILE` | Sin valor: la copia queda en claro | Ruta, dentro del contenedor, de un fichero de claves **públicas** `age`, una por línea. En `memory-backup` es siempre `/config/recipients.txt`. En `memory-admin`, dala con `-e`, con el fichero en `/backups` o montado con `-v`. Con él, la copia se cifra y se publica como `<nombre>.age`. Un fichero ilegible, sin claves o con una clave privada detiene la copia. La clave privada no va al servidor ni al repositorio |
 | `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | Con `1`, `backup` falla (`backup_encryption_required`) si no hay destinatarios. `backup-cycle` los exige siempre. La copia que hace `deploy-memory.py` antes de migrar no usa ninguna de estas dos variables: queda siempre en claro, dentro del volumen |
 | `MEMORY_BACKUP_KEEP` | `7` (1 a 100000) | Copias locales que conserva `backup --prune` sin `--keep N`. Nunca borra otros ficheros ni la última copia verificada |
 | `MEMORY_BACKUP_DESTINATION` | Sin valor: `backup-cycle` no se ejecuta | Destino externo: `dir:<ruta absoluta>` o `rclone:<remoto>:<ruta>`. **Exclusivo de una instalación**, porque la retención borra por los manifiestos que encuentra. Solo recibe copias cifradas |

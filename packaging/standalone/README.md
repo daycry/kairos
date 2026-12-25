@@ -245,7 +245,7 @@ None is required for local use. With Docker Compose, copy `variables.env` to `.e
 | `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` in the API and `30000` in the worker | Connections with the database and their deadlines |
 | `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | When a connection that stopped answering is dropped |
 
-The defaults of the last eight rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here.
+The defaults of the last eight rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here. A value out of its [range](https://github.com/daycry/kairos/blob/main/docs/configuration.md#process-options) stops the service, and its log names the variable.
 
 The three `MEMORY_OAUTH_*` are explained in [OAuth applications](https://github.com/daycry/kairos/blob/main/docs/configuration.md#oauth-applications). For example, for Cursor add this line to `.env`:
 

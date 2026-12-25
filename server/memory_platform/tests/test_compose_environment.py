@@ -30,9 +30,21 @@ NOT_FROM_ENV = {
     'MEMORY_DSN': 'it holds the password of the database: only for tools outside Compose, which passes the file',
     'MEMORY_GENERATION': 'the quick package writes it in its sealed settings (`reconfigure`)',
     'MEMORY_SCHEMA_DIR': 'for the tests: the image has the schemas in their place',
+    'MEMORY_BACKUP_RECIPIENTS_FILE': FIXED + 'where memory-backup mounts the public keys; for a copy made by hand, -e',
     'MEMORY_PROBE_KEY_FILE': 'memory-probe only mounts /backups/probe, where the default is; by hand, --key-file',
     'MEMORY_PROBE_METRICS_FILE': 'as the key; by hand, --metrics-file',
     'MEMORY_PROBE_HEARTBEAT_FILE': 'as the key; the healthcheck reads the same default',
+}
+
+# The variables that memory-admin can read and that `.env` only gives to memory-backup, where they already worked: `.env` must not change what a copy made by hand does. `-e` gives them to one command.
+MANUAL = 'a copy made by hand would '
+ONLY_MEMORY_BACKUP = {
+    'MEMORY_BACKUP_REQUIRE_ENCRYPTION': MANUAL + 'fail: memory-admin has no recipients',
+    'MEMORY_BACKUP_RECIPIENTS_FILE': MANUAL + 'fail: the path is one of another container (Compose fixes it in memory-backup)',
+    'MEMORY_BACKUP_KEEP': MANUAL + 'delete another number of copies with --prune',
+    'MEMORY_BACKUP_DESTINATION': 'only backup-cycle reads it, and memory-admin mounts neither /offsite nor rclone.conf',
+    'MEMORY_BACKUP_INTERVAL': 'only backup-cycle --loop reads it',
+    'MEMORY_BACKUP_REMOTE_KEEP': 'only backup-cycle reads it',
 }
 
 
@@ -87,22 +99,57 @@ class EnvironmentTests(unittest.TestCase):
                 with self.subTest(name=name, service=service):
                     self.assertEqual(settings(environment(service, **{name: value}))[field], expected)
 
-    def test_the_operator_reads_the_retention_the_copies_and_the_probe(self):
+    def test_a_time_or_a_size_that_makes_no_sense_stops_the_start_and_the_message_names_it(self):
+        for name, (kind, default, low, high, unit) in config.SERVICE_RANGES.items():
+            field = {'MEMORY_EMBED_QUERY_TIMEOUT': 'embedding_query_timeout', 'MEMORY_EMBED_WORKER_TIMEOUT': 'embedding_worker_timeout'}.get(name, name.removeprefix('MEMORY_').lower())
+            service = 'memory-worker' if name in ('MEMORY_LEASE_SECONDS', 'MEMORY_EMBED_WORKER_TIMEOUT') else 'memory-api'
+            for value in ('0', '-1', str(high + 1), '9' * 30, 'nan', 'inf', '12 hours'):
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, f'^{name} must be a .*number of {unit} between {low} and {high}$'):
+                    settings(environment(service, **{name: value}))
+            for value in (low, default, high):
+                with self.subTest(name=name, value=value):
+                    self.assertEqual(settings(environment(service, **{name: str(value)}))[field], value)
+            for page in CONFIGURATIONS:  # the range is in the row of the variable, with the numbers of the code
+                row = next(line for line in page.read_text(encoding='utf-8').splitlines() if line.startswith(f'| `{name}` | `{default}`'))
+                with self.subTest(name=name, page=page.name):
+                    self.assertRegex(row, rf'\({str(low).replace(".", "[.,]")} (to|a) {high}\)')
+
+    def test_the_settings_of_the_scheduled_copy_do_not_change_a_copy_made_by_hand(self):
+        written = {'MEMORY_BACKUP_REQUIRE_ENCRYPTION': '1', 'MEMORY_BACKUP_RECIPIENTS_FILE': '/config/recipients.txt', 'MEMORY_BACKUP_KEEP': '3', 'MEMORY_BACKUP_DESTINATION': 'dir:/offsite',
+                   'MEMORY_BACKUP_INTERVAL': '12h', 'MEMORY_BACKUP_REMOTE_KEEP': '9'}
+        by_hand, scheduled = environment('memory-admin', **written), environment('memory-backup', **written)
+        self.assertEqual({name for name in scheduled if name.startswith('MEMORY_BACKUP_')}, set(ONLY_MEMORY_BACKUP))
+        self.assertEqual(set(ONLY_MEMORY_BACKUP) & set(by_hand), set(), 'the reasons are in ONLY_MEMORY_BACKUP')
+        self.assertEqual((config.backup_require_encryption(by_hand), config.backup_recipients_file(by_hand), config.backup_keep(by_hand)), (False, None, 7))
+        self.assertEqual((config.backup_require_encryption(scheduled), config.backup_recipients_file(scheduled), config.backup_keep(scheduled)), (True, '/config/recipients.txt', 3))
+        self.assertEqual((config.backup_destination(scheduled), config.backup_interval_seconds(scheduled), config.backup_remote_keep(scheduled)), ('dir:/offsite', 43200, 9))
+
+    def test_the_operator_reads_the_retention_and_the_probe(self):
         days = {name: str(400 + number) for number, name in enumerate(config.RETENTION_VARIABLES.values())}
         for service in ('memory-admin', 'memory-backup'):
             with self.subTest(service=service):
                 self.assertEqual(config.retention_windows(environment(service, **days)), {table: int(days[name]) for table, name in config.RETENTION_VARIABLES.items()})
                 self.assertEqual(config.retention_windows(environment(service)), config.retention_windows({}), 'the defaults do not change')
         for name, value, read, expected in (
-                ('MEMORY_BACKUP_KEEP', '3', config.backup_keep, 3), ('MEMORY_BACKUP_RECIPIENTS_FILE', '/backups/recipients.txt', config.backup_recipients_file, '/backups/recipients.txt'),
-                ('MEMORY_BACKUP_REQUIRE_ENCRYPTION', '1', config.backup_require_encryption, True), ('MEMORY_BACKUP_DESTINATION', 'dir:/offsite', config.backup_destination, 'dir:/offsite'),
-                ('MEMORY_BACKUP_INTERVAL', '12h', config.backup_interval_seconds, 43200), ('MEMORY_BACKUP_REMOTE_KEEP', '9', config.backup_remote_keep, 9),
                 ('MEMORY_PROBE_URL', 'http://other:8790', probe.probe_url, 'http://other:8790'),
                 ('MEMORY_PROBE_TIMEOUT', '60', probe.probe_timeout, 60.0), ('MEMORY_PROBE_INTERVAL', '600', probe.probe_interval, 600),
                 ('MEMORY_QUEUE_STUCK_SECONDS', '120', probe.queue_stuck_threshold, 120.0)):
             with self.subTest(name=name):
-                self.assertEqual(read(environment('memory-admin', **{name: value})), expected)
+                for service in ('memory-admin', 'memory-probe'):  # the same place, limit and alert: a probe by hand says what the service says
+                    self.assertEqual(read(environment(service, **{name: value})), expected)
                 self.assertEqual(read(environment('memory-admin')), read({}), 'the default does not change')
+
+    def test_the_guides_say_what_a_forgotten_variable_does_now(self):
+        for language, monitoring in (('.md', 'does not receive them'), ('.es.md', 'no los recibe')):
+            for name in ('configuration', 'operations-upgrade', 'operations-tuning'):
+                with self.subTest(page=name + language):
+                    page = (ROOT / 'docs' / (name + language)).read_text(encoding='utf-8')
+                    warning = next(line for line in page.splitlines() if 'MEMORY_RETENTION_' in line and 'prune-tables' in line and ('cannot be undone' in line or 'no se puede deshacer' in line)) \
+                        if name != 'operations-tuning' else next(line for line in page.splitlines() if 'Up to 0.8.0' in line or 'Hasta la 0.8.0' in line)
+                    self.assertRegex(warning, r'[Dd]elete|[Bb]orra')
+                    self.assertIn('memory-admin prune-tables --dry-run', page)
+            with self.subTest(page='operations-monitoring' + language):
+                self.assertNotIn(monitoring, (ROOT / 'docs' / ('operations-monitoring' + language)).read_text(encoding='utf-8'), 'memory-admin takes the settings of the probe')
 
     def test_no_default_of_compose_differs_from_the_one_of_the_code(self):
         """An installation that says nothing in `.env` runs with the same values as before. The origins and the proxies depend on the networks of Compose."""

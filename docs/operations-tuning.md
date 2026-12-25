@@ -27,10 +27,10 @@ A value out of range prevents the start, and the log names the variable. `memory
 
 For another port, network or label you can write a `docker-compose.override.yml`. Compose reads it by itself, but **`deploy-memory.py` never uses it**. It deploys what the repository says, so a forgotten file cannot open a port or change a volume in the middle of an update.
 
-It does not ignore the file in silence. If there is one, it warns in the plan, at the start and at the end, and the report keeps the warning in `warnings`. After each deployment or `--rollback`, apply your file again:
+It does not ignore the file in silence. If there is one, it warns in the plan, at the start and at the end, and the report keeps the warning in `warnings`. After each deployment or `--rollback`, apply your file again. Without service names, so that `ollama` is not left out:
 
 ```sh
-docker compose --profile memory up -d memory-api memory-worker memory-mcp memory-web
+docker compose --profile memory up -d
 ```
 
 The same goes for `docker-compose.override.yaml`, `compose.override.yml` and `compose.override.yaml`.
@@ -138,7 +138,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `jobs` | Failed jobs that no client can query any more | 90 days | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
 | `invitations`, `pending_links` | Nothing: **they keep the e-mail** of the person, also once used, revoked or expired | **Never deleted**, not even by this command | — |
 
-Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one command with `-e`:
+Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one command with `-e`. **Up to 0.8.0 the ones in `.env` did nothing. Now they delete**, also when `backup-cycle --prune-tables` runs, so after an update look at `--dry-run` first.
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables

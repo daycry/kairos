@@ -335,12 +335,7 @@ services:
     profiles: [memory-admin]
     environment:
       <<: [*memory-environment, *memory-retention]
-      MEMORY_BACKUP_KEEP: ${MEMORY_BACKUP_KEEP:-7}
-      MEMORY_BACKUP_RECIPIENTS_FILE: ${MEMORY_BACKUP_RECIPIENTS_FILE:-}  # a path inside this container; empty: a copy in the clear
-      MEMORY_BACKUP_REQUIRE_ENCRYPTION: ${MEMORY_BACKUP_REQUIRE_ENCRYPTION:-0}  # 1 in memory-backup
-      MEMORY_BACKUP_DESTINATION: ${MEMORY_BACKUP_DESTINATION:-}
-      MEMORY_BACKUP_INTERVAL: ${MEMORY_BACKUP_INTERVAL:-24h}
-      MEMORY_BACKUP_REMOTE_KEEP: ${MEMORY_BACKUP_REMOTE_KEEP:-30}
+      # No MEMORY_BACKUP_*: in `.env` they are the settings of memory-backup. Here a copy by hand would fail, or keep another number of copies, because of them. For one command: `-e`.
       MEMORY_PROBE_URL: ${MEMORY_PROBE_URL:-http://memory-api:8790}
       MEMORY_PROBE_INTERVAL: ${MEMORY_PROBE_INTERVAL:-300}
       MEMORY_PROBE_TIMEOUT: ${MEMORY_PROBE_TIMEOUT:-120}
