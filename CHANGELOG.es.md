@@ -25,6 +25,7 @@ El servidor y kairos-mcp están en la versión 0.8.0. El cliente anterior, el CL
 
 ### Corregido
 
+- **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
 - **Las guías de restauración dicen los pasos que faltaban.** Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
 - **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
 
