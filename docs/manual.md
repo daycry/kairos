@@ -91,7 +91,7 @@ The portal opens here. It sums up the chosen project, or all of yours. You need 
 - **¿Qué necesitas saber?** (What do you need to know?) searches straight away.
 - **Avisos** (Notices) come with their button. They tell you about failed jobs, results without confirmation, a project with capture off, facts that are kept but not drawn, a token that expires in less than 7 days and a token unused for 45 days.
 - **Pendiente de ti** (Waiting for you) shows the tasks that need an answer and, if you can validate, the memories nobody has validated. **Revisar una a una** (Review one by one) opens them in a row.
-- **Desde tu última visita** (Since your last visit) says what each agent left in 24 hours or 7 days. **Ver sesiones** (See sessions) opens the ones that agent worked in.
+- **Desde tu última visita** (Since your last visit) says what each agent left since you were here. You can also see the last **24 h** or **7 d**. Coming back after more than half an hour is another visit; loading the page again is not. The date is kept in your browser, for each account: in another browser, or if it blocks the data of the sites, it starts with 24 h. **Ver sesiones** (See sessions) opens the ones that agent worked in.
 - **Trabajo en curso** (Work in progress) shows the tasks somebody has started.
 - **Accesos rápidos** (Shortcuts) takes you to prepare context, review the work, see the sessions or connect an agent.
 

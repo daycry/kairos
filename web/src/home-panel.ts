@@ -11,13 +11,16 @@ export interface HomePanel {
   may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
   search: (question: string) => void;
   go: (view: View, tab?: string, place?: { project?: string; filter?: string }) => void;
+  /** When the visit before this one ended, if the browser knows it. */
+  lastVisit: () => number | undefined;
   /** The card of a memory, and after it the ones that `next` gives. */
   openMemory: (memory: Step, next: NextMemory) => void; newMemory: () => void;
 }
 type Said = (string | HTMLElement)[];
 interface Notice { said: Said; actions: HTMLButtonElement[]; more?: HTMLElement }
 
-const ranges: [string, number][] = [['24 h', 1], ['7 d', 7]]; const few = 5; const batch = 50;
+/** `0` is the last visit. */
+const ranges: [string, number][] = [['Última visita', 0], ['24 h', 1], ['7 d', 7]]; const few = 5; const batch = 50;
 const left: Record<string, [string, string]> = { learning: ['aprendizaje', 'aprendizajes'], correction: ['corrección', 'correcciones'], summary: ['resumen', 'resúmenes'], note: ['nota', 'notas'], delete: ['retirada', 'retiradas'] };
 const amount = (count: number, [one, many]: [string, string], more = false) => `${count.toLocaleString('es')}${more ? ' o más' : ''} ${count === 1 && !more ? one : many}`;
 const put = (node: HTMLElement, said: Said) => { node.append(...said.map(part => typeof part === 'string' ? el('span', '', part) : part)); return node; };
@@ -29,7 +32,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   const administers = (id: string) => !!capabilities.delegate_keys[id]?.includes('admin');
   const readable = (id: string | undefined) => projects.some(project => project.id === id) && may(id!, 'read');
   const name = (id: string) => isolated(projects.find(project => project.id === id)?.title ?? id);
-  let days = ranges[0][1]; let generation = 0; let drawn = false;
+  const offered = options.lastVisit() === undefined ? ranges.slice(1) : ranges; let days = offered[0][1]; let generation = 0; let drawn = false;
   // `write` does not include `read`: the summary and the search would only answer with a refusal.
   if (!projects.some(project => may(project.id, 'read'))) { unreadable(); return async () => true; }
   /** Where the next batch of each project starts: the jobs that fail again are the newest, and would hide the older ones. */
@@ -50,17 +53,19 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   next.append(ways); blocks.append(next); target.append(form, status, again, notices, blocks, foot);
   // Kept across readings: it says what was chosen and holds the focus.
   const range = el('div', 'home-range'); range.setAttribute('role', 'group'); range.setAttribute('aria-label', 'Periodo');
-  const steps = ranges.map(([label, value]) => {
+  const steps = offered.map(([label, value]) => {
     const step = button(label, () => { days = value; step.focus(); for (const other of steps) other.setAttribute('aria-pressed', String(other === step)); void read(); }, 'button secondary');
     step.setAttribute('aria-pressed', String(value === days)); return step;
   });
   range.append(...steps);
   void read(); return () => read();
 
+  /** Where the period that is chosen starts. */
+  function start(): number { return days ? Date.now() - days * 864e5 : options.lastVisit() ?? Date.now() - 864e5; }
   /** Reads and draws. `said`: the result of an action, which the reading must not cover. */
   async function read(said = ''): Promise<boolean> {
     const current = ++generation; if (document.activeElement === again) status.focus(); again.hidden = true; status.textContent = said || (drawn ? 'Actualizando…' : 'Cargando el resumen…');
-    const query = new URLSearchParams({ since: new Date(Date.now() - days * 864e5).toISOString() }); if (options.projectId) query.append('project_id', options.projectId);
+    const query = new URLSearchParams({ since: new Date(start()).toISOString() }); if (options.projectId) query.append('project_id', options.projectId);
     try {
       const answer = await api.request<Overview>(`/v1/overview?${query}`, 'GET', undefined, signal);
       if (signal.aborted || current !== generation) return false;
@@ -86,7 +91,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     if (blank) block(blocks, 'Primeros pasos', box => firstSteps(box, seen, new Set(answer.attention.filter(item => item.kind === 'capture_off').map(item => item.project_id))), 'home-wide');
     else {
       block(blocks, 'Pendiente de ti', box => pending(box, seen));
-      block(blocks, 'Desde tu última visita', box => { box.append(range); recent(box, seen); });
+      block(blocks, 'Desde tu última visita', box => { box.append(range); if (!days) box.append(el('p', 'hint', `Desde el ${date(answer.since)}.`)); recent(box, seen); });
       block(blocks, 'Trabajo en curso', box => working(box, seen));
     }
     blocks.append(next);
@@ -268,7 +273,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   }
   function recent(box: HTMLElement, seen: OverviewProject[]): void {
     const found = seen.flatMap(project => project.activity.agents.map(agent => ({ project, agent }))).sort((a, b) => b.agent.last_at.localeCompare(a.agent.last_at));
-    if (!found.length) { box.append(el('p', 'muted', days === 1 ? 'Nada nuevo en las últimas 24 horas.' : 'Nada nuevo en los últimos 7 días.')); return; }
+    if (!found.length) { box.append(el('p', 'muted', !days ? 'Nada nuevo desde tu última visita.' : days === 1 ? 'Nada nuevo en las últimas 24 horas.' : 'Nada nuevo en los últimos 7 días.')); return; }
     entries(box, found.map(({ project, agent }) => {
       const what = Object.entries(left).filter(([type]) => agent.by_type[type]).map(([type, words]) => amount(agent.by_type[type], words)).join(', ');
       const facts = el('span', 'home-facts', [what, agent.sessions ? amount(agent.sessions, ['sesión', 'sesiones']) : '', date(agent.last_at)].filter(Boolean).join(' · '));

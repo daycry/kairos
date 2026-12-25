@@ -91,7 +91,7 @@ El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesita
 - **¿Qué necesitas saber?** busca directamente.
 - **Avisos** vienen con su botón. Hablan de trabajos fallidos, resultados sin confirmar, un proyecto con la captura desactivada, hechos que se guardan pero no se dibujan, un token que caduca en menos de 7 días y un token sin usar desde hace 45 días.
 - **Pendiente de ti** enseña las tareas que necesitan una respuesta y, si puedes validar, las memorias que nadie ha validado. **Revisar una a una** las abre seguidas.
-- **Desde tu última visita** dice qué dejó cada agente en 24 horas o 7 días. **Ver sesiones** abre aquellas en las que trabajó ese agente.
+- **Desde tu última visita** dice qué dejó cada agente desde que estuviste aquí. También puedes ver las últimas **24 h** o **7 d**. Volver tras más de media hora cuenta como otra visita; recargar la página, no. La fecha se guarda en tu navegador, para cada cuenta: en otro navegador, o si bloquea los datos de los sitios, empieza por 24 h. **Ver sesiones** abre aquellas en las que trabajó ese agente.
 - **Trabajo en curso** enseña las tareas que alguien ha empezado.
 - **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente.
 

@@ -11,7 +11,7 @@ export const leaving = app => { const event = Object.defineProperty(new Event('b
 export const permits = scopes => ['publish', 'read', 'validate', 'write'].filter(scope => scopes.includes(scope) || scopes.includes('admin'));
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
-export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time } = {}) {
+export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time, store } = {}) {
   const { document, body, globals } = createDom();
   const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
   const calls = []; const addresses = []; let pushes = 0; const location = { search: route, hash, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
@@ -31,7 +31,7 @@ export async function portal({ loggedIn = true, username = 'Ana', scopes = ['rea
   // What the page keeps in the browser or writes to its console, by whatever name it reaches them.
   const kept = []; const written = [];
   const storage = () => new Proxy({ getItem: () => null, setItem: (...entry) => kept.push(entry), removeItem() {} }, { set: (_, ...entry) => kept.push(entry.slice(0, 2)) });
-  const stores = { localStorage: storage(), sessionStorage: storage() };
+  const stores = { localStorage: store ?? storage(), sessionStorage: storage() };
   const written_to = new Proxy(console, { get: () => (...values) => written.push(values) });
   const window = Object.assign(new EventTarget(), stores, { console: written_to });
   // The steps of the browser: each one with its address and what the page wrote in it. Going to one tells the page later, as the browser does.

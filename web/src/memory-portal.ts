@@ -2,6 +2,7 @@ import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
 import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
+import { previousVisit } from './last-visit.ts';
 import { mountMemory } from './memory-panel.ts';
 import { memoryPicker } from './memory-picker.ts';
 import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -238,7 +239,10 @@ function open<T>(module: Promise<T>, mountPanel: (module: T, signal: AbortSignal
   const { signal } = controller; const target = content;
   void module.then(loaded => { if (!signal.aborted) mountPanel(loaded, signal); }).catch(error => { if (!signal.aborted) failure(target, error); });
 }
+/** This person is here now. Returns when their visit before this one ended. */
+function visit(): number | undefined { return actor && previousVisit(actor.id); }
 function renderView(focus = true): void {
+  visit();
   keepDraft?.(); keepDraft = undefined;
   controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; main.replaceChildren();
   mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
@@ -286,7 +290,7 @@ function renderView(focus = true): void {
     if (creates) content.append(button('Crear proyecto', () => navigate('project', 'capture'))); return;
   }
   const panel = { target: content, api, signal, projects: inView(), category, announce };
-  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
+  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, lastVisit: visit, go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
   else if (view === 'search') {
     if (tab === 'map') mapView();
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
@@ -702,6 +706,8 @@ window.addEventListener('popstate', () => {
   }
   if (redirected) announce(redirected);
 });
+// The tab that is left and the one that is seen again: the time away says whether it is another visit.
+document.addEventListener('visibilitychange', visit);
 // Going back can also leave the portal, and the page cannot stop that step: the browser asks.
 window.addEventListener('beforeunload', event => { if (api.sending || losesOnLeave()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.

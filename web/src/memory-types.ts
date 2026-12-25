@@ -123,7 +123,7 @@ export interface OverviewProject {
 /** Something the person can act on. The server may add kinds and actions: what is not known is left out. */
 export interface Attention { kind: string; action: string; project_id?: string; credential_id?: string; name?: string; count?: number; capped?: boolean; expires_at?: string; last_used_at?: string }
 /** `GET /v1/overview`: all Inicio needs, in one answer. */
-export interface Overview { projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
+export interface Overview { /** Where `activity` starts. */ since: string; projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
 export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;
