@@ -481,7 +481,8 @@ _UNICODE_WORD = re.compile(r'\w')
 _AWS_WORD = re.compile(r'[A-Z0-9]')
 _SK_WORD = re.compile(r'[A-Za-z0-9_-]')
 _YAML_INDENT = re.compile(r'[ ]*')
-_YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
+_YAML_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+')
+_YAML_PROPERTIES = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
 _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#|\r?\n)')
 _LINE_END = re.compile(r'\r?\n')
 _YAML_BREAK = re.compile(r'[\r\n]')
@@ -1827,11 +1828,23 @@ class _Scan:
         self.eols = _Finder(_LINE_END_CHARS, text)
         self.fields = _Finder(_FIELD_END, text)
         self._heredocs = None
+        self._properties = (0, 0)
 
     def line_limit(self, position):
         """Where the line that holds position ends, or the window after it if that is first."""
         line = self.eols(position)
         return min(line.start() if line else len(self.text), position + _WINDOW)
+
+    def yaml_properties(self, position):
+        """Where the anchors and tags that start at position end, or None. The names inside a run of them share its end."""
+        if not _YAML_PROPERTY.match(self.text, position):
+            return None
+        start, end = self._properties
+        if not start <= position < end:
+            end = _YAML_PROPERTIES.match(self.text, position).end()
+            self._properties = position, end
+            _spend(end - position)
+        return end
 
     def in_heredoc(self, position):
         if self._heredocs is None:
@@ -2007,8 +2020,8 @@ def _assignments(text):
                 # The scheme and its credential are a single value even with an invalid Basic boundary.
                 basic_password = scheme.end()
         yaml = separator == ':'
-        if yaml and (property_prefix := _YAML_PROPERTY.match(text, begin)):
-            begin = property_prefix.end()
+        if yaml and (properties_end := scan.yaml_properties(begin)):
+            begin = properties_end
             if _clean_placeholder(text, begin, scan, unclosed):
                 continue
         block = blocks(match_start, begin) if yaml else None
@@ -2322,6 +2335,7 @@ class _YamlBlocks:
     def __init__(self, text, eols):
         self.text, self.eols = text, eols
         self.name = self.line = 0  # the last name asked for, and where its line starts
+        self.indent = _YAML_INDENT.match(text).end()  # of that line
         self.header, self.found = None, {}
 
     def __call__(self, name, start):
@@ -2336,13 +2350,13 @@ class _YamlBlocks:
             if not line or not text.startswith(('\n', '\r\n'), line.start()):
                 return None
             header = line.start() + (2 if text[line.start()] == '\r' else 1)
-        if name < self.name:
-            self.name = self.line = 0
-        self.line = max(self.line, text.rfind('\n', self.name, name) + 1)
+        line = text.rfind('\n', self.name if self.name <= name else 0, name) + 1
+        if line > self.line or name < self.name:
+            self.line, self.indent = line, _YAML_INDENT.match(text, line).end() - line
         self.name = name
         if header != self.header:
             self.header, self.found = header, {}
-        parent_indent = _YAML_INDENT.match(text, self.line).end() - self.line
+        parent_indent = self.indent
         explicit = block[1] or block[2]
         required = parent_indent + int(explicit) if explicit else None
         key = parent_indent, required
