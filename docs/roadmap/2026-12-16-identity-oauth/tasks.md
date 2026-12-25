@@ -79,9 +79,9 @@ test-plan: test-plan.md
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 3 | 3 | 100.0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 6 | 6 | 100.0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
-| Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 2 | 3 | 66.7% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
-| Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **96** | **109** | **88.1%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 3 | 3 | 100.0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
+| Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 2 | 7 | 28.6% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
+| **TOTAL** | **99** | **109** | **90.8%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2513,7 +2513,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72)
 
-**Estado**: en-progreso · **Hito**: H4 · **Estimado**: 61,2h (51,0h base) · **Real**: — · **Coste est.**: 3.060 € · **Tokens est.**: 1571 k
+**Estado**: completado · **Hito**: H4 · **Estimado**: 61,2h (51,0h base) · **Real**: — · **Coste est.**: 3.060 € · **Tokens est.**: 1571 k
 
 ### T-96 — nginx, migración desde 0.4.2, documentación, CHANGELOG y 0.5.0
 
@@ -2570,7 +2570,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-98 — Revisión y cierre de fase
 
 - **Descripción**: Protocolo de cabecera: 20,5 h de revisión + 0,5 h de cierre. Superficie: migración con datos reales, documentación frente al código y restos de `client/`.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 21h · real —
 - **Tiempo IA (ejec.)**: est. 2.16h · real —
 - **Previsión IA**: 595 k in / 52 k out tok
@@ -2583,13 +2584,13 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; suites en verde y mínimo subido
+- [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido
 
 ---
 
 ## Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57)
 
-**Estado**: borrador · **Hito**: H4 · **Estimado**: 77,4h (64,5h base) · **Real**: — · **Coste est.**: 3.870 € · **Tokens est.**: 2613 k
+**Estado**: en-progreso · **Hito**: H4 · **Estimado**: 77,4h (64,5h base) · **Real**: — · **Coste est.**: 3.870 € · **Tokens est.**: 2613 k
 
 ### T-99 — Cliente de Google de prueba e instancia aislada para CA-55 (lo aporta el usuario)
 
@@ -2611,7 +2612,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-100 — Revisión de seguridad del diff completo
 
 - **Descripción**: Instancia de Opus con contexto propio y lentes de OIDC, autorización, CIMD, invitaciones, tokens, recurso, salida y `kairos-mem`; cero altos abiertos y cada medio decidido.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 24h · real —
 - **Tiempo IA (ejec.)**: est. 2.46h · real —
 - **Previsión IA**: 680 k in / 59 k out tok
@@ -2621,12 +2623,13 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - **Verificación**: lectura: `review.md` sección «Seguridad» sin altos abiertos y con decisión por cada medio
 
 **Criterios de aceptación**
-- [ ] El revisor no implementó la superficie que revisa
+- [x] El revisor no implementó la superficie que revisa
 
 ### T-101 — Fixes de seguridad revisados como código nuevo y matriz hallazgo → test
 
 - **Descripción**: Cada fix con su revisión completa y un test que falla si se retira su control.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 16h · real —
 - **Tiempo IA (ejec.)**: est. 1.64h · real —
 - **Previsión IA**: 453 k in / 39 k out tok
@@ -2639,9 +2642,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `WEB` → `fail 0`
 
 **Criterios de aceptación**
-- [ ] Matriz hallazgo → test en `review.md`
+- [x] Matriz hallazgo → test en `review.md`
 
-**Notas**: Supuesto de la evaluación: 16 h incluyen la revisión de los fixes.
+**Notas**: Supuesto de la evaluación: 16 h incluyen la revisión de los fixes. Hecho el 2026-12-25 y publicado en la 0.9.0; matriz en `review.md` (fases 25 y 26).
 
 ### T-102 — Ensayo de CA-55 con Google real y los tres clientes (requiere OK)
 
