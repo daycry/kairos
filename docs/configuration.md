@@ -582,7 +582,8 @@ It also protects `<private>` blocks, PEM private keys, `PGP PRIVATE KEY BLOCK` b
 - On a line that starts with the assignment (`.env`, ini, YAML), an attached comma or semicolon is part of the value. In inline text `, ) } ]` end it.
 - What has no known end (a quote or a `$(` that is not closed) is redacted up to the next separator or the end of the line. When in doubt, it redacts too much.
 - A name followed by `[` or `{` redacts the whole value up to its closing; if it does not close, up to the end of the text.
-- A YAML list under a secret name is redacted item by item, and the dashes stay.
+- A YAML or Markdown list under a secret name and its colon (`-`, `*`, `+`, `•`, `1.` or `1)`) is redacted item by item, and the bullets stay. Under a quote mark (`>`), only the first word after it.
+- Markdown marks change nothing: a name in bold, italics or a code span, closed before or after the separator (`**password**: value`, `**password:** value`), gives the same result as without marks.
 - A placeholder such as `${PW}` stays only if it is the whole value.
 
 <a id="límites-conocidos-de-la-redacción"></a>
@@ -597,6 +598,8 @@ When it does not understand a text, the redaction refuses it, hides it or remove
 - `set` with a lower-case name (`set password value`), and the command written `Set`.
 - Calls whose value is a variable, `ENV.store('NAME', value)` and `os.environ.__setitem__('NAME', value)`.
 - XML: a `<NAME>` element with children or comments inside its text, one with escaped quotes inside a string, compound prefixes (`<a:b:password>`), and a `value` between two `key` or `name` attributes.
+- Markdown without a separator next to the name: a row of a table (`| password | value |`), a heading with the value under it, and prose.
+- Names of two words, such as `API key: value`, unless the [entropy](#contextual-entropy) of the value gives it away.
 - Names with escaped quotes in raw text (`[\"NAME\"] =`).
 - A YAML value written as a comment without a space (`#value`) between the name and its items, or an item indented with a tab that falls to the left of the name.
 
