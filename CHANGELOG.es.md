@@ -9,6 +9,7 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 ### Cambiado
 
 - **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
+- **Conectar agente avisa de que marques todos tus proyectos al entrar con kairos-mem.** Cada entrada sustituye a la anterior, y el que falte deja de sincronizar.
 - **El mapa se entiende mejor.** Se abre encuadrado, y **Centrar mapa** vuelve a ese encuadre. Las líneas son más gruesas y sus colores se distinguen mejor. Al señalar un elemento se resaltan sus relaciones, y la ayuda para moverlo está en español.
 
 ### Corregido

@@ -312,7 +312,7 @@ Las órdenes para copiar, con la dirección de tu Kairos y sin clave.
 3. Elige qué quieres:
    - **Que el agente consulte Kairos**: el agente usa sus herramientas cuando se lo pides.
    - **Memoria automática con kairos-mem**: además guarda las decisiones de cada sesión y se las da al agente en la siguiente. Necesita git y Node.js 20.12 o posterior.
-4. Copia las órdenes en una terminal de ese equipo. Cuando se abra el navegador, comprueba qué programa lo pide, elige los proyectos, el nivel y durante cuánto tiempo, y pulsa **Permitir acceso**.
+4. Copia las órdenes en una terminal de ese equipo. Cuando se abra el navegador, comprueba qué programa lo pide, elige los proyectos, el nivel y durante cuánto tiempo, y pulsa **Permitir acceso**. Si usas varios proyectos con kairos-mem, márcalos todos: cada `kairos-mem login` sustituye al anterior.
 
 Si la captura está desactivada, la página te avisa: Kairos no guardará lo que envíe el agente. Las órdenes de Cursor siguen su documentación y no están probadas en uno real. Para otro programa, copia la dirección en **Otro programa, o una automatización**. Hay más casos en [conectar un cliente](install.es.md#conectar-iniciando-sesión-sin-clave).
 

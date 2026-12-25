@@ -312,7 +312,7 @@ The commands to copy, with the address of your Kairos and without a key.
 3. Choose what you want:
    - **Que el agente consulte Kairos** (Let the agent look up Kairos): the agent uses its tools when you ask it to.
    - **Memoria automática con kairos-mem** (Automatic memory with kairos-mem): it also saves the decisions of each session, and gives them to the agent in the next one. It needs git and Node.js 20.12 or later.
-4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access).
+4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access). If you use several projects with kairos-mem, mark them all: each `kairos-mem login` replaces the one before.
 
 If capture is off, the page warns you: Kairos will not save what the agent sends. The commands for Cursor follow its documentation and are not tested in a real one. For another program, copy the address in **Otro programa, o una automatización** (Another program, or an automation). More cases in [connect a client](install.md#connect-by-signing-in-without-a-key).
 

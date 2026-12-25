@@ -9,6 +9,7 @@ The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays a
 ### Changed
 
 - **You choose what is saved when you create a project.** The portal explains the capture and lets you turn it on there. It still starts off, and full content asks for the same confirmation as in Captura (Capture).
+- **Conectar agente (Connect an agent) tells you to mark all your projects when you sign in with kairos-mem.** Each sign-in replaces the one before, and a project left out stops syncing.
 - **The map is easier to read.** It opens framed, and **Centrar mapa** (Centre the map) goes back to that frame. The lines are thicker and their colours are easier to tell apart. Pointing at an item highlights its relations, and the help to move it is in Spanish, as the rest of the portal.
 
 ### Fixed
