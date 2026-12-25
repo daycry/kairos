@@ -3,7 +3,7 @@ import hashlib
 import base64
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .errors import Conflict, MemoryError, NotFound
 from .privacy import has_sensitive
@@ -72,6 +72,11 @@ def fill_up(found,fallback,limit):
     """Rows of `fallback` that are not in `found`, as many as still fit under `limit` (a project's id is unique)."""
     seen={(row['project_id'],row['id']) for row in found}
     return [row for row in fallback if (row['project_id'],row['id']) not in seen][:limit-len(found)]
+
+
+def activity_cursor(project_id,occurred,event_id):
+    value={'v':1,'kind':'activity','pid':project_id,'at':occurred.isoformat(),'id':event_id}
+    return base64.urlsafe_b64encode(canonical(value).encode()).decode().rstrip('=')
 
 
 class DocumentsMixin:
@@ -312,11 +317,16 @@ class DocumentsMixin:
             self._require(c,actor,project_id,'read')
             return clean(c.execute('SELECT id AS event_id,body,created_at FROM memory.events WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall())
 
+    def activity_start(self,actor,project_id):
+        """The cursor of `list_activity` that leaves out everything already there. It is the place of the last event that can be seen, not the time of the clock: `created_at` is written
+        before the COMMIT, so an event being saved right now would stay behind a cursor with the current time. A project without events starts before any date."""
+        with self.transaction() as c:
+            self._require(c,actor,project_id,'read')
+            last=c.execute('SELECT created_at,id FROM memory.events WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1',(project_id,)).fetchone()
+            return activity_cursor(project_id,last['created_at'],last['id']) if last else activity_cursor(project_id,datetime.fromtimestamp(0,timezone.utc),str(uuid.UUID(int=0)))
+
     def list_activity(self,actor,project_id,cursor=None,limit=50):
         """Project-scoped metadata feed; no captured text or provider calls."""
-        def encode(occurred,event_id):
-            value={'v':1,'kind':'activity','pid':project_id,'at':occurred.isoformat(),'id':event_id}
-            return base64.urlsafe_b64encode(canonical(value).encode()).decode().rstrip('=')
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
             after_time,after_id=None,None
@@ -335,7 +345,7 @@ class DocumentsMixin:
                     raise MemoryError('invalid_cursor','Activity cursor does not match this project',422) from None
             size=min(max(limit,1),100)
             rows=c.execute("SELECT id,created_at,body->>'event_type' AS event_type,body->>'item_id' AS item_id,body->>'version' AS version FROM memory.events WHERE project_id=%s AND (%s::timestamptz IS NULL OR (created_at,id)>(%s::timestamptz,%s)) ORDER BY created_at,id LIMIT %s",(project_id,after_time,after_time,after_id,size+1)).fetchall()
-            items=[{'id':row['id'],'event_id':row['id'],'project_id':project_id,'event_type':row['event_type'],'ref':f"episodic:{project_id}:{row['item_id']}:{row['version']}",'created_at':row['created_at'].isoformat(),'cursor':encode(row['created_at'],row['id'])} for row in rows[:size]]
+            items=[{'id':row['id'],'event_id':row['id'],'project_id':project_id,'event_type':row['event_type'],'ref':f"episodic:{project_id}:{row['item_id']}:{row['version']}",'created_at':row['created_at'].isoformat(),'cursor':activity_cursor(project_id,row['created_at'],row['id'])} for row in rows[:size]]
             return {'items':items,'next_cursor':items[-1]['cursor'] if items else cursor,'has_more':len(rows)>size}
 
     def native_history(self,actor,project_id,limit=20,cursor=None):

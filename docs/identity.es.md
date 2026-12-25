@@ -329,7 +329,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver sesiones de trabajo | `GET /v1/sessions` | Lectura | — |
 | Ver qué hizo una sesión | `GET /v1/sessions/{session_id}/summary` | Lectura | — |
 | Ver historial | `GET /v1/history` | Lectura | — |
-| Seguir actividad | `GET /v1/activity` | Lectura | — |
+| Seguir actividad (`?start=now`, solo lo nuevo) | `GET /v1/activity` | Lectura | — |
 | Consultar actividad | `GET /v1/activity-log` | Lectura | — |
 | Consultar operaciones | `GET /v1/jobs` | Lectura | — |
 | Reintentar una operación | `POST /v1/jobs/{job_id}/retry` | Escritura | — |

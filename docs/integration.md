@@ -515,3 +515,11 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - The receiver can decline with `POST /v1/projects/{id}/owner/decline`. Whoever can transfer can cancel with `DELETE /v1/projects/{id}/owner/offer`. Both return 204.
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
+
+## Follow the activity of a project
+
+`GET /v1/activity?project_id={id}` is a stream of server-sent events. It lasts at most 25 s: when it ends, or if it is cut, connect again with the `id` of the last frame in `Last-Event-ID` or in `cursor`, and it goes on from there. Without a cursor it begins with the first event of the project.
+
+To receive only what is new, add `start=now`. The first frame is then `event: ready`, with a cursor in its `id` and `{}` as data; keep that cursor like any other. An event that was being saved when you connected arrives after `ready`. With a cursor, `start` has no effect.
+
+The order is the time at which each event was written. If two events are saved at the same moment and the later one is confirmed first, the stream can leave the other one out: use it as a notice that something changed, not as a complete copy. The complete list is in `GET /v1/history`.

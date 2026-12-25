@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import ipaddress
 import time
+from typing import Annotated, Literal
 import uuid
 from fastapi import FastAPI, Request, Depends, Query
 from fastapi.exception_handlers import http_exception_handler
@@ -921,7 +922,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)
 
     @app.get('/v1/activity', operation_id='memory_activity')
-    async def activity(request: Request, project_id: str, cursor: str | None = Query(default=None, max_length=4000), actor=Depends(identity)):
+    async def activity(request: Request, project_id: str, cursor: str | None = Query(default=None, max_length=4000),
+                       start: Annotated[Literal['now'] | None, Query(description='`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is '
+                                                                     '`event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor')] = None,
+                       actor=Depends(identity)):
         import asyncio
         from .activity import stream_activity
         origin = request.headers.get('origin')
@@ -934,12 +938,17 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             raise MemoryError('invalid_cursor', 'Activity cursor exceeds its supported bound', 400)
         # CA-19: a lease of a stream (429 `too_many_streams` above the caps), given back by the generator and by the end of the response, also when the client goes away
         lease = app.state.limits.open_stream(actor)
+        from_now = start == 'now' and not anchor
         try:
-            first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
+            if from_now:
+                anchor = await asyncio.to_thread(store.activity_start, actor, project_id)
+                first = {'items': [], 'next_cursor': anchor, 'has_more': False}
+            else:
+                first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
         except BaseException:
             lease.release()
             raise
-        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor)
+        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor, ready=from_now)
         return limits.LeasedStreamingResponse(limits.leased(stream, lease), lease, media_type='text/event-stream',
                                               headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 

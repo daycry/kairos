@@ -2029,7 +2029,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
+        'activity_start': lambda: store.activity_start(actor, pid), 'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),

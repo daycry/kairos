@@ -335,7 +335,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See work sessions | `GET /v1/sessions` | Read | — |
 | See what a session did | `GET /v1/sessions/{session_id}/summary` | Read | — |
 | See the history | `GET /v1/history` | Read | — |
-| Follow the activity | `GET /v1/activity` | Read | — |
+| Follow the activity (`?start=now`, only what is new) | `GET /v1/activity` | Read | — |
 | See the activity log | `GET /v1/activity-log` | Read | — |
 | See the operations | `GET /v1/jobs` | Read | — |
 | Retry an operation | `POST /v1/jobs/{job_id}/retry` | Write | — |

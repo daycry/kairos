@@ -243,6 +243,11 @@
       "kind": "function",
       "signature": "(self, username, google_email=None)"
     },
+    "activity_start": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor, project_id)"
+    },
     "capabilities": {
       "contextmanager": false,
       "kind": "function",
