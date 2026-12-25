@@ -2014,7 +2014,8 @@ class WindowTests(unittest.TestCase):
 
     def test_the_names_of_one_line_share_the_block_after_it(self):
         for text in ('pwd: > #; ' * 6000, 'pwd: | #; ' * 6000, 'key: > #; ' * 6000, 'key: |2 #; ' * 6000, '&pwd: ' * 10000,
-                     '!pwd: ' * 10000, '&pwd:' * 10000, 'pwd:&' * 10000, '&pwd:' * 10000 + ' ', 'pwd: > # ' * 3000 + '\n' + '  \n' * 20000):
+                     '!pwd: ' * 10000, '&pwd:' * 10000, 'pwd:&' * 10000, '&pwd:' * 10000 + ' ', ':pwd: &' * 10000 + '"',
+                     'pwd: > # ' * 3000 + '\n' + '  \n' * 20000):
             with self.subTest(text=text[:10]):
                 started = time.perf_counter()
                 _sanitize_text(text)

@@ -1666,8 +1666,8 @@ def _yaml_value_quote(text, lines, field, value, stop):
     return stop
 
 
-def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
-    """A block sequence after a secret name with no value on its line.
+def _yaml_sequence(text, lines, match_start, name_start, name_end, begin, broken):
+    """A block sequence after a secret name with no value on its line. broken: a line ends between the name and begin.
 
     Returns the first item line, the item spans and the end of the last
     content line. The block ends at the first content line that is less
@@ -1676,7 +1676,7 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
     a quoted field starts at column 0 and its block ends at the closing quote,
     which the walk looks for only on the lines of the block.
     """
-    if _YAML_BREAK.search(text, name_end, begin):
+    if broken:
         # The separator crossed the line break, so begin starts a later line.
         line = max(text.rfind('\n', name_end, begin), text.rfind('\r', name_end, begin)) + 1
         if _YAML_LINE_INDENT.match(text, line).end() != begin:
@@ -2046,7 +2046,8 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
-        sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin)
+        broken = yaml and (line := scan.eols(name_end)) is not None and line.start() < begin
+        sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin, broken)
                     if yaml and begin < len(text) and text[begin] in '-#&!*\r\n' else None)
         if sequence:
             # Each item of a block sequence after a secret name is a value with
@@ -2075,7 +2076,7 @@ def _assignments(text):
             parts.append(text[position:block_end])
             position = block_end
             continue
-        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not _YAML_BREAK.search(text, name_end, begin):
+        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not broken:
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
             if _clean_placeholder(text, begin, scan, unclosed):
