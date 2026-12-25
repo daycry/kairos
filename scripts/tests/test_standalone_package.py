@@ -126,9 +126,13 @@ class StandaloneTest(unittest.TestCase):
                 with self.subTest(nginx=name, path=path):
                     self.assertIn('proxy_pass http://memory-api:8790;', location(config, path))
             for path in ('/.well-known', '/.well-known/', '/.well-known/openid-configuration', '/.well-known/jwks.json', '/.well-known/security.txt', '/.well-known/mcp',
-                         '/.well-known/acme-challenge/token', *(path + rest for path in documents for rest in ('/', '/other', '.json'))):
+                         '/.well-known/acme-challenge/token', *(path + rest for path in documents for rest in ('/', '/other', '.json')),
+                         *(prefix + path for prefix in ('/memory-api', '/mcp', '/memory-api/', '/mcp/') for path in (*documents, '/.well-known', '/.well-known/', '/.well-known/openid-configuration'))):
                 with self.subTest(nginx=name, path=path):
                     self.assertEqual(location(config, path), 'return 404;')
+            for path, service in (('/mcp', 'memory_mcp'), ('/mcp/', 'memory_mcp'), ('/memory-api/mcp/', 'memory_api$uri'), ('/memory-api/v1/projects', 'memory_api$uri'), ('/oauth/token', 'memory-api:8790')):
+                with self.subTest(nginx=name, path=path):
+                    self.assertIn(f'proxy_pass http://{service};', location(config, path))
 
     def test_the_options_of_the_service_come_from_env_with_the_names_and_defaults_of_the_advanced_deployment(self):
         """T-96: they are written in `.env`, so the package cannot carry the value already decided. Every other `MEMORY_*` of `.env` is in the README, and only those."""

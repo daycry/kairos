@@ -74,7 +74,8 @@ class McpRouteTests(unittest.TestCase):
                 for line in ('proxy_pass http://memory-api:8790;', 'proxy_set_header Host $http_host;', 'proxy_set_header X-Forwarded-Proto $scheme;'):
                     self.assertIn(line, block(location))
         # exact matches only: the rest of `/.well-known/` falls to `location /`, which is a 404
-        self.assertEqual(tuple(re.findall(r'location [^{]*well-known[^{]*\{', CONF)), WELL_KNOWN)
+        self.assertEqual(tuple(re.findall(r'location = [^{]*well-known[^{]*\{', CONF)), WELL_KNOWN)
+        self.assertEqual(directives(block(r'location ~ ^/(memory-api|mcp)/+\.well-known(/|$) {')), ['return 404;'])
         self.assertIn('return 404;', block('location / {'))
 
     def test_t64_the_policies_of_the_portal_and_of_the_error_page_both_reach_the_browser(self):
