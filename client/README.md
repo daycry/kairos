@@ -12,13 +12,41 @@ Nothing stops working today. The server accepts it as before, with its `mp_` key
 
 You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 or later. The full steps are in [upgrade from 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.md). In short:
 
-1. **Send what is waiting.** In each project, run `node .kairos/runtime/0.4.2/bin/kairos.mjs sync --root .`, with your version in the path. Repeat it with `status` until nothing is pending. After the next step you can no longer send it.
+1. **Send what is waiting.** After the next step you can no longer send it. In each project, with your version in the path:
+
+   ```sh
+   node .kairos/runtime/0.4.2/bin/kairos.mjs sync --root .
+   node .kairos/runtime/0.4.2/bin/kairos.mjs status --root .
+   ```
+
+   Repeat them until `admission_pending`, `pending`, `unknown` and `failed`, inside `phases`, are 0. [If they do not get to 0](#if-something-does-not-go-out).
 2. **Disconnect the earlier client.** Remove its `kairos` entry and its hooks from the files of your agent. Do not delete the key or `.kairos/runtime/` yet: with them you can go back.
-3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start).
+3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start). The plugins of Claude Code and Codex do not put its command in your terminal, and the next steps use it. Install it too:
+
+   ```sh
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.6.0/daycry-kairos-mem-1.6.0.tgz
+   ```
+
 4. **Link the project:** `kairos-mem setup --url https://kairos.example.com --project my-project --yes`.
 5. **Sign in:** `kairos-mem login`. It needs no key.
-6. **Check it:** `kairos-mem doctor --online`.
-7. **Clean up.** When it works, delete what is left of the earlier client and revoke its key in **Proyecto → Claves** (Project → Keys).
+6. **Register the tools of Kairos in your agent.** Step 2 removed the earlier `kairos` entry, and the plugin does not add the new one. [The commands for each agent](../docs/install.md#connect-by-signing-in-without-a-key).
+7. **Check it.** `kairos-mem doctor --online` looks at the sync, not at the tools. For the tools, ask your agent to list the projects of Kairos.
+8. **Clean up**, when everything works:
+   - In each project, delete `.kairos/runtime/`, `.kairos/installation.json`, `.kairos/backups/` and `.kairos/.gitignore`. **Do not delete the whole `.kairos/` folder:** `.kairos/project.json` now belongs to `kairos-mem`.
+   - Delete the file of the key, and revoke the key in **Proyecto → Claves** (Project → Keys).
+   - When no project uses the earlier client, delete its queue. It can keep text that it captured. It is in `%LOCALAPPDATA%\Kairos\memory` on Windows and in `~/.local/state/Kairos/memory` on other systems.
+
+### If something does not go out
+
+- **`failed` is not 0.** Those captures used up their attempts, and `sync` does not send them again. `status` lists them in `attention`, 20 at most. For each `event_id`, try again and repeat `sync` and `status`:
+
+  ```sh
+  node .kairos/runtime/0.4.2/bin/kairos.mjs queue-retry --event-id <event_id> --root . --yes
+  ```
+
+  If you do not need one, or it fails again, discard it with `queue-retire` and the same options. It will not reach Kairos.
+- **`automation_not_enabled`.** The capture is off in that project: there is nothing to send. Go to the next step.
+- **`dispatcher_start_timeout`.** The process that sends took too long to start. Repeat the command.
 
 ## What has no replacement
 

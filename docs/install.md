@@ -46,14 +46,23 @@ For OpenCode, the entry is:
 [`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for Claude Code, Codex, OpenCode 2 and Cursor. It saves the decisions and pending items of each session on your computer and gives them to the agent in the next one. It needs no account. From Kairos 0.7.0 it can also sync that memory with your server.
 
 1. [Install it](https://github.com/daycry/kairos-mem#quick-start) in your agent. You need Node.js 20.12 or later, and git.
-2. In your repository, link the project of Kairos:
+2. Install its command too. The plugins of Claude Code and Codex do not put it in your terminal:
+
+   ```sh
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.6.0/daycry-kairos-mem-1.6.0.tgz
+   ```
+
+   Without it, ask your agent to connect the project with Kairos: the plugin has a skill that says how to run each step.
+3. In your repository, link the project of Kairos:
 
    ```sh
    kairos-mem setup --url https://kairos.example.com --project my-project --yes
    ```
 
-3. Sign in with `kairos-mem login`. In the browser, tick the project.
-4. Check it with `kairos-mem doctor --online`. If it says that the capture of the project is off, whoever manages the project turns it on in **Proyecto → Captura** (Project → Capture).
+4. Sign in with `kairos-mem login`. In the browser, tick the project.
+5. Check it with `kairos-mem doctor --online`. If it says that the capture of the project is off, whoever manages the project turns it on in **Proyecto → Captura** (Project → Capture).
+
+The plugin does not register the tools of Kairos in your agent. If you also want them, [connect the agent](#connect-by-signing-in-without-a-key).
 
 The address is the one of the portal, without `/app/`, `/v1` or `/mcp/`. The rest is in its own guides: [sync with Kairos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.md) and [troubleshooting](https://github.com/daycry/kairos-mem/blob/main/docs/troubleshooting.md).
 
@@ -72,6 +81,6 @@ Use HTTPS for a remote server. A token ends after 90, 180 or 365 days: [rotate i
 
 The `@daycry/kairos` client (the `kairos install` command) is no longer in this repository. `kairos-mem` replaces it. An installation that you already have goes on working with its `mp_` key, but it gets no more fixes.
 
-- To change, follow [upgrade from 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.md). Send first what the earlier client still has in its queue: that guide says how.
+- To change, follow [upgrade from 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.md). Send first what the earlier client still has in its queue, also what failed: [how to do it](../client/README.md#change-to-kairos-mem).
 - What has no replacement, and where the code and the guides of the earlier client are: [the client has moved](../client/README.md).
 - Do not use both in the same project: the agent would have the tools twice, and both would capture.

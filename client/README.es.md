@@ -12,13 +12,41 @@ Hoy no deja de funcionar nada. El servidor lo acepta como antes, con su clave `m
 
 Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas Kairos 0.7.0 o posterior. Los pasos completos están en [actualizar desde 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.es.md). En resumen:
 
-1. **Envía lo que espera.** En cada proyecto, ejecuta `node .kairos/runtime/0.4.2/bin/kairos.mjs sync --root .`, con tu versión en la ruta. Repítelo con `status` hasta que no quede nada pendiente. Después del paso siguiente ya no podrás enviarlo.
+1. **Envía lo que espera.** Después del paso siguiente ya no podrás enviarlo. En cada proyecto, con tu versión en la ruta:
+
+   ```sh
+   node .kairos/runtime/0.4.2/bin/kairos.mjs sync --root .
+   node .kairos/runtime/0.4.2/bin/kairos.mjs status --root .
+   ```
+
+   Repítelos hasta que `admission_pending`, `pending`, `unknown` y `failed`, dentro de `phases`, estén a 0. [Si no llegan a 0](#si-algo-no-sale).
 2. **Desconecta el cliente anterior.** Quita su entrada `kairos` y sus hooks de los ficheros de tu agente. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás.
-3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md).
+3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también:
+
+   ```sh
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.6.0/daycry-kairos-mem-1.6.0.tgz
+   ```
+
 4. **Enlaza el proyecto:** `kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes`.
 5. **Inicia sesión:** `kairos-mem login`. No necesita clave.
-6. **Compruébalo:** `kairos-mem doctor --online`.
-7. **Limpia.** Cuando funcione, borra lo que quede del cliente anterior y revoca su clave en **Proyecto → Claves**.
+6. **Registra las herramientas de Kairos en tu agente.** El paso 2 quitó la entrada `kairos` anterior, y el plugin no añade la nueva. [Las órdenes de cada agente](../docs/install.es.md#conectar-iniciando-sesión-sin-clave).
+7. **Compruébalo.** `kairos-mem doctor --online` mira la sincronización, no las herramientas. Para las herramientas, pide a tu agente que liste los proyectos de Kairos.
+8. **Limpia**, cuando todo funcione:
+   - En cada proyecto, borra `.kairos/runtime/`, `.kairos/installation.json`, `.kairos/backups/` y `.kairos/.gitignore`. **No borres la carpeta `.kairos/` entera:** `.kairos/project.json` ya es de `kairos-mem`.
+   - Borra el fichero de la clave y revócala en **Proyecto → Claves**.
+   - Cuando ningún proyecto use el cliente anterior, borra su cola. Puede guardar texto que capturó. Está en `%LOCALAPPDATA%\Kairos\memory` en Windows y en `~/.local/state/Kairos/memory` en los demás sistemas.
+
+### Si algo no sale
+
+- **`failed` no está a 0.** Esas capturas agotaron sus intentos, y `sync` no las vuelve a enviar. `status` las enseña en `attention`, 20 como máximo. Con cada `event_id`, reinténtalo y repite `sync` y `status`:
+
+  ```sh
+  node .kairos/runtime/0.4.2/bin/kairos.mjs queue-retry --event-id <event_id> --root . --yes
+  ```
+
+  Si una no te hace falta, o vuelve a fallar, descártala con `queue-retire` y las mismas opciones. No llegará a Kairos.
+- **`automation_not_enabled`.** La captura está desactivada en ese proyecto: no hay nada que enviar. Pasa al paso siguiente.
+- **`dispatcher_start_timeout`.** El proceso que envía tardó demasiado en arrancar. Repite la orden.
 
 ## Qué no tiene sustituto
 

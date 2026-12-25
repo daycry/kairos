@@ -46,14 +46,23 @@ En OpenCode, la entrada es:
 [`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para Claude Code, Codex, OpenCode 2 y Cursor. Guarda en tu equipo las decisiones y los pendientes de cada sesión y se los da al agente en la siguiente. No necesita cuenta. Desde Kairos 0.7.0 también puede sincronizar esa memoria con tu servidor.
 
 1. [Instálalo](https://github.com/daycry/kairos-mem/blob/main/README.es.md) en tu agente. Necesitas Node.js 20.12 o posterior, y git.
-2. En tu repositorio, enlaza el proyecto de Kairos:
+2. Instala también su orden. Los plugins de Claude Code y Codex no la ponen en tu terminal:
+
+   ```sh
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.6.0/daycry-kairos-mem-1.6.0.tgz
+   ```
+
+   Sin ella, pide a tu agente que conecte el proyecto con Kairos: el plugin tiene una skill que dice cómo ejecutar cada paso.
+3. En tu repositorio, enlaza el proyecto de Kairos:
 
    ```sh
    kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes
    ```
 
-3. Inicia sesión con `kairos-mem login`. En el navegador, marca el proyecto.
-4. Compruébalo con `kairos-mem doctor --online`. Si dice que la captura del proyecto está desactivada, quien administra el proyecto la activa en **Proyecto → Captura**.
+4. Inicia sesión con `kairos-mem login`. En el navegador, marca el proyecto.
+5. Compruébalo con `kairos-mem doctor --online`. Si dice que la captura del proyecto está desactivada, quien administra el proyecto la activa en **Proyecto → Captura**.
+
+El plugin no registra las herramientas de Kairos en tu agente. Si también las quieres, [conecta el agente](#conectar-iniciando-sesión-sin-clave).
 
 La dirección es la del portal, sin `/app/`, `/v1` ni `/mcp/`. Lo demás está en sus propias guías: [sincronizar con Kairos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.es.md) y [resolver problemas](https://github.com/daycry/kairos-mem/blob/main/docs/troubleshooting.es.md).
 
@@ -66,12 +75,12 @@ Para la CI y para los programas que no saben iniciar sesión. El programa tiene 
 3. Registra la dirección de tu Kairos seguida de `/mcp/`, con la cabecera `Authorization: Bearer` y el token. [Ejemplos para Claude Code, Codex y OpenCode](integration.es.md#lista-corta-de-herramientas-para-agentes).
 4. Comprueba que el programa muestra las herramientas de Kairos y pídele las memorias del proyecto.
 
-Usa HTTPS con un servidor remoto. Un token acaba a los 90, 180 o 365 días: [cámbialo](operations-access.es.md#rotar-una-clave) antes. En la CI, `kairos-mem` toma el token de una variable: [pasos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.es.md).
+Usa HTTPS con un servidor remoto. Un token acaba a los 90, 180 o 365 días: [cámbialo](operations-access.es.md#rotar-una-clave) antes. En la CI, `kairos-mem` toma el token de una variable: [pasos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.es.md#en-ci).
 
 ## Dejar el cliente anterior
 
 El cliente `@daycry/kairos` (la orden `kairos install`) ya no está en este repositorio. Lo sustituye `kairos-mem`. Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones.
 
-- Para cambiar, sigue [actualizar desde 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.es.md). Envía antes lo que el cliente anterior tenga en su cola: esa guía dice cómo.
+- Para cambiar, sigue [actualizar desde 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.es.md). Envía antes lo que el cliente anterior tenga en su cola, también lo que falló: [cómo hacerlo](../client/README.es.md#pasar-a-kairos-mem).
 - Qué no tiene sustituto, y dónde están el código y las guías del cliente anterior: [el cliente se ha trasladado](../client/README.es.md).
 - No uses los dos en el mismo proyecto: el agente tendría las herramientas dos veces y capturarían los dos.
