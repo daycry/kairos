@@ -159,7 +159,7 @@ class DocumentsMixin:
 
     def search_items(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all',exclude_categories=None):
         categories,tags=categories or None,tags or None
-        asked=q
+        asked=q  # only the list without text shows everything: a query of signs or emoji asks for something, and `any` leaves no word of it
         query_function,q=lexical_query(q,match_mode)
         if isinstance(project_ids,str):
             project_ids=[project_ids]
@@ -169,7 +169,7 @@ class DocumentsMixin:
             require_each(self,c,actor,project_ids,'read')
             rank_sql=fts_rank(query_function) if q else "0::real"
             rank_args=[q]*3 if q else []
-            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL AND (%s='' OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,q,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
+            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL AND (%s OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
             items=[self._item(r) for r in rows]
             timed_out=False
             wanted=min(max(limit,1),100)
@@ -210,7 +210,7 @@ class DocumentsMixin:
         if not project_ids:
             return []
         categories,tags=categories or None,tags or None
-        asked=q
+        asked=q  # only the list without text shows everything: a query of signs or emoji asks for something, and `any` leaves no word of it
         query_function,q=lexical_query(q,match_mode)
         with self.transaction() as c:
             for project_id in project_ids:
@@ -219,11 +219,11 @@ class DocumentsMixin:
                 {fts_rank(query_function,'d.search_vector')} AS rank,
                 {INDEXED} AS indexed
                 FROM memory.documents d WHERE d.project_id=ANY(%s) AND NOT d.deleted
-                AND (%s='' OR {fts_match(query_function,'d.search_vector')})
+                AND (%s OR {fts_match(query_function,'d.search_vector')})
                 AND (%s::text[] IS NULL OR d.body->>'category'=ANY(%s))
                 AND (%s::text[] IS NULL OR (d.body->'tags') ?| %s)
                 AND NOT (coalesce(d.body->>'category','')=ANY(%s::text[]))
-                ORDER BY rank DESC,d.project_id,d.id LIMIT %s""",(q,q,q,project_ids,q,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
+                ORDER BY rank DESC,d.project_id,d.id LIMIT %s""",(q,q,q,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
             def hit(row):
                 return dict(row['body'],project_id=row['project_id'],item_id=row['id'],document_id=row['id'],version=row['version'],canonical_hash=row['canonical_hash'],layer='documental',ref=f"documental:{row['project_id']}:{row['id']}:{row['version']}",excerpt=row['body'].get('content','')[:500],validation_status=row['body'].get('validation',{}).get('status','unknown'),index_status='ready' if row['indexed'] else 'pending')
             wanted=min(max(limit,1),100)
