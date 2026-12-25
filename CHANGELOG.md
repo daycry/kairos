@@ -4,7 +4,11 @@ All notable changes to Kairos are documented here. The format follows [Keep a Ch
 
 The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.9.0.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-25
+
+**A map that can be read, clearer notices when a connection fails, and a fair share of the server for each user.** The earlier client leaves the repository. [How to update](packaging/standalone/README.md#update-from-080).
+
+**With HTTPS, everybody signs in to the portal again, once.** Keys, tokens and agents do not notice it.
 
 **If your `.env` has a variable that begins with `MEMORY_RETENTION_`, it will delete data.** Up to 0.8.0 it did nothing there. From this version on, the next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and **it cannot be undone**. Take it out of `.env`, or run this first, which only counts: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [What to look at before you update](docs/operations-upgrade.md#from-080-the-variables-of-env-count).
 

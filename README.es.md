@@ -219,7 +219,7 @@ docker run --rm kairos-mcp python -m unittest discover -s tests
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 3050 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
+La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 3080 pruebas o se salta alguna. No ejecutes nunca las pruebas contra una base en uso.
 
 La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scripts/tests/test_docs_bilingual.py` comprueba que las dos ediciones se corresponden.
 
