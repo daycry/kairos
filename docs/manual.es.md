@@ -66,6 +66,8 @@ Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la v
 
 Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. Si se corta la conexión, pulsa **Reconectar actividad**.
 
+Si haces demasiadas peticiones seguidas, el servidor pide esperar. Las listas, la búsqueda, el mapa, las fichas e Inicio cuentan el tiempo que queda y lo vuelven a intentar solos una vez; si no sale, decides tú. Lo que guardas nunca se envía otra vez solo.
+
 **Atrás** y **Adelante** del navegador cierran la ventana que tengas abierta y cambian de página. Si en ella hay algo escrito o elegido sin guardar, no te mueves: guárdalo, o cierra la ventana para descartarlo. Al salir del portal, el navegador te pregunta si en una ventana queda algo sin guardar, o si algo que has enviado, también desde un formulario de la página, sigue en camino o sin confirmar. Lo que solo has escrito en un formulario de la página, como **Crear proyecto**, se pierde sin aviso al cambiar de página o al salir.
 
 ### Lo que puedes hacer depende de tus permisos

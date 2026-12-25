@@ -191,6 +191,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .partial-label { color: #f0d5a3; font-size: 12px; }
 .state { padding: 55px 24px; text-align: center; border: 1px dashed var(--line); border-radius: 11px; color: var(--muted); margin: 22px 0; }
 .state h3 { color: var(--text); margin: 12px 0; }
+.wait-clock { font-variant-numeric: tabular-nums; }
+.wait-clock:empty { display: none; }
 .state p { max-width: 490px; margin: 0 auto 16px; font-size: 13px; }
 .empty-symbol { font: 34px/1.4 var(--font); color: #72998b; }
 .state.error { border-color: #7f4d55; }

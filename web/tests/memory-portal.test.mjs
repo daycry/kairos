@@ -27,7 +27,7 @@ function clock() {
     },
   };
 }
-test('a rate-limited search shows the reason and waits to offer another request', async () => {
+test('a rate-limited search shows the reason, waits and asks for it again', async () => {
   const time = clock();
   let requests = 0;
   const app = await portal({ time, route: '?view=search&tab=context', handler: path => path === '/v1/context' && ++requests === 1
@@ -43,8 +43,8 @@ test('a rate-limited search shows the reason and waits to offer another request'
   assert.equal(requests, 1);
   assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar')?.disabled, true);
   await time.advance(1);
-  await app.click('Volver a intentar');
   assert.equal(requests, 2);
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar'), undefined);
 });
 
 test('a 429 at startup keeps the identity retry visible until its deadline', async () => {
@@ -53,7 +53,7 @@ test('a 429 at startup keeps the identity retry visible until its deadline', asy
   const app = await portal({ time, handler: path => path === '/v1/auth/me' && ++identity === 1
     ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
     : undefined });
-  assert.match(app.mount.textContent, /Vuelve a intentarlo en 4 s\./);
+  assert.match(app.mount.textContent, /Se volverá a intentar solo\..*Quedan 4 s\./);
   assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Entrar con Google'), undefined);
   const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
   assert.equal(retry?.disabled, true);
@@ -61,8 +61,6 @@ test('a 429 at startup keeps the identity retry visible until its deadline', asy
   assert.equal(identity, 1);
   assert.equal(retry.disabled, true);
   await time.advance(1);
-  assert.equal(retry.disabled, false);
-  await app.click('Volver a intentar');
   assert.equal(identity, 2);
   assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
 });

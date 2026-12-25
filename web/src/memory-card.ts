@@ -1,7 +1,7 @@
 import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
 import { tagName, typeName, typeNames } from './server-names.ts';
 import type { NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, pendingWhile, statusName, text } from './portal-ui.ts';
+import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, statusName, text, waitClock } from './portal-ui.ts';
 
 /** What the card needs of the portal, the same from every view. */
 export interface MemoryTools {
@@ -97,7 +97,8 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     if (versions || memory) { draw(ref, versions, memory, whole.status === 'rejected' || history.status === 'rejected'); return; }
     area.replaceChildren(); const gone = (result: PromiseSettledResult<unknown>) => result.status === 'fulfilled' || result.reason instanceof MemoryApiError && result.reason.status === 404;
     if (gone(history) && gone(whole)) { handled = true; empty(area, 'Esta memoria ya no está', 'Puede que alguien la haya retirado. Vuelve a la lista y actualízala.'); return; }
-    area.append(el('p', 'state error', formatError([history, whole].find(result => result.status === 'rejected')?.reason)), button('Volver a intentar', () => void read(ref), 'button secondary'));
+    const error = [history, whole].find(result => result.status === 'rejected')?.reason; const words = el('p', 'state error'); const clock = waitClock(); const again = button('Volver a intentar', () => void read(ref), 'button secondary');
+    area.append(words, clock, again); words.textContent = reason(error) + retryAfterLimit({ error, clock, button: again, owner: area, retry: () => read(ref) }).said;
   }
 
   /** Goes to the next memory of the review. One that was not changed is passed, and the end says how many. */

@@ -151,7 +151,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
       // What the server extracts is only information: without it the policy is still changed.
       const [policy, capture] = await Promise.all([api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'GET', undefined, signal), api.capturePolicy(id, signal).catch(() => undefined)]);
       if (!gone()) area.replaceChildren(policyForm(id, policy, capture?.extraction));
-    } catch (error) { if (!gone()) failure(area, error, () => void read(id, area, latest, turn)); }
+    } catch (error) { if (!gone()) failure(area, error, () => read(id, area, latest, turn)); }
   }
 
   function policyForm(id: string, now: Policy, found: CapturePolicy['extraction']): HTMLElement {

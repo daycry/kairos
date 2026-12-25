@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, reason, retryAfterLimit, rows, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { previousVisit } from './last-visit.ts';
 import { mountMemory } from './memory-panel.ts';
@@ -91,19 +91,16 @@ function memoryTools(): MemoryTools {
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }
-function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
-  target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
+/** `retry` only reads: after a limit it is called once without anybody pressing the button. */
+function failure(target: HTMLElement, error: unknown, retry?: () => unknown): void {
+  target.replaceChildren(); const box = el('div', 'state error'); const words = el('p'); box.append(el('strong', '', 'No se pudo cargar'), words); let said = formatError(error);
   if (retry) {
-    const action = button('Volver a intentar', retry, 'button secondary');
-    const wait = error instanceof MemoryApiError ? (error.retryAt ?? 0) - Date.now() : 0;
-    if (wait > 0) {
-      action.disabled = true;
-      setTimeout(() => { action.disabled = false; }, wait);
-    }
-    box.append(action);
+    const action = button('Volver a intentar', () => void retry(), 'button secondary'); const clock = waitClock(); box.append(clock, action);
+    said = reason(error) + retryAfterLimit({ error, clock, button: action, owner: target, retry }).said;
   }
+  words.textContent = said;
   if (error instanceof MemoryApiError && error.status === 401) box.append(button('Volver a entrar', () => { actor = undefined; showLogin(); }, 'button secondary'));
-  target.append(box); announce(formatError(error));
+  target.append(box); announce(said);
 }
 async function boot(): Promise<void> {
   if (invitation) { showInvite(invitation.token); mount.setAttribute('aria-busy', 'false'); return; }
@@ -115,7 +112,7 @@ async function boot(): Promise<void> {
     const refused = takeLoginError() || redirected; if (refused) announce(refused); // a login or an invitation refused in a browser that already has a session
   }
   catch (error) {
-    if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, () => void boot());
+    if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, boot);
     else showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error);
   }
   finally { mount.setAttribute('aria-busy', 'false'); }
@@ -383,9 +380,9 @@ function mapView(): void {
   submitButton(form, 'Aplicar al mapa'); const target = el('section', 'memory-map'); target.setAttribute('aria-label', 'Mapa del conocimiento'); content.append(form, target);
   const viewSignal = controller.signal; let mapController: AbortController | undefined; let generation = 0;
   viewSignal.addEventListener('abort', () => mapController?.abort(), { once: true });
-  const draw = async () => {
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: layers.filter(l => l.input.checked).map(l => l.layer), categories: category ? [category] : [], tags: lines(tags.value), limit: 100 });
+  const draw = async (input = asked()) => {
     mapController?.abort(); mapController = new AbortController(); const signal = mapController.signal; const current = ++generation;
-    const input: SearchInput = { project_ids: scope(), q: query.value, layers: layers.filter(l => l.input.checked).map(l => l.layer), categories: category ? [category] : [], tags: lines(tags.value), limit: 100 };
     if (!input.layers.length) { failure(target, new Error('Selecciona al menos una capa para el mapa.')); return; }
     if (input.project_ids.length > 20) { failure(target, new Error('Selecciona un proyecto de la barra lateral para acotar el mapa.')); return; }
     target.replaceChildren(el('p', 'loading', 'Preparando el mapa integrado…'));
@@ -399,7 +396,7 @@ function mapView(): void {
           layer: node.type === 'document' ? 'documental' : node.type === 'memory' ? 'episodic' : 'temporal', excerpt: '', version: 0,
           validation_status: node.validation_status ?? 'unknown', source: node.source });
       } });
-    } catch (error) { if (!signal.aborted && !viewSignal.aborted) failure(target, error, () => void draw()); }
+    } catch (error) { if (!signal.aborted && !viewSignal.aborted) failure(target, error, () => draw(input)); }
   };
   form.addEventListener('submit', event => { event.preventDefault(); void draw(); }); void draw();
 }
@@ -429,9 +426,9 @@ function searchView(contextMode: boolean): void {
   start();
   let searchController: AbortController | undefined; let request = 0;
   controller.signal.addEventListener('abort', () => searchController?.abort(), { once: true });
-  const run = async () => {
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 });
+  const run = async (input = asked()) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
-    const input: SearchInput = { project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 };
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
     if (input.project_ids.length > 20) { failure(result, new Error('Elige un proyecto en la barra lateral: se puede buscar en 20 a la vez como mucho. Lo que has escrito no se pierde.')); return; }
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
@@ -454,7 +451,7 @@ function searchView(contextMode: boolean): void {
       if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
       else for (const hit of response.items) result.append(hitCard(hit));
       announce(`${response.items.length} resultados${response.partial ? '. Hay capas no disponibles.' : '.'}`);
-    } catch (e) { if (!signal.aborted) failure(result, e, () => void run()); }
+    } catch (e) { if (!signal.aborted) failure(result, e, () => run(input)); }
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
@@ -505,7 +502,7 @@ function detailsDialog(hit: Hit): void {
       }
       if (response.truncated) body.append(el('p', 'callout', 'Se ha alcanzado el límite de detalle de esta consulta. El contenido mostrado es parcial.'));
       if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish') && may(hit.project_id, 'validate')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
-    } catch (e) { if (!abort.signal.aborted) failure(body, e, () => void retrieve()); }
+    } catch (e) { if (!abort.signal.aborted) failure(body, e, retrieve); }
   }; void retrieve();
 }
 function publishDialog(): void {

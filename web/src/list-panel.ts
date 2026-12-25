@@ -1,6 +1,6 @@
 import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
 import type { Project, Row } from './memory-types.ts';
-import { button, el, empty, field, formatError, payload, rows, searchText, text } from './portal-ui.ts';
+import { button, el, empty, field, formatError, payload, reason, retryAfterLimit, rows, searchText, text, waitClock } from './portal-ui.ts';
 
 export type Listing = 'notes' | 'rules' | 'documents' | 'sessions' | 'jobs' | 'activity-log' | 'history';
 export interface ListPanel {
@@ -27,11 +27,11 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   toolbar.append(button('Actualizar', () => void retrieve(false), 'button secondary'));
   const pageActions = el('div', 'page-actions'); const pageStatus = el('p', 'form-status'); pageStatus.setAttribute('role', 'status');
   const more = button('Cargar más', () => void retrieve(true), 'button secondary'); more.hidden = true;
-  const retry = button('Reintentar carga', () => void retrieve(lastAppend), 'button secondary'); retry.hidden = true; pageActions.append(more, retry, pageStatus);
+  const retry = button('Reintentar carga', () => void retrieve(lastAppend), 'button secondary'); retry.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined; pageActions.append(more, retry, pageStatus, clock);
   target.append(toolbar, label, area, pageActions);
   const cursors = new Map<string, string | null>(); const remaining = new Set<string>();
   let allRows: Row[] = []; let pending: AbortController | undefined; let generation = 0; let lastAppend = false; let loading = false; let loadFailed = false;
-  signal.addEventListener('abort', () => pending?.abort(), { once: true });
+  signal.addEventListener('abort', () => { pending?.abort(); wait?.stop(); }, { once: true });
   const time = (row: Row): number => { const body = payload(row); const at = new Date(text(body.occurred_at ?? body.started_at ?? body.created_at)).getTime(); return Number.isFinite(at) ? at : 0; };
 
   // The manifest keeps the retired documents, and does not know of categories.
@@ -51,12 +51,12 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   }
 
   async function retrieve(append: boolean): Promise<boolean> {
-    pending?.abort(); pending = new AbortController(); const reading = pending.signal; const current = ++generation; lastAppend = append; loading = true;
+    pending?.abort(); pending = new AbortController(); const reading = pending.signal; const current = ++generation; lastAppend = append; loading = true; wait?.stop();
     more.disabled = true; retry.hidden = true; pageStatus.textContent = append ? 'Cargando la página siguiente…' : 'Actualizando lista…';
     if (!allRows.length) area.replaceChildren(el('p', 'loading', 'Cargando…')); area.setAttribute('aria-busy', 'true');
     try {
       if (projects.length > 20) throw new Error('Selecciona un proyecto para acotar la lista (máximo 20 proyectos por carga).');
-      const batches: { id: string; items: Row[]; cursor: string | null; more: boolean }[] = []; const errors: string[] = [];
+      const batches: { id: string; items: Row[]; cursor: string | null; more: boolean }[] = []; const errors: string[] = []; let limit: MemoryApiError | undefined;
       const asked = projects.filter(project => !append || remaining.has(project.id)); let next = 0;
       await Promise.all(Array.from({ length: Math.min(4, asked.length) }, async () => {
         while (next < asked.length && !reading.aborted) {
@@ -71,7 +71,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
             const result = await api.request<{ items: Row[]; next_cursor?: string | null; has_more?: boolean }>(endpoint === 'documents' ? `/v1/projects/${encodeURIComponent(id)}/manifest?${query}` : `/v1/${endpoint}?${query}`, 'GET', undefined, reading);
             if (result.has_more && (typeof result.next_cursor !== 'string' || !result.next_cursor)) throw new MemoryApiError(502, 'invalid_page');
             batches.push({ id, items: rows(result).map(row => ({ ...row, project_id: row.project_id ?? id })).filter(inForce), cursor: result.next_cursor ?? null, more: !!result.has_more });
-          } catch (error) { if (!reading.aborted) errors.push(`${title}: ${formatError(error)}`); }
+          } catch (error) { if (!reading.aborted) { errors.push(`${title}: ${reason(error)}`); if (error instanceof MemoryApiError && (error.retryAt ?? 0) > (limit?.retryAt ?? 0)) limit = error; } }
         }
       }));
       if (reading.aborted || signal.aborted || current !== generation) return false;
@@ -80,7 +80,8 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
       allRows = mergePages(kept, batches.flatMap(batch => batch.items), endpoint).sort((a, b) => endpoint === 'documents' ? text(a.title).localeCompare(text(b.title), 'es') : time(b) - time(a));
       render(); if (errors.length && !allRows.length) { area.replaceChildren(); label.textContent = ''; } // a failure is not an empty project
       loadFailed = !!errors.length; more.hidden = !remaining.size; retry.hidden = !errors.length;
-      pageStatus.textContent = errors.length ? `Carga parcial. ${errors.join(' · ')}` : append ? 'Página añadida.' : ''; return !errors.length;
+      wait = retryAfterLimit({ error: limit, clock, button: retry, owner: area, retry: () => retrieve(append) });
+      pageStatus.textContent = errors.length ? `Carga parcial. ${errors.join(' · ')}${wait.said}` : append ? 'Página añadida.' : ''; return !errors.length;
     } catch (error) {
       if (!reading.aborted && !signal.aborted && current === generation) { loadFailed = true; if (!allRows.length) area.replaceChildren(); pageStatus.textContent = formatError(error); retry.hidden = false; }
       return false;

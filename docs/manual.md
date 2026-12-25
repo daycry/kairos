@@ -66,6 +66,8 @@ The lists, the search, the map and the work accept up to 20 projects at once. If
 
 With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. If the connection drops, press **Reconectar actividad** (Reconnect the activity).
 
+If you make too many requests in a row, the server asks you to wait. The lists, the search, the map, the cards and Inicio count down the time that is left and try again by themselves once; if that fails, you decide. What you save is never sent again by itself.
+
 **Back** and **Forward** of the browser close the window you have open and change the page. If something you wrote or chose in it is not saved, you stay: save it, or close the window to discard it. When you leave the portal, the browser asks you if a window still has something not saved, or if something you sent, also from a form of the page, is on its way or not confirmed. What you only wrote in a form of the page, such as **Crear proyecto** (Create a project), is lost without a warning when you change the page or leave.
 
 ### What you can do depends on your permissions

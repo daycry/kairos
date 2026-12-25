@@ -1,5 +1,6 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
 import { anchorColors, categoryColors, groupKey, linkOpacity, linkStyles } from './map-colors.ts';
+import { reason, retryAfterLimit, waitClock } from './portal-ui.ts';
 import { relationName } from './server-names.ts';
 import type { SearchInput, Source } from './memory-types.ts';
 
@@ -258,8 +259,9 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
       options.announce(`${data.stats.nodes} elementos y ${data.stats.links} relaciones recibidas.`);
     } catch (error) {
       if (disposed || local.signal.aborted || current !== request) return;
-      state.textContent = error instanceof MemoryApiError ? `${error.message}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}` : 'No se pudo cargar el mapa. Vuelve a intentarlo.';
-      body.append(el('p', 'state error', 'El mapa no se ha podido recuperar.'), button('Volver a intentar', () => void refresh()));
+      const again = button('Volver a intentar', () => void refresh()); const clock = waitClock(); body.append(el('p', 'state error', 'El mapa no se ha podido recuperar.'), clock, again);
+      const { said } = retryAfterLimit({ error, clock, button: again, owner: target, retry: refresh });
+      state.textContent = error instanceof MemoryApiError ? reason(error) + said : 'No se pudo cargar el mapa. Vuelve a intentarlo.';
     } finally { if (!disposed && current === request) { target.setAttribute('aria-busy', 'false'); retry.disabled = false; } }
   }
   if (!signal.aborted) void refresh(); else dispose();

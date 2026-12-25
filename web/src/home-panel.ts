@@ -4,7 +4,7 @@ import { canOpenDiagnostics } from './memory-types.ts';
 import type { NextMemory, Step } from './memory-card.ts';
 import type { View } from './portal-routes.ts';
 import { errorCause } from './server-names.ts';
-import { button, confirmAction, date, el, field, formatError, isolated, check, panel, panelDialog, rows, submitButton, text } from './portal-ui.ts';
+import { button, confirmAction, date, el, field, formatError, isolated, check, panel, panelDialog, reason, retryAfterLimit, rows, submitButton, text, waitClock } from './portal-ui.ts';
 
 export interface HomePanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; projectId: string; category: string; capabilities: Capabilities; actorId: string;
@@ -44,13 +44,13 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   form.addEventListener('submit', event => { event.preventDefault(); if (question.value.trim()) options.search(question.value); });
 
   const status = el('p', 'home-status hint'); status.setAttribute('role', 'status'); status.tabIndex = -1;
-  const again = button('Volver a intentar', () => void read(), 'button secondary'); again.hidden = true;
+  const again = button('Volver a intentar', () => void read(), 'button secondary'); again.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined; signal.addEventListener('abort', () => wait?.stop(), { once: true });
   const notices = el('div'); const blocks = el('div', 'home-grid'); const foot = el('div');
   const next = panel('Accesos rápidos'); const ways = el('div', 'card-actions');
   for (const [label, view, tab] of [['Preparar contexto', 'search', 'context'], ['Revisar el trabajo', 'work'], ['Ver las sesiones', 'sessions'], ['Conectar un agente', 'project', 'connect']] as [string, View, string?][]) {
     ways.append(button(label, () => go(view, tab), 'button secondary'));
   }
-  next.append(ways); blocks.append(next); target.append(form, status, again, notices, blocks, foot);
+  next.append(ways); blocks.append(next); target.append(form, status, clock, again, notices, blocks, foot);
   // Kept across readings: it says what was chosen and holds the focus.
   const range = el('div', 'home-range'); range.setAttribute('role', 'group'); range.setAttribute('aria-label', 'Periodo');
   const steps = offered.map(([label, value]) => {
@@ -64,7 +64,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   function start(): number { return days ? Date.now() - days * 864e5 : options.lastVisit() ?? Date.now() - 864e5; }
   /** Reads and draws. `said`: the result of an action, which the reading must not cover. */
   async function read(said = ''): Promise<boolean> {
-    const current = ++generation; if (document.activeElement === again) status.focus(); again.hidden = true; status.textContent = said || (drawn ? 'Actualizando…' : 'Cargando el resumen…');
+    const current = ++generation; if (document.activeElement === again) status.focus(); again.hidden = true; wait?.stop(); status.textContent = said || (drawn ? 'Actualizando…' : 'Cargando el resumen…');
     const query = new URLSearchParams({ since: new Date(start()).toISOString() }); if (options.projectId) query.append('project_id', options.projectId);
     try {
       const answer = await api.request<Overview>(`/v1/overview?${query}`, 'GET', undefined, signal);
@@ -73,7 +73,8 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
       draw(answer); drawn = true; status.textContent = said; return true;
     } catch (error) {
       if (signal.aborted || current !== generation) return false;
-      status.textContent = [said, `No se pudo cargar el resumen. ${formatError(error)}`].filter(Boolean).join(' '); again.hidden = false; return false;
+      wait = retryAfterLimit({ error, clock, button: again, owner: status, retry: () => read() });
+      status.textContent = [said, `No se pudo cargar el resumen. ${reason(error)}${wait.said}`].filter(Boolean).join(' '); again.hidden = false; return false;
     }
   }
 
