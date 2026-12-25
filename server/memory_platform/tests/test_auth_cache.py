@@ -2029,7 +2029,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
+        'activity_start': lambda: store.activity_start(actor, pid), 'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
@@ -2041,7 +2041,7 @@ def store_calls(store, actor, pid, other, key_id):
         'list_documents': lambda: store.list_documents(actor, pid), 'list_jobs': lambda: store.list_jobs(actor, pid), 'list_keys': lambda: store.list_keys(actor),
         'list_notes': lambda: store.list_notes(actor, pid), 'list_projects': lambda: store.list_projects(actor), 'list_sessions': lambda: store.list_sessions(actor, pid),
         'list_users': lambda: store.list_users(actor), 'native_history': lambda: store.native_history(actor, pid), 'publish_document': lambda: store.publish_document(actor, pid, document),
-        'reconcile_capture': lambda: store.reconcile_capture(actor, pid, 'nope'), 'require_permission': lambda: store.require_permission(actor, pid, 'read'),
+        'project_summaries': lambda: store.project_summaries(actor), 'reconcile_capture': lambda: store.reconcile_capture(actor, pid, 'nope'), 'require_permission': lambda: store.require_permission(actor, pid, 'read'),
         'retry_job': lambda: store.retry_job(actor, 'nope'), 'revoke_key': lambda: store.revoke_key(actor, key_id), 'search_documents': lambda: store.search_documents(actor, [pid], 'x'),
         'search_items': lambda: store.search_items(actor, [pid], 'x'), 'search_native_facts': lambda: store.search_native_facts(actor, [pid], 'x'),
         'search_vectors': lambda: store.search_vectors(actor, [pid], [0.1, 0.2], 'm'),

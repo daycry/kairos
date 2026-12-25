@@ -5259,6 +5259,25 @@
               ],
               "title": "Cursor"
             }
+          },
+          {
+            "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "now",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor",
+              "title": "Start"
+            }
           }
         ],
         "responses": {
@@ -8596,6 +8615,27 @@
     "/v1/projects": {
       "get": {
         "operationId": "memory_projects",
+        "parameters": [
+          {
+            "description": "`summary`: the same projects without `counts` and `categories`, which read every memory, and besides `projects` the number of visible ones in `total` and whether some are missing in `truncated` (the list gives at most 100)",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "summary",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`summary`: the same projects without `counts` and `categories`, which read every memory, and besides `projects` the number of visible ones in `total` and whether some are missing in `truncated` (the list gives at most 100)",
+              "title": "View"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8604,6 +8644,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "429": {
             "content": {
@@ -8618,7 +8668,7 @@
               "Retry-After": {
                 "description": "Seconds until the client can retry",
                 "schema": {
-                  "minimum": 1.0,
+                  "minimum": 1,
                   "type": "integer"
                 }
               }
@@ -8711,7 +8761,7 @@
               "Retry-After": {
                 "description": "Seconds until the client can retry",
                 "schema": {
-                  "minimum": 1.0,
+                  "minimum": 1,
                   "type": "integer"
                 }
               }

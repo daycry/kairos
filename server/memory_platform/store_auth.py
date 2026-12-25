@@ -8,7 +8,7 @@ from .auth import SCOPES
 from .passwords import EXTERNAL_PASSWORD_HASH
 from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
-from .auth_scope import _cached, _identity, invalidate_auth
+from .auth_scope import _cached, _identity, invalidate_auth, require_each
 from .store_common import as_dict, canonical, new_id, clean
 from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
@@ -20,6 +20,7 @@ from .store_graph import STRUCTURAL_PREDICATES_VERSION
 GLOBAL_ADMIN_ACTIONS = ('invites.manage', 'users.list', 'users.manage')
 SESSION_ACTIONS = ('account.sessions', 'apps.manage')
 CHECKED_PERMISSIONS = ('publish', 'read', 'validate', 'write')  # what `projects.<id>.permissions` may hold: the ones a client decides a control with (`admin` is what `_delegate` already shows)
+PROJECTS_LISTED = 100  # what `GET /v1/projects` gives at most, in its two forms
 OWNED_PROJECTS = 'SELECT count(*) AS n FROM memory.projects WHERE owner_actor_id=%s AND NOT personal'  # what the quota counts (`create_project`, `transfer_project`, `project_quota`)
 PROJECT_PERMISSIONS = ('admin', 'publish', 'read', 'validate', 'write')  # what the creator of a project, and its new owner on a transfer (`admin` alone), receive
 # The levels of sharing a project (T-16, DC-04): what each hands to the member. None includes `admin`, so sharing never makes an administrator. `_delegate` is asked for these permissions, so
@@ -305,15 +306,16 @@ class AuthMixin:
             return self._capabilities(c, actor)
 
     def require_permission(self, actor, project_id, permission):
+        """`project_id` is one project, or a list of them: then all are checked in one transaction, in order, and the first one refused decides."""
         with self.transaction() as c:
-            self._require(c, actor, project_id, permission)
+            require_each(self, c, actor, project_id if isinstance(project_id, (list, tuple)) else [project_id], permission)
 
     def _audit(self, c, actor, action, project_id=None, resource_id=None):
         c.execute('INSERT INTO memory.audit_events(actor_id,action,project_id,resource_id) VALUES(%s,%s,%s,%s)', (actor['id'], action, project_id, resource_id))
 
     def list_projects(self, actor):
         with self.transaction() as c:
-            rows = self._visible_projects(c, actor)[:100]
+            rows = self._visible_projects(c, actor)[:PROJECTS_LISTED]
             metadata = c.execute("""SELECT p.id,
                 (SELECT count(*) FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL) AS notes,
                 (SELECT count(*) FROM memory.documents d WHERE d.project_id=p.id AND NOT d.deleted) AS documents,
@@ -326,6 +328,12 @@ class AuthMixin:
                 FROM memory.projects p WHERE p.id=ANY(%s)""",([r['id'] for r in rows],)).fetchall()
             indexed = {m['id']:m for m in metadata}
         return [dict(id=r['id'],title=r['title'],categories=indexed[r['id']]['categories'],counts={name:indexed[r['id']][name] for name in ('notes','documents','sessions','jobs')},**r['policy']) for r in rows]
+
+    def project_summaries(self, actor):
+        """`GET /v1/projects?view=summary` (K-14): the projects of `list_projects`, without its counts and categories (nothing of the memories is read), and how many the caller sees."""
+        with self.transaction() as c:
+            rows = self._visible_projects(c, actor)
+        return {'projects': [dict(id=r['id'], title=r['title'], **r['policy']) for r in rows[:PROJECTS_LISTED]], 'total': len(rows), 'truncated': len(rows) > PROJECTS_LISTED}
 
     def create_project(self, actor, project):
         """`POST /v1/projects` (T-14, CA-10, DC-04): any session, or the bootstrap actor of the operator's commands; a key (and so a token) is 403.

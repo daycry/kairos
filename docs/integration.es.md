@@ -71,7 +71,7 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 
 | Campo | Por defecto | Efecto |
 |---|---|---|
-| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna |
+| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos o emoji) no encuentra nada por texto |
 | `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
@@ -501,3 +501,17 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 - El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
 - Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.
+
+## Listar los proyectos sin contar
+
+`GET /v1/projects` da cada proyecto visible con `counts` y `categories`: para calcularlos recorre todas sus memorias. Si solo necesitas saber qué proyectos hay, pide `GET /v1/projects?view=summary`: cada uno trae `id`, `title`, `capture_mode` y `temporal_projection`, y no se lee ninguna memoria.
+
+Las dos formas dan 100 proyectos como máximo. Solo el resumen lo dice: `total` es cuántos ve la credencial y `truncated` es `true` si falta alguno.
+
+## Seguir la actividad de un proyecto
+
+`GET /v1/activity?project_id={id}` es un flujo de eventos del servidor (SSE). Dura 25 s como máximo: cuando termina, o si se corta, conecta de nuevo con el `id` del último marco en `Last-Event-ID` o en `cursor`, y sigue desde ahí. Sin cursor empieza por el primer evento del proyecto.
+
+Para recibir solo lo nuevo, añade `start=now`. El primer marco es entonces `event: ready`, con un cursor en su `id` y `{}` como datos; guarda ese cursor como cualquier otro. Un evento que se estaba guardando cuando conectaste llega después de `ready`. Con cursor, `start` no tiene efecto.
+
+El orden es la hora en que se escribió cada evento. Si dos eventos se guardan a la vez y el posterior se confirma antes, el flujo puede dejar fuera el otro: úsalo como aviso de que algo ha cambiado, no como copia completa. La lista completa está en `GET /v1/history`.

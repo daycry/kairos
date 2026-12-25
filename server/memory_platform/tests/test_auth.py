@@ -67,10 +67,12 @@ class ResolverDelegationTests(unittest.TestCase):
 
     def test_list_projects_asks_the_resolver_which_projects_the_caller_sees(self):
         store, admin, pid = create_core()
+        # not the administrator: it sees every project of the shared database, and the list stops at 100
+        reader = store.create_user(admin, {'username': 'reader-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']})
         with patch.object(store, '_visible_projects', wraps=store._visible_projects) as visible:
-            projects = store.list_projects(admin)
+            projects = store.list_projects({'id': reader['id'], 'credential_type': 'bootstrap'})
         visible.assert_called_once()
-        self.assertIn(pid, [p['id'] for p in projects])
+        self.assertEqual([p['id'] for p in projects], [pid])
 
     def test_list_keys_asks_the_resolver_whether_the_caller_administers_somewhere(self):
         store, admin, pid = create_core()
