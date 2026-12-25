@@ -539,8 +539,9 @@ def only_one(wait=0):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 if _in_place(lock):
                     break
+                newer = _open_lock()  # first: if it stops here, `lock` is still open and is closed once
                 os.close(lock)
-                lock = _open_lock()
+                lock = newer
             except BlockingIOError:
                 pass
             if time.monotonic() >= limit:

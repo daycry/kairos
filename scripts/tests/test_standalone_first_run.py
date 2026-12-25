@@ -1202,6 +1202,16 @@ class ConfigureGoogleTests(Volumes):
         lock.chmod(0o444)
         with self.first_run.only_one():
             self.assertIn(('fchmod', 0o400), self.file_calls())
+        self.calls.clear()
+        real = os.fstat
+        for uid, given_back in ((10001, True), (0, False)):  # of the runtime, which owns the folder before the seal: it could change the mode again and hold it
+            def owned(descriptor, uid=uid):
+                info = real(descriptor)
+                return SimpleNamespace(st_uid=uid, st_mode=info.st_mode, st_nlink=info.st_nlink, st_ino=info.st_ino, st_dev=info.st_dev)
+            with self.subTest(uid=uid), patch.object(self.first_run.os, 'fstat', owned):
+                self.calls.clear()
+                with self.first_run.only_one():
+                    self.assertEqual(('fchown', 0, 0) in self.file_calls(), given_back)
         lock.unlink()
         other = self.root/'tmp'/'other'
         other.write_text('of somebody else')
@@ -1229,6 +1239,26 @@ class ConfigureGoogleTests(Volumes):
             self.assertEqual(len(opened), 2)
             with self.assertRaises(self.first_run.Busy), self.first_run.only_one():
                 self.fail('two jobs at once')
+
+    @unittest.skipIf(os.name == 'nt', 'flock is of Linux, as the container')
+    def test_a_lock_swapped_for_something_else_says_so_and_closes_each_file_once(self):
+        lock, real, close = self.path('STATE')/self.first_run.LOCK, self.first_run._open_lock, os.close
+        opened, closed = [], []
+
+        def swapped():
+            opened.append(real())
+            if len(opened) == 1:
+                lock.unlink()
+                lock.symlink_to(self.root)
+            return opened[-1]
+
+        def once(descriptor):
+            close(descriptor)
+            closed.append(descriptor)
+        with patch.object(self.first_run, '_open_lock', swapped), patch.object(self.first_run.os, 'close', once), \
+                self.assertRaisesRegex(SystemExit, 'it must be a regular file'), self.first_run.only_one(1):
+            self.fail('it is not the lock')
+        self.assertEqual(closed, opened)
 
     def test_a_new_public_address_changes_the_origin_the_cookies_and_mcp_together(self):
         self.configure(public_url='https://Kairos.example.com/')
