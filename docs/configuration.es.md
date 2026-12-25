@@ -564,7 +564,8 @@ También se protegen los bloques `<private>`, las claves privadas PEM, los bloqu
 - En una línea que empieza por la asignación (`.env`, ini, YAML), una coma o un punto y coma pegados forman parte del valor. En texto en línea lo terminan `, ) } ]`.
 - Lo que no se sabe dónde acaba (una comilla o un `$(` sin cerrar) se redacta hasta el siguiente separador o el final de la línea. Ante la duda se redacta de más.
 - Un nombre seguido de `[` o `{` redacta el valor entero hasta su cierre; si no cierra, hasta el final del texto.
-- Una lista YAML bajo un nombre de secreto se redacta elemento a elemento, conservando los guiones.
+- Una lista YAML o Markdown bajo un nombre de secreto y sus dos puntos (`-`, `*`, `+`, `•`, `1.` o `1)`) se redacta elemento a elemento, conservando las viñetas. Tras una marca de cita (`>`), solo la primera palabra.
+- Las marcas de Markdown no cambian nada: un nombre en negrita, en cursiva o como código, cerrado antes o después del separador (`**password**: valor`, `**password:** valor`), da el mismo resultado que sin marcas.
 - Un marcador como `${PW}` se conserva solo si ocupa todo el valor.
 
 ### Límites conocidos de la redacción
@@ -577,6 +578,8 @@ Cuando no entiende un texto, la redacción lo rechaza, lo oculta o borra de más
 - `set` con un nombre en minúsculas (`set password valor`) y la orden escrita `Set`.
 - Las llamadas cuyo valor es una variable, `ENV.store('NOMBRE', valor)` y `os.environ.__setitem__('NOMBRE', valor)`.
 - XML: un elemento `<NOMBRE>` con hijos o comentarios dentro del texto, el que va con comillas escapadas dentro de una cadena, los prefijos compuestos (`<a:b:password>`) y un `value` entre dos atributos `key` o `name`.
+- Markdown sin un separador junto al nombre: una fila de tabla (`| password | valor |`), un encabezado con el valor debajo y la prosa.
+- Nombres de dos palabras, como `API key: valor`, salvo que los delate la [entropía](#entropía-contextual) del valor.
 - Nombres con comillas escapadas en texto crudo (`[\"NOMBRE\"] =`).
 - Un valor YAML escrito como comentario sin espacio (`#valor`) entre el nombre y sus elementos, o un elemento con una sangría de tabulador que queda a la izquierda del nombre.
 

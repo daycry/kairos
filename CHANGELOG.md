@@ -61,6 +61,7 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 - **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
 - **The rehearsal `--roundtrip` works again.** It failed with a 403 when it created its temporary key. If the answer to that creation is lost, or you press Ctrl-C while the key is revoked, the key is revoked all the same. The check after a deployment does it too.
 - **The restore guides say the steps that were missing.** The copy of the quick package is now compared with its volumes, and an update downloads the images before anything stops. After you put a copy into service, the scheduled copy and the probe have to be started again. A copy that is still in the volume can be used from there. The quick package can be restored next to its damaged volumes, and without a connection. [Backups and restore](docs/operations-backup.md).
+- **The filter of secrets also recognises names with Markdown format**, and the values of a Markdown list. The rules and their limits are in [Configuration](docs/configuration.md#redaction-of-secrets).
 - **The messages and comments that named an old section of the guides** now name the page and the section that hold the detail.
 
 ### Documentation
