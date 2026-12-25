@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import threading
 import unittest
@@ -209,6 +210,33 @@ class FlowTests(GoogleFixture):
         self.callback(self.start()['state'])
         self.assertNotEqual(self.browser.cookies['__Host-memory_session'], 'planted')
         self.assertEqual(self.browser.get('/v1/auth/me').status_code, 200)
+
+    def test_with_https_entering_and_leaving_take_away_the_old_cookie_and_close_only_its_session(self):
+        def live(token):
+            return self.one('SELECT count(*) FROM memory.web_sessions WHERE token_hash=%s AND revoked_at IS NULL', token_hash(token))
+
+        def dropped(answer):
+            return any(re.match('memory_session="";.*Max-Age=0; Path=/;.*Secure', cookie) for cookie in answer.headers.get_list('set-cookie'))
+        other = accounts.sign_in(self.app.state.auth, 'ana')['session_token']
+        old, older = (accounts.sign_in(self.app.state.auth, 'ana')['session_token'] for _ in range(2))
+        self.carry(self.browser, 'memory_session', old, '/')
+        self.assertEqual(self.ask(headers={'Origin': 'https://other.example.test'}).status_code, 403)
+        self.assertEqual(live(old), 1, 'another site closes nothing')
+        params = self.start()
+        self.assertEqual((live(old), live(other)), (0, 1))
+        self.assertTrue(dropped(self.callback(params['state'])))
+        self.assertNotIn('memory_session', self.browser.cookies)
+
+        csrf = self.browser.get('/v1/auth/me').json()['csrf_token']
+        self.carry(self.browser, 'memory_session', older, '/')
+        self.assertEqual(self.browser.post('/v1/auth/logout', headers={'Origin': ORIGIN}).status_code, 403)
+        self.assertEqual(live(older), 1)
+        self.assertTrue(dropped(self.browser.post('/v1/auth/logout', headers={'Origin': ORIGIN, 'X-CSRF-Token': csrf})))
+        self.assertEqual((live(older), live(other)), (0, 1))
+
+        with self.client(self.application(cookie_secure=False)) as local:
+            self.callback(self.start(local)['state'], local)
+            self.assertEqual(local.get('/v1/auth/me').status_code, 200, 'without HTTPS that name is the one of the session')
 
     def test_the_name_of_the_cookie_follows_https_and_no_other_one_is_read(self):
         self.callback(self.start()['state'])

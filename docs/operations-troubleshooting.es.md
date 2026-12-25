@@ -50,7 +50,7 @@ Todas llevan `Retry-After` con los segundos de espera. `kairos-mem` conserva las
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
-| `rate_limited` | Demasiadas peticiones, demasiados accesos, una escritura grande cuando ya hay otra o demasiadas lecturas lentas de un usuario a la vez (las dos últimas, `Retry-After: 2`) | Reduce el ritmo. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
+| `rate_limited` | Demasiadas peticiones, demasiados accesos, una escritura grande cuando ya hay otra o demasiadas lecturas lentas de un usuario a la vez (las dos últimas, `Retry-After: 2`) | Reduce el ritmo. Un programa que no termina de leer una respuesta conserva uno de los turnos de su usuario hasta que cierra la conexión. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
 | `quota_exceeded` | La clave gastó sus escrituras del día. Las lecturas siguen | Espera a las 00:00 UTC o da a la clave [límites propios](operations-access.es.md#dar-límites-propios-a-una-clave) |
 | `too_many_codes` | Cinco códigos erróneos de un equipo sin navegador en 15 minutos | Espera lo que dice la página, 15 minutos como mucho. No se detiene nada más |
 | `too_many_streams` | Demasiadas pestañas o flujos de actividad abiertos | Cierra los que sobren. Cada uno libera su sitio en 30 s |

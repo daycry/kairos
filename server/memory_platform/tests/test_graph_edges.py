@@ -186,6 +186,23 @@ class BoundsAndPassesTests(GraphFixture):
         with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 6):
             self.assertEqual(found()[1], False)
 
+    def test_a_search_of_facts_reads_again_only_the_memories_that_have_some(self):
+        self.seed(6, payload=lambda index: {'facts': [{'subject': f's{index}', 'predicate': 'toca', 'object': 'zzzhub', 'evidence_quote': 'x'}]} if index == 4 else {'facts': []} if index % 2 else {})
+        import psycopg
+        run, examined = psycopg.Cursor.execute, []
+
+        def execute(cursor, query, params=None, **kw):
+            if 'unnest' in str(query):
+                examined.append(params[5:7])
+            return run(cursor, query, params, **kw)
+        with patch.object(psycopg.Cursor, 'execute', execute):
+            facts = self.store.search_native_facts(self.actor, [self.project], 'zzzhub')
+            self.assertEqual(([fact['subject'] for fact in facts], facts.scan_limited), (['s4'], False))
+            self.assertEqual(examined, [([self.project], [facts[0]['item_id']])])
+            with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 4):
+                facts = self.store.search_native_facts(self.actor, [self.project], 'zzzhub')
+            self.assertEqual((list(facts), facts.scan_limited, len(examined)), ([], True, 1), 'without facts there is nothing to read again')
+
     def test_a_fact_whose_entities_did_not_fit_is_said(self):
         self.seed(1, payload=lambda index: {'facts': [{'subject': 'a', 'predicate': 'toca', 'object': 'b', 'evidence_quote': 'x'}]})
         graph = self.graph(limit=1)

@@ -12,7 +12,8 @@ from .store_common import LexicalResults, as_dict, clean, fts_inline
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
 
-# What one search of facts examines (no index covers their text): of the newest live memories, the validated ones first, as many as fit in these characters of facts. About 2 s.
+# What one search of facts examines (no index covers their text): of the newest live memories, the validated ones first, as many as fit in these characters of facts.
+# Measured on a busy machine: 1 s for 10,000 memories of 20,000 characters, 3 to 4 s when the facts reach the cap.
 FACTS_SEARCH_MEMORIES,FACTS_SEARCH_CHARS=10_000,2_000_000
 
 DOCUMENT_REF=re.compile(r'\bdocumental:([a-z0-9][a-z0-9_-]{0,63}):([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):[0-9]+\b')
@@ -226,11 +227,14 @@ class GraphMixin:
         with self.transaction() as c:
             require_each(self,c,actor,project_ids,'read')
             if q:
-                newest=c.execute(f"""SELECT project_id,id,sum(size) OVER (ORDER BY validated DESC,occurred_at DESC,project_id,id) AS seen FROM (
-                    SELECT i.project_id,i.id,i.occurred_at,COALESCE(i.payload->>'validation_status'='validated',false) AS validated,COALESCE(length((i.payload->'facts')::text),0) AS size
-                    FROM memory.memory_items i WHERE {source} ORDER BY i.occurred_at DESC,i.project_id,i.id LIMIT %s) n ORDER BY seen""",(*wanted,FACTS_SEARCH_MEMORIES+1)).fetchall()
+                newest=c.execute(f"""SELECT project_id,id,size,sum(size) OVER (ORDER BY validated DESC,occurred_at DESC,project_id,id) AS seen FROM (
+                    SELECT i.project_id,i.id,i.occurred_at,COALESCE(r.validation_status='validated',false) AS validated,COALESCE(length(NULLIF(r.facts,'[]')::text),0) AS size
+                    FROM memory.memory_items i CROSS JOIN LATERAL jsonb_to_record(i.payload) AS r(validation_status text,facts jsonb) WHERE {source} ORDER BY i.occurred_at DESC,i.project_id,i.id LIMIT %s) n ORDER BY seen""",(*wanted,FACTS_SEARCH_MEMORIES+1)).fetchall()
                 examined=[row for row in newest[:FACTS_SEARCH_MEMORIES] if row['seen']<=FACTS_SEARCH_CHARS]
                 found.scan_limited=len(examined)<len(newest)
+                examined=[row for row in examined if row['size']]  # the others have no facts: their payloads are not read again
+                if not examined:
+                    return found
                 text=f'AND (i.project_id,i.id) IN (SELECT * FROM unnest(%s::text[],%s::text[])) AND {fts_inline(FACT_TEXT)}'
                 search=([row['project_id'] for row in examined],[row['id'] for row in examined],q,q,q)
             rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,f.fact,f.ordinality FROM memory.memory_items i

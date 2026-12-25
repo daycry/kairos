@@ -110,7 +110,7 @@ Pedir `semantic: false` no es una degradación. Un fallo de verdad llega como er
 
 La búsqueda semántica no recorre siempre todo el proyecto. `backends.semantic.candidate_limit` indica el tope de la ruta que respondió, y `candidates_truncated: true` avisa de que se alcanzó: más de 10.000 candidatos autorizados en la ruta exacta, o el tope de tuplas en la del índice. No presentes ese resultado como una búsqueda completa. Las rutas están en [configuración](configuration.es.md#búsqueda-vectorial-pgvector).
 
-La capa `temporal` lee los hechos de las memorias validadas primero y después los de las más recientes, hasta 2 millones de caracteres de hechos o 10.000 memorias. Si había más, lo dice `backends.temporal.providers.native.scan_limited: true`, y la búsqueda no se abstiene. El mapa lo dice en `stats.truncated.links`.
+La capa `temporal` toma las 10.000 memorias más recientes y lee sus hechos, primero los de las validadas, hasta 2 millones de caracteres. Una memoria más antigua queda fuera aunque esté validada. Si había más, lo dice `backends.temporal.providers.native.scan_limited: true`, y la búsqueda no se abstiene. El mapa lo dice en `stats.truncated.links`.
 
 ### Orden, confianza y abstención
 
@@ -281,7 +281,7 @@ Conserva los identificadores y el cuerpo original al reintentar. Tras una entreg
 - Por defecto, `memory-api` atiende una sola escritura de 32 KiB o más a la vez (`MEMORY_LARGE_BODY_CONCURRENCY`). Otra espera hasta 1 s y después recibe 429 `rate_limited` con `Retry-After: 2`, antes de gastar cuota. Las lecturas no ocupan ese hueco, tampoco las que usan `POST`.
 - Una escritura que rechaza la [redacción](#rechazos-de-la-redacción) devuelve su escritura a la cuota diaria, pero no la ficha del cubo. También la devuelve la que se rechaza con `invalid_request` porque PostgreSQL no puede guardar un carácter NUL que lleva. Los demás errores de validación, como un `invalid_agent_input` por tamaño, rango o formato, no devuelven nada una vez descontada.
 
-**Lecturas a la vez.** `memory-api` atiende tres lecturas del mismo usuario a la vez, sumando todas sus sesiones y claves (`MEMORY_READS_PER_USER`). Otra espera su turno y, a los 5 s, recibe 429 `rate_limited` con `Retry-After: 2`. Pide tus páginas una detrás de otra.
+**Lecturas a la vez.** `memory-api` atiende tres lecturas del mismo usuario a la vez, sumando todas sus sesiones y claves (`MEMORY_READS_PER_USER`). Otra espera su turno y, a los 12 s, recibe 429 `rate_limited` con `Retry-After: 2`. Pide tus páginas una detrás de otra.
 
 **Lo que hace `kairos-mem`:** guarda las entradas en disco. La sincronización que sus hooks lanzan en segundo plano espera hasta la hora que da `Retry-After`. Un `kairos-mem sync` que lances a mano no espera: envía al momento y puede recibir otro 429.
 

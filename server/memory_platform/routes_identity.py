@@ -80,7 +80,7 @@ def prefetched(request):
     return any('prefetch' in request.headers.get(name, '').lower() for name in ('sec-purpose', 'purpose'))
 
 
-def add_google_routes(app, settings, store, auth, client_ip, set_session):
+def add_google_routes(app, settings, store, auth, client_ip, set_session, close_old_session):
     cookie_name, cookie_path = state_cookie(settings.cookie_secure)
     window = app.state.ip_window = limits.IpWindow()
 
@@ -99,6 +99,7 @@ def add_google_routes(app, settings, store, auth, client_ip, set_session):
         state, binding, nonce, verifier = (secrets.token_urlsafe(48) for _ in range(4))
         await run_in_threadpool(store.save_oidc_state, state, binding, nonce, verifier, safe_return_to(payload.return_to), ip, invitation_id)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        await run_in_threadpool(close_old_session, request)  # here and not in the callback: that cookie is `SameSite=Strict`, so it does not travel when the browser comes back from Google
         response = JSONResponse({'authorize_url': document['authorization_endpoint'] + '?' + urlencode({
             'response_type': 'code', 'scope': 'openid email profile', 'client_id': settings.oidc_google_client_id,
             'redirect_uri': settings.public_url + CALLBACK, 'state': state, 'nonce': nonce,

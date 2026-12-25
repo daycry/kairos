@@ -613,10 +613,11 @@ class LargeBodyGate:
 # ---- the reads of one user at once ----
 # A read holds connections of the pool while the database answers, so slow reads of one user, whatever the number of its credentials, must not take the whole pool: at most `slots` reads
 # of a user run at once (MEMORY_READS_PER_USER; 0 switches the gate off), and never more than what leaves one connection free if each is a search. One more waits its turn on the event
-# loop, without a thread or a connection, up to READ_WAIT seconds, more than a page that asks for many things at once needs; then it is 429 `rate_limited` with READ_RETRY seconds. It is
+# loop, without a thread or a connection, up to READ_WAIT seconds; then it is 429 `rate_limited` with READ_RETRY seconds. A search keeps its turn while the provider of embeddings answers, so
+# that wait is longer than the default of MEMORY_EMBED_QUERY_TIMEOUT (10 s), and it leaves room for the read itself in the 30 s that kairos-mcp waits. It is
 # charged to the bucket before it waits, so the burst of a credential also bounds how many wait.
-SEARCH_CONNECTIONS = 3  # what one hybrid search takes at once (`retrieval.py`)
-READ_WAIT = 5.0
+SEARCH_CONNECTIONS = 3  # the most that one search takes at once, and `Retrieval.search` holds it to that; any other read takes one
+READ_WAIT = 12.0
 READ_RETRY = 2
 
 

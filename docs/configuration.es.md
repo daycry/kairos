@@ -255,7 +255,7 @@ Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cli
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad abiertos a la vez por una credencial. El portal abre uno por pestaña con la vista de actividad. Por encima, 429 `too_many_streams` |
 | `MEMORY_STREAMS_PER_USER` | `12` (0 a 10000; `0` lo desactiva) | Lo mismo para un usuario, sumando todas sus sesiones y claves. El límite propio de una clave no lo sube |
 | `MEMORY_STREAMS_MAX` | `50` (0 a 100000; `0` lo desactiva) | Flujos simultáneos en total |
-| `MEMORY_READS_PER_USER` | `3` (0 a 1000; `0` lo desactiva) | Lecturas de un usuario que la API atiende a la vez, sumando todas sus sesiones y claves. Otra espera su turno hasta 5 segundos y después recibe 429 `rate_limited` con `Retry-After: 2`. Nunca pasa de un tercio de `MEMORY_POOL_MAX` menos una, para que un usuario deje siempre conexiones a los demás: para subirlo, sube los dos |
+| `MEMORY_READS_PER_USER` | `3` (0 a 1000; `0` lo desactiva) | Lecturas de un usuario que la API atiende a la vez, sumando todas sus sesiones y claves. Otra espera su turno hasta 12 segundos y después recibe 429 `rate_limited` con `Retry-After: 2`. Nunca pasa de un tercio de `MEMORY_POOL_MAX` menos una, para que un usuario deje siempre conexiones a los demás: para subirlo, sube los dos |
 
 Los rechazos se cuentan en `/metrics` como `kairos_limit_rejections_total{class, reason}`, sin clave ni usuario. El log registra `limit_rejected` con el id de la clave, como mucho una vez por minuto, credencial y motivo.
 
@@ -284,7 +284,7 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fijo en Compose | Indexación semántica |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda. Déjalo por debajo de 12 segundos: la búsqueda conserva su turno mientras tanto (`MEMORY_READS_PER_USER`), y eso es lo que espera otra lectura del mismo usuario |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos (0,1 a 3600) | Plazo de un embedding de texto único en el worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 a 64) | Fragmentos por petición a `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` segundos (1 a 600) | Plazo de cada lote |

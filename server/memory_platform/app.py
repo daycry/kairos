@@ -281,7 +281,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         attach_pool(store, settings, 'api')
     auth = auth or Auth(store, settings.allowed_origins, settings.session_ttl, resources=oauth_routes.resources(settings.public_url))
     limits.configure_login(settings.login_max_failures, settings.login_window, settings.login_ipv6_prefix)  # the block of the login by the IP of the client (CA-13)
-    if retrieval is None:
+    owned_retrieval = retrieval is None  # its threads are the app's to close, as the pool is
+    if owned_retrieval:
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
     app = FastAPI(title='Kairos', docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)  # that redirect is made from `Host`, which whoever asks writes
@@ -309,6 +310,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                     stop.set()
                     await flusher
         finally:
+            if owned_retrieval:
+                retrieval.close()
             await asyncio.to_thread(application.state.limits.close)
     app.router.lifespan_context = save_counts
     if owned_pool:
@@ -493,12 +496,23 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def set_session(response, token):
         response.set_cookie(cookie, token, max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
+        drop_old_cookie(response)
+
+    # With HTTPS a browser may still hold the cookie of 0.8.0, without the prefix. Signing in or out takes it away and closes its session: the one of the token that it carries, and no other.
+    def drop_old_cookie(response):
+        if settings.cookie_secure:
+            response.delete_cookie(session_cookie(False), path='/', secure=True)
+
+    def close_old_session(request):
+        old = request.cookies.get(session_cookie(False)) if settings.cookie_secure else None
+        if old:
+            auth.logout(old)
 
     @app.post('/v1/auth/login', operation_id='memory_login', responses=LOGIN_GONE, deprecated=True)
     def login(payload: m.Login):
         raise password_removed()  # not a failed login: nothing is counted against the IP
 
-    routes_identity.add_google_routes(app, settings, store, auth, client_ip, set_session)
+    routes_identity.add_google_routes(app, settings, store, auth, client_ip, set_session, close_old_session)
     oauth_routes.add_metadata_routes(app, settings)
     oauth_routes.add_client_routes(app, settings, store, client_ip)
 
@@ -516,8 +530,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.post('/v1/auth/logout', operation_id='memory_logout')
     def logout(request: Request, actor=Depends(identity)):
         auth.logout(request.cookies.get(cookie, ''))
+        close_old_session(request)
         response = JSONResponse({'status': 'logged_out'})
         response.delete_cookie(cookie, path='/', secure=settings.cookie_secure)
+        drop_old_cookie(response)
         return response
 
     @app.post('/v1/auth/password', operation_id='memory_change_password', responses=PASSWORD_CHANGE_GONE, deprecated=True)

@@ -342,7 +342,8 @@ class UserReadsTests(Bounded):
         for pool, asked, slots in ((10, 3, 3), (10, 50, 3), (4, 3, 1), (1, 3, 1), (31, 8, 8), (10, 0, 0)):
             with self.subTest(pool=pool, asked=asked):
                 self.assertEqual(process(pool_max=pool, reads_per_user=asked)[0].reads.slots, slots)
-        self.assertEqual((limits.READ_WAIT, limits.READ_RETRY, limits.SEARCH_CONNECTIONS), (5.0, 2, 3))
+        self.assertEqual((limits.READ_WAIT, limits.READ_RETRY, limits.SEARCH_CONNECTIONS), (12.0, 2, 3))
+        self.assertGreater(limits.READ_WAIT, Settings('unused').embedding_query_timeout, 'a search keeps its turn while the provider answers')
 
 
 class HealthUnderLoadTests(Bounded):

@@ -261,7 +261,7 @@ They protect the server from a client that insists too much. What the client mus
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 to 10000; `0` turns it off) | Activity streams that a credential has open at once. The portal opens one for each tab with the activity view. Above it, 429 `too_many_streams` |
 | `MEMORY_STREAMS_PER_USER` | `12` (0 to 10000; `0` turns it off) | The same for a user, adding up all their sessions and keys. The limit of a key does not raise it |
 | `MEMORY_STREAMS_MAX` | `50` (0 to 100000; `0` turns it off) | Simultaneous streams in total |
-| `MEMORY_READS_PER_USER` | `3` (0 to 1000; `0` turns it off) | Reads of a user that the API serves at once, adding up all their sessions and keys. Another one waits up to 5 seconds for its turn and then gets 429 `rate_limited` with `Retry-After: 2`. It never exceeds a third of `MEMORY_POOL_MAX` less one, so one user always leaves connections for the others: to raise it, raise both |
+| `MEMORY_READS_PER_USER` | `3` (0 to 1000; `0` turns it off) | Reads of a user that the API serves at once, adding up all their sessions and keys. Another one waits up to 12 seconds for its turn and then gets 429 `rate_limited` with `Retry-After: 2`. It never exceeds a third of `MEMORY_POOL_MAX` less one, so one user always leaves connections for the others: to raise it, raise both |
 
 Refusals are counted in `/metrics` as `kairos_limit_rejections_total{class, reason}`, without key or user. The log records `limit_rejected` with the id of the key, at most once per minute, credential and reason.
 
@@ -290,7 +290,7 @@ How long texts are split is in [operations](operations-tuning.md#search-and-frag
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search. Keep it below 12 seconds: the search keeps its turn meanwhile (`MEMORY_READS_PER_USER`), and that is what another read of the same user waits |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds (0.1 to 3600) | Deadline of a single-text embedding in the worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |

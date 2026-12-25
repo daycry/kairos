@@ -43,7 +43,7 @@ Si un servicio rechaza un valor, el script se detiene en la fase `settings`, ant
 
 ### Desde la 0.8.0: con HTTPS, todos vuelven a entrar
 
-Con `MEMORY_COOKIE_SECURE=1` la cookie de sesión cambia de nombre, así que las sesiones abiertas del portal dejan de valer una vez. Cada persona vuelve a entrar con Google. Las claves, los tokens y los agentes no lo notan. Pasa lo mismo si vuelves a la 0.8.0. Sin HTTPS no cambia nada.
+Con `MEMORY_COOKIE_SECURE=1` la cookie de sesión cambia de nombre, así que las sesiones abiertas del portal dejan de valer una vez. Cada persona vuelve a entrar con Google. Las claves, los tokens y los agentes no lo notan. La primera vez que una persona entra o sale, la cookie antigua se borra y su sesión se cierra. Si vuelves a la 0.8.0, quien lo haya hecho vuelve a entrar. Sin HTTPS no cambia nada.
 
 ### Desde la 0.6.0: `KAIROS_PUBLIC_URL`
 

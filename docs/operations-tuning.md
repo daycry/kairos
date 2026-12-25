@@ -163,7 +163,7 @@ The portal reads a bounded part of the data. When a cap cuts something, the answ
 | Recent lists | 100 per page | `has_more` and `next_cursor` |
 | Lists filtered by validation | 10,000 memories reviewed per page; a page can be empty and still have a next one | `has_more` and `next_cursor` |
 | Sessions, jobs, history and activity filtered by text (`q`, only in the API) | 10,000 rows reviewed per page, the same way | `scan_limited`, `has_more` and `next_cursor` |
-| Facts searched by text | Those of 10,000 memories, up to 2 million characters: the validated memories first and then the newest | `stats.truncated` in the map, `scan_limited` in the search |
+| Facts searched by text | Those of the 10,000 newest memories, up to 2 million characters: among them, the validated ones first. An older one is left out even if it is validated | `stats.truncated` in the map, `scan_limited` in the search |
 | Summary of a session | 2,000 memories read, 50 shown | `truncated` |
 | Map | 100 starting nodes, 400 relations and 100 facts | `stats.truncated` |
 
