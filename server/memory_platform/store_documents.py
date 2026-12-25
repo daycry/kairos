@@ -213,8 +213,7 @@ class DocumentsMixin:
         asked=q  # only the list without text shows everything: a query of signs or emoji asks for something, and `any` leaves no word of it
         query_function,q=lexical_query(q,match_mode)
         with self.transaction() as c:
-            for project_id in project_ids:
-                self._require(c,actor,project_id,'read')
+            require_each(self,c,actor,project_ids,'read')
             rows=c.execute(f"""SELECT d.project_id,d.id,d.version,d.canonical_hash,d.body,
                 {fts_rank(query_function,'d.search_vector')} AS rank,
                 {INDEXED} AS indexed

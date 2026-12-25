@@ -8,7 +8,7 @@ from .auth import SCOPES
 from .passwords import EXTERNAL_PASSWORD_HASH
 from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
-from .auth_scope import _cached, _identity, invalidate_auth
+from .auth_scope import _cached, _identity, invalidate_auth, require_each
 from .store_common import as_dict, canonical, new_id, clean
 from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
@@ -305,8 +305,9 @@ class AuthMixin:
             return self._capabilities(c, actor)
 
     def require_permission(self, actor, project_id, permission):
+        """`project_id` is one project, or a list of them: then all are checked in one transaction, in order, and the first one refused decides."""
         with self.transaction() as c:
-            self._require(c, actor, project_id, permission)
+            require_each(self, c, actor, project_id if isinstance(project_id, (list, tuple)) else [project_id], permission)
 
     def _audit(self, c, actor, action, project_id=None, resource_id=None):
         c.execute('INSERT INTO memory.audit_events(actor_id,action,project_id,resource_id) VALUES(%s,%s,%s,%s)', (actor['id'], action, project_id, resource_id))

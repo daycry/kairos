@@ -6,7 +6,7 @@ import time
 from .config import EXACT_CANDIDATE_LIMIT, chunk_settings, HNSW_EF_SEARCH, HNSW_MAX_SCAN_TUPLES, exact_fallback_ms, vector_indexes
 from .chunking import embedding_text
 from .errors import MemoryError
-from .auth_scope import savepoint
+from .auth_scope import require_each, savepoint
 from .store_common import canonical
 
 
@@ -316,8 +316,7 @@ class VectorsMixin:
         if not project_ids:
             return False
         with self.transaction() as c:
-            for pid in project_ids:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,project_ids,'read')
             # A probe, not a candidate query: no row of any resource is serialized to answer "is there anything embedded in scope" (B-09).
             return c.execute('SELECT EXISTS (SELECT 1 FROM memory.embeddings e WHERE e.project_id=ANY(%s) AND e.model=%s AND '+CURRENT_RESOURCE+') AS found',
                              (project_ids,model,None,None,None,None,None,None,None,None)).fetchone()['found']
@@ -357,8 +356,7 @@ class VectorsMixin:
                 c.execute("SELECT set_config('statement_timeout',%s,true)",(str(milliseconds),))
         with self.transaction() as c:
             arm()
-            for pid in project_ids:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,project_ids,'read')
             query=self._unit(self._vector(vector,allow_zero=True))
             if query is None:
                 return VectorResults()
