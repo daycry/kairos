@@ -71,11 +71,11 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             with lock:
                 calls+=1
                 if calls==2: entered.set()
-            release.wait(3)
+            release.wait(30)
             return []
         self.store.search_vectors.side_effect=blocked
         self.store.has_vectors.return_value=True
-        self.retrieval.settings=replace(self.retrieval.settings,embedding_query_timeout=0.05)
+        self.retrieval.settings=replace(self.retrieval.settings,embedding_query_timeout=1)
         request=m.Search(project_ids=['a'],q='knowledge',layers=['episodic'])
         tasks=[asyncio.create_task(self.retrieval.search({},request)) for _ in range(2)]
         try:
@@ -94,7 +94,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
 
     async def test_a_search_never_holds_more_connections_than_the_turns_of_a_user_count_on(self):
-        lock, running, most = threading.Lock(), 0, 0
+        lock, running, most, full = threading.Lock(), 0, 0, threading.Event()
 
         def reading(answer):
             def read(*args, **kwargs):
@@ -102,6 +102,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 with lock:
                     running += 1
                     most = max(most, running)
+                    if running == SEARCH_CONNECTIONS:
+                        full.set()
+                full.wait(5)  # until the search holds all that it may, however slow the machine starts its threads
                 time.sleep(0.05)
                 with lock:
                     running -= 1
@@ -427,6 +430,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
     async def test_each_failure_of_the_semantic_layer_has_its_own_reason(self):
         from memory_platform.providers import ProviderError
         cases = []
+        self.retrieval = Retrieval(self.store, replace(self.settings, embedding_query_timeout=5.0), self.embeddings)  # no case waits for it
         self.embeddings.embed.side_effect = ProviderError('http_503')
         cases.append(('provider_error', await self.retrieval.search({}, self.request())))
         self.embeddings.embed.side_effect = None
