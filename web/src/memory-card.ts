@@ -237,12 +237,13 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
         } catch (error) {
           if (closed.signal.aborted) { announce(`«${heading.textContent}»: ${formatError(error)}`); return; }
           if (error instanceof MemoryApiError && error.status === 409) {
+            unsaved = false;
             typed = { id: ref.item_id, evidence: asked.querySelector('textarea')?.value ?? '' }; status.textContent = ''; const see = button('Ver la versión nueva', () => void read(ref), 'button primary');
             asked.replaceChildren(el('p', '', 'Alguien cambió esta memoria mientras la tenías abierta. No se ha guardado nada.'), see); see.focus(); return;
           }
           const refused = !submission.pending || error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
           status.textContent = formatError(error); send.disabled = false; cancel.disabled = unsaved = !refused;
-          if (refused) submission = start(); else send.textContent = 'Reintentar el mismo envío';
+          if (refused) { submission.forget(); submission = start(); } else send.textContent = 'Reintentar el mismo envío';
           for (const input of asked.querySelectorAll('textarea')) input.disabled = !refused;
           if (document.activeElement === document.body) send.focus(); // it was disabled while it was sent: the keyboard would start again from the top
         } finally { sending = false; }

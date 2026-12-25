@@ -2189,6 +2189,31 @@ def new_project_flow(page, _other, store, admin):
     make('new-full-e2e', 'full', consent=True)
     assert store.capture_policy(admin, 'new-full-e2e')['capture_mode'] == 'full'
 
+    # It ends when the person is already in another view: it is in the menu, and what they write stays.
+    held = []
+    asks = lambda: page.evaluate("!dispatchEvent(new Event('beforeunload', { cancelable: true }))")
+    page.goto(BASE + '/portal.html?view=project&tab=capture')
+    form = page.locator('form').filter(has=page.locator('input[name=id]'))
+    type_field(form.locator('input[name=id]'), 'new-late-e2e')
+    type_field(form.locator('input[name=title]'), 'Proyecto que tarda')
+    assert not asks()
+    page.route('**/v1/projects', lambda route: held.append(route) if route.request.method == 'POST' else route.continue_())
+    activate(button(form, 'Crear proyecto'))
+    page.wait_for_timeout(300)
+    assert len(held) == 1 and asks()
+    activate(page.locator('[data-view=search]'))
+    question = page.locator('#main input[name=q], #main textarea[name=q]')
+    type_field(question, 'A medio escribir')
+    assert asks()
+    held.pop().continue_()
+    expect(page.locator('.live-status')).to_contain_text('Proyecto que tarda')
+    expect(page.locator('.project-tree summary').filter(has_text='Proyecto que tarda')).to_have_count(1)
+    expect(question).to_have_value('A medio escribir')
+    expect(question).to_be_focused()
+    assert not asks()
+    snapshot(page, 'E2E-08-new-project-elsewhere')
+    page.unroute('**/v1/projects')
+
 
 PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow))
 

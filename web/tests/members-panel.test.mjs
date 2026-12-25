@@ -1,7 +1,7 @@
 // «Proyecto › Compartir» (T-91, CA-11, CA-12, CA-66): who may enter a project, with which level, and handing it on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { portal, session } from './portal-fixture.mjs';
+import { leaving, portal, session } from './portal-fixture.mjs';
 
 const everything = ['publish', 'read', 'validate', 'write'];
 const levels = { read: ['read'], write: ['publish', 'validate', 'write'], read_write: everything };
@@ -53,6 +53,14 @@ test('whoever administers sees who may enter, in plain words, and no control tha
   // Its level changes nothing while it administers: the server keeps `admin`.
   assert.match(words(app.row('Dan')), /Administra.*quítale el acceso y vuelve a dárselo/); assert.equal(app.row('Dan').querySelector('select'), null);
   assert.match(words(app.row('Eva')), /Capturar memoria/); assert.equal(app.row('Eva').querySelector('select').value, '');
+});
+
+test('an access without an answer asks before leaving the portal; a refusal, or a search that failed, does not', async () => {
+  let put = 503; let search = 200; const app = await open({}, { handler: (path, _body, { method }) => method === 'PUT' && put !== 200 ? failed(put, 'x') : path.startsWith('/v1/users/lookup') && search !== 200 ? failed(search, 'x') : undefined });
+  const give = async () => { await app.fill('member', 'cid@example.com'); await app.click('Dar acceso'); return leaving(app); };
+  assert.equal(await give(), true); search = 503; assert.equal(await give(), false); search = 200; put = 403; assert.equal(await give(), false); put = 503; assert.equal(await give(), true); await app.click('Actualizar la lista'); assert.equal(leaving(app), false, 'the list says how it is');
+  const bea = app.row('bea@example.com'); bea.querySelector('select').value = 'write'; await app.press(bea, 'Cambiar nivel'); if (app.dialog()) await app.confirm('Confirmar'); assert.equal(leaving(app), true);
+  put = 200; await app.press(app.row('bea@example.com'), 'Cambiar nivel'); if (app.dialog()) await app.confirm('Confirmar'); assert.equal(leaving(app), false);
 });
 
 test('sharing asks for one exact person, says who it was and never lowers whoever was already in', async () => {

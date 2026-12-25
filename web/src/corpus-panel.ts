@@ -1,5 +1,6 @@
 import { MemoryApi, MemoryApiError, lines } from './memory-api.ts';
 import type { Project } from './memory-types.ts';
+import { pendingHere } from './portal-ui.ts';
 import { errorCause } from './server-names.ts';
 
 interface Corpus { name: string; version: number; count: number; primed: boolean; session_id: string | null; hash: string }
@@ -24,7 +25,7 @@ export function mountCorpusPanel({target, api, projects, signal, writable, categ
   const status = node('p'); status.className = 'form-status'; status.setAttribute('role', 'status');
   const corpusLabel = node('label'); corpusLabel.className = 'field'; const select = node('select'); select.name = 'corpus'; corpusLabel.append(node('span', 'Corpus guardado'), select);
   const detail = node('p'); detail.className = 'hint'; const output = node('section'); output.className = 'corpus-answers'; output.setAttribute('aria-label', 'Respuestas citadas');
-  let corpora: Corpus[] = []; let busy = false; let uncertain: {name: string; question: string; request_id: string; expected_session_id: string; expected_generation: number} | undefined;
+  let corpora: Corpus[] = []; let busy = false; let uncertain: {name: string; question: string; request_id: string; expected_session_id: string; expected_generation: number} | undefined; pendingHere(() => busy || !!uncertain, signal);
   const current = () => corpora.find(c => c.name === select.value);
   const sync = () => { const c = current(); detail.textContent = c ? `${c.count} memorias · Generación ${c.version} · ${c.primed ? 'Preparado' : 'Necesita preparación'} · ${c.hash}` : 'Todavía no hay corpus. Crea una selección explícita.';
     ask.disabled = busy || !!uncertain || !writable || !c?.primed || !c.session_id; prime.disabled = fresh.disabled = rebuild.disabled = busy || !!uncertain || !writable || !c;

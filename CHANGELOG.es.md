@@ -48,8 +48,8 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 - **Atrás y Adelante cierran la ventana abierta.** Antes la ficha de una memoria se quedaba encima de la página siguiente. Si has escrito o elegido algo sin guardar, no te mueves, el portal te avisa y el historial del navegador queda como estaba.
 - **«Hay actividad nueva» ya no sale por lo que acabas de guardar tú.** Lo de los demás se sigue avisando, también lo que llega mientras se conecta.
 - **Si se pierde la respuesta de un envío que sí se guardó, el portal lo da por recibido** en cuanto le llega por la actividad en vivo, y pone la lista al día.
-- **Si la conexión falla al crear un proyecto, el portal comprueba cómo ha quedado** y te lo dice, aunque ya estés en otra página. Antes podía decir que la captura seguía desactivada cuando no era así.
-- **El navegador pregunta si sales con algo a medio enviar**, y el enlace de una invitación, que se enseña una sola vez, ya no se cierra con Atrás.
+- **Si la conexión falla al crear un proyecto, el portal comprueba cómo ha quedado** y te lo dice, aunque ya estés en otra página. El proyecto aparece entonces en el menú, y si no se pudo comprobar, el formulario conserva el mismo identificador para que no crees dos. Antes podía decir que la captura seguía desactivada cuando no era así.
+- **El navegador pregunta si sales con algo enviado y sin confirmar**, también desde los formularios de la página, como **Crear proyecto** o **Guardar una tarea**, y el enlace de una invitación, que se enseña una sola vez, ya no se cierra con Atrás.
 - **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
 - **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**

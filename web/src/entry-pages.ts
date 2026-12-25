@@ -18,7 +18,7 @@ export function takeLoginError(): string {
   if (location.pathname !== '/login') return '';
   const code = new URLSearchParams(location.search).get('error');
   if (code === null) return '';
-  history.replaceState(null, '', '/login');
+  history.replaceState(history.state, '', '/login'); // with the place that the portal wrote in this step
   return Object.hasOwn(loginErrors, code) ? loginErrors[code] : 'No se pudo completar el acceso con Google. Vuelve a intentarlo.';
 }
 
@@ -29,7 +29,7 @@ const invitePage = '/app/invite';
 export function takeInvitation(): { token: string } | undefined {
   if (location.pathname !== invitePage) return undefined;
   const token = location.hash.slice(1);
-  if (token || location.search) history.replaceState(null, '', invitePage);
+  if (token || location.search) history.replaceState(history.state, '', invitePage);
   return { token: /^kinv_[A-Za-z0-9_-]{43}$/.test(token) ? token : '' };
 }
 

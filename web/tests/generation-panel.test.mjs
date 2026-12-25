@@ -22,13 +22,19 @@ async function open(state, handler) {
     navigator: { clipboard: { async writeText(text) { copied.push(text); } } } });
   const load = moduleLoader(context);
   const panel = await load(new URL('../src/generation-panel.ts', import.meta.url)); await panel.evaluate();
-  const { MemoryApi } = (await load(new URL('../src/memory-api.ts', import.meta.url))).namespace;
+  const { losesOnLeave } = (await load(new URL('../src/portal-ui.ts', import.meta.url))).namespace; const { MemoryApi } = (await load(new URL('../src/memory-api.ts', import.meta.url))).namespace;
   const target = document.createElement('div'); body.append(target); const controller = new AbortController();
   panel.namespace.mountGenerationPanel({ target, api: new MemoryApi(fetch), signal: controller.signal }); await load.settle();
-  return { target, calls, copied, controller, body, ...fixtureApi(body, { settle: load.settle }), text: () => target.textContent };
+  return { target, calls, copied, controller, losesOnLeave, body, ...fixtureApi(body, { settle: load.settle }), text: () => target.textContent };
 }
 const refused = (status, code) => new Response(JSON.stringify({ error: { code } }), { status });
 const writes = app => app.calls.filter(call => call.method !== 'GET');
+
+test('a change without an answer asks before leaving the portal, until it is read again', async () => {
+  let status = 503; const app = await open(off, call => call.method === 'POST' ? refused(status, 'x') : undefined);
+  await app.click('Pedir el cambio'); assert.equal(app.losesOnLeave(), true); status = 422; await app.click('Pedir el cambio'); assert.equal(app.losesOnLeave(), false);
+  status = 503; await app.click('Pedir el cambio'); assert.equal(app.losesOnLeave(), true); await app.click('Actualizar'); assert.equal(app.losesOnLeave(), false);
+});
 
 test('it says what is in use and whether there is a key, and has no field for one', async () => {
   const app = await open(current);

@@ -4,7 +4,7 @@ import type { Capabilities, Invitation, InvitationInput, IssuedInvitation, Proje
 import { button, confirmAction, date, el, field, formatError, formError, panel, panelDialog, submitButton } from './portal-ui.ts';
 
 interface InvitationsPanel { target: HTMLElement; api: MemoryApi; capabilities: Capabilities; signal: AbortSignal; projects: Project[];
-  /** While the only sight of a link is on the screen, nothing in the page goes elsewhere. */ setIssuing: (busy: boolean) => void }
+  /** While the only sight of a link is on the screen, nothing in the page goes elsewhere. */ setIssuing: (busy: boolean, said?: string) => void }
 
 const statuses: Record<Invitation['status'], string> = {
   pending: 'Pendiente', used: 'Aceptada', revoked: 'Revocada', expired: 'Caducada', suspended: 'Suspendida',
@@ -62,7 +62,7 @@ export function mountInvitations({ target, api, capabilities, signal, projects, 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (send.disabled) return;
-    send.disabled = true; feedback.textContent = ''; setIssuing(true);
+    send.disabled = true; feedback.textContent = ''; setIssuing(true, 'Creando la invitación. Copia su enlace antes de cambiar de vista.');
     const chosen = grants.filter(g => g.level.value).map(g => ({ project_id: g.id, level: g.level.value as ShareLevel }));
     const input: InvitationInput = { grants: chosen, ...(email.value.trim() ? { email: email.value.trim() } : {}) };
     try {

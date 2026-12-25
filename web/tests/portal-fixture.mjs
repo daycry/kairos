@@ -5,6 +5,8 @@ import { createDom, moduleLoader, fixtureApi } from './boundary-dom.mjs';
 
 export const session = { actions: ['account.sessions'], delegate: {}, delegate_keys: {} };
 const allowed = { alpha: ['read', 'write', 'publish', 'validate', 'admin'] };
+/** Whether the browser asks before the page goes away. */
+export const leaving = app => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
 /** What the server publishes for these scopes on a project: `admin` implies the other four. */
 export const permits = scopes => ['publish', 'read', 'validate', 'write'].filter(scope => scopes.includes(scope) || scopes.includes('admin'));
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
