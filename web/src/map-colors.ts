@@ -36,15 +36,15 @@ export interface LinkStyle { label: string; color: string; width: number }
 
 /** One style per kind of relation of `/v1/graph`; `structural` are the facts with a predicate of the closed list (what the work is made of). The order is the one of the filter. */
 export const linkStyles: Record<string, LinkStyle> = {
-  supersedes: { label: 'Sustituye a', color: '#fb8568', width: 3 },
-  evidence: { label: 'Se apoya en un documento', color: '#8fd694', width: 2.4 },
-  mentions: { label: 'Menciona', color: '#7cc4f0', width: 1.8 },
-  structural: { label: 'Trabajo: tareas, artefactos y ficheros', color: '#f2cf63', width: 2.4 },
-  fact: { label: 'Hechos', color: '#1fa59a', width: 1.8 },
-  session: { label: 'Sesión', color: '#5f7af5', width: 1.6 },
-  initiative: { label: 'Iniciativa', color: '#c58bff', width: 1.8 },
-  artifact: { label: 'Artefacto', color: '#f580bd', width: 1.8 },
-  other: { label: 'Otras relaciones', color: '#f4f6f9', width: 1.6 },
+  supersedes: { label: 'Sustituye a', color: '#fb8568', width: 2 },
+  evidence: { label: 'Se apoya en un documento', color: '#8fd694', width: 1.7 },
+  mentions: { label: 'Menciona', color: '#7cc4f0', width: 1.3 },
+  structural: { label: 'Trabajo: tareas, artefactos y ficheros', color: '#f2cf63', width: 1.7 },
+  fact: { label: 'Hechos', color: '#1fa59a', width: 1.3 },
+  session: { label: 'Sesión', color: '#5f7af5', width: 1.2 },
+  initiative: { label: 'Iniciativa', color: '#c58bff', width: 1.3 },
+  artifact: { label: 'Artefacto', color: '#f580bd', width: 1.3 },
+  other: { label: 'Otras relaciones', color: '#f4f6f9', width: 1.2 },
 };
 
 /** The renderer draws the lines at .2 by itself: on the dark background they were hardly seen. */
