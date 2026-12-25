@@ -24,7 +24,7 @@ You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 o
 3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start). The plugins of Claude Code and Codex do not put its command in your terminal, and the next steps use it. Install it too:
 
    ```sh
-   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.7.0/daycry-kairos-mem-1.7.0.tgz
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.8.0/daycry-kairos-mem-1.8.0.tgz
    ```
 
 4. **Link the project:** `kairos-mem setup --url https://kairos.example.com --project my-project --yes`.
