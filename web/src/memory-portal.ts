@@ -344,7 +344,8 @@ function activityView(): void {
     const again = refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.(); if (!again) { renderView(false); return; }
     if (await again && !signal.aborted) { news.textContent = ''; update.hidden = true; }
   }, 'button secondary'); update.hidden = true;
-  const reconnect = button('Reconectar actividad', () => { try { feed.connect(); reconnect.hidden = true; } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; } }, 'button secondary'); reconnect.hidden = true;
+  const reconnect = button('Reconectar actividad', () => follow(() => feed.connect()), 'button secondary'); reconnect.hidden = true;
+  const follow = (go: () => void) => { try { reconnect.hidden = true; go(); } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; reconnect.hidden = false; } };
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The view is behind: a list is read again by itself, a moment later so that several events are one reading; the others wait for the person. */
   const behind = (said: string, done: string) => { if (signal.aborted) return; news.textContent = said; update.hidden = false;
@@ -364,6 +365,7 @@ function activityView(): void {
         : value === 'live' ? 'Actividad en vivo conectada'
         : value === 'connecting' ? 'Conectando actividad en vivo…'
         : value === 'reconnecting' ? 'Reconectando actividad…'
+        : value === 'paused' ? 'Actividad en pausa mientras esta pestaña no se ve.'
         : code === 'unauthorized' || code === 'forbidden' || code === 'not_found' ? 'Se ha detenido la actividad. Revisa tu sesión o el acceso al proyecto.'
         : 'La actividad está desconectada. Puedes reconectarla.';
       reconnect.hidden = value !== 'stopped';
@@ -373,7 +375,8 @@ function activityView(): void {
     receive: () => behind('Hay actividad nueva', 'Memoria actualizada con la actividad recibida') });
   signal.addEventListener('abort', () => { if (timer) clearTimeout(timer); }, { once: true });
   bar.append(status, news, update, reconnect); main.insertBefore(bar, content);
-  try { feed.connect(); } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; reconnect.hidden = false; }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) feed.hide(); else feed.show(); }, { signal });
+  if (document.hidden) feed.hide(true); else follow(() => feed.connect());
 }
 function mapView(): void {
   const form = el('form', 'panel'); const query = field(form, 'Buscar en el mapa', { name: 'map-query', type: 'search', max: 4000, hint: 'Opcional. El proyecto y la categoría seleccionados en la barra lateral delimitan el mapa.' });

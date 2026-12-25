@@ -64,7 +64,7 @@ Open a project to see its categories, for example `backend` or `deployment`. The
 
 The lists, the search, the map and the work accept up to 20 projects at once. If you have more, choose one.
 
-With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. If the connection drops, press **Reconectar actividad** (Reconnect the activity).
+With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. **Puede haber actividad nueva** (There may be new activity) means that the bar took a while to connect. If the connection drops, press **Reconectar actividad** (Reconnect the activity). A tab you stop looking at gives its activity back after 10 seconds, so that the ones you use have it, and when you come back it goes on from where it was.
 
 If you make too many requests in a row, the server asks you to wait. The lists, the search, the map, the cards and Inicio count down the time that is left and try again by themselves once; if that fails, you decide. What you save is never sent again by itself.
 

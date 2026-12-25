@@ -11,8 +11,8 @@ export const leaving = app => { const event = Object.defineProperty(new Event('b
 export const permits = scopes => ['publish', 'read', 'validate', 'write'].filter(scope => scopes.includes(scope) || scopes.includes('admin'));
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
-export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time, store } = {}) {
-  const { document, body, globals } = createDom();
+export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time, store, hidden = false } = {}) {
+  const { document, body, globals } = createDom(); document.hidden = hidden;
   const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
   const calls = []; const addresses = []; let pushes = 0; const location = { search: route, hash, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
   const streams = [];

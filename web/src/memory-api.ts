@@ -296,7 +296,7 @@ export interface ActivityOptions {
   own?: () => void;
   /** It started from now, but long after the view was read: what was written between the two will not come. */
   missed?: () => void;
-  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
+  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited' | 'paused', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
 }
@@ -335,12 +335,19 @@ async function* activityFrames(body: ReadableStream<Uint8Array>) {
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
+/** A look at another tab is not leaving: the stream is given back after this. */
+const margin = 10_000;
 /** Fetch exposes HTTP 429 and Retry-After before consuming the activity stream. */
 export class ActivitySubscription {
   private connection?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
   private cursor = '';
   private disposed = false;
+  private hidden = false;
+  private halted = false;
+  private leaving?: ReturnType<typeof setTimeout>;
+  /** What `show` does: connect again, or nothing when it follows, or when it stopped and the person has to say. */
+  private resumes = false;
   private seen = new Set<string>();
   /** Without a cursor an older server sends the whole history of the project: what was written before this moment is already in the view. */
   private before?: number;
@@ -349,13 +356,21 @@ export class ActivitySubscription {
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
     if (this.disposed || this.options.signal.aborted) return;
-    this.connection?.abort();
-    clearTimeout(this.timer);
+    this.resumes = this.halted = false; this.cut();
     const connection = new AbortController();
     this.connection = connection;
     this.options.state('connecting');
     void this.read(connection.signal);
   }
+  private cut(): void { this.connection?.abort(); clearTimeout(this.timer); }
+  /** Nobody looks at the page. A session has few streams, and they are for the tabs that are seen. `now`: it was already hidden when it opened. */
+  hide(now = false): void {
+    if (this.disposed) return; this.hidden = true; clearTimeout(this.leaving);
+    if (now) this.pause(); else this.leaving = setTimeout(() => { if (!this.halted) this.pause(); }, margin);
+  }
+  /** It goes on from its cursor: nothing is lost, and nothing comes twice. */
+  show(): void { this.hidden = false; clearTimeout(this.leaving); if (this.resumes) this.connect(); }
+  private pause(): void { this.cut(); this.resumes = true; this.options.state('paused'); }
   private async read(signal: AbortSignal): Promise<void> {
     try {
       const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
@@ -385,7 +400,10 @@ export class ActivitySubscription {
         this.options.state('limited', error.code, error);
         this.timer = setTimeout(() => this.connect(), Math.max(0, error.retryAt - Date.now()));
       } else {
-        this.options.state('stopped', error instanceof MemoryApiError ? error.code : 'activity_unavailable');
+        const code = error instanceof MemoryApiError ? error.code : 'activity_unavailable';
+        // A computer that sleeps, or a phone that freezes the page, cuts the connection: coming back is enough.
+        this.halted = !(this.hidden && ['network_error', 'activity_unavailable'].includes(code)); this.resumes = !this.halted;
+        this.options.state('stopped', code);
         void this.options.refreshIdentity().catch(() => undefined);
       }
     }
@@ -412,8 +430,7 @@ export class ActivitySubscription {
   }
   dispose(): void {
     this.disposed = true;
-    clearTimeout(this.timer);
-    this.connection?.abort();
+    clearTimeout(this.leaving); this.cut();
   }
 }
 

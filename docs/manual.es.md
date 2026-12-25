@@ -64,7 +64,7 @@ Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`.
 
 Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno.
 
-Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. Si se corta la conexión, pulsa **Reconectar actividad**.
+Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. **Puede haber actividad nueva** quiere decir que la barra ha tardado en conectar. Si se corta la conexión, pulsa **Reconectar actividad**. Una pestaña que dejas de ver suelta la actividad a los 10 segundos, para que la tengan las que usas, y al volver sigue donde estaba.
 
 Si haces demasiadas peticiones seguidas, el servidor pide esperar. Las listas, la búsqueda, el mapa, las fichas e Inicio cuentan el tiempo que queda y lo vuelven a intentar solos una vez; si no sale, decides tú. Lo que guardas nunca se envía otra vez solo.
 
