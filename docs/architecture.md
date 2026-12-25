@@ -164,7 +164,7 @@ Three points of the code allow this model to grow.
 - **A Google account** is a row of `actor_identities`, with the issuer and the subject (`sub`) that Google signs. Each login looks for that pair, never for the e-mail, which can change hands. `oidc.py` checks the token of Google before.
 - **The first login of an account** needs somebody to have prepared it: an invitation (`invitations`) creates the user, and a pending link (`pending_links`), left by the console, joins the Google account to a user that already exists. Only here does the address count, and Google must have verified it. The rest is refused.
 - **Whoever accepts an invitation** also receives a personal project and is its owner.
-- **Nobody has a password.** The column `password_hash` stays because the migrations only add, and no login reads it.
+- **Nobody signs in with a password.** The column `password_hash` stays because the migrations only add, and no login reads it. A new user has a marker there. A user who comes from 0.5.0 or earlier keeps the hash of their old password, and so do the copies of the database: protect them for that too.
 
 The steps for each case are in the [identity guide](identity.md).
 
@@ -174,7 +174,7 @@ Kairos is its own authorization server for the programs that sign in with OAuth.
 
 | Step | Route | What it does |
 |---|---|---|
-| Find out | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` | Public documents. The proxy lets no other path of `/.well-known/` through |
+| Find out | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` | Public documents. The proxy lets no other path of `/.well-known/` through, not even behind `/mcp/` or `/memory-api/` |
 | Register | `/oauth/register` | A program gives its name and its return addresses (`oauth_clients`). It can also use a document that it publishes, if its host is allowed. It gives no access |
 | Ask | `/oauth/authorize`, or `/oauth/device_authorization` without a browser | It leaves a request of 10 minutes (`oauth_grants`). PKCE with S256 is required in the first one |
 | Decide | `/app/connect` or `/app/device`, in the portal | The person, with their session, chooses projects, level and duration, or refuses |
@@ -192,7 +192,7 @@ These proposals keep the meaning of the current columns. Without rows in the new
 | Extension | Tables to add | Changes in the code |
 |---|---|---|
 | Roles and groups | Groups, members, roles, role permissions and assignments per project | Unify the reading of direct and inherited grants in the resolver for `_describe`, `_visible_projects`, `_require` and `_admin_somewhere`. Keep the limit of the key and the check of `_delegate`. Publish in `capabilities` the management actions and the resulting delegable permissions. `replace_grants` would keep editing only the direct grants. The `FOR SHARE` fences of `ExtendedStore._require` (`extended_store.py`) and of `_authorized` (`corpus_answers.py`), and the foreign-project check of `probe_state` (`probe.py`), today read only `project_grants`. They would have to read the inherited grants too, like `list_users`; otherwise a revocation by group is not ordered with the write in progress, and the probe would adopt a project shared by group. |
-| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. `password_hash` only holds markers now: `!external` for a person and `!service-account` for the account of the probe, which `probe.py` checks and adopts. |
+| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. In `password_hash`, a new account has a marker: `!external` for a person and `!service-account` for the account of the probe, which `probe.py` checks and adopts. The accounts from 0.5.0 or earlier keep their old hash. |
 | Bulk operations | Batches and items with requester, reference, state and result per operation | Add the processing of items to `store_access.py`. Check the credential and the permission of the requester again for each item when it runs, and reuse the writes and their audit. Expose the batch action in `capabilities`, bound each target with the resolver and account for its cost in `limits.py`. |
 
 The actions of `capabilities.actions` are a closed set. Adding role or batch actions would mean updating the server model in `models.py`, the OpenAPI contract, the portal types in `memory-types.ts` and the mapping table in `test_capabilities.py`.

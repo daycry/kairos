@@ -38,6 +38,15 @@ class RestoreGuideTests(unittest.TestCase):
                 self.assertIn(f'--profile {profile} ', stop, 'without its profile Compose does not know the service')
                 self.assertIn(f'docker compose --profile {profile} up -d {name}', restore, 'a deployment does not start what was stopped (refresh_operator_services)')
 
+    def test_the_folder_of_the_restore_is_one_and_is_made_before_it_is_used(self):
+        """With a copy that is still in the volume, nobody goes through the steps that make the folder."""
+        for name, (restore, _) in zip(GUIDES, self.each()):
+            with self.subTest(guide=name):
+                made = re.search(r'mkdir -m 700 (\S+) && cd (\S+)\n', (ROOT / name).read_text(encoding='utf-8'))
+                self.assertEqual(made[1], made[2])
+                self.assertRegex(restore, rf'\n +RESTORE=/\S+/{re.escape(made[1])}/restore\n')
+                self.assertLess(restore.index('mkdir -p "$RESTORE"'), restore.index('> "$RESTORE/target.dsn"'))
+
     def test_the_lists_of_volumes_are_the_ones_of_the_package(self):
         volumes = set(stack.stack('model', 384)['volumes'])
         for _, copy in self.each():

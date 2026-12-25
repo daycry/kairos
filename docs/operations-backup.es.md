@@ -152,7 +152,7 @@ En las órdenes, sustituye `<copia>` por el nombre real, por ejemplo `kairos-cyc
 1. **Prepara una carpeta privada.** Los contenedores usan el usuario 10001, así que las subcarpetas deben ser legibles y escribibles por él; la carpeta que las contiene, solo por ti:
 
    ```sh
-   mkdir -m 700 kairos-restauracion && cd kairos-restauracion
+   mkdir -m 700 kairos-restore && cd kairos-restore
    mkdir -m 777 restore keys
    ```
 
@@ -247,11 +247,12 @@ Todo lo escrito después de la copia se pierde. Ejecuta las órdenes desde la ra
    docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
    ```
 
-3. **Crea la segunda base** y el fichero con su dirección. Las dos primeras líneas son tus carpetas; `<marca>` son letras minúsculas y cifras:
+3. **Crea la segunda base** y el fichero con su dirección. Las dos primeras líneas son tus carpetas; `<marca>` son letras minúsculas y cifras. La tercera crea la carpeta si te saltaste los pasos 1 a 5 de la copia externa:
 
    ```sh
    RESTORE=/ruta-privada/kairos-restore/restore
    SECRETS=/ruta-privada/kairos-secrets
+   [ -d "$RESTORE" ] || (umask 077 && mkdir -p "$RESTORE" && chmod 755 "$RESTORE")
    docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d agent_memory -c "CREATE DATABASE memory_restore_<marca>"
    sed 's#/agent_memory#/memory_restore_<marca>#' "$SECRETS/dsn" > "$RESTORE/target.dsn"
    chmod 644 "$RESTORE"/*

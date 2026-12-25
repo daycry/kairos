@@ -41,6 +41,16 @@ class IdentityGuideTests(unittest.TestCase):
                     self.assertIn(f'`{path}`', authorization)
                 self.assertIn('`KAIROS_API_URL`', components, 'the hop of kairos-mcp to /v1')
 
+    def test_the_architecture_says_that_an_old_account_keeps_the_hash_of_its_password(self):
+        """No migration writes `password_hash` again, so an installation from 0.5.0 or earlier still has them, and so have its copies."""
+        self.assertNotRegex((SERVER / 'schema.sql').read_text(encoding='utf-8'), r'(?i)update memory\.actors set[^;]*password_hash')
+        for language, copies in (('.md', 'copies of the database'), ('.es.md', 'copias de la base')):
+            lines = [line for line in page('architecture', language).splitlines() if '`password_hash`' in line]
+            self.assertEqual(len(lines), 2)
+            for line in lines:
+                self.assertIn('0.5.0', line)
+            self.assertIn(copies, lines[0])
+
     def test_the_identity_guide_covers_each_task(self):
         for language, titles in (('.md', ('2. Add a person', '3. Own and shared project', '5. Add an integration', '6. Rotation', '9. Recovery of the administrator')),
                                  ('.es.md', ('2. Alta de persona', '3. Proyecto propio y compartido', '5. Alta de integración', '6. Rotación', '9. Recuperación del administrador'))):

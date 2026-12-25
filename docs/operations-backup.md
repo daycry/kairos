@@ -247,11 +247,12 @@ Everything written after the copy is lost. Run the commands from the root of the
    docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
    ```
 
-3. **Create the second database** and the file with its address. The first two lines are your folders; `<mark>` is lower-case letters and digits:
+3. **Create the second database** and the file with its address. The first two lines are your folders; `<mark>` is lower-case letters and digits. The third line makes the folder if you skipped steps 1 to 5 of the external copy:
 
    ```sh
    RESTORE=/private-path/kairos-restore/restore
    SECRETS=/private-path/kairos-secrets
+   [ -d "$RESTORE" ] || (umask 077 && mkdir -p "$RESTORE" && chmod 755 "$RESTORE")
    docker compose --profile memory exec -T memory-postgres psql -U memory -v ON_ERROR_STOP=1 -d agent_memory -c "CREATE DATABASE memory_restore_<mark>"
    sed 's#/agent_memory#/memory_restore_<mark>#' "$SECRETS/dsn" > "$RESTORE/target.dsn"
    chmod 644 "$RESTORE"/*
