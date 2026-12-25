@@ -160,6 +160,7 @@ The portal reads a bounded part of the data. When a cap cuts something, the answ
 | Read | At most | How it says it |
 |---|---|---|
 | Summary (`GET /v1/overview`) | 100 projects. Per project, 500 jobs of each state, 5,000 memories (20,000 in total) and 2,000 events (10,000 in total) | `jobs.capped`, `truncated` and `attention_more` |
+| Projects (`GET /v1/projects`) | The first 100 by `id` | `truncated` and `total`, only with `?view=summary` |
 | Recent lists | 100 per page | `has_more` and `next_cursor` |
 | Lists filtered by validation | 10,000 memories reviewed per page; a page can be empty and still have a next one | `has_more` and `next_cursor` |
 | Sessions, jobs, history and activity filtered by text (`q`, only in the API) | 10,000 rows reviewed per page, the same way | `scan_limited`, `has_more` and `next_cursor` |

@@ -560,8 +560,10 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return store.revoke_other_sessions(actor)
 
     @app.get('/v1/projects', operation_id='memory_projects')
-    def projects(actor=Depends(identity)):
-        return {'projects': store.list_projects(actor)}
+    def projects(view: Annotated[Literal['summary'] | None, Query(description='`summary`: the same projects without `counts` and `categories`, which read every memory, and besides `projects` the number '
+                                                                          'of visible ones in `total` and whether some are missing in `truncated` (the list gives at most 100)')] = None,
+                 actor=Depends(identity)):
+        return store.project_summaries(actor) if view == 'summary' else {'projects': store.list_projects(actor)}
 
     @app.post('/v1/projects', operation_id='memory_create_project', responses={**PROJECT_CREATED, **PROJECT_CREATE_ERRORS})
     def project(payload: m.ProjectInput, actor=Depends(identity)):

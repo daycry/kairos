@@ -308,7 +308,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Create a CI token | `POST /v1/keys` | Session with `admin` on each project (`tokens.ci`) | — |
 | Rotate a key | `POST /v1/keys/{key_id}/rotate` | Session of the owner or of the general administration, with `admin` on each project | — |
 | Revoke an application, a token or a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
-| See projects | `GET /v1/projects` | Visible projects | — |
+| See projects (`?view=summary`, without counts) | `GET /v1/projects` | Visible projects | — |
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
 | Save the policy | `PUT /v1/projects/{project_id}/policy` | Project administration | — |

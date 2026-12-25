@@ -543,6 +543,11 @@
       "kind": "function",
       "signature": "(self, device_code, client_id)"
     },
+    "project_summaries": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, actor)"
+    },
     "publish_document": {
       "contextmanager": false,
       "kind": "function",

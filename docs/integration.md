@@ -516,6 +516,12 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
 
+## List the projects without counting
+
+`GET /v1/projects` gives each visible project with `counts` and `categories`: to work them out it goes through all its memories. If you only need which projects there are, ask for `GET /v1/projects?view=summary`: each one brings `id`, `title`, `capture_mode` and `temporal_projection`, and no memory is read.
+
+Both forms give at most 100 projects. Only the summary says so: `total` is how many the credential sees and `truncated` is `true` if some are missing.
+
 ## Follow the activity of a project
 
 `GET /v1/activity?project_id={id}` is a stream of server-sent events. It lasts at most 25 s: when it ends, or if it is cut, connect again with the `id` of the last frame in `Last-Event-ID` or in `cursor`, and it goes on from there. Without a cursor it begins with the first event of the project.

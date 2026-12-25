@@ -502,6 +502,12 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
 - Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.
 
+## Listar los proyectos sin contar
+
+`GET /v1/projects` da cada proyecto visible con `counts` y `categories`: para calcularlos recorre todas sus memorias. Si solo necesitas saber qué proyectos hay, pide `GET /v1/projects?view=summary`: cada uno trae `id`, `title`, `capture_mode` y `temporal_projection`, y no se lee ninguna memoria.
+
+Las dos formas dan 100 proyectos como máximo. Solo el resumen lo dice: `total` es cuántos ve la credencial y `truncated` es `true` si falta alguno.
+
 ## Seguir la actividad de un proyecto
 
 `GET /v1/activity?project_id={id}` es un flujo de eventos del servidor (SSE). Dura 25 s como máximo: cuando termina, o si se corta, conecta de nuevo con el `id` del último marco en `Last-Event-ID` o en `cursor`, y sigue desde ahí. Sin cursor empieza por el primer evento del proyecto.
