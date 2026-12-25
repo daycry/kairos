@@ -28,12 +28,12 @@ You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 o
    ```
 
 4. **Link the project:** `kairos-mem setup --url https://kairos.example.com --project my-project --yes`.
-5. **Sign in:** `kairos-mem login`. It needs no key.
+5. **Sign in:** `kairos-mem login`. It needs no key. In the browser, tick **all** the projects that you use with this Kairos: each sign-in replaces the one before. The captures of a project that you do not tick wait on your computer.
 6. **Register the tools of Kairos in your agent.** Step 2 removed the earlier `kairos` entry, and the plugin does not add the new one. [The commands for each agent](../docs/install.md#connect-by-signing-in-without-a-key).
 7. **Check it** with `kairos-mem doctor --online`. For the tools, ask your agent to list the projects of Kairos.
 8. **Clean up**, when everything works:
    - In each project, delete `.kairos/runtime/`, `.kairos/installation.json`, `.kairos/backups/` and `.kairos/.gitignore`. **Do not delete the whole `.kairos/` folder:** `.kairos/project.json` now belongs to `kairos-mem`.
-   - Delete the file of the key, and revoke the key in **Proyecto → Claves** (Project → Keys).
+   - When no project uses the earlier client with that key, delete the file of the key, and revoke the key in **Proyecto → Claves** (Project → Keys). Without the key, a project that you have not changed yet cannot send what is waiting.
    - When no project uses the earlier client, delete its queue. It can keep text that it captured. It is in `%LOCALAPPDATA%\Kairos\memory` on Windows and in `~/.local/state/Kairos/memory` on other systems, or in the folder that you gave to `--state-dir`. Do not delete the `kairos-mem` folder, next to `Kairos`: it is the new memory.
 
 ### If something does not go out

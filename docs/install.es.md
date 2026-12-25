@@ -59,7 +59,7 @@ En OpenCode, la entrada es:
    kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes
    ```
 
-4. Inicia sesión con `kairos-mem login`. En el navegador, marca el proyecto.
+4. Inicia sesión con `kairos-mem login`. En el navegador, marca **todos** los proyectos que uses con este Kairos: cada inicio de sesión sustituye al anterior.
 5. Compruébalo con `kairos-mem doctor --online`. Si dice que la captura del proyecto está desactivada, quien administra el proyecto la activa en **Proyecto → Captura**.
 
 El plugin no registra las herramientas de Kairos en tu agente. Si también las quieres, [conecta el agente](#conectar-iniciando-sesión-sin-clave).

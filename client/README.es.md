@@ -28,12 +28,12 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
    ```
 
 4. **Enlaza el proyecto:** `kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes`.
-5. **Inicia sesión:** `kairos-mem login`. No necesita clave.
+5. **Inicia sesión:** `kairos-mem login`. No necesita clave. En el navegador, marca **todos** los proyectos que uses con este Kairos: cada inicio de sesión sustituye al anterior. Las capturas de un proyecto que no marques esperan en tu equipo.
 6. **Registra las herramientas de Kairos en tu agente.** El paso 2 quitó la entrada `kairos` anterior, y el plugin no añade la nueva. [Las órdenes de cada agente](../docs/install.es.md#conectar-iniciando-sesión-sin-clave).
 7. **Compruébalo** con `kairos-mem doctor --online`. Para las herramientas, pide a tu agente que liste los proyectos de Kairos.
 8. **Limpia**, cuando todo funcione:
    - En cada proyecto, borra `.kairos/runtime/`, `.kairos/installation.json`, `.kairos/backups/` y `.kairos/.gitignore`. **No borres la carpeta `.kairos/` entera:** `.kairos/project.json` ya es de `kairos-mem`.
-   - Borra el fichero de la clave y revócala en **Proyecto → Claves**.
+   - Cuando ningún proyecto use el cliente anterior con esa clave, borra su fichero y revócala en **Proyecto → Claves**. Sin la clave, un proyecto que aún no hayas cambiado no puede enviar lo que espera.
    - Cuando ningún proyecto use el cliente anterior, borra su cola. Puede guardar texto que capturó. Está en `%LOCALAPPDATA%\Kairos\memory` en Windows y en `~/.local/state/Kairos/memory` en los demás sistemas, o en la carpeta que diste a `--state-dir`. No borres la carpeta `kairos-mem`, al lado de `Kairos`: es la memoria nueva.
 
 ### Si algo no sale

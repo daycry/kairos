@@ -59,7 +59,7 @@ For OpenCode, the entry is:
    kairos-mem setup --url https://kairos.example.com --project my-project --yes
    ```
 
-4. Sign in with `kairos-mem login`. In the browser, tick the project.
+4. Sign in with `kairos-mem login`. In the browser, tick **all** the projects that you use with this Kairos: each sign-in replaces the one before.
 5. Check it with `kairos-mem doctor --online`. If it says that the capture of the project is off, whoever manages the project turns it on in **Proyecto → Captura** (Project → Capture).
 
 The plugin does not register the tools of Kairos in your agent. If you also want them, [connect the agent](#connect-by-signing-in-without-a-key).
