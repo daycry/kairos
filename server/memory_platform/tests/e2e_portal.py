@@ -1896,12 +1896,12 @@ def map_flow(page, _other, store, admin):
     page.wait_for_timeout(18000)
     opened, side = drawn_size(page, canvas)
     snapshot(page, 'E2E-09-map-framed')
-    assert .4 * side < max(opened) <= side, f'the map fills its place, and fits in it from any side: {opened} of {side}'
+    assert .5 * side < max(opened) <= side, f'the map fills its place, and fits in it from any side: {opened} of {side}'
     activate(button(page, 'Centrar mapa'))
     canvas.scroll_into_view_if_needed()
     page.wait_for_timeout(1500)
     centred, _ = drawn_size(page, canvas)
-    assert all(abs(one - two) <= .08 * side for one, two in zip(opened, centred)), (opened, centred)
+    assert all(abs(one - two) <= .02 * side for one, two in zip(opened, centred)), (opened, centred)
     assert ['Reintentar tres veces', 'sustituye a', 'Reintentar sin límite'] in before and ['T-30', 'toca', 'cola.py'] in before, before
     ends = {end for source, _label, target in before for end in (source, target)}
     assert {'Reintentar sin límite', 'Reintentar tres veces', 'La cola tiene un aviso'} <= ends, 'a memory with a relation is never alone'
@@ -2040,7 +2040,7 @@ def held_history_flow(page, _other, store, admin):
         expect(at(view)).to_be_visible()
     page.evaluate('history.back()')
     expect(at('memory')).to_be_visible()
-    place = lambda: page.evaluate('[history.length, history.state.step, location.search]')
+    place = lambda: page.evaluate('[history.length, history.state?.step, location.search]')
     here = place()
     activate(page.get_by_role('button', name='Nueva memoria'))
     title = page.locator('.memory-form').get_by_label('Título', exact=True)
