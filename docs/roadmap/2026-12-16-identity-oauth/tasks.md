@@ -80,8 +80,8 @@ test-plan: test-plan.md
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 3 | 3 | 100.0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 6 | 6 | 100.0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
 | Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 3 | 3 | 100.0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
-| Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 2 | 7 | 28.6% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **101** | **109** | **92.7%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 3 | 7 | 42.9% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
+| **TOTAL** | **102** | **109** | **93.6%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -2674,7 +2674,8 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 ### T-103 — Revisión del diff completo del hito H4
 
 - **Descripción**: Lentes completas sobre el diff del hito, incluido el traslado de `client/`.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 2.5h · real —
 - **Previsión IA**: 690 k in / 60 k out tok
@@ -2686,7 +2687,9 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `SCOPE` → exit 0
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos
+- [x] Sin Critical ni Important abiertos
+
+**Cierre · 2026-12-25** Hecha antes que la T-102; resultado en `review.md`. Lo que cambie por la T-102 se revisa aparte.
 
 ### T-104 — Comprobaciones finales (CA-57) y PR del hito H4 (requiere OK)
 

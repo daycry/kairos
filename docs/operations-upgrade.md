@@ -183,8 +183,9 @@ Only the missing versions affect you:
 | 19 | Index of the failed jobs that can be retried | Writes to `jobs` |
 | 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
 | 17 | Ownership offers of a project | `projects`, for an instant |
+| 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
 
-The table follows the order in which they are applied: 18 and 19 go before 16.
+The table follows the order in which they are applied: 18 and 19 go before 16, and 20 goes last.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 
@@ -262,6 +263,10 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.7.0
+
+Version 0.7.0 does not know the archived work lists, so it shows them again with the others. Nothing is lost. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived).
 
 ### Go back to 0.6.0
 

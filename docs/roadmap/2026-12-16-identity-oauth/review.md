@@ -253,3 +253,10 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Ensayos** con datos sintéticos: instalación nueva, 0.6.0 y 0.8.0 a 0.9.0 sin perder filas, vuelta atrás y restauración de la copia. Con lo publicado (`v0.9.0`): descarga sin cuenta y arranque de cero, 0 fallos.
 - **Límites declarados**: los topes son de cada proceso de la API, que es uno.
 - **Sin comprobar**: la entrada completa con una cuenta real de Google en la 0.9.0, un dominio HTTPS público, un Cursor real y Portainer. Es la T-102.
+
+## Diff completo del hito H4 (T-103)
+
+- **Fecha**: 2026-12-25. `v0.7.0...45f957d` (0.8.0 y 0.9.0), con un revisor de contexto propio (Opus) y las lentes de cumplimiento y corrección.
+- **Resultado**: 0 Critical, 0 Important, 3 Minor de documentación. Corregidos dos en la guía de actualización: la migración 20 en la tabla y las listas archivadas al volver a la 0.7.0. El tercero, la nota expresa para custom-agents en el CHANGELOG, se acepta: los tres cambios están declarados y su sesión ya se adaptó a ellos.
+- **Criterios**: CA-50 a CA-54, CA-56 y CA-72 cumplidos. CA-51 está leído y cubierto por la CI. **CA-55 (Google real con los tres clientes) y CA-57 (cierre) siguen pendientes** en T-102 y T-104.
+- **Orden**: se hizo antes que la T-102. Si ese ensayo obliga a cambiar código, el cambio tendrá su propia revisión.
