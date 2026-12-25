@@ -4,6 +4,8 @@ All notable changes to Kairos are documented here. The format follows [Keep a Ch
 
 The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.9.0.
 
+## [Unreleased]
+
 ## [0.9.0] - 2026-12-25
 
 **A map that can be read, clearer notices when a connection fails, and a fair share of the server for each user.** The earlier client leaves the repository. [How to update](packaging/standalone/README.md#update-from-080).
