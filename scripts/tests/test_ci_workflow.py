@@ -297,7 +297,9 @@ class ComponentTests(unittest.TestCase):
         present = {name for name in tracked if name and (self.ROOT / name).is_file()}
         self.assertEqual({name for name in present if name.startswith('client/')}, {'client/README.md', 'client/README.es.md'})
         self.assertNotIn('client', jobs(read()))
-        others = sorted(name for name in present if not name.startswith('client/') and name != 'scripts/tests/test_ci_workflow.py')
+        # This file, and the one that compares the install command of the move note with the portal: it reads the two README and nothing else.
+        readers = {'scripts/tests/test_ci_workflow.py', 'scripts/tests/test_recommended_kairos_mem.py'}
+        others = sorted(name for name in present if not name.startswith('client/') and name not in readers)
         self.assertGreater(len(others), 100, 'the walk sees them')
         used = [name for name in others if any(self.EARLIER_CLIENT.search(line) for line in (self.ROOT / name).read_bytes().split(b'\n') if b'client' in line or b'kairos.mjs' in line)]
         self.assertEqual(used, [])
