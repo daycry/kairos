@@ -20,7 +20,7 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
    ```
 
    Repítelos hasta que `admission_pending`, `pending`, `unknown` y `failed`, dentro de `phases`, estén a 0, y también el `admission_pending` de fuera de `phases`. Esas capturas solo están en la memoria de un proceso: si apagas antes el equipo, se pierden. [Si no llegan a 0](#si-algo-no-sale).
-2. **Desconecta el cliente anterior.** Quita su entrada `kairos` y sus hooks de los ficheros de tu agente. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás. **Con Codex, haz los pasos 1 y 2 en todos tus proyectos antes de seguir.** Con la entrada nueva del paso 6 en `~/.codex/config.toml` y la anterior todavía en un proyecto, Codex no arranca en él (`url is not supported for stdio`). Para volver atrás después del paso 6, quita también la entrada nueva.
+2. **Desconecta el cliente anterior.** Guarda una copia de los ficheros de tu agente y quita de ellos su entrada `kairos` y sus hooks. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás. **Haz los pasos 1 y 2 en todos tus proyectos antes de seguir.** El plugin del paso 3 funciona en todos, así que en uno que conserve el cliente anterior cada sesión llegaría dos veces a Kairos. Además, con la entrada nueva del paso 6 en `~/.codex/config.toml` y la anterior todavía en un proyecto, Codex no arranca en él (`url is not supported for stdio`). Para volver atrás después del paso 6, quita también la entrada nueva.
 3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también:
 
    ```sh
@@ -46,7 +46,7 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
 
   Si una no te hace falta, o vuelve a `failed`, descártala con `queue-retire` y las mismas opciones. Una con `capture_processing_failed` ya está en Kairos: no pierdes nada. Las demás no llegarán.
 - **`automation_not_enabled`.** La captura automática está desactivada en ese proyecto. Si siempre lo estuvo, no hay nada que enviar: pasa al paso siguiente. Si la desactivaste con capturas pendientes, siguen en la cola: vuelve a activarla y repite el paso 1.
-- **`dispatcher_start_timeout`.** El proceso que envía tardó demasiado en arrancar. Repite la orden.
+- **`dispatcher_start_timeout` o `dispatcher_not_running`.** El proceso que envía tardó demasiado en arrancar, o no está en marcha. Ejecuta `sync` otra vez.
 
 ## Qué no tiene sustituto
 

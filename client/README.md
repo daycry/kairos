@@ -20,7 +20,7 @@ You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 o
    ```
 
    Repeat them until `admission_pending`, `pending`, `unknown` and `failed`, inside `phases`, are 0, and also the `admission_pending` outside `phases`. Those captures are only in the memory of a process: if you turn off the computer before, they are lost. [If they do not get to 0](#if-something-does-not-go-out).
-2. **Disconnect the earlier client.** Remove its `kairos` entry and its hooks from the files of your agent. Do not delete the key or `.kairos/runtime/` yet: with them you can go back. **With Codex, do steps 1 and 2 in all your projects before you go on.** With the new entry of step 6 in `~/.codex/config.toml` and the earlier one still in a project, Codex does not start there (`url is not supported for stdio`). To go back after step 6, remove the new entry too.
+2. **Disconnect the earlier client.** Keep a copy of the files of your agent, and remove its `kairos` entry and its hooks from them. Do not delete the key or `.kairos/runtime/` yet: with them you can go back. **Do steps 1 and 2 in all your projects before you go on.** The plugin of step 3 works in all of them, so in one that still has the earlier client each session would reach Kairos twice. And with the new entry of step 6 in `~/.codex/config.toml` and the earlier one still in a project, Codex does not start there (`url is not supported for stdio`). To go back after step 6, remove the new entry too.
 3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start). The plugins of Claude Code and Codex do not put its command in your terminal, and the next steps use it. Install it too:
 
    ```sh
@@ -46,7 +46,7 @@ You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 o
 
   If you do not need one, or it comes back to `failed`, discard it with `queue-retire` and the same options. One with `capture_processing_failed` is already in Kairos: you lose nothing. The others will not reach it.
 - **`automation_not_enabled`.** The automatic capture is off in that project. If it was always off, there is nothing to send: go to the next step. If you turned it off with captures still waiting, they are still in the queue: turn it on again and go back to step 1.
-- **`dispatcher_start_timeout`.** The process that sends took too long to start. Repeat the command.
+- **`dispatcher_start_timeout` or `dispatcher_not_running`.** The process that sends took too long to start, or it is not running. Run `sync` again.
 
 ## What has no replacement
 
