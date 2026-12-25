@@ -123,8 +123,13 @@ La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-070) tie
 Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
 
 1. Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes](../CHANGELOG.es.md).
-2. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
-3. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+3. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
 4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
 
    ```sh
@@ -133,7 +138,7 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
-Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack con el Compose nuevo.
+Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejecuta en ella `docker image load -i images.tar`, y en el paso 4 omite `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás. Con Portainer, actualiza el stack con el Compose nuevo.
 
 **Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 

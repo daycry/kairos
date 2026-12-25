@@ -349,7 +349,7 @@ On Linux or macOS:
 docker compose -p kairos stop
 mkdir -p kairos-copy
 for v in memory-postgres-data db-password api-dsn settings provider identity; do
-  docker run --rm -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copy:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
+  docker run --rm -e V="$v" -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copy:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar' || { echo "NOT COPIED: kairos_${v}"; break; }
 done
 docker compose -p kairos start
 ```
@@ -360,14 +360,15 @@ On Windows, in PowerShell:
 docker compose -p kairos stop
 New-Item -ItemType Directory -Force kairos-copy | Out-Null
 foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
-  docker run --rm -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copy:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
+  docker run --rm -e "V=$v" -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copy:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar'
+  if ($LASTEXITCODE) { Write-Host "NOT COPIED: kairos_${v}"; break }
 }
 docker compose -p kairos start
 ```
 
-Check that there is one `.tar` file per volume. They hold passwords, provider keys and the secret of the Google client: store them encrypted. Keep `kairos-compose.yaml` and your `.env` next to them. If you used another project name, change `kairos` in `-p kairos` and in the prefix `kairos_`.
+Each file is compared with its volume when it ends. If you see `NOT COPIED`, that copy is no good: find the cause and repeat. At the end there is one `.tar` file per volume. They hold passwords, provider keys and the secret of the Google client: store them encrypted, and do not make the copy in a folder that syncs with the cloud, such as OneDrive or Dropbox. Keep `kairos-compose.yaml` and your `.env` next to them. If you used another project name, change `kairos` in `-p kairos` and in the prefix `kairos_`.
 
-The commands use the public image `alpine`. **Without a connection**, use the one of the API that came in the ZIP: write `--user 0 --entrypoint tar kairos-local/api:<version>` in place of `alpine tar`.
+The commands use the public image `alpine`. **Without a connection**, use the one of the API that came in the ZIP: write `--user 0 --entrypoint sh kairos-local/api:<version> -c` in place of `alpine sh -c`.
 
 ### Restore the quick package
 

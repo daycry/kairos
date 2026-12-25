@@ -349,7 +349,7 @@ En Linux o macOS:
 docker compose -p kairos stop
 mkdir -p kairos-copia
 for v in memory-postgres-data db-password api-dsn settings provider identity; do
-  docker run --rm -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copia:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
+  docker run --rm -e V="$v" -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copia:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar' || { echo "NO COPIADO: kairos_${v}"; break; }
 done
 docker compose -p kairos start
 ```
@@ -360,14 +360,15 @@ En Windows, con PowerShell:
 docker compose -p kairos stop
 New-Item -ItemType Directory -Force kairos-copia | Out-Null
 foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
-  docker run --rm -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copia:/copy" alpine tar -C /source -cpf "/copy/${v}.tar" .
+  docker run --rm -e "V=$v" -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copia:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar'
+  if ($LASTEXITCODE) { Write-Host "NO COPIADO: kairos_${v}"; break }
 }
 docker compose -p kairos start
 ```
 
-Comprueba que hay un fichero `.tar` por volumen. Contienen contraseñas, claves de proveedor y el secreto del cliente de Google: guárdalos cifrados. Guarda con ellos `kairos-compose.yaml` y tu `.env`. Si usaste otro nombre de proyecto, cambia `kairos` en `-p kairos` y en el prefijo `kairos_`.
+Cada fichero se compara con su volumen al terminar. Si ves `NO COPIADO`, esa copia no sirve: busca la causa y repite. Al final hay un fichero `.tar` por volumen. Contienen contraseñas, claves de proveedor y el secreto del cliente de Google: guárdalos cifrados, y no hagas la copia en una carpeta que se sincronice con la nube, como OneDrive o Dropbox. Guarda con ellos `kairos-compose.yaml` y tu `.env`. Si usaste otro nombre de proyecto, cambia `kairos` en `-p kairos` y en el prefijo `kairos_`.
 
-Las órdenes usan la imagen pública `alpine`. **Sin conexión**, usa la de la API que vino en el ZIP: escribe `--user 0 --entrypoint tar kairos-local/api:<versión>` en lugar de `alpine tar`.
+Las órdenes usan la imagen pública `alpine`. **Sin conexión**, usa la de la API que vino en el ZIP: escribe `--user 0 --entrypoint sh kairos-local/api:<versión> -c` en lugar de `alpine sh -c`.
 
 ### Recuperar el paquete rápido
 

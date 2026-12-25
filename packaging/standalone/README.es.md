@@ -128,8 +128,13 @@ Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el 
 
 Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de actualizar](https://github.com/daycry/kairos/blob/main/CHANGELOG.es.md).
 
-1. Para el stack y haz una [copia de sus seis volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el paso 3: lo que tarden la copia y la descarga de las imágenes.
-2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+2. Para el stack y haz una [copia de sus seis volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el paso 3.
 3. Desde la misma carpeta y con el mismo `.env`, actualiza:
 
    ```sh
@@ -138,7 +143,7 @@ Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de 
 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
-- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa el mismo comando sin `-f kairos-compose.yaml`.
+- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta y copia allí tu `.env`. En el paso 1 ejecuta en ella `docker image load -i images.tar`, y en el paso 3 el mismo comando sin `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás.
 - **Con Portainer**, actualiza el stack con el Compose nuevo.
 
 ### Volver a la 0.6.0

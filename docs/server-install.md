@@ -123,8 +123,13 @@ The [package guide](../packaging/standalone/README.md#go-back-to-070) has the de
 Data, accounts, keys, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to change it.
 
 1. If a program of yours creates or rotates keys with `POST /v1/keys`, [change it first](../CHANGELOG.md).
-2. Stop the stack and copy its six volumes; the exact commands are in [Copy the quick package](operations-backup.md#copy-the-quick-package). Agents and the portal stop until step 4 ends.
-3. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place.
+2. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place. Download its images, without stopping anything:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+3. Stop the stack and copy its six volumes; the exact commands are in [Copy the quick package](operations-backup.md#copy-the-quick-package). Agents and the portal stop until step 4 ends.
 4. From the same folder and with the same `.env`, run:
 
    ```sh
@@ -133,7 +138,7 @@ Data, accounts, keys, settings and the Google client are kept. **Do not run `con
 
 The portal can take two or three minutes to come back. People and agents enter as before.
 
-With the ZIP, run `docker image load -i images.tar` first and leave out `-f kairos-compose.yaml`. With Portainer, update the stack with the new Compose file.
+With the ZIP, extract it into another folder and copy your `.env` there. In step 2 run `docker image load -i images.tar` in it, and in step 4 leave out `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back. With Portainer, update the stack with the new Compose file.
 
 **To go back**, first revoke the `mpo_` tokens you have created, because [0.6.0 does not treat them well](operations-upgrade.md#go-back-to-060). Then run the same command with `kairos-compose-0.6.0.yaml`. The [package guide](../packaging/standalone/README.md#go-back-to-060) has the details.
 

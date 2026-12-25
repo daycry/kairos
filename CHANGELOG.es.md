@@ -12,7 +12,7 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 
 **Con HTTPS, todos vuelven a entrar en el portal, una vez.** Las claves, los tokens y los agentes no lo notan.
 
-**Si tu `.env` tiene una variable que empieza por `MEMORY_RETENTION_`, borrará datos.** Hasta la 0.8.0 ahí no hacía nada. Desde esta versión, el siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y **no se puede deshacer**. Quítala de `.env`, o ejecuta antes esto, que solo cuenta: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [Qué mirar antes de actualizar](docs/operations-upgrade.es.md#desde-la-080-las-variables-de-env-cuentan).
+**Si tu `.env` tiene una variable que empieza por `MEMORY_RETENTION_`, borrará datos.** Es solo para el despliegue avanzado: el paquete rápido no las lee. Hasta la 0.8.0 no hacía nada. Desde esta versión, el siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y **no se puede deshacer**. Quítala de `.env`, o ejecuta antes esto, que solo cuenta: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [Qué mirar antes de actualizar](docs/operations-upgrade.es.md#desde-la-080-las-variables-de-env-cuentan).
 
 **Revisa también el resto de tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
 
@@ -60,7 +60,7 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 - **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
 - **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
-- **Las guías de restauración dicen los pasos que faltaban.** Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
+- **Las guías de restauración dicen los pasos que faltaban.** La copia del paquete rápido se compara ahora con sus volúmenes, y al actualizar las imágenes se descargan antes de parar. Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
 - **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
 
 ### Documentación

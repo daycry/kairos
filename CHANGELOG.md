@@ -12,7 +12,7 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 
 **With HTTPS, everybody signs in to the portal again, once.** Keys, tokens and agents do not notice it.
 
-**If your `.env` has a variable that begins with `MEMORY_RETENTION_`, it will delete data.** Up to 0.8.0 it did nothing there. From this version on, the next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and **it cannot be undone**. Take it out of `.env`, or run this first, which only counts: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [What to look at before you update](docs/operations-upgrade.md#from-080-the-variables-of-env-count).
+**If your `.env` has a variable that begins with `MEMORY_RETENTION_`, it will delete data.** This is only for the advanced deployment: the quick package does not read them. Up to 0.8.0 it did nothing. From this version on, the next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and **it cannot be undone**. Take it out of `.env`, or run this first, which only counts: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [What to look at before you update](docs/operations-upgrade.md#from-080-the-variables-of-env-count).
 
 **Check the rest of your `.env` too.** Many variables that the guides named did nothing there. From this version on they count, so a value you wrote and forgot starts to apply, and one out of range stops the start. [Which ones, and who reads each](docs/configuration.md#which-variables-reach-the-containers).
 
@@ -60,7 +60,7 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 - **The map and the search over many projects load sooner.** The server no longer asks the database project by project.
 - **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
 - **The rehearsal `--roundtrip` works again.** It failed with a 403 when it created its temporary key. If the answer to that creation is lost, or you press Ctrl-C while the key is revoked, the key is revoked all the same. The check after a deployment does it too.
-- **The restore guides say the steps that were missing.** After you put a copy into service, the scheduled copy and the probe have to be started again. A copy that is still in the volume can be used from there. The quick package can be restored next to its damaged volumes, and without a connection. [Backups and restore](docs/operations-backup.md).
+- **The restore guides say the steps that were missing.** The copy of the quick package is now compared with its volumes, and an update downloads the images before anything stops. After you put a copy into service, the scheduled copy and the probe have to be started again. A copy that is still in the volume can be used from there. The quick package can be restored next to its damaged volumes, and without a connection. [Backups and restore](docs/operations-backup.md).
 - **The messages and comments that named an old section of the guides** now name the page and the section that hold the detail.
 
 ### Documentation

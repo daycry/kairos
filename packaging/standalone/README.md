@@ -130,8 +130,13 @@ Data, accounts, keys, permissions, settings and the Google client are kept. **Do
 
 If a program of yours creates or rotates keys with `POST /v1/keys`, [change it before you update](https://github.com/daycry/kairos/blob/main/CHANGELOG.md).
 
-1. Stop the stack and make a [copy of its six volumes](#backups). Agents and the portal stop from there until step 3 ends: what the copy and the download of the images take.
-2. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place.
+1. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place. Download its images, without stopping anything:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+2. Stop the stack and make a [copy of its six volumes](#backups). Agents and the portal stop from there until step 3 ends.
 3. From the same folder and with the same `.env`, update:
 
    ```sh
@@ -140,7 +145,7 @@ If a program of yours creates or rotates keys with `POST /v1/keys`, [change it b
 
 The portal can take two or three minutes to come back. People and agents enter as before.
 
-- **With the offline ZIP**, extract the new version into another folder, copy your `.env`, run `docker image load -i images.tar` first and use the same command without `-f kairos-compose.yaml`.
+- **With the offline ZIP**, extract the new version into another folder and copy your `.env` there. In step 1 run `docker image load -i images.tar` in it, and in step 3 the same command without `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back.
 - **With Portainer**, update the stack with the new Compose file.
 
 ### Go back to 0.6.0

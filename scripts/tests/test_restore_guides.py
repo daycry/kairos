@@ -58,8 +58,11 @@ class RestoreGuideTests(unittest.TestCase):
         for _, copy in self.each():
             self.assertIn('docker compose -p kairos -f kairos-compose.yaml down\n', copy)
             self.assertNotRegex(copy, r'(?m)^\s*docker compose .*down (-v|--volumes)')
-            for entry in ('tar', 'sh'):
-                self.assertIn(f'--user 0 --entrypoint {entry} kairos-local/api:', copy)
+            self.assertEqual(copy.count('--user 0 --entrypoint sh kairos-local/api:'), 2, 'to copy and to restore')
+
+    def test_the_copy_of_the_quick_package_is_compared_with_its_volume(self):
+        for _, copy in self.each():
+            self.assertEqual(copy.count("alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar'"), 2, 'in sh and in PowerShell')
 
 
 if __name__ == '__main__':
