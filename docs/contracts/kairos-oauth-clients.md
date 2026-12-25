@@ -347,8 +347,8 @@ The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-me
 - `docs/contracts/kairos-mcp.json`;
 - `docs/contracts/mcp-write-tools.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents does not receive it through `kairos-mem`: see below);
-- `docs/contracts/privacy-budget-cases.json` (published here so that it can be copied; `kairos-mem` 1.6.0 does not copy it yet);
-- `mcp/tests/limit-messages.json` (moves to `docs/contracts/` in K8);
+- `docs/contracts/privacy-budget-cases.json` (published here so that it can be copied; `kairos-mem` 1.7.0 does not copy it yet);
+- `mcp/tests/limit-messages.json` (it can be copied from there; `kairos-mem` 1.7.0 does not copy it);
 - this contract, `docs/contracts/kairos-oauth-clients.md`, and its `docs/contracts/kairos-oauth-clients.examples.json`;
 - the schemas `docs/contracts/observation.v1.schema.json` and `docs/contracts/session-summary.v1.schema.json`;
 - the golden events of `docs/contracts/fixtures/` (their first version comes from this repository; from K8-b on, the `kairos-mem` CI regenerates them and this repository vendors them back, D-P5);

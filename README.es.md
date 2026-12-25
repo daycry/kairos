@@ -63,7 +63,7 @@ flowchart LR
 
 ## Inicio rápido
 
-Necesitas Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64, o Docker Desktop con contenedores Linux x86-64. Estos pasos son para una instalación **nueva** de la versión publicada, la 0.8.0.
+Necesitas Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64, o Docker Desktop con contenedores Linux x86-64. Estos pasos son para una instalación **nueva** de la versión publicada, la 0.9.0.
 
 Guarda [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) en una carpeta vacía, abre una terminal allí y ejecuta:
 
@@ -81,7 +81,7 @@ El Compose fija sus cinco imágenes por digest, las descarga de `ghcr.io/daycry/
 Otras formas de instalar:
 
 - **Portainer Standalone:** crea un stack llamado `kairos` con **Upload** y el mismo archivo. [Pasos](docs/server-install.es.md#portainer-standalone).
-- **Sin conexión:** [ZIP de Kairos 0.8.0 para Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256)). [Pasos](docs/server-install.es.md#instalación-sin-conexión-con-el-zip).
+- **Sin conexión:** [ZIP de Kairos 0.9.0 para Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256)). [Pasos](docs/server-install.es.md#instalación-sin-conexión-con-el-zip).
 - **Desde el repositorio, con tu Ollama:** [despliegue avanzado](docs/server-install.es.md#despliegue-avanzado-desde-el-repositorio), también en un [VPS con HestiaCP](docs/server-install-hestia.es.md).
 
 ## Conecta Claude Code, Codex u OpenCode
@@ -183,7 +183,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.8.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.9.0, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
 
 **Instalación rápida.** Desde la 0.6.0, copia los volúmenes, sustituye el Compose y arráncalo. [Pasos](docs/server-install.es.md#actualizar-desde-la-060). Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
 

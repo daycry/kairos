@@ -24,7 +24,7 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
 3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también:
 
    ```sh
-   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.6.0/daycry-kairos-mem-1.6.0.tgz
+   npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.7.0/daycry-kairos-mem-1.7.0.tgz
    ```
 
 4. **Enlaza el proyecto:** `kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes`.

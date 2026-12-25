@@ -2,7 +2,7 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.8.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.8.0.
+The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.9.0.
 
 ## [Unreleased]
 

@@ -2,7 +2,7 @@
 
 # Install the server from scratch
 
-This guide installs a new instance. To update a quick install that already has data, go to [update from 0.7.0](#update-from-070), [from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
+This guide installs a new instance. To update a quick install that already has data, go to [update from 0.8.0](#update-from-080), [from 0.7.0](#update-from-070), [from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
 
 | Kind | For whom | Embeddings |
 |---|---|---|
@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Offline installation with the ZIP
 
-[**Download Kairos 0.8.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+[**Download Kairos 0.9.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
 In [GitHub Releases](https://github.com/daycry/kairos/releases/latest), open **Assets** and choose the ZIP that ends in `-linux-amd64.zip`. The **Source code** files contain only the source. Download also the `.sha256` file of the same version if you want to verify the ZIP before you extract it.
 
 On Linux, save both files together and run this command from the download folder.
 
 ```sh
-sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.9.0-linux-amd64.zip.sha256
 ```
 
-In PowerShell, compare the result of `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
+In PowerShell, compare the result of `Get-FileHash .\kairos-0.9.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
 
 Extract the ZIP into a new folder and choose one of the two ways below. For local use you do not need to set variables or install Python, Ollama or another model.
 
@@ -91,6 +91,18 @@ If the API is still starting, wait a few seconds and repeat the last command.
 ### Finish the setup
 
 Follow the steps of the [first access](#first-access). Search and agents work without a connection. To sign in to the portal, the server and the browser must reach Google.
+
+## Update from 0.8.0
+
+Check your `.env` first: some variables did nothing in 0.8.0 and now count. Then follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`.
+
+To go back, from the same folder and with the same `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
+```
+
+You lose no data. The [package guide](../packaging/standalone/README.md#update-from-080) has the details, also for the ZIP and Portainer.
 
 ## Update from 0.7.0
 
@@ -167,7 +179,7 @@ To make them by hand, save the five `image@sha256:…` lines of the workflow sum
 
 ### Change the recommended version of kairos-mem
 
-The portal gives the command that installs `kairos-mem` with a fixed version. After **each** release of `kairos-mem`, change `recommendedKairosMem` in `web/src/agent-panel.ts`: it is the only place. Check first that the package of that version is already attached to its release, because the command downloads it. The change reaches people with the next version of Kairos.
+The portal gives the command that installs `kairos-mem` with a fixed version. After **each** release of `kairos-mem`, change `recommendedKairosMem` in `web/src/agent-panel.ts` and the same command in `docs/install.md`, `client/README.md` and their Spanish versions. A test compares them. Check first that the package of that version is already attached to its release, because the command downloads it. The change reaches people with the next version of Kairos.
 
 ## Advanced deployment from the repository
 
@@ -280,7 +292,7 @@ On an existing installation, get the code of the new version as in [Update Kairo
 python scripts/deploy-memory.py --apply
 ```
 
-The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.8.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
+The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.9.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
 
 ```powershell
 python scripts/diagnose-deployment.py

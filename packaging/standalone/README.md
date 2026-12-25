@@ -55,17 +55,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Offline installation with the ZIP
 
-[**Download Kairos 0.8.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+[**Download Kairos 0.9.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
 In [GitHub Releases](https://github.com/daycry/kairos/releases/latest), open **Assets** and choose the ZIP that ends in `-linux-amd64.zip`. The **Source code** files contain only the source. Download also the `.sha256` file of the same version to verify the ZIP before you extract it.
 
 On Linux, save both files together and run this command from the download folder.
 
 ```sh
-sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.9.0-linux-amd64.zip.sha256
 ```
 
-In PowerShell, compare the result of `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
+In PowerShell, compare the result of `Get-FileHash .\kairos-0.9.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
 
 Extract the ZIP into a new folder and choose one of the two ways below. For local use you do not need to set variables or install Python, Ollama or another model. Search and agents work without a connection; to sign in to the portal, the server and the browser must reach Google.
 
@@ -87,6 +87,21 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 2. Open **Stacks → Add stack → Upload**, use the name `kairos` and upload `compose.yaml`. Use the local images, without forcing new downloads. You can load `variables.env`, or give only the values you want to change.
 3. Press **Deploy the stack**. The jobs `prepare` and `memory-migrate` end with code 0. It is normal that the other services wait for the assistant. The `seal` job waits for it too, and ends with code 0 when the setup finishes.
 4. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`. Follow the steps of the [first access](#first-access).
+
+## Update from 0.8.0
+
+1. **Check your `.env` first.** Some of the [optional variables](#optional-variables) did nothing in 0.8.0 and now count. If you never wrote one, there is nothing to do.
+2. Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`. The programs that you connected with OAuth stay connected.
+
+### Go back to 0.8.0
+
+Start the Compose file of 0.8.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-compose.yaml) with that name:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
+```
+
+With the ZIP, run it in the folder of 0.8.0 without `-f kairos-compose-0.8.0.yaml`. With Portainer, put the 0.8.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
 
 ## Update from 0.7.0
 
