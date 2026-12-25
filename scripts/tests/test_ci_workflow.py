@@ -1,4 +1,5 @@
 """Structure of .github/workflows/ci.yml, checked as text so the test needs no YAML library (CA-01)."""
+import ast
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
@@ -683,6 +684,80 @@ class SupplyChainTests(unittest.TestCase):
             with self.subTest(ref=ref):
                 self.assertRegex(ref, r'@[0-9a-f]{40}$')
                 self.assertRegex(tail, r'#\s*v\d')
+
+
+# The workflows that only look: they follow the rules of `ci.yml`.
+READERS = ('e2e.yml',)
+
+
+class ReaderWorkflowTests(unittest.TestCase):
+    def test_they_publish_nothing_and_are_pinned_and_bounded(self):
+        for file in READERS:
+            text = WORKFLOW.with_name(file).read_text(encoding='utf-8')
+            with self.subTest(file=file):
+                self.assertEqual(hygiene_violations(text), [])
+                self.assertRegex(text, r'(?m)^permissions:\n  contents: read\n\n')
+                self.assertRegex(text, r'(?m)^defaults:\n  run:\n    shell: bash$')
+                self.assertTrue({'schedule', 'workflow_dispatch'} <= triggers(text))
+                self.assertNotIn('push', triggers(text))
+                uses = re.findall(r'(?m)^\s*(?:- )?uses:\s*(\S+)(.*)$', text)
+                self.assertTrue(uses)
+                for ref, tail in uses:
+                    self.assertRegex(ref, r'@[0-9a-f]{40}$')
+                    self.assertRegex(tail, r'#\s*v\d')
+                self.assertEqual(text.count('uses: actions/checkout@'), text.count('persist-credentials: false'))
+                for block in jobs(text).values():
+                    self.assertRegex(block, r'runs-on:\s*ubuntu-latest')
+                    self.assertRegex(block, r'(?m)^    timeout-minutes:\s*\d+')
+
+
+class BrowserTestsTests(unittest.TestCase):
+    """K-07: the browser tests of the portal run at night and on demand, isolated, and leave their pictures only when they fail."""
+    ROOT = WORKFLOW.parents[2]
+
+    def setUp(self):
+        self.text = WORKFLOW.with_name('e2e.yml').read_text(encoding='utf-8')
+
+    def test_the_harness_runs_without_network_and_its_failure_is_the_one_of_the_job(self):
+        run = step_script(jobs(self.text)['portal'], 'Run the browser tests without network')
+        self.assertIn('set -euo pipefail', run)
+        self.assertRegex(run, r'docker run [^\n]*--network none [^\n]*-m memory_platform\.tests\.e2e_portal ')
+
+    def test_the_pictures_are_kept_only_when_it_fails(self):
+        upload, = [step for step in jobs(self.text)['portal'].split('      - ') if 'actions/upload-artifact@' in step]
+        self.assertRegex(upload, r'(?m)^        if: failure\(\)$')
+
+    def test_a_pull_request_runs_it_only_when_it_changes_the_harness(self):
+        paths = re.search(r'(?m)^  pull_request:\n    paths:\n((?:      - .*\n)+)', self.text).group(1)
+        for line in paths.splitlines():
+            self.assertTrue(list(self.ROOT.glob(line.strip()[2:].replace('/**', '/*'))), line)
+
+    def test_the_base_image_has_what_the_harness_takes_from_the_test_target(self):
+        base = (self.ROOT / '.github/e2e/Dockerfile').read_text(encoding='utf-8')
+        server = (self.ROOT / 'server/memory_platform/Dockerfile').read_text(encoding='utf-8')
+        harness = (self.ROOT / 'server/memory_platform/Dockerfile.e2e').read_text(encoding='utf-8')
+        self.assertIn('FROM postgres-pgvector AS test\n', server)
+        for line in ('RUN python3 -m venv /opt/memory-venv', 'ENV PATH=/opt/memory-venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1',
+                     'COPY server/memory_platform/requirements.txt /tmp/memory-requirements.txt', 'RUN pip install --no-cache-dir -r /tmp/memory-requirements.txt', 'WORKDIR /app'):
+            self.assertIn(line, server)
+            self.assertIn(line, base)
+        self.assertIn('PYTHONPATH=/app/server', base)
+        for tag in re.findall(r'(?m)^FROM (kairos-\S+)', harness + base):
+            self.assertIn(f'-t {tag} ', self.text)
+
+    def test_the_harness_keeps_the_limits_of_a_default_installation_but_for_its_pace(self):
+        source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
+        with mock.patch.object(sys, 'path', [str(self.ROOT / 'server'), *sys.path]):
+            from memory_platform import config
+        names = {'config': config}
+        for node in ast.parse(source).body:  # not imported: it needs Playwright
+            if getattr(node, 'name', '') == 'harness_limits' or isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') in ('PACE', 'PER_MINUTE'):
+                exec(compile(ast.Module([node], []), 'e2e_portal.py', 'exec'), names)
+        with mock.patch.dict(os.environ, MEMORY_RATE_LIMIT_BURST='1'):  # the environment changes nothing
+            limits = names['harness_limits']()
+        real = {name: value[1] for name, value in config.LIMIT_SETTINGS.items()}
+        self.assertEqual({name for name in real if limits[name] != real[name]}, {'rate_limit_per_minute', 'rate_limit_identity_per_minute'})
+        self.assertIn("patch.object(e2e_fixture,'Settings',functools.partial(config.Settings,**harness_limits()))", source)
 
 
 class HygieneTests(unittest.TestCase):
