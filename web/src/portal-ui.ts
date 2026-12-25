@@ -23,10 +23,34 @@ export function date(value: unknown): string {
 export function formatError(error: unknown): string {
   if (error instanceof MemoryApiError) {
     const remaining = Math.ceil(((error.retryAt ?? 0) - Date.now()) / 1000);
-    const wait = remaining > 0 ? ` Vuelve a intentarlo en ${remaining} s.` : '';
-    return `${error.message}${wait}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
+    return reason(error, remaining > 0 ? ` Vuelve a intentarlo en ${remaining} s.` : '');
   }
+  return reason(error);
+}
+/** What failed, without saying how long to wait: for whoever shows the wait apart. */
+export function reason(error: unknown, wait = ''): string {
+  if (error instanceof MemoryApiError) return `${error.message}${wait}${error.requestId ? ` Referencia: ${error.requestId}.` : ''}`;
   return error instanceof Error && !(error instanceof TypeError) ? error.message : 'No se pudo completar la acción. Vuelve a intentarlo.';
+}
+
+const retrying = new WeakSet<object>();
+/** Counts down in it. Not a live region: it would be read aloud each second. */
+export function waitClock(): HTMLElement { const clock = el('p', 'hint wait-clock'); clock.setAttribute('role', 'timer'); return clock; }
+export interface LimitedRead { error: unknown; clock: HTMLElement; button: HTMLButtonElement; /** What is read. While its own retry runs there is not another one. */ owner: object; /** Only a read: nobody pressed anything. */ retry: () => unknown }
+/** A read refused by a limit is asked for again by itself when the wait ends, once. If it is refused again, the person decides. `button` waits too.
+ * `said`: what the page adds to the reason. `stop`: something else was asked for. It also stops when `clock` leaves the page. */
+export function retryAfterLimit({ error, clock, button: action, owner, retry }: LimitedRead): { said: string; stop: () => void } {
+  const until = error instanceof MemoryApiError ? error.retryAt ?? 0 : 0; const alone = !retrying.has(owner); let turn: ReturnType<typeof setTimeout> | undefined; let end: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => { clearTimeout(turn); clearTimeout(end); clock.textContent = ''; action.disabled = false; };
+  if (until <= Date.now()) { stop(); return { said: '', stop }; }
+  const show = () => { const left = Math.ceil((until - Date.now()) / 1000); clock.textContent = left > 90 ? `Quedan ${Math.ceil(left / 60)} min.` : `Quedan ${Math.max(1, left)} s.`; turn = setTimeout(show, 1000); };
+  const finish = () => {
+    if (Date.now() < until) { end = setTimeout(finish, until - Date.now()); return; } // a clock of the browser may ring a little early
+    const here = clock.isConnected; stop(); if (!here || !alone) return;
+    retrying.add(owner); void Promise.resolve(retry()).catch(() => undefined).finally(() => retrying.delete(owner));
+  };
+  action.disabled = true; show(); end = setTimeout(finish, until - Date.now());
+  return { said: alone ? ' Se volverá a intentar solo.' : ' Podrás volver a intentarlo al terminar la espera.', stop };
 }
 
 /** The change is made, and what follows it, reading the page again, is what failed. */

@@ -269,7 +269,7 @@ test('activity owns one credentialed connection, filters project metadata and cl
   const sources = []; const received = []; const saved = []; const controller = new AbortController();
   const feed = new ActivitySubscription({ api: activityApi(sources), projectId: 'alpha', signal: controller.signal, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event), saveCursor: cursor => saved.push(cursor) });
   feed.connect(); await flushActivity(); feed.connect(); await flushActivity();
-  assert.equal(sources[0].closed, 1); assert.equal(sources[1].url, '/memory-api/v1/activity?project_id=alpha');
+  assert.equal(sources[0].closed, 1); assert.equal(sources[1].url, '/memory-api/v1/activity?project_id=alpha&start=now');
   assert.equal(sources[1].init.credentials, 'include'); assert.equal(sources[1].init.headers.Accept, 'text/event-stream');
   sources[1].emit('activity', { event_id: 'wrong', project_id: 'beta', body: 'secret' }, 'foreign-cursor');
   sources[1].emit('activity', { event_id: 'e1', project_id: 'alpha', body: '<script>secret</script>', title: 'private', event_type: 'note' }, 'opaque/cursor+1');
@@ -278,7 +278,7 @@ test('activity owns one credentialed connection, filters project metadata and cl
   assert.equal(received.length, 1); assert.equal(received[0].body, undefined); assert.equal(received[0].title, undefined); assert.equal(saved.includes('foreign-cursor'), false);
   controller.abort(); assert.equal(sources[1].closed, 1); feed.connect(); assert.equal(sources.length, 2);
 });
-test('the first connection without a cursor receives the whole history of the project, and what was there before the view opened is not new', async t => {
+test('of a server that ignores `start`, the first connection without a cursor receives the whole history of the project, and what was there before the view opened is not new', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const opened = Date.parse('2026-12-24T10:00:00Z'); const ago = seconds => new Date(opened - seconds * 1000).toISOString();
   const follow = async (initialCursor, date) => {

@@ -27,7 +27,7 @@ test('one request says everything; without notices there is no block of notices'
   assert.equal(block(app, 'Avisos'), undefined);
   for (const title of ['Pendiente de ti', 'Desde tu última visita', 'Trabajo en curso', 'Accesos rápidos']) assert.ok(block(app, title), title);
   assert.match(words(block(app, 'Pendiente de ti')), /No tienes nada pendiente/); assert.equal(block(app, 'Primeros pasos'), undefined);
-  assert.equal(app.kept.length, 0, 'nothing is kept in the browser');
+  assert.ok(app.kept.every(([key, value]) => key === 'kairos:visit:ana-id' && /^\{"seen":\d+\}$/.test(value)), 'the browser keeps only when this person was here');
 });
 
 test('the summary is of the chosen project, or of all', async () => {

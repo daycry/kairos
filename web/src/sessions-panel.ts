@@ -66,7 +66,7 @@ function sessionCard(options: SessionsPanel, row: Row): HTMLElement {
         if (!loaded.length) empty(body, ...nothing);
         else for (const item of loaded) body.append(cardOf({ ...item, project_id: item.project_id ?? session.project }));
         if (response.has_more) body.append(button('Cargar más de esta sesión', () => void retrieve(), 'button secondary'));
-      } catch (e) { if (!abort.signal.aborted) { if (!loaded.length) failure(body, e, () => void retrieve()); else { body.append(el('p', 'callout', formatError(e)), button('Reintentar página de sesión', () => void retrieve(), 'button secondary')); } } }
+      } catch (e) { if (!abort.signal.aborted) { if (!loaded.length) failure(body, e, retrieve); else { body.append(el('p', 'callout', formatError(e)), button('Reintentar página de sesión', () => void retrieve(), 'button secondary')); } } }
       finally { busy = false; }
     };
     void retrieve();
@@ -90,7 +90,7 @@ async function showSummary({ api, failure }: SessionsPanel, project: string, id:
       section('Herramientas', summary.tools.map(t => `${t.tool}: ${t.uses} usos${t.failures ? ` · ${t.failures} con error` : ''}`), 'Sin usos registrados.');
       section('Documentos citados', summary.documents.map(t => `${t.title} · versión ${t.version}`), 'Ninguna memoria cita un documento.');
       if (summary.truncated) body.append(el('p', 'callout', 'La sesión es larga: el resumen cuenta solo una parte.'));
-    } catch (e) { if (!abort.signal.aborted) failure(body, e, () => void retrieve()); }
+    } catch (e) { if (!abort.signal.aborted) failure(body, e, retrieve); }
   };
   await retrieve();
 }

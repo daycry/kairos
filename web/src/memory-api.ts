@@ -160,10 +160,11 @@ export class MemoryApi {
     // Another account may have entered in the other page: what this one shows is never sent in its name.
     if (found?.actor?.id === this.actor && typeof found.csrf_token === 'string' && turn === this.sessions) this.csrf = found.csrf_token;
   }
-  /** `at`: the time of the server when it answered; not a number when it does not say it. */
+  /** Without a cursor it starts from now: the first frame is `ready`, with the cursor to go on from. An older server does not know it, and starts from the first event.
+   * `at`: the time of the server when it answered; not a number when it does not say it. */
   async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<{ body: ReadableStream<Uint8Array>; at: number }> {
     const query = new URLSearchParams({ project_id: projectId });
-    if (cursor) query.set('cursor', cursor);
+    if (cursor) query.set('cursor', cursor); else query.set('start', 'now');
     const response = await this.send(`/v1/activity?${query}`, 'GET', 'text/event-stream', undefined, signal);
     if (!response.ok) throw this.responseError(response, await response.json().catch(() => undefined));
     if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
@@ -293,7 +294,9 @@ export interface ActivityOptions {
   api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
   /** Something of this page was stored without an answer, and its form is gone: the view is behind, but nobody else did anything. */
   own?: () => void;
-  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
+  /** It started from now, but long after the view was read: what was written between the two will not come. */
+  missed?: () => void;
+  state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited' | 'paused', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
 }
@@ -332,27 +335,42 @@ async function* activityFrames(body: ReadableStream<Uint8Array>) {
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
+/** A look at another tab is not leaving: the stream is given back after this. */
+const margin = 10_000;
 /** Fetch exposes HTTP 429 and Retry-After before consuming the activity stream. */
 export class ActivitySubscription {
   private connection?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
   private cursor = '';
   private disposed = false;
+  private hidden = false;
+  private halted = false;
+  private leaving?: ReturnType<typeof setTimeout>;
+  /** What `show` does: connect again, or nothing when it follows, or when it stopped and the person has to say. */
+  private resumes = false;
   private seen = new Set<string>();
-  /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
+  /** Without a cursor an older server sends the whole history of the project: what was written before this moment is already in the view. */
   private before?: number;
   private readonly opened = Date.now();
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
     if (this.disposed || this.options.signal.aborted) return;
-    this.connection?.abort();
-    clearTimeout(this.timer);
+    this.resumes = this.halted = false; this.cut();
     const connection = new AbortController();
     this.connection = connection;
     this.options.state('connecting');
     void this.read(connection.signal);
   }
+  private cut(): void { this.connection?.abort(); clearTimeout(this.timer); }
+  /** Nobody looks at the page. A session has few streams, and they are for the tabs that are seen. `now`: it was already hidden when it opened. */
+  hide(now = false): void {
+    if (this.disposed) return; this.hidden = true; clearTimeout(this.leaving);
+    if (now) this.pause(); else this.leaving = setTimeout(() => { if (!this.halted) this.pause(); }, margin);
+  }
+  /** It goes on from its cursor: nothing is lost, and nothing comes twice. */
+  show(): void { this.hidden = false; clearTimeout(this.leaving); if (this.resumes) this.connect(); }
+  private pause(): void { this.cut(); this.resumes = true; this.options.state('paused'); }
   private async read(signal: AbortSignal): Promise<void> {
     try {
       const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
@@ -363,6 +381,7 @@ export class ActivitySubscription {
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
         if (frame.type === 'activity') this.receive(frame.data, frame.id);
+        if (frame.type === 'ready' && frame.id) this.ready(frame.id);
         if (frame.type === 'error') {
           let code = 'activity_unavailable';
           try { const error = JSON.parse(frame.data).error; if (typeof error?.code === 'string') code = error.code; } catch { /* Public fallback. */ }
@@ -381,16 +400,24 @@ export class ActivitySubscription {
         this.options.state('limited', error.code, error);
         this.timer = setTimeout(() => this.connect(), Math.max(0, error.retryAt - Date.now()));
       } else {
-        this.options.state('stopped', error instanceof MemoryApiError ? error.code : 'activity_unavailable');
+        const code = error instanceof MemoryApiError ? error.code : 'activity_unavailable';
+        // A computer that sleeps, or a phone that freezes the page, cuts the connection: coming back is enough.
+        this.halted = !(this.hidden && ['network_error', 'activity_unavailable'].includes(code)); this.resumes = !this.halted;
+        this.options.state('stopped', code);
         void this.options.refreshIdentity().catch(() => undefined);
       }
     }
   }
+  /** All that comes from here on is new, whatever its date: it may have been being saved. */
+  private ready(id: string): void {
+    this.reach(id); this.before = NaN; if (Date.now() - this.opened > 3000) this.options.missed?.();
+  }
+  private reach(id: string): void { this.cursor = id; this.options.saveCursor?.(id); }
   private receive(data: string, id: string): void {
     let value: Activity;
     try { value = JSON.parse(data); } catch { return; }
     if (value?.project_id !== this.options.projectId || typeof value.event_id !== 'string') return;
-    if (id) { this.cursor = id; this.options.saveCursor?.(id); }
+    if (id) this.reach(id);
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
@@ -403,8 +430,7 @@ export class ActivitySubscription {
   }
   dispose(): void {
     this.disposed = true;
-    clearTimeout(this.timer);
-    this.connection?.abort();
+    clearTimeout(this.leaving); this.cut();
   }
 }
 

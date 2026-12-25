@@ -1,5 +1,5 @@
 import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
-import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project } from './memory-types.ts';
+import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project, type ProjectList } from './memory-types.ts';
 import { permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
 import { button, check, doneUnread, el, field, formatError, formError, isolated, panel, paragraph, pendingHere, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
@@ -93,7 +93,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     const named = (list: Project[], { made, names }: Doubt): string => list.find(project => project.id === made && names.includes(project.title))?.title ?? '';
     const there = async (sent: Doubt): Promise<string | undefined> => {
       if (projects.some(project => project.id === sent.made)) return ''; // it was there before
-      try { return named((await api.request<{ projects: Project[] }>('/v1/projects')).projects, sent); } catch { return undefined; }
+      try { return named((await api.request<ProjectList>('/v1/projects?view=summary')).projects, sent); } catch { return undefined; }
     };
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (send.disabled || making) return;
@@ -151,7 +151,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
       // What the server extracts is only information: without it the policy is still changed.
       const [policy, capture] = await Promise.all([api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'GET', undefined, signal), api.capturePolicy(id, signal).catch(() => undefined)]);
       if (!gone()) area.replaceChildren(policyForm(id, policy, capture?.extraction));
-    } catch (error) { if (!gone()) failure(area, error, () => void read(id, area, latest, turn)); }
+    } catch (error) { if (!gone()) failure(area, error, () => read(id, area, latest, turn)); }
   }
 
   function policyForm(id: string, now: Policy, found: CapturePolicy['extraction']): HTMLElement {
