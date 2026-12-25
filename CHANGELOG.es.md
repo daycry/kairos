@@ -6,11 +6,15 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 
 ## [Sin publicar]
 
-**Antes de actualizar, revisa tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
+**Si tu `.env` tiene una variable que empieza por `MEMORY_RETENTION_`, borrará datos.** Hasta la 0.8.0 ahí no hacía nada. Desde esta versión, el siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y **no se puede deshacer**. Quítala de `.env`, o ejecuta antes esto, que solo cuenta: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [Qué mirar antes de actualizar](docs/operations-upgrade.es.md#desde-la-080-las-variables-de-env-cuentan).
+
+**Revisa también el resto de tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
 
 ### Cambiado — Despliegue y operación (identity-oauth, T-96)
 
-- **Las variables de `.env` llegan a los servicios.** Sesiones, plazos, conexiones con la base, reintentos del worker, antigüedades de `prune-tables`, copias y sonda. Sin un valor tuyo, todo sigue igual. El paquete rápido admite las que tienen sentido en él: [la lista](packaging/standalone/README.es.md#variables-opcionales).
+- **Las variables de `.env` llegan a los servicios.** Sesiones, plazos, conexiones con la base, reintentos del worker, antigüedades de `prune-tables` y sonda. Los ajustes de la copia programada siguen contando solo para ella: una copia hecha a mano no cambia. Sin un valor tuyo, todo sigue igual. El paquete rápido admite las que tienen sentido en él: [la lista](packaging/standalone/README.es.md#variables-opcionales).
+- **`deploy-memory.py` comprueba tu configuración antes de migrar.** Un valor que un servicio rechaza aparecía al final, con la base migrada y los servicios parados. Ahora se detiene antes de la copia y nombra la variable. También nombra las `MEMORY_RETENTION_*` que tienes, en el plan y en el informe.
+- **Seis ajustes tienen un rango**: la duración de una sesión, cuatro plazos y el cuerpo más grande. Un 0, un número negativo o uno desmesurado impide arrancar. [Los rangos](docs/configuration.es.md#base-sesiones-y-proveedores).
 - **`deploy-memory.py` dice que no usa `docker-compose.override.yml`.** Sigue desplegando solo lo que dice el repositorio, pero avisa en el plan, al empezar y al terminar. [Qué hacer con tus cambios](docs/operations-tuning.es.md#cambios-que-no-son-una-variable).
 - **Crear un proyecto dice lo que no aplicó.** `POST /v1/projects` aceptaba `capture_mode` y `temporal_projection` y los ignoraba en silencio. Un proyecto sigue naciendo con la captura desactivada, para que ningún programa empiece a guardar lo que escriben las personas sin que alguien lo decida. La respuesta nombra ahora esos campos en `ignored`: fíjalos con `PUT /v1/projects/{project_id}/policy`.
 - **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
@@ -28,7 +32,7 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 ### Pruebas
 
 - Una base escrita por la propia 0.4.2 migra a esta versión con todas sus filas intactas. Sus claves y sus sesiones abiertas siguen entrando, y el worker continúa los trabajos que esperaban.
-- Los proxies del repositorio y del paquete rápido solo dejan salir los tres documentos públicos de `/.well-known/`.
+- Los proxies del repositorio y del paquete rápido solo dejan salir los tres documentos públicos de `/.well-known/`, también detrás de `/mcp/` y `/memory-api/`.
 
 ## [0.8.0] - 2026-12-24
 

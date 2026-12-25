@@ -6,11 +6,15 @@ The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays a
 
 ## [Unreleased]
 
-**Before you update, check your `.env`.** Many variables that the guides named did nothing there. From this version on they count, so a value you wrote and forgot starts to apply, and one out of range stops the start. [Which ones, and who reads each](docs/configuration.md#which-variables-reach-the-containers).
+**If your `.env` has a variable that begins with `MEMORY_RETENTION_`, it will delete data.** Up to 0.8.0 it did nothing there. From this version on, the next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and **it cannot be undone**. Take it out of `.env`, or run this first, which only counts: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [What to look at before you update](docs/operations-upgrade.md#from-080-the-variables-of-env-count).
+
+**Check the rest of your `.env` too.** Many variables that the guides named did nothing there. From this version on they count, so a value you wrote and forgot starts to apply, and one out of range stops the start. [Which ones, and who reads each](docs/configuration.md#which-variables-reach-the-containers).
 
 ### Changed — Deployment and operation (identity-oauth, T-96)
 
-- **The variables of `.env` reach the services.** Sessions, time limits, database connections, retries of the worker, ages of `prune-tables`, copies and probe. Without a value of yours, everything stays as it was. The quick package accepts the ones that make sense there: [the list](packaging/standalone/README.md#optional-variables).
+- **The variables of `.env` reach the services.** Sessions, time limits, database connections, retries of the worker, ages of `prune-tables` and probe. The settings of the scheduled copy still count only for it: a copy made by hand does not change. Without a value of yours, everything stays as it was. The quick package accepts the ones that make sense there: [the list](packaging/standalone/README.md#optional-variables).
+- **`deploy-memory.py` checks your configuration before it migrates.** A value that a service refuses used to appear at the end, with the database migrated and the services stopped. Now it stops before the copy and names the variable. It also names the `MEMORY_RETENTION_*` you have, in the plan and in the report.
+- **Six settings have a range**: how long a session lasts, four time limits and the largest body. A 0, a negative number or one far too large stops the start. [The ranges](docs/configuration.md#database-sessions-and-providers).
 - **`deploy-memory.py` says that it does not use `docker-compose.override.yml`.** It still deploys only what the repository says, but it warns in the plan, at the start and at the end. [What to do with your changes](docs/operations-tuning.md#changes-that-are-not-a-variable).
 - **Creating a project says what it did not apply.** `POST /v1/projects` accepted `capture_mode` and `temporal_projection` and ignored them in silence. A project is still created with the capture off, so no program starts to save what people write without somebody choosing it. The answer now names those fields in `ignored`: set them with `PUT /v1/projects/{project_id}/policy`.
 - **The setup jobs of the quick package use a lock file of their own**, `change.lock`, in the settings volume. There is nothing to do, and you can go back to 0.8.0.
@@ -28,7 +32,7 @@ The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays a
 ### Tests
 
 - A database written by 0.4.2 itself migrates to this version with every row intact. Its keys and its open sessions still enter, and the worker goes on with the jobs that were waiting.
-- The proxies of the repository and of the quick package let out only the three public documents of `/.well-known/`.
+- The proxies of the repository and of the quick package let out only the three public documents of `/.well-known/`, also behind `/mcp/` and `/memory-api/`.
 
 ## [0.8.0] - 2026-12-24
 
