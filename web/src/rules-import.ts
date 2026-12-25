@@ -1,6 +1,6 @@
 import { EventSubmission, MemoryApiError, createEvent, type MemoryApi } from './memory-api.ts';
 import type { Project, Row } from './memory-types.ts';
-import { button, check, el, field, formatError, isolated, panelDialog, payload, put, rows, submitButton, text, unsavedWhile } from './portal-ui.ts';
+import { button, check, el, field, formatError, isolated, panelDialog, payload, put, rows, submitButton, text, pendingWhile, unsavedWhile } from './portal-ui.ts';
 
 export interface ImportedRule { title: string; content: string }
 const MAX_BYTES = 262_144; const MAX_RULES = 100; const SAVED_PAGES = 5;
@@ -70,7 +70,7 @@ export function importRules({ api, signal, projects, projectId, author, changed 
 }): void {
   const { dialog: d, body, status } = panelDialog(signal, 'Importar reglas', 'De un Markdown como CLAUDE.md o AGENTS.md. Las ves antes de guardar nada.');
   let busy = false; let finished = false; d.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  unsavedWhile(d, () => !busy && !finished && !!source.value.trim());
+  unsavedWhile(d, () => !busy && !finished && !!source.value.trim()); pendingWhile(d, () => busy);
   const form = el('form'); const chosen = field(form, 'Proyecto', { name: 'project', value: projects.some(p => p.id === projectId) ? projectId : projects[0].id, choices: projects.map(p => [p.id, p.title]) });
   const file = field(form, 'Fichero', { name: 'file', type: 'file' }) as HTMLInputElement; file.accept = '.md,.markdown,.txt,text/markdown,text/plain'; let origin = '';
   const source = field(form, 'O pega aquí el texto', { name: 'markdown', multiline: true }) as HTMLTextAreaElement;
@@ -116,7 +116,9 @@ export function importRules({ api, signal, projects, projectId, author, changed 
       const box = el('article', 'import-rule'); const content = same(rule.content); const saved = known.has(content); const skip = saved || seen.has(content); seen.add(content);
       const wanted = check(box, [isolated(rule.title)], !skip); wanted.disabled = skip;
       const said = el('p', 'hint', saved ? 'Ya está guardada.' : skip ? 'Está repetida en el texto.' : ''); if (rule.content !== rule.title) box.append(el('pre', 'prose', rule.content)); box.append(said); list.append(box);
-      wanted.addEventListener('change', label); return { rule, wanted, said, submission: new EventSubmission(), done: skip, refused: false };
+      wanted.addEventListener('change', label);
+      const item = { rule, wanted, said, done: skip, refused: false, submission: new EventSubmission(() => { if (!d.open || busy || item.done) return false; item.done = true; stored++; said.textContent = 'Guardada.'; told(); changed(); return true; }) };
+      return item;
     });
     const pending = () => items.filter(item => item.wanted.checked && !item.done && !item.refused); let stored = 0;
     const save = button('', () => void send(), 'button primary'); const back = button('Volver al texto', () => { status.textContent = ''; body.replaceChildren(form); source.focus(); }, 'button secondary');
@@ -137,9 +139,11 @@ export function importRules({ api, signal, projects, projectId, author, changed 
           item.refused = true; item.said.textContent = `No se ha guardado. ${formatError(error)}`; // this one only: the next may be right
         }
       }
-      busy = false; if (signal.aborted) return; if (stored) changed();
+      busy = false; if (signal.aborted) return; if (stored) changed(); told(stopped);
+    }
+    function told(stopped?: unknown): void {
       const refused = items.filter(item => item.refused).length; const left = pending().length;
-      if (stopped) { status.textContent = `${stored} ${stored === 1 ? 'guardada' : 'guardadas'}. Quedan ${left}. ${formatError(stopped)}`; label(); save.focus(); return; }
+      if (left) { status.textContent = `${stored} ${stored === 1 ? 'guardada' : 'guardadas'}. Quedan ${left}.${stopped ? ` ${formatError(stopped)}` : ''}`; label(); save.focus(); return; }
       status.textContent = `${count(stored)} ${stored === 1 ? 'guardada' : 'guardadas'}, sin validar.${refused ? ` ${refused} sin guardar: mira el motivo en cada una.` : ''}`;
       finished = true; actions.replaceChildren(button('Terminar', () => d.close(), 'button primary')); actions.querySelector('button')?.focus();
     }

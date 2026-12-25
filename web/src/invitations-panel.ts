@@ -3,14 +3,15 @@ import { levelName } from './credentials.ts';
 import type { Capabilities, Invitation, InvitationInput, IssuedInvitation, Project, ShareLevel } from './memory-types.ts';
 import { button, confirmAction, date, el, field, formatError, formError, panel, panelDialog, submitButton } from './portal-ui.ts';
 
-interface InvitationsPanel { target: HTMLElement; api: MemoryApi; capabilities: Capabilities; signal: AbortSignal; projects: Project[] }
+interface InvitationsPanel { target: HTMLElement; api: MemoryApi; capabilities: Capabilities; signal: AbortSignal; projects: Project[];
+  /** While the only sight of a link is on the screen, nothing in the page goes elsewhere. */ setIssuing: (busy: boolean) => void }
 
 const statuses: Record<Invitation['status'], string> = {
   pending: 'Pendiente', used: 'Aceptada', revoked: 'Revocada', expired: 'Caducada', suspended: 'Suspendida',
 };
 
 /** The invitations of the instance (CA-22), for whoever has `invites.manage`. The link is shown once and Kairos sends no e-mail. */
-export function mountInvitations({ target, api, capabilities, signal, projects }: InvitationsPanel): void {
+export function mountInvitations({ target, api, capabilities, signal, projects, setIssuing }: InvitationsPanel): void {
   const create = panel('Invitar a una persona', 'Crea un enlace de un solo uso y envíalo tú: Kairos no manda correos. Quien lo acepte tendrá su usuario y un proyecto personal.');
   const form = el('form'); form.id = 'create-invitation'; create.append(form);
   const email = field(form, 'Correo de Google', { name: 'invite-email', type: 'email', max: 254, hint: 'Opcional. Con un correo, solo esa cuenta puede aceptar. En blanco, vale para quien tenga el enlace.' });
@@ -61,23 +62,23 @@ export function mountInvitations({ target, api, capabilities, signal, projects }
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (send.disabled) return;
-    send.disabled = true; feedback.textContent = '';
+    send.disabled = true; feedback.textContent = ''; setIssuing(true);
     const chosen = grants.filter(g => g.level.value).map(g => ({ project_id: g.id, level: g.level.value as ShareLevel }));
     const input: InvitationInput = { grants: chosen, ...(email.value.trim() ? { email: email.value.trim() } : {}) };
     try {
       const issued = await api.createInvitation(input);
       if (signal.aborted) return;
-      showLink(signal, issued);
-      email.value = ''; for (const g of grants) g.level.value = '';
+      await showLink(signal, issued); if (signal.aborted) return;
+      setIssuing(false); email.value = ''; for (const g of grants) g.level.value = '';
       await refresh();
     } catch (error) {
       if (!signal.aborted) feedback.textContent = formatError(error) + ' Revisa la lista antes de crear otra invitación.';
-    } finally { send.disabled = false; }
+    } finally { send.disabled = false; if (!signal.aborted) setIssuing(false); }
   });
   void refresh();
 }
 
-function showLink(signal: AbortSignal, issued: IssuedInvitation): void {
+function showLink(signal: AbortSignal, issued: IssuedInvitation): Promise<void> {
   const { dialog: d, body, status } = panelDialog(signal, 'Envía este enlace',
     'Se muestra una sola vez. Mándalo solo a la persona invitada. Caduca: ' + date(issued.expires_at) + '.');
   const input = field(body, 'Enlace de la invitación', { name: 'invite-link', value: issued.url, multiline: true }) as HTMLTextAreaElement;
@@ -86,5 +87,5 @@ function showLink(signal: AbortSignal, issued: IssuedInvitation): void {
     try { await navigator.clipboard.writeText(input.value); status.textContent = 'Enlace copiado.'; }
     catch { input.select(); status.textContent = 'Seleccionado. Usa la opción Copiar de tu navegador.'; }
   }, 'button secondary'));
-  d.addEventListener('close', () => { input.value = ''; }, { once: true });
+  return new Promise(resolve => d.addEventListener('close', () => { input.value = ''; resolve(); }, { once: true }));
 }

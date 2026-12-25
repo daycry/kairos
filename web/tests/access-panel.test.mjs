@@ -256,8 +256,7 @@ for (const rotate of [false, true]) test('settings wait for the one-time token d
   const original = app.context.location.search;
   await app.click('Mi cuenta');
   await app.click('Todos los proyectos autorizados');
-  app.context.location.search = '?view=work';
-  app.context.window.dispatchEvent(new Event('popstate'));
+  await app.travel('?view=work');
   assert.equal(app.context.location.search, original);
   assert.match(app.mount.textContent, /Espera a guardarlo/);
   finish({ token: 'one-time-token' });

@@ -111,6 +111,15 @@ test('when the answer is lost, the same rule is sent again and the saved ones ar
   assert.deepEqual(app.events.map(event => event.payload.content), ['uno', 'dos', 'dos', 'tres']); assert.equal(app.events[1].event_id, app.events[2].event_id); assert.match(words(dialog), /3 reglas guardadas/);
 });
 
+test('the browser asks while rules are being sent; one stored without an answer is told by the live activity', async () => {
+  let release; const app = await rules({ post: (_, n) => n === 1 ? new Promise(resolve => { release = () => resolve(Response.json({ error: { code: 'service_unavailable' } }, { status: 503 })); }) : undefined });
+  const leaving = () => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
+  await app.paste('- uno\n- dos'); const sending = app.click('Guardar 2 reglas'); await tick(); assert.equal(leaving(), true); release(); await sending; await tick(); const dialog = app.find(node => node.tagName === 'dialog');
+  assert.match(words(dialog), /0 guardadas.*Quedan 2/); app.streams.at(-1).emit('activity', { event_id: app.events[0].event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick();
+  assert.match(words(dialog), /uno\s*Guardada\..*Guardar las 1 que faltan.*1 guardada\. Quedan 1/); assert.doesNotMatch(app.mount.textContent, /actividad nueva/i);
+  await app.click('Guardar las 1 que faltan'); assert.deepEqual(app.events.map(event => event.payload.content), ['uno', 'dos']); assert.match(words(dialog), /2 reglas guardadas/); assert.equal(leaving(), false);
+});
+
 test('one the server refuses says why beside it, and the rest are saved', async () => {
   const app = await rules({ post: body => body.payload.content === 'dos' ? Response.json({ error: { code: 'invalid_capture_text' } }, { status: 422 }) : undefined });
   await app.paste('- uno\n- dos\n- tres'); await app.click('Guardar 3 reglas');

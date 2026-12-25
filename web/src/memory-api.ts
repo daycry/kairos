@@ -71,8 +71,8 @@ export class MemoryApi {
   private renewing?: Promise<void>;
   private sessions = 0;
   private readonly waits = new Map<string, MemoryApiError>();
-  /** The events this page sent, also the ones without an answer: the live activity does not tell a person what they did themselves. */
-  readonly sent = new Set<string>();
+  /** The events this page sent, by their id: the live activity does not tell a person what they did themselves. */
+  readonly sent = new Map<string, SentEvent>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
   constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), base = '/memory-api') { this.fetcher = fetcher; this.base = base; }
@@ -242,22 +242,35 @@ export function createEvent(input: { projectId: string; sessionId: string; agent
     event_type: input.type, occurred_at: now(), payload: input.payload })) as MemoryEvent;
 }
 
+/** `doubt`: its answer was lost, and it may be stored. `stored`: the server said so, in its answer or in the live activity. It holds nothing of what was written. */
+interface SentEvent { state: 'sending' | 'doubt' | 'stored'; arrived?: () => boolean }
 export class EventSubmission {
   private event?: MemoryEvent;
   private receipt?: Receipt;
   private running = false;
+  private sent?: SentEvent;
+  private readonly arrived?: () => boolean;
+  /** `arrived`: the live activity says that a submission without an answer was stored. `false`, if the form is no longer there to finish it. */
+  constructor(arrived?: () => boolean) { this.arrived = arrived; }
   get pending(): MemoryEvent | undefined { return this.event; }
+  /** The form has closed: what was sent may still arrive, but there is nothing here to finish. */
+  forget(): void { if (this.sent) this.sent.arrived = undefined; }
   async submit(api: MemoryApi, build: () => MemoryEvent): Promise<Receipt> {
     if (this.running) throw new Error('El envío sigue en curso.');
     if (this.receipt) return this.receipt;
-    this.event ??= createSnapshot(build());
-    this.running = true; api.sent.add(this.event.event_id);
+    this.event ??= createSnapshot(build()); const event = this.event;
+    const stored = (): Receipt => this.receipt = { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'accepted', jobs: [], unread: true };
+    const sent: SentEvent = this.sent ??= { state: 'sending', arrived: this.arrived }; if (sent.state === 'stored') return stored();
+    this.running = true; sent.state = 'sending'; api.sent.set(event.event_id, sent);
     try {
       const receipt = await api.request<Receipt>('/v1/events', 'POST', this.event);
       if (receipt.event_id !== this.event.event_id || receipt.item_id !== this.event.item_id || receipt.version !== this.event.version ||
         !['accepted', 'duplicate', 'superseded'].includes(receipt.status) || !Array.isArray(receipt.jobs)) throw new MemoryApiError(502, 'invalid_receipt');
-      this.receipt = receipt;
+      this.receipt = receipt; sent.state = 'stored';
       return receipt;
+    } catch (error) {
+      if (this.sent!.state === 'stored') return stored(); // it arrived in the live activity while its answer was waited for
+      sent.state = 'doubt'; throw error;
     } finally { this.running = false; }
   }
 }
@@ -266,6 +279,8 @@ function createSnapshot(event: MemoryEvent): MemoryEvent { return JSON.parse(JSO
 export interface Activity { event_id: string; project_id: string; event_type?: string; ref?: string; created_at?: string }
 export interface ActivityOptions {
   api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
+  /** Something of this page was stored without an answer, and its form is gone: the view is behind, but nobody else did anything. */
+  own?: () => void;
   state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
@@ -314,6 +329,7 @@ export class ActivitySubscription {
   private seen = new Set<string>();
   /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
   private before?: number;
+  private readonly opened = Date.now();
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
@@ -326,12 +342,11 @@ export class ActivitySubscription {
     void this.read(connection.signal);
   }
   private async read(signal: AbortSignal): Promise<void> {
-    const asked = Date.now();
     try {
       const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
       if (signal.aborted) { await body.cancel(); return; }
-      // The first connection only. The view was read when this was asked: three seconds more say again, rather than hide, what was written between the two.
-      this.before ??= this.cursor ? NaN : at - (Date.now() - asked) - 3000;
+      // The first connection only, and it may come minutes after the view was read: what counts is when the view opened. Three seconds more say again, rather than hide, what was written between the two.
+      this.before ??= this.cursor ? NaN : at - (Date.now() - this.opened) - 3000;
       this.options.state('live');
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
@@ -367,7 +382,9 @@ export class ActivitySubscription {
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
-    if (this.options.api.sent.has(value.event_id) || Date.parse(String(value.created_at)) < this.before!) return;
+    const own = this.options.api.sent.get(value.event_id);
+    if (own) { const doubt = own.state === 'doubt'; own.state = 'stored'; if (doubt && !own.arrived?.()) this.options.own?.(); return; }
+    if (Date.parse(String(value.created_at)) < this.before!) return;
     this.options.receive({ event_id: value.event_id, project_id: value.project_id,
       event_type: typeof value.event_type === 'string' ? value.event_type : undefined,
       ref: typeof value.ref === 'string' ? value.ref : undefined, created_at: typeof value.created_at === 'string' ? value.created_at : undefined });

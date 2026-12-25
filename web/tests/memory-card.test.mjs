@@ -104,6 +104,12 @@ test('a memory without evidence asks for it, and for nothing else', async () => 
   assert.deepEqual(server.sent[0].payload.evidence, ['Prueba 7', 'Prueba 8']);
 });
 
+test('a validation stored without an answer ends by itself when the live activity brings it', async () => {
+  const server = memory({ reply: (_, times) => { if (times === 1) throw new TypeError('lost'); } }); const app = await openFrom('?view=memory&project=alpha', server);
+  const leaving = () => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
+  await app.confirm('Validar'); await app.confirm('Confirmar validación'); assert.equal(leaving(), true); app.streams.at(-1).emit('activity', { event_id: server.sent[0].event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick();
+  assert.equal(server.sent.length, 1); assert.equal(labels(app.dialog()).includes('Reintentar el mismo envío'), false); assert.equal(leaving(), false); assert.doesNotMatch(app.mount.textContent, /actividad nueva/i);
+});
 test('a lost answer is retried with the same event; a refusal lets the person start again', async () => {
   const lost = memory({ reply: (_, times) => { if (times === 1) throw new TypeError('lost'); } }); let app = await openFrom('?view=memory', lost);
   await app.confirm('Validar'); await app.confirm('Confirmar validación'); await app.confirm('Reintentar el mismo envío');
