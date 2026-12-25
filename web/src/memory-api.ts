@@ -160,10 +160,11 @@ export class MemoryApi {
     // Another account may have entered in the other page: what this one shows is never sent in its name.
     if (found?.actor?.id === this.actor && typeof found.csrf_token === 'string' && turn === this.sessions) this.csrf = found.csrf_token;
   }
-  /** `at`: the time of the server when it answered; not a number when it does not say it. */
+  /** Without a cursor it starts from now: the first frame is `ready`, with the cursor to go on from. An older server does not know it, and starts from the first event.
+   * `at`: the time of the server when it answered; not a number when it does not say it. */
   async openActivity(projectId: string, cursor: string, signal: AbortSignal): Promise<{ body: ReadableStream<Uint8Array>; at: number }> {
     const query = new URLSearchParams({ project_id: projectId });
-    if (cursor) query.set('cursor', cursor);
+    if (cursor) query.set('cursor', cursor); else query.set('start', 'now');
     const response = await this.send(`/v1/activity?${query}`, 'GET', 'text/event-stream', undefined, signal);
     if (!response.ok) throw this.responseError(response, await response.json().catch(() => undefined));
     if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
@@ -293,6 +294,8 @@ export interface ActivityOptions {
   api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
   /** Something of this page was stored without an answer, and its form is gone: the view is behind, but nobody else did anything. */
   own?: () => void;
+  /** It started from now, but long after the view was read: what was written between the two will not come. */
+  missed?: () => void;
   state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
@@ -339,7 +342,7 @@ export class ActivitySubscription {
   private cursor = '';
   private disposed = false;
   private seen = new Set<string>();
-  /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
+  /** Without a cursor an older server sends the whole history of the project: what was written before this moment is already in the view. */
   private before?: number;
   private readonly opened = Date.now();
   private readonly options: ActivityOptions;
@@ -363,6 +366,7 @@ export class ActivitySubscription {
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
         if (frame.type === 'activity') this.receive(frame.data, frame.id);
+        if (frame.type === 'ready' && frame.id) this.ready(frame.id);
         if (frame.type === 'error') {
           let code = 'activity_unavailable';
           try { const error = JSON.parse(frame.data).error; if (typeof error?.code === 'string') code = error.code; } catch { /* Public fallback. */ }
@@ -386,11 +390,16 @@ export class ActivitySubscription {
       }
     }
   }
+  /** All that comes from here on is new, whatever its date: it may have been being saved. */
+  private ready(id: string): void {
+    this.reach(id); this.before = NaN; if (Date.now() - this.opened > 3000) this.options.missed?.();
+  }
+  private reach(id: string): void { this.cursor = id; this.options.saveCursor?.(id); }
   private receive(data: string, id: string): void {
     let value: Activity;
     try { value = JSON.parse(data); } catch { return; }
     if (value?.project_id !== this.options.projectId || typeof value.event_id !== 'string') return;
-    if (id) { this.cursor = id; this.options.saveCursor?.(id); }
+    if (id) this.reach(id);
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);

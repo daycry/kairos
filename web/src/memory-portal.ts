@@ -346,6 +346,14 @@ function activityView(): void {
   }, 'button secondary'); update.hidden = true;
   const reconnect = button('Reconectar actividad', () => { try { feed.connect(); reconnect.hidden = true; } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; } }, 'button secondary'); reconnect.hidden = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The view is behind: a list is read again by itself, a moment later so that several events are one reading; the others wait for the person. */
+  const behind = (said: string, done: string) => { if (signal.aborted) return; news.textContent = said; update.hidden = false;
+    if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
+      if (signal.aborted) return; news.textContent = `${said}. Actualizando memoria…`;
+      const updated = await refreshLiveMemory?.(); if (signal.aborted) return;
+      news.textContent = updated ? done : `${said}. Vuelve a actualizar la lista.`; update.hidden = !!updated;
+    }, 250); }
+  };
   const feed = new ActivitySubscription({ api, projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
     // Checking stream access must not renew the CSRF token underneath an
     // in-flight form submission. This authenticated read rechecks the session.
@@ -361,13 +369,8 @@ function activityView(): void {
       reconnect.hidden = value !== 'stopped';
     },
     own: () => { if (!signal.aborted) memoryTools().changed(); },
-    receive: () => { if (signal.aborted) return; news.textContent = 'Hay actividad nueva'; update.hidden = false;
-      if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
-        if (signal.aborted) return; news.textContent = 'Hay actividad nueva. Actualizando memoria…';
-        const updated = await refreshLiveMemory?.(); if (signal.aborted) return;
-        news.textContent = updated ? 'Memoria actualizada con la actividad recibida' : 'Hay actividad nueva. Vuelve a actualizar la lista.'; update.hidden = !!updated;
-      }, 250); }
-    } });
+    missed: () => behind('Puede haber actividad nueva', 'Memoria actualizada'),
+    receive: () => behind('Hay actividad nueva', 'Memoria actualizada con la actividad recibida') });
   signal.addEventListener('abort', () => { if (timer) clearTimeout(timer); }, { once: true });
   bar.append(status, news, update, reconnect); main.insertBefore(bar, content);
   try { feed.connect(); } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; reconnect.hidden = false; }
