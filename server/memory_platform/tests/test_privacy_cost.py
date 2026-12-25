@@ -1382,13 +1382,6 @@ class MarkdownOracleTests(unittest.TestCase):
         # that does not close to the end of the line (fix 13: the value is never cut short of what is not understood).
         # (It is found by its first words, not by its digest: the paragraph is edited with every rule that is added.)
         'paragraph of configuration.md': 'a line of 14 KB of examples of unclosed strings: read to its end',
-        # `rotate_key`: con el mutante -> `rotate_key`: [REDACTADO] el mutante: a name in bold or in a code span is read as the plain
-        # name, whose first word after the colon is its value. These sections lose that word after each such name, and no other.
-        **dict.fromkeys((
-            '878a200147', 'f710ffdd24', 'f9fac472fe', 'bc4015484f', '36944cf0d8', '0a822a8645', '46f18838cb', 'b287fc9279',
-            'fd7d7e6da5', '091c250ea0', '4aaf3d7abc', 'd1b581c9e4', '68b7c84a90', '9c9f71fb5e', '8c1486fcd1', 'd4e7113bfe',
-            '1a4c9127bb', '7374bfe589',
-        ), 'the word after a name with Markdown marks is its value'),
     }
     PARAGRAPH = '- **Asignaciones y miembros JSON.** Reconocen nombres como'
 

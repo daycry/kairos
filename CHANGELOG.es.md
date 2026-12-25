@@ -61,7 +61,6 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
 - **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
 - **Las guías de restauración dicen los pasos que faltaban.** La copia del paquete rápido se compara ahora con sus volúmenes, y al actualizar las imágenes se descargan antes de parar. Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
-- **El filtro de secretos reconoce también nombres con formato de Markdown**, y los valores de una lista de Markdown. Las reglas y sus límites están en [Configuración](docs/configuration.es.md#redacción-de-secretos).
 - **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
 
 ### Documentación
