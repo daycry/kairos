@@ -79,9 +79,9 @@ test-plan: test-plan.md
 | Fase 22 — Mapa con relaciones y estado de proyección (CA-69 a CA-71, DC-12) | 2 | 2 | 100.0% | 0 / 54.6h | 0 / 5.6h | 0 / 1.4h | 0 / 1401 k |
 | Fase 23 — Portal orientado a tareas: armazón, Inicio, Memoria y Diagnóstico (CA-58 a CA-61, DC-11) | 3 | 3 | 100.0% | 0 / 87.0h | 0 / 8.9h | 0 / 2.2h | 0 / 2233 k |
 | Fase 24 — Proyecto, mejoras P3, pruebas del portal y manual (CA-05, CA-08, CA-66, CA-68, CA-76) | 6 | 6 | 100.0% | 0 / 156.6h | 0 / 15.8h | 0 / 3.9h | 0 / 4022 k |
-| Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 0 | 3 | 0% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
+| Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72) | 2 | 3 | 66.7% | 0 / 61.2h | 0 / 6.3h | 0 / 1.6h | 0 / 1571 k |
 | Fase 26 — Revisión de seguridad, ensayo final y publicación conjunta (CA-54 a CA-57) | 0 | 7 | 0% | 0 / 77.4h | 0 / 10.5h | 0 / 2.6h | 0 / 2613 k |
-| **TOTAL** | **94** | **109** | **86.2%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
+| **TOTAL** | **96** | **109** | **88.1%** | **0 / 2321.3h** | **0 / 266.7h** | **0 / 66.7h** | **0 / 66854 k** |
 
 > **Imputación externa opcional.** El adaptador elegido recibe las mediciones disponibles y aplica su contrato de jornada, supervisión e idempotencia. No inventes tiempo real ni recalcules horas fuera de su dueño; sin integración los datos permanecen locales.
 
@@ -1426,6 +1426,7 @@ La segunda revisión de `a1290d0` (Opus, esfuerzo medio) dio 0 Críticos y 0 Imp
 
 - **Descripción**: Cada cliente real recorre descubrimiento, registro, código con PKCE y `/mcp` contra un servidor simulado; anota versión, URL de CIMD (P-21) y si pide `openid-configuration`.
 - **Estado**: completado
+- **Cerrada**: 2026-12-23
 - **Tiempo humano**: est. 4h · real —
 - **Tiempo IA (ejec.)**: est. 3h · real —
 - **Previsión IA**: 828 k in / 72 k out tok
@@ -1951,6 +1952,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 - **Descripción**: **Requiere OK expreso del usuario.** `kairos-api` y `kairos-mcp` con etiqueta `0.5.0-rc.h3` para la CI de `kairos-mem`. Sin OK, K8-b usa imágenes locales y su trabajo de CI espera a H4.
 - **Estado**: cancelado
+- **Cerrada**: 2026-12-24
 - **Tiempo humano**: est. 0.5h · real —
 - **Tiempo IA (ejec.)**: est. 0.05h · real —
 - **Previsión IA**: 14 k in / 1 k out tok
@@ -2346,35 +2348,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 **Criterios de aceptación**
 - [x] Sin Critical ni Important abiertos; suites en verde y mínimo subido — `review.md`, «Fases 23 y 24»
 
-**Notas**:
-
-**Hallazgos de la revisión independiente de `b96627b` (1 crítico, 4 importantes, 13 menores)**. Los reproducidos por la revisión se repitieron antes de tocar y se sostienen; los que solo se habían leído (1, 2, 13 a 16) tienen ahora su prueba.
-
-- **1, crítico (validar borraba lo extraído)**: si la versión nueva dice lo mismo y no pide `generate`, las extraídas vivas se enlazan con ella en la misma transacción; si cambia el texto o se retira, se retiran como antes. Los vectores, el relleno de `admin.py` y la búsqueda comparan ese enlace y siguen valiendo; el corpus y el grafo no lo leen. Un trabajo `extract` de la versión anterior sirve mientras el texto no cambie. `GET /v1/notes/{id}/versions` gana `derived` (`total`, `validated`), y Corregir y Retirar lo avisan antes de guardar. Rojo: `test_extracted_link` (`ImportError` y `SET deleted=true` donde se esperaba el enlace) y «what was extracted from a memory is said before it goes».
-- **2 (fallidos que no lo son)**: `superseded`, `destination_retired` y `extraction_disabled` no cuentan en el aviso ni se reintentan. `GET /v1/jobs?retryable=true`, con el índice parcial `jobs_failed_retryable` (esquema 19). Reintentar sigue donde acabó la tanda anterior, así que uno antiguo no queda tapado. Diagnóstico los sigue enseñando con «Fallido». Rojo: `test_migrations_additive` (`ImportError`) y «with more failures than fit in one go».
-- **3, 4, 8, 9 y 13 (cifras y listas)**: la categoría no sigue a una cifra de Inicio; «En curso» incluye la lista que además espera respuesta; `GET /v1/sessions?agent_id=`; más de 20 proyectos se dice sin enviar la búsqueda; `work.own` separa las tareas propias y hay un botón para cada pestaña. Rojo: 6 pruebas de `home-panel` y `memory-panel`.
-- **5, 10 y 12 (ficha y Corregir)**: ante un 409, Validar lleva a la versión nueva y conserva la evidencia escrita; Corregir la relee, conserva lo escrito y guarda encima. Un rechazo desbloquea los campos. Se conservan `source.label`, `source.sha256` (si no cambia la fuente) y `structured` (si no cambia el texto; si cambia, se avisa). Un fallo tras cerrar la ficha se dice en la página. Rojo: 7 pruebas de `memory-card`.
-- **6, 7, 11, 14, 15 y 16 (avisos)**: un trabajo rechazado no para la tanda (sí 401, 403, 429 o red); un perfil sin `read` lo lee en la portada; dos clics son uno; «Ver la causa» y «Conciliar resultado» en Inicio; el foco va al estado, al título o al botón nuevo; un solo aviso para los proyectos sin captura, con elección. Rojo: 7 pruebas de `home-panel`.
-- **17**: las seis guías dicen «Diagnóstico → Salud». **18**: pasa a T-94.
-- **Revisión en cadena**: «Abrir la última» es ahora «Revisar una a una». Tras Validar, Corregir, Retirar o Siguiente se abre la siguiente, con «Quedan N después de esta», y al final se dice cuántas se han pasado. Rojo: 4 pruebas.
-- **Verde en local**: `npm test` 362 de 362, typecheck y build; `test_portal_parity` 3 y `test_docs_bilingual` 8; listas cerradas, contrato, resumen y colecciones del servidor: 453 pruebas, 251 ejecutadas y 202 omitidas por falta de PostgreSQL; `export-contracts.py --check` sin diferencias.
-- **En el navegador, con el build y una API falsa**, a 1280 y 375 px: avisos, causa, revisión completa, conflicto en Corregir y perfil sin lectura, sin desplazamiento lateral. Ahí salieron, y se corrigieron, el foco perdido tras un rechazo en Corregir, los botones de Retirar fuera de la vista y las casillas pegadas.
-- **Pendiente para la CI**: todo lo que necesita PostgreSQL, que aquí no hay: el enlace de las extraídas y sus dos escrituras a la vez, el índice 19 y su plan, `retryable`, `agent_id` y `work.own`. `KAIROS_MIN_TESTS` no se ha subido: hace falta el recuento de esa ejecución.
-- **Pendiente para T-93**: `E2E-07` y `E2E-09`, adaptadas a los textos nuevos y sin ejecutar (solo sintaxis).
-
-**Hallazgos de la segunda revisión, sobre `dc024a9` (2 importantes, 4 menores)**. Los seis se sostienen.
-
-- **I-1 (lo extraído sobrevivía a lo que se quitaba)**: sustituye la regla del hallazgo 1. Lo extraído se conserva solo si no cambian título, contenido, problema, corrección, `source`, `facts`, `structured`, `supersedes` ni ningún campo que no esté en la lista, y si `evidence` y `tags` solo crecen. Pueden cambiar el estado de validación, quien valida y la categoría. Una sola definición en el servidor, `store_ingest.keeps_extracted`, también para la extracción en espera o en curso: cada versión se compara con la anterior, porque el modelo pudo leer cualquiera de ellas. El portal la repite en `memory-card.ts`, y los dos responden a los mismos 26 casos, `docs/contracts/fixtures/extracted-memory.json`. Rojo: 13 de los 26 casos y 5 campos en la ingesta (`IngestDecisionTests`) con la regla anterior; en el portal, 3 pruebas de `memory-card`.
-- **Límites de I-1**: las marcas `capture:summary` y `capture:full` no cuentan como etiqueta quitada, porque una persona no puede firmarlas y Validar las quita siempre. Con más de 50 versiones por medio, una extracción en espera se da por sustituida. Si la memoria a la que sustituía ya no existe, Validar no puede nombrarla: cambia `supersedes`, lo extraído se retira y la ficha lo dice antes.
-- **I-2 (guardar encima deshacía lo ajeno)**: tras un 409, lo que la persona no tocó toma el valor de la versión nueva, y se dice qué se ha puesto al día. Lo que cambiaron los dos se queda como lo escribió, con el nombre del campo y su valor nuevo a la vista. Si la versión nueva no se puede leer, no se guarda encima. Corregir ya no rellena la categoría vacía con la del menú. Rojo: 3 pruebas de `memory-card`.
-- **M-1 (foco perdido)**: el diálogo solo devuelve el foco al cerrarse si nadie lo ha puesto ya en su sitio. `boundary-dom.mjs` lanza ahora `close` después, devuelve el foco en `close()` y no lo deja en lo que ya no está. Rojo: «after Corregir the focus is in the card», con la simulación nueva y una red lenta.
-- **M-2 («Ver sesiones» vacía)**: `agent_id` admite también las sesiones en las que trabajó ese agente según los 2.000 eventos más nuevos del proyecto, al menos los que cuenta Inicio. Usa `memory_events_activity`. **M-3**: `derived` deja fuera las ya sustituidas. Sus pruebas necesitan PostgreSQL: sin rojo observado.
-- **M-4**: el aviso compara con la versión recién leída. Rojo: «after a conflict, the notice compares…».
-- **En el navegador, con el build y una API falsa**: guardar en Corregir deja el foco en el título de la ficha; el conflicto enseña los campos y guarda la versión 5 con la validación ajena. A 375 px, sin desplazamiento lateral.
-- **Verde en local**: `npm test` 391 de 392 (la que falla, «Captura says whether the server extracts facts», es de T-91 y la corrige `01bfe4d` en su rama), typecheck y build; `test_extracted_link` 7 ejecutadas y 10 omitidas; `export-contracts.py --check` sin diferencias; `test_docs_bilingual` 8.
-- **Pendiente para la CI**: `ExtractedLinkTests` (2 pruebas nuevas), la de sesiones por agente en `test_overview` y en `test_portal_collections`, y `derived`.
-
-**CI de los arreglos · 2026-12-24**: `46bced7`, run 51586959329, 6 de 6 en verde; servidor, 3.005 pruebas, 0 fallos y 0 omitidas. La anterior (`9d6d5e8`) dio 2 fallos de las pruebas: una seguía la regla antigua y otra atendía una cola compartida con tope de 50 trabajos. Dos revisiones independientes: la primera, 1 crítico y 4 importantes; la segunda, 2 importantes y 4 menores. Todos corregidos. El criterio se marca al subir el mínimo de pruebas con el recuento del portal completo.
+**Notas**: dos revisiones independientes, sin hallazgos abiertos; `46bced7`, seis de seis en la CI con 3.005 pruebas. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `c897e8881d6e`.
 
 ---
 
@@ -2465,23 +2439,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 **Criterios de aceptación**
 - [x] Ningún caso borrado sin su equivalente o su motivo en `Notas`
 
-**Notas**: Patrón: `web/tests/boundary-dom.mjs`.
-
-**Evidencia (2026-12-24)**: `e2e_portal.py` entero en Chromium 156 con FastAPI y PostgreSQL reales, en un contenedor sin red con el `server/` y el `web/dist` de esta rama y datos sintéticos. No se ha usado ningún despliegue.
-- **Primera ejecución, sobre `9d6d5e8`: 28 casos pasan y 6 fallan, los 6 por la prueba.** `E2E-08-seven-entries-redirects` leía el menú antes de dibujarse. `E2E-02-note-persistence-unicode`, `E2E-02-capture-off-no-transmission` y `E2E-03-correction-authority-tombstone` buscaban un `role=status` y el formulario tiene dos. `E2E-09-one-memory-card` usaba fechas fijas y la revisión empieza por la más reciente. `E2E-01-logout-readonly-ui` caía por el diálogo que dejaba abierto el anterior.
-- **Con las correcciones, antes de unir T-92 y T-94: 40 pasan y 0 fallan.** La anterior dio 39 y 1: `A06-rules-observations-category-activity` miraba un anuncio que la relectura de la lista sustituye al momento, y ahora mira el recibo del diálogo.
-- **Árbol unido con T-92, T-94 y los arreglos de su revisión, hasta `1f9919d`: 42 pasan y 0 fallan**, dos veces: antes y después de unir ese último commit. Los dos recorridos de T-92 no se habían ejecutado y fallaban por la prueba: `portal_details_flow` guardaba el token CSRF y luego abría otra página, que lo renueva; `member_exit_flow` buscaba por correo a una persona que aún no había entrado, y solo pasaba detrás de `sharing_flow`. En los dos, el portal estaba bien.
-- **Comprobado también en el árbol unido**: `npm test`, 431 pruebas, `fail 0`; `tsc --noEmit` sin errores; `export-contracts.py --check` (Python 3.13), `test_portal_parity` (3), `test_docs_bilingual` (8), `test_manual_sections` (5), `test_no_personal_paths` (2) y `test_operator_programs` (4), `OK`. `SUITE`: pendiente de la CI.
-- **Contrato de permisos de las herramientas**: al unir `1f9919d`, `export-contracts.py --check` y `test_tool_permissions` dieron rojo. El código consulta ahora `admin` en `team_brief`, `team_search` y `team_work_read`, y el contrato, que se deriva de él, habría dicho que lo exigen. Queda como `probed`, y `requires` sigue siendo `read`; también en la copia de `mcp/contract/`.
-- **Casos nuevos**: `E2E-09-validate-keeps-extracted`, `E2E-09-correct-at-once` (dos personas corrigen y validan a la vez), `E2E-07-review-one-by-one`, `E2E-10-map-relations`, `E2E-01-two-pages` y `browser-console-clean`: la consola de todas las páginas, donde cada rechazo provocado está declarado en `PROVOKED`. Antes solo se guardaba la de una página y nadie la comprobaba. `E2E-06-sharing` cubre además la memoria que se leen los dos, la oferta de vuelta rechazada a 375 px y la expulsión con el proyecto abierto.
-- **Defectos del portal, corregidos con su prueba en rojo primero**: (1) cada página que se abre renueva el único token CSRF de la sesión, y la otra pestaña recibía 403 en todo, también al buscar, hasta recargarla: ahora lee el token nuevo y envía una vez más, solo si la cuenta es la misma y nunca al responder a una aplicación. (2) Al abrir un proyecto se anunciaba como actividad nueva todo su historial, y las listas se leían dos veces. (3) El `pattern` del identificador no era válido con la opción `v` y el navegador no lo aplicaba. (4) Al rechazarse una validación o una retirada, el foco se perdía; el DOM simulado lo ocultaba, porque lo devolvía al rehabilitar el botón, y ya no lo hace. (5) Un 404 pedía volver a intentarlo.
-- **Casos de `main` que ya no están con su nombre**: en `e2e_portal.py`, uno: `E2E-10-home-login-memory-default` es `E2E-10-home-login-home-default`. En `web/tests`, 17 de 117.
-  - Ocho cambiaron en T-88 y siguen con otro nombre: ámbito no autorizado, entregas solo con metadatos, eventos sin envoltorio, directorio en Diagnóstico al crear usuarios, estado y texto de las operaciones, vista por defecto en Inicio, reglas y memorias por categoría, y tarea manual incierta. El del directorio es el caso «global creation refreshes directory…», que T-44 dejó sin formulario.
-  - Seis eran de la contraseña y del alta de usuarios, que ya no existen (T-19 y T-44): entrar con contraseña (2), cerrar sesiones sin `account.sessions`, alta delegada (2) y alta denegada. En su lugar: «account.password opens nothing», «nobody creates a user from the portal», «own inventory is not offered without account.sessions» y las pruebas del acceso con Google.
-  - Tres tienen equivalente en las claves de agente y en las esperas: «key creation disambiguates equal project names by ID», «a missing project selection focuses its labelled group» (T-69) y «only the limit codes wait: a refused start of the login…» (T-44).
-- **Límites**: el arnés imita las rutas de nginx y simula Google y el modelo; no sirve el manual publicado (`/handbook`).
-- Capturas repetidas con el portal nuevo y datos sintéticos: `mapa`, `buscar-contexto` y `memoria`, las de los README, y `corpus`, `actividad` y `operaciones`, que el manual de T-94 ya no enseña. Tampoco usa nadie `acceso.jpg` ni `manual-publicado.jpg`.
-- **Para repetirlo**: `npm run build` en `web/` y `python -m memory_platform.tests.e2e_portal` en una imagen con PostgreSQL, Chromium y Playwright, sin ser `root`, con `web/dist` en `/web` y una carpeta de salida en `/qa`. `KAIROS_FOCUSED_BROWSER=people` ejecuta solo los casos de dos personas.
+**Notas**: 42 de 42 en Chromium 156 sobre el árbol unido (`1f9919d`); cinco defectos del portal corregidos. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `b68542238e21`.
 
 ### T-94 — Manual del portal y tabla de paridad
 
@@ -2530,28 +2488,7 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 - [x] La clave no aparece en la respuesta, el registro ni la auditoría; un usuario no admin recibe 403 — evidencia: `test_the_panel_sees_what_is_in_use_and_whether_there_is_a_key_never_the_key`, `test_only_the_global_administrator_with_a_session_reads_asks_or_cancels`, `test_a_wrong_change_is_refused_and_a_key_is_never_accepted_nor_kept` (con PostgreSQL) y las de `ReconfigureTests`, que buscan la clave en toda la salida del trabajo
 - [x] El ensayo del paquete cubre activar la extracción tras el alta — mismo ensayo: con la extracción activada después del alta, `extract` termina en 3-7 s y la memoria aparece al buscar.
 
-**Notas**: Pedido por el usuario el 2026-12-17: hoy el LLM solo se configura en el alta, porque el sellado de T-100 de access-control deja los volúmenes en solo lectura y no hay procedimiento posterior.
-
-**Implementación (2026-12-24, rama `feat/portal-h4-llm`)**:
-- Rojo observado: `test_generation` → `ImportError: cannot import name 'generation'`; `test_standalone_*.py` → 113 pruebas, 8 fallos y 13 errores; `generation-panel.test.mjs` → 8 de 8 con `ENOENT`; `test_portal_parity` → 2 fallos hasta completar la tabla de `docs/identity*.md`; `test_ci_workflow.py` → 1 error, regresión de este cambio (cargaba `first_run.py` sin `memory_platform`), corregida.
-- La petición del portal es un evento de auditoría sin clave (`generation.requested|cancelled|applied`): sin migración. El operador la aplica con `docker compose run --rm reconfigure`, que la valida otra vez, la confirma y pide la clave por la terminal.
-- El único paso que cambia la instalación es el renombrado de `installed.json`. API y worker lo vigilan y terminan solos; los arranca `restart: unless-stopped`. Ningún contenedor tiene el socket de Docker.
-- Verde en local (Windows): `test_standalone_*.py` 113 (9 omitidas), `web` 251, typecheck, `test_portal_parity` 3, `test_docs_bilingual` 8, `test_ci_workflow` 54. Servidor con PostgreSQL: 17 ejecutadas y 1 fallo de la propia prueba (`…Z` frente a `+00:00`), corregido y **no repetido** con PostgreSQL.
-- Pendiente, por falta de disco para usar Docker: el criterio 2 (`sealed()` real con root y reinicio real; en las pruebas están simulados), el criterio 4 (el ensayo no se ha ampliado ni ejecutado), la `SUITE` con PostgreSQL y la comparación del contrato en `python:3.13` (se exportó con el Python 3.13 local).
-- Límites: no se detecta un nombre público que resuelva a una dirección interna; la poda de auditoría (365 días) borra una petición tan antigua.
-- Falta montar el panel en Diagnóstico (`diagnostics-panel.ts` es de otra rama).
-
-**fix1 (2026-12-24), tras la CI de `e371e4e` (2.967 pruebas, 3 fallos) y una revisión independiente (0 críticos, 1 importante, 10 menores)**:
-- Los hallazgos se reprodujeron antes de tocar. Rojo: `test_standalone_first_run` 17 errores de 105; `test_generation` y `test_redaction_routes`, fallos en los filtros de dirección y de clave, en el cierre de peticiones y en la tabla de redacción; `generation-panel` 1 de 8.
-- CI: el identificador se valida tras el rol y antes de mirar el despliegue (422 `invalid_id`); el POST está en `TEXT_WRITES`, con una prueba que pega claves en el modelo y la dirección; las rutas y la consola tienen funciones distintas, y pedir o retirar comprueba el rol otra vez con la fila del administrador bloqueada.
-- Importante: `reconfigure` distingue un cambio cortado que se terminó de uno que se descartó, lo dice y sigue con las preguntas.
-- Menores: una petición hecha mientras se aplica otra sigue pendiente (`seen`); un cambio cortado ya en uso se anota una sola vez en la auditoría; filtro de direcciones con la lista cerrada de servicios (una prueba la compara con `stack.py`), nombres de Docker e IPv4 dentro de IPv6; claves pegadas rechazadas; `-` quita la clave de un servidor propio; PowerShell y tiempo real del reinicio en las guías; error de carga anunciado; DC-18 en `design.md`.
-- Verde en local: `test_standalone_*.py` 118 (9 omitidas), `web` 251, typecheck, `test_portal_parity` 3, `test_docs_bilingual` 8, `test_ci_workflow` 54 y 13 ficheros del servidor (listas cerradas, contrato, redacción) 273, 102 omitidas sin PostgreSQL. Las pruebas con PostgreSQL de este fix, entre ellas la carrera de quien pierde el rol, **no se han ejecutado**: quedan para la CI.
-- Límites nuevos: una clave sin prefijo conocido y de menos de 32 caracteres seguidos no se distingue de un modelo, y una de 32 o más en la dirección no se distingue del identificador de una cuenta. Un cambio cortado que termina `seal` no se anota hasta el siguiente `reconfigure`.
-
-**Ensayo en Docker · 2026-12-24 (`b96627b`)**: 11 cambios de modelo sin un solo 502 en `/mcp`, también con API, worker y MCP intercambiando su dirección. Cortes con `docker kill` antes de cada uno de los 15 pasos: siempre queda una configuración entera y sellada. La clave, con 0 apariciones en registros, `docker inspect`, `pg_dumpall`, ficheros de PostgreSQL y 1.639 respuestas de la API. 25 direcciones no admitidas dan 422. Actualización desde la 0.7.0 y vuelta, con modelo, clave y datos conservados. La API deja de responder entre 30 y 65 s en cada cambio, medidos con el equipo cargado.
-
-**Límites**: si `reconfigure` se corta entre los pasos 7 y 13 y se vuelve a la 0.7.0 sin repetirlo, la extracción falla hasta repetirlo (se documenta en T-94). Sin probar: OpenAI, Anthropic y OpenCode reales, Linux nativo, Portainer y el panel en un navegador. El Compose de la 0.7.0 se generó desde su etiqueta.
+**Notas**: pedida por el usuario el 2026-12-17. Ensayada en Docker sobre `b96627b`: cortes en los 15 pasos, sin 502 y con la clave en 0 apariciones. Detalle archivado: [execution-history.md](execution-history.md) · SHA-256 `3f29325bb9be`.
 
 ### T-95 — Revisión y cierre de fase
 
@@ -2576,12 +2513,13 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
 
 ## Fase 25 — Despliegue, migración, documentación, traslado de `client/` y 0.5.0 (CA-50 a CA-53, CA-72)
 
-**Estado**: borrador · **Hito**: H4 · **Estimado**: 61,2h (51,0h base) · **Real**: — · **Coste est.**: 3.060 € · **Tokens est.**: 1571 k
+**Estado**: en-progreso · **Hito**: H4 · **Estimado**: 61,2h (51,0h base) · **Real**: — · **Coste est.**: 3.060 € · **Tokens est.**: 1571 k
 
 ### T-96 — nginx, migración desde 0.4.2, documentación, CHANGELOG y 0.5.0
 
 - **Descripción**: Ninguna otra ruta `/.well-known/` expuesta; actualización desde 0.4.2 con datos sembrados que siguen valiendo. Documentación de CA-53, CHANGELOG (contraseñas, alias, `POST /v1/keys`, nota para custom-agents) y `server/VERSION` a 0.5.0.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 22h · real —
 - **Tiempo IA (ejec.)**: est. 2.26h · real —
 - **Previsión IA**: 623 k in / 54 k out tok
@@ -2593,13 +2531,21 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - lectura: cada punto de CA-53 con su sección
 
 **Criterios de aceptación**
-- [ ] Los contratos solo crecen frente a su base (CA-52)
-- [ ] `test_migrations_additive.py` pasa
+- [x] Los contratos solo crecen frente a su base (CA-52) — trabajo `contracts` de la CI, en verde en `01d3b96`
+- [x] `test_migrations_additive.py` pasa — en la suite del servidor de `01d3b96`
+
+**Notas**: **Hecho (2026-12-24 y 25)**: `0b54de0`, con correcciones hasta `0da4f49`. La versión no es la 0.5.0 de la descripción: sale en la 0.9.0.
+- Una base escrita por la 0.4.2 migra con cada fila intacta, y sus claves y sesiones siguen entrando (`test_upgrade_042`). Fuera de `/.well-known/` solo salen tres documentos (`test_nginx_routes`).
+- Las variables que las guías nombraban y no llegaban a los contenedores ahora llegan. Es un cambio visible: avisado en el CHANGELOG y en la guía de actualización, sobre todo `MEMORY_RETENTION_`, que borra.
+- Revisión independiente con Docker real: 0 críticos, 3 importantes y 8 menores, todos corregidos; 17 mutaciones detectadas.
+- CI de `01d3b96`: cinco de cinco, 3.077 pruebas del servidor.
+- **Sin comprobar**: `deploy-memory.py --rollback` con imágenes anteriores reales.
 
 ### T-97 — Traslado de `client/` a `kairos-mem` en el monorepo
 
 - **Descripción**: Borrar `client/` con nota de traslado y SHA; quitarlo de CI, guardas y `.gitignore`; retirar o redirigir los scripts que ejecutan la CLI; documentación de cliente.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-25
 - **Tiempo humano**: est. 8h · real —
 - **Tiempo IA (ejec.)**: est. 0.82h · real —
 - **Previsión IA**: 227 k in / 20 k out tok
@@ -2611,9 +2557,15 @@ T-68 fix1 (2026-12-24, M1, M4 y M5 de la revisión independiente): si la sesión
   - `git ls-files client/` → solo `client/README.md`
 
 **Criterios de aceptación**
-- [ ] Ninguna prueba ni script del monorepo ejecuta código de `client/`
+- [x] Ninguna prueba ni script del monorepo ejecuta código de `client/` — `test_the_earlier_client_is_only_its_move_note`
 
 **Notas**: No es migración de esquema: la regla aditiva no aplica (diseño DC-17).
+
+**Hecho (2026-12-24 y 25)**: `012aa5a`, con correcciones hasta `c28a3c6`. `client/` conserva solo la nota de traslado, en dos ficheros por la regla de los dos idiomas: `README.md` y `README.es.md`.
+- `custom-agents` confirma que ninguna versión suya usa `client/`.
+- Revisión independiente, con el cliente 0.4.2 real: 0 críticos, 3 importantes (en la guía) y 9 menores, todos corregidos. La sesión de `kairos-mem` ensayó después su guía completa con dos proyectos; lo que encontró está en `fb835c4`.
+- `mcp/tests/limit-messages.json` sigue en su sitio: `kairos-mem` no lo copia, y el contrato lo dice.
+- CI de `01d3b96`: cinco de cinco (ya no hay trabajo `client`).
 
 ### T-98 — Revisión y cierre de fase
 
