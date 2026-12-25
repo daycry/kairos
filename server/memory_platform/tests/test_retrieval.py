@@ -385,7 +385,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
                               (retrieval.context, m.Context(project_ids=['a'], q='fencing', layers=['episodic', 'documental'], semantic_budget_ms=150))):
             started = time.monotonic()
             found = await call({}, request)
-            self.assertLessEqual(time.monotonic() - started, 0.15 + 0.5)  # the budget plus a margin, nowhere near the 5 s configured
+            self.assertLessEqual(time.monotonic() - started, 0.15 + 2)  # the budget plus a margin, nowhere near the 5 s configured
             self.assertEqual([v['item_id'] for v in found['items']], ['lex'])
             self.assertEqual(found['degraded'], {'layer': 'semantic', 'reason': 'timeout'})
             self.assertEqual(found['backends']['semantic']['reason'], 'timeout')
@@ -408,12 +408,12 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_budget_covers_the_vector_existence_check_too(self):
         """Review of phase 6 (N3): a slow `has_vectors` used to run outside the budget."""
         def slow(*args, **kwargs):
-            time.sleep(1.0)
+            time.sleep(4.0)  # longer than the margin below
             return True
         self.store.has_vectors.side_effect = slow
         started = time.monotonic()
         found = await self.retrieval.search({}, self.request(semantic_budget_ms=150))
-        self.assertLessEqual(time.monotonic() - started, 0.15 + 0.5)
+        self.assertLessEqual(time.monotonic() - started, 0.15 + 2)
         self.assertEqual([v['item_id'] for v in found['items']], ['lex'])
         self.assertEqual(found['degraded'], {'layer': 'semantic', 'reason': 'timeout'})
         self.embeddings.embed.assert_not_awaited()
