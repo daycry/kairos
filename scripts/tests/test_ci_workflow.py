@@ -1,6 +1,7 @@
 """Structure of .github/workflows/ci.yml, checked as text so the test needs no YAML library (CA-01)."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -803,6 +804,143 @@ class ComposeLimitsTests(unittest.TestCase):
         self.assertRegex(block.group(1), r'(?m)^    mem_limit: (\d+[mg]|\$\{MEMORY_MCP_MEM_LIMIT:-\d+[mg]\})')  # configurable since T-54, always with a default
 
 
+VERIFY_STEP = 'Verify the exact offline release before loading its images'
+ROLES = ('postgres', 'inference', 'mcp', 'web', 'api')
+# A Docker for the scripts of the release, as a function of their shell: an image is a file with the hash of its content under `local/` or `registry/`, and every upload leaves a
+# line in `pushed`.
+FAKE_DOCKER = r'''
+docker() {
+  local last="${!#}" key content
+  key="${last//[\/:@]/_}"
+  case "$1 $2" in
+    'image inspect')
+      read -r content < "$FAKE/local/$key" || return 1
+      if [ "$4" = '{{.Id}}' ]; then echo "sha256:${content:32}${content:0:32}"; else echo "$content"; fi ;;
+    'tag '*) cp "$FAKE/local/${2//[\/:@]/_}" "$FAKE/local/$key" ;;
+    'login '*) read -r content ;;
+    'logout '*) ;;
+    'buildx imagetools')
+      key="${4//[\/:@]/_}"
+      test -f "$FAKE/registry/$key" || { echo 'manifest unknown' >&2; return 1; }
+      read -r content < "$FAKE/registry/$key"
+      if [ "$#" -gt 4 ]; then echo "sha256:$content"; fi ;;
+    'pull '*) cp "$FAKE/registry/$key" "$FAKE/local/$key" ;;
+    'push '*)
+      echo "$last" >> "$FAKE/pushed"
+      read -r content < "$FAKE/local/$key"
+      cp "$FAKE/local/$key" "$FAKE/registry/$key"
+      key="${last%:*}@sha256:$content"
+      cp "$FAKE/registry/${last//[\/:@]/_}" "$FAKE/registry/${key//[\/:@]/_}" ;;
+    *) echo "unexpected: docker $*" >&2; return 2 ;;
+  esac
+}
+'''
+
+
+def step_script(job, name):
+    """The `run: |` of a step, by its name."""
+    step = re.search(r'(?ms)^      - name: ' + re.escape(name) + r'\n(.*?)(?=^      - |\Z)', job).group(1)
+    return textwrap.dedent(step.split('        run: |\n', 1)[1])
+
+
+@unittest.skipIf(BASH is None, 'bash not found: the scripts of the release run in CI')
+class ReleaseScriptTests(unittest.TestCase):
+    """K-06: the scripts of `publish-images.yml`, run one after the other over a simulated Docker and registry."""
+    ROOT = WORKFLOW.parents[2]
+    VERSION = (WORKFLOW.parents[2] / 'server/VERSION').read_text().strip()
+    REGISTRY = 'ghcr.io/daycry/kairos'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.jobs = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
+        for name in ('work', 'temp', 'fake/local', 'fake/registry'):
+            (self.folder / name).mkdir(parents=True)
+        for name in ('packaging/standalone/it_stack.py', 'packaging/standalone/bundle.py', 'packaging/standalone/stack.py', 'scripts/deploy-memory.py', 'docker-compose.yml',
+                     'server/VERSION', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json'):  # what the renderer reads and what the checksums name
+            (self.folder / 'work' / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.ROOT / name, self.folder / 'work' / name)
+        for role in ROLES:
+            self.image('local', f'kairos-local/{role}:{self.VERSION}', 'image of ' + role)
+
+    def image(self, where, name, content):
+        (self.folder / 'fake' / where / re.sub('[/:@]', '_', name)).write_text(hashlib.sha256(content.encode()).hexdigest() + '\n', newline='\n')
+
+    def step(self, job, name, **env):
+        output = self.folder / 'output'
+        output.write_text('')
+        script = self.folder / 'step.sh'
+        script.write_text(FAKE_DOCKER + 'python() { "$PYTHON" "$@" | tr -d "\\r"; }\n' + step_script(self.jobs[job], name), encoding='utf-8', newline='\n')
+        paths = {'FAKE': 'fake', 'RUNNER_TEMP': 'temp', 'GITHUB_OUTPUT': 'output', 'GITHUB_STEP_SUMMARY': 'summary'}
+        environ = {**os.environ, **{key: (self.folder / value).as_posix() for key, value in paths.items()}, 'PYTHON': Path(sys.executable).as_posix(), 'VERSION': self.VERSION,
+                   'REGISTRY': self.REGISTRY, 'COMPOSE_FILE': 'kairos-it.json', 'GITHUB_ACTOR': 'someone', 'GH_TOKEN': 'synthetic', 'PYTHONIOENCODING': 'utf-8', **env}
+        result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', script.as_posix()], cwd=self.folder / 'work', env=environ, capture_output=True, text=True, encoding='utf-8', timeout=120)
+        text = output.read_text(encoding='utf-8')
+        values = dict(re.findall(r'(?m)^(\w+)=(.*)$', text)) | {name: body.rstrip('\n') for name, body in re.findall(r'(?ms)^(\w+)<<EOF\n(.*?)^EOF$', text)}
+        return result, values
+
+    def passes(self, job, name, **env):
+        result, values = self.step(job, name, **env)
+        self.assertEqual(result.returncode, 0, name + '\n' + result.stdout + result.stderr)
+        return values
+
+    def zip_tested(self):
+        self.passes('kairos-it', 'Render the release stack with the images of the ZIP')
+        return self.passes('kairos-it', 'Record what is tested')
+
+    def pushed(self):
+        file = self.folder / 'fake/pushed'
+        return file.read_text().split() if file.is_file() else []
+
+    PUBLISH = 'Publish the five versioned tags, without replacing existing tags'
+    RECORD = 'Record the digest of each tag for the Compose file of the release'
+    COMPARE = 'What was published is what was tested'
+    PIN = 'Render the release stack with the published digests'
+
+    def test_a_release_goes_from_the_zip_to_the_pinned_stack(self):
+        values = self.zip_tested()
+        stack = json.loads((self.folder / 'work/kairos-it.json').read_text(encoding='utf-8'))
+        self.assertEqual({service['image'] for service in stack['services'].values()}, {f'kairos-local/{role}:{self.VERSION}' for role in ROLES if role != 'inference'})
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(self.pushed(), [f'{self.REGISTRY}:{self.VERSION}-{role}' for role in ROLES])
+        digests = self.passes('publish', self.RECORD)['digests']
+        self.passes('release-files', self.COMPARE, TESTED=values['tested'], DIGESTS=digests)
+        self.passes('release-files', self.PIN, STACK=values['stack'])
+        pinned = json.loads((self.folder / 'work/kairos-it.json').read_text(encoding='utf-8'))
+        self.assertEqual({service['image'] for service in pinned['services'].values()},
+                         {f'{self.REGISTRY}@' + line.split('@')[1] for line in digests.split() if '-inference@' not in line})
+        self.assertEqual([line.split()[1].lstrip('*') for line in (self.folder / 'work/SHA256SUMS').read_text().splitlines()],
+                         ['kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json'])
+        # The same version again: the tags stay as they are, and the artifacts can be made once more.
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(len(self.pushed()), 5)
+        result, _ = self.step('release-files', self.PIN, STACK='0' * 64)
+        self.assertNotEqual(result.returncode, 0, 'a stack that is not the tested one')
+
+    def test_nothing_is_uploaded_if_one_image_is_not_the_tested_one(self):
+        values = self.zip_tested()
+        self.image('local', f'kairos-local/api:{self.VERSION}', 'another image')  # the last one of the list
+        result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.pushed(), [])
+
+    def test_an_existing_tag_with_other_content_is_refused_and_stays(self):
+        values = self.zip_tested()
+        self.image('registry', f'{self.REGISTRY}:{self.VERSION}-postgres', 'published before')
+        result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.pushed(), [])
+
+    def test_a_published_image_that_is_not_the_tested_one_gives_no_artifact(self):
+        values = self.zip_tested()
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        digests = self.passes('publish', self.RECORD)['digests']
+        self.image('registry', digests.split()[-1].replace(f':{self.VERSION}-api', ''), 'changed on the way')
+        result, _ = self.step('release-files', self.COMPARE, TESTED=values['tested'], DIGESTS=digests)
+        self.assertNotEqual(result.returncode, 0)
+
+
 class ReleaseContractTests(unittest.TestCase):
     def test_each_digest_comes_from_the_published_manifest(self):
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
@@ -847,33 +985,61 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertFalse(private_transfer(job.replace(remove, 'cat "$RUNNER_TEMP/kairos-it.key"\n' + remove)))
         self.assertFalse(private_transfer(job.replace(remove, '')))
 
-    def test_isolated_job_uses_only_the_published_digests(self):
+    def test_the_images_are_tested_before_any_tag_is_uploaded(self):
+        """K-06: the job that tests uses the images of the ZIP and cannot write packages; the one that writes needs it, and runs nothing of the release."""
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
-        publish, job = (jobs(workflow)[key] for key in ('publish', 'kairos-it'))
+        found = jobs(workflow)
+        self.assertEqual(list(found), ['kairos-it', 'publish', 'release-files'])
         self.assertNotRegex(workflow, r'(?i)\bsecrets\s*[.\[:]|toJSON\(\s*secrets\s*\)|' + DEPLOYED)
-        self.assertIn('steps.images.outputs.digests', publish)
-        self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', publish)
-        self.assertIn('name: kairos-it-stack', job)
-        install = next(step for step in job.split('      - ') if '--require-hashes' in step)
-        self.assertNotIn('GH_TOKEN', install)
-        self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
-        self.assertIn('ref: ${{ github.sha }}', job)
-        for path in ('kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'):
-            self.assertIn(path, job.split('upload-artifact@')[1])
-        self.assertIn('needs: publish', job)
-        self.assertIn('needs.publish.outputs.digests', job)
+        self.assertRegex(workflow, r'(?m)^permissions:\n  contents: read\n\n')
+        granted = {name: re.search(r'(?m)^    permissions:\n((?:      .*\n)+)', block).group(1).split('\n')[:-1] for name, block in found.items()}
+        self.assertEqual({name: [line.strip() for line in lines] for name, lines in granted.items()},
+                         {'kairos-it': ['contents: read'], 'publish': ['contents: read', 'packages: write'], 'release-files': ['contents: read', 'packages: read']})
+        self.assertRegex(found['publish'], r'(?m)^    needs: kairos-it$')
+        self.assertRegex(found['release-files'], r'(?m)^    needs: \[kairos-it, publish\]$')
+        for name in ('kairos-it', 'publish'):
+            self.assertRegex(found[name], r"(?m)^    if: github\.repository == 'daycry/kairos' && github\.ref == 'refs/heads/main'$")
+        # A status function in the `if:` of a job would run it after a failed test.
+        self.assertNotRegex(''.join(line for line in workflow.splitlines(True) if re.match(r'    if:', line)), r'always|failure|cancelled')
+        self.assertEqual([name for name, block in found.items() if 'docker push' in block], ['publish'])
+        self.assertNotIn('docker login', found['kairos-it'])
+        self.assertNotIn('docker compose', found['publish'])
+        for block in found.values():
+            self.assertIn('ref: ${{ github.sha }}', block)
+        self.assertEqual(step_script(found['kairos-it'], VERIFY_STEP), step_script(found['publish'], VERIFY_STEP))
+        self.assertIn('sha256sum --check\n', step_script(found['publish'], VERIFY_STEP))
+        self.assertEqual(len(set(re.findall(r'(?ms)^          fingerprint\(\) \{\n.*?^          \}\n', workflow))), 1)
+        self.assertEqual(workflow.count('fingerprint() {'), 3)
+
+    def test_isolated_job_uses_only_the_images_of_the_zip(self):
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
         self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
-        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|\.private/')
-        steps = ['python packaging/standalone/it_stack.py --embed-stub < digests.txt > "$COMPOSE_FILE"',
-                 'docker compose pull', 'docker compose up -d --pull never --no-build',
-                 'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py',
-                 'if: always()', 'docker compose down --volumes']
+        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|docker compose pull|\.private/')
+        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker compose up -d --pull never --no-build',
+                 'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py', 'if: always()', 'docker compose down --volumes']
+        positions = [job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_the_artifact_for_other_repositories_keeps_its_name_and_files(self):
+        found = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
+        self.assertIn('steps.images.outputs.digests', found['publish'])
+        self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', found['publish'])
+        job = found['release-files']
+        self.assertIn('needs.publish.outputs.digests', job)
+        for name in ('kairos-it', 'release-files'):
+            install = next(step for step in found[name].split('      - ') if '--require-hashes' in step)
+            self.assertNotIn('GH_TOKEN', install)
+            self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
+        upload = next(step for step in job.split('      - ') if 'name: kairos-it-stack\n' in step)
+        self.assertEqual(re.findall(r'(?m)^            (\S+)$', upload), ['kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'])
+        self.assertIn('if-no-files-found: error', upload)
+        steps = ['diff <(', 'python packaging/standalone/it_stack.py --embed-stub < digests.txt > kairos-it.json', '= "$STACK"', '> SHA256SUMS', 'name: kairos-it-stack\n']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
 
     def test_the_release_check_answers_the_wizard_of_google_with_synthetic_data(self):
-        """T-109: with a wrong answer the images would already be published when the job fails."""
+        """T-109: with a wrong answer the release fails its test."""
         root = WORKFLOW.parents[2]
         job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertNotIn('password=', job)
@@ -896,9 +1062,9 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_the_compose_file_of_the_release_comes_with_its_checksum(self):
         """0.5.0 was published without kairos-compose.yaml.sha256: both files leave the workflow in one artifact, checked, once the release passed its test."""
-        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
-        steps = ['python scripts/kairos-it.py', 'python packaging/standalone/bundle.py registry --digests digests.txt', 'sha256sum --check kairos-compose.yaml.sha256',
-                 'name: kairos-compose\n', 'if: always()']
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['release-files']
+        steps = ['name: What was published is what was tested', 'python packaging/standalone/bundle.py registry --digests digests.txt', 'sha256sum --check kairos-compose.yaml.sha256',
+                 'name: kairos-compose\n']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
         upload = next(step for step in job.split('      - ') if 'name: kairos-compose\n' in step)

@@ -171,7 +171,7 @@ The ZIP and its extracted folder are left in `.cache/`. Use `SHA256SUMS` to chec
 
 ### Publish the registry file of a release
 
-Run the **Publish Kairos images** workflow. When it ends, its `kairos-compose` artifact holds `kairos-compose.yaml` and `kairos-compose.yaml.sha256`, made from the published digests. Attach **both** to the release:
+Run the **Publish Kairos images** workflow with the SHA-256 of the ZIP of the release. It tests the images of that ZIP first: if the test fails, it uploads no tag. Then it publishes those same images and compares what the registry holds with what was tested. It never replaces a tag that exists. When it ends, its `kairos-compose` artifact holds `kairos-compose.yaml` and `kairos-compose.yaml.sha256`, made from the published digests. Attach **both** to the release:
 
 ```sh
 gh run download <run> --name kairos-compose --dir kairos-compose
