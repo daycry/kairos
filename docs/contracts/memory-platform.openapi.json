@@ -8643,7 +8643,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "description": "`id`, `title` and the policy of the new project (`capture_mode`: `off`, `temporal_projection`: `false`). `ignored` comes only if the request asked for another policy: the names of the fields that were not applied. Set them with `PUT /v1/projects/{project_id}/policy`."
+                }
               }
             },
             "description": "Successful Response"

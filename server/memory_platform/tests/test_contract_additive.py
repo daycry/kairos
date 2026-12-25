@@ -280,6 +280,12 @@ class ContractAdditiveTests(unittest.TestCase):
         declared = {(tool['x-kairos-endpoint'].get('path'), tool['x-kairos-endpoint'].get('method', '').lower()) for tool in self.exported['kairos-mcp.json']['tools'] if tool['x-kairos-endpoint'] != 'local'}
         self.assertFalse(declared & set(routes), 'the MCP contract does not change: no tool reaches the access routes')
 
+    def test_t96_the_answer_of_a_new_project_explains_the_fields_that_were_not_applied(self):
+        answer = self.exported['memory-platform.openapi.json']['paths']['/v1/projects']['post']['responses']['200']
+        self.assertEqual(answer['description'], 'Successful Response', 'the published text stays')
+        for name in ('ignored', 'capture_mode', 'temporal_projection', 'PUT /v1/projects/{project_id}/policy'):
+            self.assertIn(name, answer['content']['application/json']['schema']['description'])
+
     def test_t33_access_errors_use_the_public_error_envelope(self):
         paths = self.exported['memory-platform.openapi.json']['paths']
         routes = {
