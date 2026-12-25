@@ -72,7 +72,7 @@ def run_blocks(text):
 
 
 def permission_violations(text):
-    """`permissions:` may only grant `contents: read`, at workflow level or in a job."""
+    """`permissions:` may only grant `contents: read`, at workflow level or in a job, and `pull-requests: read` (the job `once` of `ci.yml` asks for the request of a branch)."""
     found = []
     lines = text.splitlines()
     for number, line in enumerate(lines):
@@ -88,7 +88,7 @@ def permission_violations(text):
                 continue
             if len(following) - len(following.lstrip()) <= indent:
                 break
-            if following.strip() != 'contents: read':
+            if following.strip() not in ('contents: read', 'pull-requests: read'):
                 found.append('permissions: ' + following.strip())
     return found
 
@@ -154,6 +154,15 @@ class WorkflowStructureTests(unittest.TestCase):
         block = self.jobs['server']
         self.assertRegex(block, r'runs-on:\s*ubuntu-latest')
         self.assertIn('docker build --target test -f server/memory_platform/Dockerfile', block)
+
+    def test_every_job_of_the_suite_waits_for_the_answer_of_once(self):
+        """K-16: with an open pull request, the push run does nothing else; no job escapes it, and none has another condition."""
+        self.assertEqual(list(self.jobs)[0], 'once')
+        self.assertNotRegex(self.jobs['once'], r'(?m)^    (?:needs|if):')
+        for name, block in self.jobs.items():
+            if name != 'once':
+                with self.subTest(job=name):
+                    self.assertEqual(re.findall(r'(?m)^    (?:needs|if): .*$', block), ['    needs: once', '    ' + ONCE_CONDITION])
 
     def test_the_suite_is_never_replayed_from_an_imported_cache(self):
         # Observed in CI (run 43202142933): with --cache-from the last RUN of the test stage was CACHED even with
@@ -353,6 +362,7 @@ class ContractsJobTests(unittest.TestCase):
             self.assertNotIn(forbidden, block)
 
 
+ONCE_CONDITION = "if: needs.once.outputs.run == 'true'"  # the only condition that a job of the suite may have
 GATE_STEP = 'The suite really ran and nothing was skipped'
 MIN_FLOOR = 3080  # the suite with the kairos-mcp chain tests, the review corrections and the C-07 tests and the initiative 3 phase 1 tests (T-01 began at 483, 639 when kairos-mcp started, 727 with the chain tests, 743 after phase 5, 756 with the MCP legacy and route tests, 759 with the phase 7 version tests, 764 with the phase 8 rehearsal tests, 801 with the fault-injection harness and the limit, schema and lease tests of initiative 3 phase 1, 806 with the corrections of its review, 852 with the database-down worker tests of initiative 3 phase 2, 870 with the corrections of its review, 884 with the corrections of its second review, 917 with the queue-index and table-pruning tests of phase 3, 925 with the corrections of its review, 984 with the pool, plazo and fault tests of phase 4, 1006 with the half-open connection, classification and readiness tests of its review, 1038 with the permission-cache, transaction-walk and phase 4 debt tests of phase 5, 1048 with the lock-wait race tests of its review, 1054 with the closing corrections of the phase 5 review, 1122 with the manifest, encryption, retention and restore-verification tests of phase 6, 1145 with the corrections of the phase 6 review, 1154 with the corrections of its second review, 1184 with the external-copy cycle, failure, service and prune-race tests of phase 7, 1195 with the encrypted-only, metric, remote-manifest and prune-race tests of the corrections of its review, 1201 with the refused-start metric, local-retention event, prune-race and checked-descriptor upload tests of the closing of milestone A, 1203 with the start-validation metric and connection-guard tests of the review corrections, 1228 with the compose limits, healthcheck, heartbeat and backup-egress tests of milestone B phase 9, 1236 with the heartbeat-deadline, cpus, memory-api and key-scan tests of its review corrections, 1241 with the claim-to-renewal heartbeat and renewal-retry tests of its second correction, 1360 with the deployment lock, image tag, rollback, lost-lease and rehearsal tests of phase 10 and the corrections of its review, 1408 with the round-trip probe tests of phase 11, 1442 with the corrections of its review, 1460 with the corrections of its second review, 1477 with the queue-age, probe-loop, memory-probe service and documentation tests of phase 12, 1494 with the corrections of its review, 1511 with the abstention tests of phase 13, 1519 with the corrections of its review, 1547 with the abstention gate, calibration and documentation tests of phase 14, 1553 with the corrections of its review, 1557 with the probe-abstention and operator-service recreation tests of the milestone review, 1562 with the tests that keep the Compose files of the recreated operator services, 1568 with the tests of the manual command, the rehearsal override, one-off containers, the project filter and control characters, 1569 with the rehearsal override in the manual command, 1570 with the release-section test of the changelogs, 1578 with the resolver-guard, delegation and metrics tests of access-control phase 1, 1581 with the corrections of its first review, 1583 with those of its second, 1585 with those of its third, 1586 with those of its fourth, 1589 with those of its fifth and sixth, 1590 with those of its seventh, 1591 with that of its eighth, 1595 with those of its ninth, 1596 with that of its tenth, 1600 with those of its eleventh, 1601 with that of its twelfth, 1649 with the schema 13, password cost, login gate, password change and set-password tests of access-control phase 2 and the corrections of its closing, 1673 with the corrections of its first review: password-change limit, session opened under a lock, create-user order, set-password --revoke-keys, production cost and exact schema catalog, 1686 with the corrections of its second review: key created during set-password --revoke-keys, bounded count of password changes, single retry of a login that finds the hash replaced, one reader of the secret file and the 409 of a username taken just before the insert, 1687 with the correction of its third review: a secret file that starts with a UTF-8 byte order mark is password_file_invalid, 1728 with the user disabling, grants replacement, session list and closing, and access route table tests of its phase 3, 1745 with the corrections of its first review: user creation and disabling that lock the delegate and the caller, password change checked under the lock, only live sessions closed, the sessions of another user for the global administrator and 403 before 422, 1771 with the key expiry, last use, rotation, revocation matrix and credential-end race tests of its phase 4, 1783 with the corrections of its phase 4 review, 1786 with those of its second attempt, 1825 with the login failure limits, client IP and proxy tests of access-control phase 5, 1839 with its first review fixes, 1852 with its second, 1869 with its third (password-change reservations, Teredo, and portal deployment checks), 1879 with milestone A T-32 fix1, 1881 with the fix1b rollback compatibility tests, 1894 with the fix2 account queues, key permissions and rollback tests, 1902 with the fix3 account-waiter cap, queue wake-ups and expiring-key order tests, then 1903 with the T-33 OpenAPI error response test, and 1912 with the phase 7 secret-directory and Compose surface tests and 1915 with the T-37 redaction cost and compatibility tests, and 1925 with the phase 7 fix1 privacy and secret-directory regressions, and to 1929 with the phase 7 fix1b privacy boundary and deployment secret tests, then 1940 with the T-42 fix2 privacy, corpus, and secret-directory regressions, and 1945 with the T-42 fix3 authorization and privacy budget tests, then 1949 with the phase 8 shared redaction, log, entropy, and request-budget tests, then 1957 with the T-48 fix1 privacy regression tests, then 1964 with the T-48 fix2 regressions, then 1975 with the T-48 fix3 regressions, then 1989 with the phase 9 redaction route, log and capture tests, then 2003 with the T-53 fix1 regressions, and 2012 with the T-53 fix2 regressions, then 2019 with the T-53 fix3 regressions and 2026 with the T-53 fix4 regressions, then 2034 with the T-53 fix5 regressions and 2037 with the T-53 fix6 regressions, then 2039 with the T-53 fix7 regressions, then 2042 with the T-53 fix8 regressions, then 2108 with the phase 10 limit tests, then 2139 with the T-53 post redaction regressions and the T-60 fix1 regressions, then 2153 with the T-60 fix2 rate, quota and stream regressions, then 2156 with the T-60 fix3 daily quota regressions, then 2159 with the T-63 limit message and MCP chain tests, then 2175 with the access-control phase 13 capability and authorization tests, then 2177 with the T-77 fix1 stale access-route test and the T-71 portal e2e fixture corpus-answer test, then 2180 with the phase 13 review fixes and 2212 with milestone B corrections and the portal, identity, quota inheritance and version checks, then 2236 with the milestone C closing reviews and the T-101 finding-to-test matrix, then 2440 with identity-oauth phases 1 to 4, then 2501 with phase 5 and the observation state tests of T-108, then 2528 with phase 7 contracts, kairos-it and the service credential, then 2502 because T-43 removed the passwords and the tests that only checked them, and 2518 with the T-42 fix1 and T-44); raise it when the suite grows, never lower it unless what the tests checked is gone
 GOOD = 'MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": %d}' % MIN_FLOOR
@@ -502,7 +512,7 @@ def gate_problems(text, execute=True):
         if re.match(r'^        (?:if|continue-on-error|shell|working-directory):', line):
             problems.append('step key that can disable or change the gate: ' + line.strip())
     for line in block.splitlines():
-        if re.match(r'^    (?:if|continue-on-error):', line):
+        if re.match(r'^    (?:if|continue-on-error):', line) and line.strip() != ONCE_CONDITION:
             problems.append('job key that can disable the gate: ' + line.strip())
     for body in run_blocks(text):
         if 'GITHUB_ENV' in body:
@@ -566,6 +576,7 @@ MUTANTS = (
     ('step continue-on-error', after_step_name('        continue-on-error: true\n')),
     ('step if false', after_step_name('        if: ${{ false }}\n')),
     ('step with another shell', after_step_name('        shell: sh\n')),
+    ('job with another condition', lambda t: t.replace(ONCE_CONDITION, "if: github.event_name == 'push'", 1)),
     ('job continue-on-error', lambda t: t.replace('    timeout-minutes: 45\n', '    timeout-minutes: 45\n    continue-on-error: true\n', 1)),
     ('delete the step', lambda t: re.sub(r'(?s)      - name: ' + GATE_STEP + r'.*?(?=\n  retrieval-eval:)', '', t)),
 )
@@ -669,11 +680,48 @@ class SuiteGateStepTests(unittest.TestCase):
                         'no Linux job discovers all of scripts/tests')
 
 
+@unittest.skipIf(BASH is None, 'bash not found: the script of `once` runs in CI')
+class OnceTests(unittest.TestCase):
+    """K-16: the script that decides which of the two runs of a push tests it, over a simulated `gh`."""
+    SHA, OTHER = 'a' * 40, 'b' * 40
+
+    def decide(self, event='push', numbers='', states=()):
+        """What the script writes, and what it asked. `states` are the answers for the request, one for each time it asks; None is a failure of the API."""
+        script = step_script(jobs(read())['once'], 'Is this push already tested by its pull request?')
+        answers = ''.join(f'    {number}) {"return 1" if state is None else "echo " + repr(state)} ;;\n' for number, state in enumerate(states, 1))
+        fake = ('sleep() { :; }\ngh() {\n  echo "$*" >> asked\n  case "$*" in *"/pulls -f"*) ' + ('return 1' if numbers is None else f'echo "{numbers}"; return')
+                + ' ;; esac\n  echo x >> count\n  case "$(grep -c x count)" in\n' + answers + '  esac\n}\n')
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
+            env = {**os.environ, 'GITHUB_EVENT_NAME': event, 'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_REPOSITORY_OWNER': 'owner', 'GITHUB_REF_NAME': 'feat/x', 'GITHUB_SHA': self.SHA,
+                   'GITHUB_OUTPUT': 'out', 'GITHUB_STEP_SUMMARY': 'summary'}
+            result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            asked = Path(folder) / 'asked'
+            return (Path(folder) / 'out').read_text().strip(), asked.read_text() if asked.is_file() else ''
+
+    def test_a_push_whose_request_holds_the_commit_is_left_to_it(self):
+        out, asked = self.decide(numbers='7', states=[self.SHA + ' true'])
+        self.assertEqual(out, 'run=false')
+        self.assertIn('head=owner:feat/x', asked)
+        self.assertEqual(self.decide(numbers='7', states=[self.SHA + ' null', self.OTHER + ' true', self.SHA + ' true'])[0], 'run=false', 'GitHub takes a moment')
+
+    def test_everything_else_runs_the_suite(self):
+        for name, options in {'a branch without a request': {}, 'a request with a conflict, which has no run': {'numbers': '7', 'states': [self.SHA + ' false']},
+                              'the API does not list': {'numbers': None}, 'the API does not answer about the request': {'numbers': '7', 'states': [None]},
+                              'GitHub never says': {'numbers': '7', 'states': [self.SHA + ' null'] * 6}, 'the request holds another commit': {'numbers': '7', 'states': [self.OTHER + ' true'] * 6}}.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.decide(**options)[0], 'run=true')
+        for event in ('pull_request', 'workflow_dispatch'):
+            with self.subTest(event=event):
+                self.assertEqual(self.decide(event, '7', [self.SHA + ' true']), ('run=true', ''))
+
+
 class SupplyChainTests(unittest.TestCase):
     def test_every_checkout_drops_the_token_from_git_config(self):
         steps = re.split(r'(?m)^      - (?=name:|uses:)', read())
         checkouts = [s for s in steps if s.startswith('uses: actions/checkout@')]
-        self.assertEqual(len(checkouts), len(jobs(read())))
+        self.assertEqual(len(checkouts), len(jobs(read())) - 1)  # `once` reads no file
         for step in checkouts:
             self.assertRegex(step, r'persist-credentials:\s*false')
 
