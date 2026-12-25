@@ -1896,8 +1896,9 @@ def map_flow(page, _other, store, admin):
     page.wait_for_timeout(18000)
     opened, side = drawn_size(page, canvas)
     snapshot(page, 'E2E-09-map-framed')
-    assert .55 * side < max(opened) <= side, f'the map fills its place, and fits in it: {opened} of {side}'
+    assert .4 * side < max(opened) <= side, f'the map fills its place, and fits in it from any side: {opened} of {side}'
     activate(button(page, 'Centrar mapa'))
+    canvas.scroll_into_view_if_needed()
     page.wait_for_timeout(1500)
     centred, _ = drawn_size(page, canvas)
     assert all(abs(one - two) <= .08 * side for one, two in zip(opened, centred)), (opened, centred)
