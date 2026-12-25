@@ -183,25 +183,43 @@ class RequestProfileTests(unittest.TestCase):
         self.enterContext(patch.object(profile.deployment, 'McpClient', return_value=agent))
         return profile, runner, agent
 
-    def test_capture_sends_ten_memories_with_its_key_and_waits_for_the_jobs_of_each_one(self):
-        sent, asked = [], []
+    def test_capture_is_a_full_pass_of_kairos_mem_and_checks_what_kairos_has(self):
+        for state in ('live', 'unknown'):
+            calls, sent = [], []
 
-        def tool(name, arguments):
-            if name == 'remember':
-                sent.append(arguments['event']['event_id'])
-                return {}
-            self.assertEqual((name, arguments['event_id']), ('event_status', sent[-1]))
-            asked.append(arguments['event_id'])
-            return {'found': True, 'complete': asked.count(arguments['event_id']) == 2}
+            def tool(name, arguments):
+                calls.append(name)
+                if name == 'remember':
+                    sent.append(arguments['event'])
+                    return {}
+                self.assertEqual(arguments, {'project_id': 'profile', 'ids': [event['item_id'] for event in sent], 'include_state': True, 'include_content': False})
+                return {'states': [{'id': item_id, 'state': 'live'} for item_id in arguments['ids'][:-1]] + [{'id': arguments['ids'][-1], 'state': state}]}
 
-        profile, runner, agent = self.agent_runner(tool)
-        self.assertEqual(runner.capture(), {'captures': 10})
-        portal, key = profile.deployment.McpClient.call_args.args
-        self.assertEqual((portal.origin, key), ('http://127.0.0.1:12345', 'synthetic-capture'))
-        self.assertIsNot(portal, runner.web)
-        agent.initialize.assert_called_once_with('request-profile')
-        self.assertEqual((len(set(sent)), len(asked)), (10, 20))
-        runner.web.request.assert_not_called()
+            with self.subTest(state=state):
+                profile, runner, agent = self.agent_runner(tool)
+                if state == 'live':
+                    self.assertEqual(runner.capture(), {'captures': 50})
+                else:
+                    with self.assertRaisesRegex(profile.RehearsalError, 'every entry'):
+                        runner.capture()
+                portal, key = profile.deployment.McpClient.call_args.args
+                self.assertEqual((portal.origin, key), ('http://127.0.0.1:12345', 'synthetic-capture'))
+                self.assertIsNot(portal, runner.web)
+                agent.initialize.assert_called_once_with('request-profile')
+                agent.portal.exchange.assert_called_once_with('/mcp/', {'jsonrpc': '2.0', 'method': 'notifications/initialized'}, bearer=agent.bearer)
+                self.assertEqual(calls, ['remember'] * 50 + ['get_observations'])  # one after another, and no wait for the jobs
+                self.assertEqual((len({event['event_id'] for event in sent}), len({event['item_id'] for event in sent})), (50, 50))
+                runner.web.request.assert_not_called()
+
+    def test_the_daily_writes_of_a_pass_follow_the_pace_of_the_quota(self):
+        """Ten entries every five minutes, 2,880 a day: the daily quota of 9,000 was chosen with that."""
+        profile = self.profile_module()
+        runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
+        runner.step = runner.fixtures = Mock()
+        with patch.object(profile, 'measure', return_value={}) as measure:
+            runner.measure_scenarios()
+        period = next(entry.args[2] for entry in measure.call_args_list if entry.args[0] == runner.capture)
+        self.assertEqual(profile.SYNC_PASS * 86400 / period, 2880)
 
     def test_publication_waits_for_the_index_and_checks_the_manifest(self):
         for listed in (10, 9):

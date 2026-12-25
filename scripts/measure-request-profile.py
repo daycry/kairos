@@ -24,6 +24,7 @@ READ_WRITE = ['publish', 'read', 'validate', 'write']  # the level `read_write`:
 DATA_PROJECT = 'profile'
 BASE = '/v1/projects/' + DATA_PROJECT
 IDENTITY = '/v1/auth/me'
+SYNC_PASS = 50  # the entries that one pass of `kairos-mem sync` sends at most, unless it is given `--max`
 RATE, BURST = 160, 60
 IDENTITY_RATE, IDENTITY_BURST = 12, 12
 WRITES = {'/v1/events', '/v1/projects/{project_id}/documents', '/v1/projects/{project_id}/corpora',
@@ -196,7 +197,7 @@ class Profile(access.AccessRehearsal):
         failures = self.report['scenario_failures'] = {}
         scenarios = self.report['scenarios'] = {}
         for name, scenario, period in (
-            ('capture', self.capture, 300),
+            ('capture', self.capture, SYNC_PASS * 30),  # ten new entries every five minutes, the pace that the daily quota was chosen with (T-35)
             ('reindex', self.reindex, 86400),
             ('memory_probe', self.probe, 300),
             ('publication', self.publish, 86400),
@@ -247,18 +248,23 @@ class Profile(access.AccessRehearsal):
         return client
 
     def capture(self):
-        """What a memory plugin sends after a session: ten memories with `remember`, each one followed with `event_status` until its jobs end."""
+        """A full pass of `kairos-mem sync`, as its version 1.6.0 does it: one MCP session, an entry after another with `remember`, and the state of all of them in one `get_observations`.
+
+        It waits for no job, and asks `event_status` only about an entry whose upload was cut: here there is none."""
         agent = self.agent('capture')
-        for index in range(10):
-            event_id = str(uuid4())
+        agent.portal.exchange('/mcp/', {'jsonrpc': '2.0', 'method': 'notifications/initialized'}, bearer=agent.bearer)
+        items = [str(uuid4()) for _ in range(SYNC_PASS)]
+        for index, item_id in enumerate(items, 1):
             agent.tool('remember', {'event': {
-                'event_id': event_id, 'item_id': str(uuid4()), 'project_id': DATA_PROJECT, 'agent_id': 'request-profile',
+                'event_id': str(uuid4()), 'item_id': item_id, 'project_id': DATA_PROJECT, 'agent_id': 'request-profile',
                 'session_id': 'capture', 'event_type': 'note', 'version': 1, 'generate': False,
                 'occurred_at': datetime.now(timezone.utc).isoformat(),
-                'payload': {'title': f'Captured memory {index + 1}', 'content': f'Synthetic decision {index + 1} of the session.',
+                'payload': {'title': f'Captured memory {index}', 'content': f'Synthetic decision {index} of the session.',
                             'source': {'uri': 'fixture://capture'}}}})
-            self.wait_for('capture receipt', lambda: agent.tool('event_status', {'project_id': DATA_PROJECT, 'event_id': event_id}).get('complete'), 45, 0.3)
-        return {'captures': 10}
+        states = agent.tool('get_observations', {'project_id': DATA_PROJECT, 'ids': items, 'include_state': True, 'include_content': False})['states']
+        if [(row['id'], row['state']) for row in states] != [(item_id, 'live') for item_id in items]:
+            raise RehearsalError('Kairos does not have every entry that the pass sent')
+        return {'captures': len(items)}
 
     def reindex(self):
         token = self.keys['reindex']
