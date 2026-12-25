@@ -94,7 +94,7 @@ Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes 
 
 ## Actualizar desde la 0.8.0
 
-Revisa antes tu `.env`: algunas variables no hacían nada en la 0.8.0 y ahora cuentan. Después sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`.
+Revisa antes tu `.env`: algunas variables no hacían nada en la 0.8.0 y ahora cuentan. Si usas HTTPS, todos vuelven a entrar una vez en el portal. Después sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`.
 
 Para volver, desde la misma carpeta y con el mismo `.env`:
 

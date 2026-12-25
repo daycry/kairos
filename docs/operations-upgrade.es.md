@@ -41,6 +41,10 @@ docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tabl
 
 Si un servicio rechaza un valor, el script se detiene en la fase `settings`, antes de la copia y de la migración. Corrige `.env` y repítelo.
 
+### Desde la 0.8.0: con HTTPS, todos vuelven a entrar
+
+Con `MEMORY_COOKIE_SECURE=1` la cookie de sesión cambia de nombre, así que las sesiones abiertas del portal dejan de valer una vez. Cada persona vuelve a entrar con Google. Las claves, los tokens y los agentes no lo notan. Pasa lo mismo si vuelves a la 0.8.0. Sin HTTPS no cambia nada.
+
 ### Desde la 0.6.0: `KAIROS_PUBLIC_URL`
 
 kairos-mcp necesita ahora la variable `KAIROS_PUBLIC_URL`. El Compose del repositorio y el del paquete rápido ya la ponen a partir de `MEMORY_PUBLIC_URL`, así que con ellos no hay nada que hacer, aunque no tengas URL pública. **Si usas un Compose propio, o solo cambias la imagen, añádela a `memory-mcp` antes de actualizar**, con el valor de `MEMORY_PUBLIC_URL` o vacía. Sin ella el contenedor no arranca, su log nombra la variable y los agentes se quedan sin `/mcp/`.

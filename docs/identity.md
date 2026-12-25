@@ -48,9 +48,11 @@ origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
 proyecto = "equipo-datos"
 
+cookie = "__Host-memory_session" if origen.startswith("https:") else "memory_session"
+
 def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
-    cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
+    cliente.cookies.set(cookie, getpass("Cookie " + cookie + " de " + titular + ": "))
     acceso = cliente.get("/v1/auth/me").raise_for_status().json()
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
@@ -68,7 +70,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-To use the API as a person, first enter the portal with Google and copy the value of the `memory_session` cookie from the browser tools. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, and the portal renews it too when it needs it. If the console then answers 403, read `GET /v1/auth/me` again.
+To use the API as a person, first enter the portal with Google and copy the value of the session cookie from the browser tools: `__Host-memory_session` with HTTPS, `memory_session` without it. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, and the portal renews it too when it needs it. If the console then answers 403, read `GET /v1/auth/me` again.
 
 Each client keeps its own cookie and CSRF header. If you call `GET /v1/auth/me` again with a session, update `X-CSRF-Token` with the new `csrf_token`. Keys and invitation links are shown only when you create them. If you lose the answer, or the file cannot be written, check the inventory and revoke the unsaved one before you repeat. Do not print the answers of the creation calls.
 

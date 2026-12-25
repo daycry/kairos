@@ -126,7 +126,7 @@ These are the options people change most. Compose reads them from `.env`: after 
 |---|---|---|
 | `MEMORY_SECRETS_DIR` | Required, for example `C:/docker-secrets/knowledge-memory` | External folder of secrets. On Linux, a path of the server |
 | `MEMORY_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Exact origins separated by commas, without paths or a final slash |
-| `MEMORY_COOKIE_SECURE` | `0` | Set `1` with HTTPS. A remote origin requires HTTPS and this value |
+| `MEMORY_COOKIE_SECURE` | `0` | Set `1` with HTTPS. A remote origin requires HTTPS and this value. The session cookie is then called `__Host-memory_session`; without it, `memory_session` |
 | `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | Embeddings model. Its vectors must be compatible with the existing indexes |
 | `OLLAMA_UPSTREAM` | `host.docker.internal:11434` | The `host:port` that the internal Ollama proxy connects to |
 | `OLLAMA_ALLOW_CHAT` | `0` | With `0`, the proxy only lets `/api/embed` and `/api/version` through; the rest gets 403. With `1`, `/api/chat` too |
@@ -243,7 +243,7 @@ API and worker have one pool each; `admin` connects without a pool. How each fai
 
 They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations-troubleshooting.md#429-answers).
 
-- **Who shares a limit.** Each portal session has its own. A key shares it with its successors after a rotation.
+- **Who shares a limit.** Each portal session has its own. A key shares it with its successors after a rotation. The two limits per user add up all the sessions and keys of the person.
 - **Tokens.** Each credential has a bucket of tokens in the memory of `memory-api`. Every request spends one, and tokens come back with time. Without tokens, 429 `rate_limited`.
 - **Exempt.** `/health/*`, `/metrics`, sign-in and sign-out. `GET /v1/auth/me` has a bucket of its own.
 - **Per key.** `admin set-key-limits` gives a key its own values.
@@ -259,7 +259,9 @@ They protect the server from a client that insists too much. What the client mus
 | `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 to 2147483647; `0` turns it off) | Writes of a key per UTC day. It does not apply to portal sessions. When it is spent, 429 `quota_exceeded` until 00:00 UTC; reads go on. See [quota during a rotation](operations-access.md#keys-that-share-a-limit) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 to 10000) | How many writes pass before the count is saved in the database. It is also saved when the quota is spent, every minute and in an orderly stop. After a sudden crash, up to the writes of one batch can be lost |
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 to 10000; `0` turns it off) | Activity streams that a credential has open at once. The portal opens one for each tab with the activity view. Above it, 429 `too_many_streams` |
+| `MEMORY_STREAMS_PER_USER` | `12` (0 to 10000; `0` turns it off) | The same for a user, adding up all their sessions and keys. The limit of a key does not raise it |
 | `MEMORY_STREAMS_MAX` | `50` (0 to 100000; `0` turns it off) | Simultaneous streams in total |
+| `MEMORY_READS_PER_USER` | `3` (0 to 1000; `0` turns it off) | Reads of a user that the API serves at once, adding up all their sessions and keys. Another one waits up to 5 seconds for its turn and then gets 429 `rate_limited` with `Retry-After: 2`. It never exceeds a third of `MEMORY_POOL_MAX` less one, so one user always leaves connections for the others: to raise it, raise both |
 
 Refusals are counted in `/metrics` as `kairos_limit_rejections_total{class, reason}`, without key or user. The log records `limit_rejected` with the id of the key, at most once per minute, credential and reason.
 

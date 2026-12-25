@@ -49,6 +49,20 @@ class StreamLeaseTests(unittest.TestCase):
         held[3].release()
         streams.open('key:k1')
 
+    def test_a_user_has_a_cap_over_all_its_credentials(self):
+        streams = self.leases(per_credential=4, maximum=50, per_user=6)
+        held = [streams.open('key:k%d' % (n // 2), user='ana') for n in range(6)]
+        self.clock.now += 10
+        for overrides in (None, {'streams_per_credential': 0}):  # the limit of a key does not lift the one of its user
+            error = rejected(self, lambda: streams.open('key:other', overrides, user='ana'))
+            self.assertEqual((error.status_code, error.code, error.retry_after), (429, 'too_many_streams', 20))
+        streams.open('key:b1', user='bea')
+        held[0].release()
+        streams.open('session:s1', user='ana')
+        self.clock.now += limits.STREAM_LEASE
+        streams.open('key:z').release()
+        self.assertEqual((streams.size(), streams._count), (0, {}), 'nothing is kept of a user without streams')
+
     def test_the_total_cap_also_applies(self):
         streams = self.leases(per_credential=4, maximum=3)
         streams.open('key:a')
@@ -379,6 +393,16 @@ class StreamRouteTests(unittest.TestCase):
             self.assertIn('event: end', response.text)
             self.assertEqual(streams.size(), 3)
 
+    def test_the_streams_of_one_user_leave_room_for_the_others(self):
+        app, _ = stream_app(streams_per_credential=4, streams_per_user=12, streams_max=50)
+        streams = app.state.limits.streams
+        for n in range(12):
+            streams.open('key:more%d' % n, user='actor-k1')  # twelve keys of the user of k1
+        with TestClient(app, base_url=BASE) as client:
+            refused = client.get('/v1/activity?project_id=a', headers=headers('k1'))
+            self.assertEqual((refused.status_code, refused.json()['error']['code']), (429, 'too_many_streams'))
+            self.assertEqual(client.get('/v1/activity?project_id=a', headers=headers('k2')).status_code, 200)
+
     def test_a_stream_refused_by_the_origin_or_a_failing_first_page_holds_no_lease(self):
         app, _ = stream_app(streams_per_credential=1, streams_max=50)
         app.state.store.list_activity.side_effect = MemoryError('forbidden', 'Operation not permitted', 403)
@@ -418,7 +442,7 @@ class StreamRouteTests(unittest.TestCase):
         self.assertEqual(app.state.limits.streams.size(), 0)
 
     def test_the_settings_are_the_measured_ones(self):
-        self.assertEqual((LIMIT_SETTINGS['streams_per_credential'][1], LIMIT_SETTINGS['streams_max'][1]), (4, 50))  # improvement-plan.md, «Valores medidos» (T-35)
+        self.assertEqual((LIMIT_SETTINGS['streams_per_credential'][1], LIMIT_SETTINGS['streams_per_user'][1], LIMIT_SETTINGS['streams_max'][1]), (4, 12, 50))  # improvement-plan.md, «Valores medidos» (T-35)
 
 
 class RefusalMetricsTests(unittest.TestCase):

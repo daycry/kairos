@@ -448,9 +448,10 @@ def check_key_limits(value):
 # ---- the streams of activity (CA-19, T-58) ----
 # Each open stream of `GET /v1/activity` holds a lease in memory that expires STREAM_LEASE seconds after it was taken: the 25 s a stream lasts at most (`activity.py`) and a margin.
 # It is given back in the `finally` of the generator of the stream (`leased`) and when the response ends (`LeasedStreamingResponse`), also when the client cuts the connection; a
-# lease that is lost anyway expires by itself. A credential holds at most `per_credential` leases (MEMORY_STREAMS_PER_CREDENTIAL, or `streams_per_credential` of its key) and the
-# process at most `maximum` (MEMORY_STREAMS_MAX); above either, 429 `too_many_streams` with the seconds until the oldest lease that blocks expires. 0 switches a cap off. Every
-# lease has the same lifetime, so the leases in order of taking are in order of expiry: expiring them costs the ones that expired.
+# lease that is lost anyway expires by itself. A credential holds at most `per_credential` leases (MEMORY_STREAMS_PER_CREDENTIAL, or `streams_per_credential` of its key), a user
+# at most `per_user` with all its credentials (MEMORY_STREAMS_PER_USER) and the process at most `maximum` (MEMORY_STREAMS_MAX); above any of them, 429 `too_many_streams` with the
+# seconds until the oldest lease that blocks expires. 0 switches a cap off. Every lease has the same lifetime, so the leases in order of taking are in order of expiry: expiring them
+# costs the ones that expired.
 STREAM_LEASE = 30.0
 
 
@@ -470,32 +471,34 @@ class Lease:
 
 
 class StreamLeases:
-    def __init__(self, per_credential, maximum, *, clock=time.monotonic, lease=STREAM_LEASE):
-        self.per_credential, self.maximum, self.lease = per_credential, maximum, lease
+    def __init__(self, per_credential, maximum, *, per_user=0, clock=time.monotonic, lease=STREAM_LEASE):
+        self.per_credential, self.maximum, self.per_user, self.lease = per_credential, maximum, per_user, lease
         self.clock = clock
-        self._leases = OrderedDict()  # lease id -> (credential, expiry), in order of taking
-        self._count = {}  # credential -> leases held
+        self._leases = OrderedDict()  # lease id -> ((credential, user), expiry), in order of taking
+        self._count = {}  # credential or user -> leases held
         self._next = 0
         self._lock = threading.Lock()
 
     def _drop(self, ident):
-        credential, _ = self._leases.pop(ident)
-        left = self._count[credential] - 1
-        if left:
-            self._count[credential] = left
-        else:
-            del self._count[credential]
+        holders, _ = self._leases.pop(ident)
+        for holder in holders:
+            left = self._count[holder] - 1
+            if left:
+                self._count[holder] = left
+            else:
+                del self._count[holder]
 
     def _release(self, ident):
         with self._lock:
             if ident in self._leases:
                 self._drop(ident)
 
-    def open(self, credential, overrides=None):
-        """A lease for one more stream of `credential`, or 429 `too_many_streams`."""
+    def open(self, credential, overrides=None, user=None):
+        """A lease for one more stream of `credential`, which is of `user`, or 429 `too_many_streams`."""
         per_credential = overrides['streams_per_credential'] if overrides and 'streams_per_credential' in overrides else self.per_credential
-        if not per_credential and not self.maximum:
+        if not per_credential and not self.per_user and not self.maximum:
             return Lease()
+        holders = (credential,) if user is None else (credential, ('user', user))
         with self._lock:
             now = self.clock()
             while self._leases:
@@ -503,16 +506,17 @@ class StreamLeases:
                 if expiry > now:
                     break
                 self._drop(ident)
-            wait = None
-            if per_credential and self._count.get(credential, 0) >= per_credential:
-                wait = next(expiry for owner, expiry in self._leases.values() if owner == credential) - now
+            full = next((holder for holder, cap in zip(holders, (per_credential, self.per_user)) if cap and self._count.get(holder, 0) >= cap), None)
+            if full is not None:
+                wait = next(expiry for owners, expiry in self._leases.values() if full in owners) - now
             elif self.maximum and len(self._leases) >= self.maximum:
                 wait = next(iter(self._leases.values()))[1] - now
             else:
                 self._next += 1
                 expiry = now + self.lease
-                self._leases[self._next] = (credential, expiry)
-                self._count[credential] = self._count.get(credential, 0) + 1
+                self._leases[self._next] = (holders, expiry)
+                for holder in holders:
+                    self._count[holder] = self._count.get(holder, 0) + 1
                 return Lease(self, self._next, expiry)
         raise too_many('too_many_streams', wait)
 
@@ -606,6 +610,49 @@ class LargeBodyGate:
         return semaphore.release
 
 
+# ---- the reads of one user at once ----
+# A read holds connections of the pool while the database answers, so slow reads of one user, whatever the number of its credentials, must not take the whole pool: at most `slots` reads
+# of a user run at once (MEMORY_READS_PER_USER; 0 switches the gate off), and never more than what leaves one connection free if each is a search. One more waits its turn on the event
+# loop, without a thread or a connection, up to READ_WAIT seconds, more than a page that asks for many things at once needs; then it is 429 `rate_limited` with READ_RETRY seconds. It is
+# charged to the bucket before it waits, so the burst of a credential also bounds how many wait.
+SEARCH_CONNECTIONS = 3  # what one hybrid search takes at once (`retrieval.py`)
+READ_WAIT = 5.0
+READ_RETRY = 2
+
+
+class UserReads:
+    def __init__(self, slots, *, wait=READ_WAIT):
+        self.slots, self.wait = slots, wait
+        self._loop, self._users = None, {}  # user -> [semaphore, reads that hold it or wait for it]
+
+    async def acquire(self, user):
+        """A slot of `user` (the callable that gives it back), or 429 `rate_limited`. The semaphores belong to the running loop, as the one of `LargeBodyGate`."""
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            self._loop, self._users = loop, {}
+        users = self._users
+        entry = users.setdefault(user, [asyncio.Semaphore(self.slots), 0])
+        entry[1] += 1
+
+        def leave():
+            entry[1] -= 1
+            if not entry[1]:
+                del users[user]
+        try:
+            async with asyncio.timeout(self.wait):
+                await entry[0].acquire()
+        except BaseException as exc:
+            leave()
+            if isinstance(exc, TimeoutError):
+                raise too_many('rate_limited', READ_RETRY) from None
+            raise
+
+        def release():
+            entry[0].release()
+            leave()
+        return release
+
+
 class Limits:
     """The limits of one application (`create_app` makes one and keeps it in `app.state.limits`): `/v1` (`identity()`) and the internal MCP (`AuthenticatedMCP`) charge the same one,
     so a credential has a single bucket and a key a single quota for both."""
@@ -614,7 +661,8 @@ class Limits:
         self.rate = RateLimiter(settings.rate_limit_per_minute, settings.rate_limit_burst, settings.rate_limit_identity_per_minute,
                                 settings.rate_limit_identity_burst, clock=clock)
         self.quota = QuotaCounter(settings.write_quota_per_day, settings.write_quota_batch, save=save, wall=wall, clock=clock)
-        self.streams = StreamLeases(settings.streams_per_credential, settings.streams_max, clock=clock)
+        self.streams = StreamLeases(settings.streams_per_credential, settings.streams_max, per_user=getattr(settings, 'streams_per_user', 0), clock=clock)
+        self.reads = UserReads(min(getattr(settings, 'reads_per_user', 0), max(1, (getattr(settings, 'pool_max', 10) - 1) // SEARCH_CONNECTIONS)))
         self.write_block = getattr(settings, 'rate_limit_write_block_bytes', 0)
         self.large_bodies = LargeBodyGate(getattr(settings, 'large_body_concurrency', 0))
         self.clock = clock
@@ -640,9 +688,19 @@ class Limits:
     def open_stream(self, actor):
         """A lease for one activity stream of the actor, or 429 `too_many_streams`."""
         try:
-            return self.streams.open(credential_of(actor), self.key_limits(actor))
+            return self.streams.open(credential_of(actor), self.key_limits(actor), actor.get('id'))
         except MemoryError as exc:
             self.refused(actor, 'stream', exc.code)
+            raise
+
+    async def read_slot(self, actor, kind):
+        """The slot of `UserReads` for a request of class `kind`, already charged: the callable that gives it back, which does nothing for what is not a read."""
+        if kind != 'read' or not self.reads.slots:
+            return lambda: None
+        try:
+            return await self.reads.acquire(actor.get('id'))
+        except MemoryError as exc:
+            self.refused(actor, kind, exc.code)
             raise
 
     def key_limits(self, actor):

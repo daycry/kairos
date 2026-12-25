@@ -8,9 +8,12 @@ from psycopg import Rollback
 
 from .auth_scope import require_each,savepoint
 from .errors import NotFound
-from .store_common import as_dict, clean, fts_inline
+from .store_common import LexicalResults, as_dict, clean, fts_inline
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
+
+# What one search of facts examines (no index covers their text): of the newest live memories, the validated ones first, as many as fit in these characters of facts. About 2 s.
+FACTS_SEARCH_MEMORIES,FACTS_SEARCH_CHARS=10_000,2_000_000
 
 DOCUMENT_REF=re.compile(r'\bdocumental:([a-z0-9][a-z0-9_-]{0,63}):([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):[0-9]+\b')
 
@@ -214,18 +217,28 @@ class GraphMixin:
         categories,tags=categories or None,tags or None
         if isinstance(project_ids,str):
             project_ids=[project_ids]
+        source="""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
+                AND EXISTS(SELECT 1 FROM memory.projects p WHERE p.id=i.project_id AND COALESCE((p.policy->>'temporal_projection')::boolean,false))
+                AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
+                AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)"""
+        wanted,text,search=(project_ids,categories,categories,tags,tags),'',()
+        found=LexicalResults()
         with self.transaction() as c:
             require_each(self,c,actor,project_ids,'read')
+            if q:
+                newest=c.execute(f"""SELECT project_id,id,sum(size) OVER (ORDER BY validated DESC,occurred_at DESC,project_id,id) AS seen FROM (
+                    SELECT i.project_id,i.id,i.occurred_at,COALESCE(i.payload->>'validation_status'='validated',false) AS validated,COALESCE(length((i.payload->'facts')::text),0) AS size
+                    FROM memory.memory_items i WHERE {source} ORDER BY i.occurred_at DESC,i.project_id,i.id LIMIT %s) n ORDER BY seen""",(*wanted,FACTS_SEARCH_MEMORIES+1)).fetchall()
+                examined=[row for row in newest[:FACTS_SEARCH_MEMORIES] if row['seen']<=FACTS_SEARCH_CHARS]
+                found.scan_limited=len(examined)<len(newest)
+                text=f'AND (i.project_id,i.id) IN (SELECT * FROM unnest(%s::text[],%s::text[])) AND {fts_inline(FACT_TEXT)}'
+                search=([row['project_id'] for row in examined],[row['id'] for row in examined],q,q,q)
             rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,f.fact,f.ordinality FROM memory.memory_items i
                 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.payload->'facts','[]'::jsonb)) WITH ORDINALITY AS f(fact,ordinality)
-                JOIN memory.projects p ON p.id=i.project_id
-                WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
-                AND COALESCE((p.policy->>'temporal_projection')::boolean,false)
-                AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
-                AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)
-                AND (%s='' OR {fts_inline(FACT_TEXT)})
-                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(project_ids,categories,categories,tags,tags,q,q,q,q,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
-            return [self._native_fact(row) for row in rows]
+                WHERE {source} {text}
+                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(*wanted,*search,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
+            found.extend(self._native_fact(row) for row in rows)
+            return found
 
     def _native_fact(self,row):
         fact=row['fact']
@@ -268,7 +281,7 @@ class GraphMixin:
                     documents[pid,doc['document_id']]=found
         if 'temporal' in layers:
             found=self.search_native_facts(actor,projects,q,MAX_FACT_LINKS+1,request.get('categories'),request.get('tags'))
-            view.truncated['links']=len(found)>MAX_FACT_LINKS
+            view.truncated['links']=len(found)>MAX_FACT_LINKS or getattr(found,'scan_limited',False)
             for fact in found[:MAX_FACT_LINKS]:
                 ends=[_entity_node(fact['project_id'],value,f"episodic:{fact['project_id']}:{fact['item_id']}:{fact['version']}",fact['validation_status']) for value in (fact['subject'],fact['object'])]
                 for end in ends:

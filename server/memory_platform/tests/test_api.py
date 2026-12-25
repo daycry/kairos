@@ -37,6 +37,16 @@ class BoundaryTests(unittest.TestCase):
         retrieval.context.assert_not_called()
         store.list_projects.assert_not_called()
 
+    def test_the_schema_is_not_served_and_can_still_be_exported(self):
+        app, _, _, _ = fake_app()
+        with TestClient(app) as client:
+            self.assertEqual([client.get(path).status_code for path in ('/openapi.json', '/docs', '/redoc')], [404]*3)
+        self.assertIn('/v1/projects', app.openapi()['paths'])
+
+    def test_the_limit_of_the_mcp_library_is_the_one_of_the_service(self):
+        app, _, _, _ = fake_app()
+        self.assertEqual(app.state.mcp.settings.max_request_body_size, 256)
+
     def test_chunked_body_limit(self):
         app, _, auth, _ = fake_app()
         with TestClient(app) as client:

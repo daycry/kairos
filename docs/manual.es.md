@@ -255,7 +255,7 @@ Solo ves las páginas que te sirven. Con un proyecto elegido en la barra lateral
 
 ### Captura
 
-**Crea un proyecto** en **Crear proyecto**. El identificador lleva minúsculas, números, guiones y guiones bajos, y no cambia. El servidor puede limitar cuántos proyectos tiene cada persona. Elige ahí mismo qué se guarda, con las opciones de la tabla. Si dejas la captura **Desactivada**, los agentes no pueden guardar nada en el proyecto hasta que la actives. Si la conexión falla a mitad, el portal te dice cómo ha quedado, también si ya estás en otra página.
+**Crea un proyecto** en **Crear proyecto**. El identificador lleva minúsculas, números, guiones y guiones bajos, y no cambia. Es único en todo el servidor, no solo entre tus proyectos: si alguien ya lo usa, Kairos te pide otro. **No pongas en él nada confidencial**, como el nombre de un cliente. El servidor puede limitar cuántos proyectos tiene cada persona. Elige ahí mismo qué se guarda, con las opciones de la tabla. Si dejas la captura **Desactivada**, los agentes no pueden guardar nada en el proyecto hasta que la actives. Si la conexión falla a mitad, el portal te dice cómo ha quedado, también si ya estás en otra página.
 
 **Decide qué se guarda.** Quien tiene `admin` lo elige en **Política de captura** y pulsa **Guardar política**:
 

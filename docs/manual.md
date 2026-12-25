@@ -255,7 +255,7 @@ You only see the pages that are useful to you. With a project chosen in the side
 
 ### Captura (Capture)
 
-**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. The server may limit how many projects each person owns. Choose what is saved right there, with the options of the table. If you leave the capture **Desactivada** (Off), the agents cannot save anything in the project until you turn it on. If the connection fails halfway, the portal tells you how it ended, also when you are already on another page.
+**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. It is unique in the whole server, not only among your projects: if somebody already uses it, Kairos asks you for another one. **Do not put anything confidential in it**, such as the name of a client. The server may limit how many projects each person owns. Choose what is saved right there, with the options of the table. If you leave the capture **Desactivada** (Off), the agents cannot save anything in the project until you turn it on. If the connection fails halfway, the portal tells you how it ended, also when you are already on another page.
 
 **Decide what is saved.** Whoever has `admin` chooses it in **Política de captura** (Capture policy) and presses **Guardar política**:
 

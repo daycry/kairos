@@ -104,15 +104,18 @@ class FlowTests(GoogleFixture):
         self.assertEqual(self.stub.form, {'grant_type': 'authorization_code', 'code': 'synthetic-code', 'code_verifier': verifier, 'redirect_uri': ORIGIN + CALLBACK,
                                           'client_id': 'test-client', 'client_secret': SECRET})
         cookies = answer.headers.get_list('set-cookie')
-        session = next(c for c in cookies if c.startswith('memory_session='))
+        session = next(c for c in cookies if c.startswith('__Host-memory_session='))
         for attribute in ('HttpOnly', 'Secure', 'SameSite=strict', 'Path=/', 'Max-Age=43200'):
             self.assertIn(attribute, session)
+        self.assertNotIn('domain', session.lower())
         self.assertTrue(any(c.startswith(FLOW_COOKIE + '="";') and 'Path=/;' in c + ';' and 'Secure' in c for c in cookies), 'the cookie of the flow is deleted')
 
         me = self.browser.get('/v1/auth/me').json()
         self.assertEqual(me['actor']['username'], 'ana')
         self.assertEqual(self.browser.post('/v1/auth/logout', headers={'Origin': ORIGIN}).status_code, 403, 'a change needs the CSRF token, as today')
-        self.assertEqual(self.browser.post('/v1/auth/logout', headers={'Origin': ORIGIN, 'X-CSRF-Token': me['csrf_token']}).status_code, 200)
+        left = self.browser.post('/v1/auth/logout', headers={'Origin': ORIGIN, 'X-CSRF-Token': me['csrf_token']})
+        self.assertEqual(left.status_code, 200)
+        self.assertRegex(left.headers['set-cookie'], '^__Host-memory_session="";.*; Path=/;.*; Secure', 'a browser only deletes a cookie of this name with `Secure`')
         with self.psycopg.connect(self.dsn) as c:
             row = c.execute("SELECT email, last_login_at > clock_timestamp()-interval '1 minute' FROM memory.actor_identities").fetchone()
             self.assertEqual(row, ('user@example.invalid', True))
@@ -202,10 +205,24 @@ class FlowTests(GoogleFixture):
 
     def test_a_login_replaces_the_session_the_browser_had(self):
         # Fixation: whatever session cookie the browser carried, the one after the login is new.
-        self.carry(self.browser, 'memory_session', 'planted', '/')
+        self.carry(self.browser, '__Host-memory_session', 'planted', '/')
         self.callback(self.start()['state'])
-        self.assertNotEqual(self.browser.cookies['memory_session'], 'planted')
+        self.assertNotEqual(self.browser.cookies['__Host-memory_session'], 'planted')
         self.assertEqual(self.browser.get('/v1/auth/me').status_code, 200)
+
+    def test_the_name_of_the_cookie_follows_https_and_no_other_one_is_read(self):
+        self.callback(self.start()['state'])
+        token = self.browser.cookies['__Host-memory_session']
+        call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}
+        for secure, name, other in ((True, '__Host-memory_session', 'memory_session'), (False, 'memory_session', '__Host-memory_session')):
+            with TestClient(self.application(cookie_secure=secure), base_url=ORIGIN) as browser:
+                for sent, wanted in ((name, 200), (other, 401)):
+                    with self.subTest(secure=secure, sent=sent):
+                        cookie = {'Cookie': f'{sent}={token}'}
+                        answer = browser.get('/v1/auth/me', headers=cookie)
+                        self.assertEqual(answer.status_code, wanted)
+                        csrf = answer.json().get('csrf_token', '')
+                        self.assertEqual(browser.post('/mcp/', json=call, headers={**cookie, 'Origin': ORIGIN, 'X-CSRF-Token': csrf, 'Accept': 'application/json, text/event-stream'}).status_code, wanted)
 
 
 class StartTests(GoogleFixture):

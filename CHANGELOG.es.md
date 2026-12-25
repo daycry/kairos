@@ -20,6 +20,16 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 - **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
 - **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
 
+### Cambiado — Límites, sesión y versiones (identity-oauth, T-101)
+
+- **Con HTTPS, todos vuelven a entrar en el portal, una vez.** La cookie de sesión se llama ahora `__Host-memory_session`, un nombre que los navegadores solo aceptan del propio servidor. Pasa lo mismo si vuelves a la 0.8.0. Las claves, los tokens y los agentes no lo notan, y sin HTTPS no cambia nada. Un script tuyo que envíe la cookie necesita el nombre nuevo.
+- **Cada usuario tiene su parte del servidor.** Como mucho 3 lecturas a la vez, sumando todas sus sesiones y claves (`MEMORY_READS_PER_USER`): otra espera su turno y, a los 5 segundos, recibe 429 `rate_limited`. Como mucho 12 flujos de actividad abiertos (`MEMORY_STREAMS_PER_USER`): por encima, 429 `too_many_streams`. Un 0 desactiva cada límite. [Los límites](docs/configuration.es.md#límites-de-peticiones-cuota-y-flujos).
+- **Filtrar las listas por texto (`q`) cuesta menos.** Las notas, las observaciones y las reglas usan el índice, y encuentran también el texto del problema y de la corrección. Las sesiones, los trabajos, el historial y la actividad revisan hasta 10.000 filas por página: si hay más, la respuesta lleva `scan_limited` y un cursor para seguir.
+- **Buscar hechos lee una parte acotada.** Primero las memorias validadas y después las más recientes, hasta 2 millones de caracteres de hechos. Si había más, el mapa y la búsqueda lo dicen. [Los topes](docs/operations-tuning.es.md#topes-de-las-lecturas-del-portal).
+- **La API ya no sirve `/openapi.json`.** El contrato sigue en [`docs/contracts`](docs/contracts/README.es.md).
+- **Versiones más recientes** de nginx (1.31.11), la biblioteca de MCP (1.30.0) y Starlette en kairos-mcp (1.11.2).
+- **La guía dice que el identificador de un proyecto es único en todo el servidor**, así que no debe contener nada confidencial.
+
 ### Retirado — El cliente anterior (identity-oauth, T-97)
 
 - **`client/`, el cliente `@daycry/kairos`, ya no está en este repositorio.** Lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones. [Cómo cambiar y qué no tiene sustituto](client/README.es.md).

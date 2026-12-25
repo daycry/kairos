@@ -55,7 +55,8 @@ def create_app(api_url=None, timeout=None, allowed_origins=(), transport=None, c
         return status != 401
 
     server = build_server(contract, executor.execute, validation_threads, verify=verify)
-    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins))
+    manager = StreamableHTTPSessionManager(app=server, stateless=True, json_response=True, security_settings=security(allowed_origins),
+                                         max_request_body_size=max_body_bytes)  # `BodyLimit` refuses first; the SDK's own limit must not be a lower one
 
     @asynccontextmanager
     async def lifespan(app):

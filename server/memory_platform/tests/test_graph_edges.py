@@ -166,6 +166,26 @@ class BoundsAndPassesTests(GraphFixture):
         graph = self.graph()
         self.assertEqual((graph['stats']['links_by_kind']['fact'], graph['stats']['truncated']['links']), (store_graph.MAX_FACT_LINKS, True))
 
+    def test_a_search_of_facts_examines_a_bounded_text_and_says_so(self):
+        """No index covers the text of the facts: the validated memories first, then the newest, as many as fit; nothing is computed for the rest."""
+        self.seed(6, payload=lambda index: {'validation_status': 'validated' if index == 5 else 'observed', 'facts': [{'subject': f's{index}', 'predicate': 'toca', 'object': 'zzzhub', 'evidence_quote': 'x'}]})
+        with self.store.transaction() as c:
+            size = c.execute("SELECT max(length((payload->'facts')::text)) AS size FROM memory.memory_items WHERE project_id=%s", (self.project,)).fetchone()['size']
+
+        def found(q='zzzhub'):
+            facts = self.store.search_native_facts(self.actor, [self.project], q)
+            return [fact['subject'] for fact in facts], facts.scan_limited
+        self.assertEqual(found(), (['s5', 's0', 's1', 's2', 's3', 's4'], False))
+        with patch.object(store_graph, 'FACTS_SEARCH_CHARS', size*3):
+            self.assertEqual(found(), (['s5', 's0', 's1'], True))
+            self.assertEqual(found('s4'), ([], True))
+            self.assertEqual(found(''), (['s5', 's0', 's1', 's2', 's3', 's4'], False), 'without a text nothing is computed, so nothing is bounded')
+            self.assertTrue(self.graph(q='zzzhub', layers=['temporal'])['stats']['truncated']['links'])
+        with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 2):
+            self.assertEqual(found(), (['s0', 's1'], True))
+        with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 6):
+            self.assertEqual(found()[1], False)
+
     def test_a_fact_whose_entities_did_not_fit_is_said(self):
         self.seed(1, payload=lambda index: {'facts': [{'subject': 'a', 'predicate': 'toca', 'object': 'b', 'evidence_quote': 'x'}]})
         graph = self.graph(limit=1)

@@ -122,7 +122,7 @@ Son las opciones que más se cambian. El Compose las lee de `.env`: después de 
 |---|---|---|
 | `MEMORY_SECRETS_DIR` | Obligatoria, por ejemplo `C:/docker-secrets/knowledge-memory` | Carpeta externa de secretos. En Linux, una ruta del servidor |
 | `MEMORY_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Orígenes exactos separados por comas, sin rutas ni barra final |
-| `MEMORY_COOKIE_SECURE` | `0` | Pon `1` con HTTPS. Un origen remoto exige HTTPS y este valor |
+| `MEMORY_COOKIE_SECURE` | `0` | Pon `1` con HTTPS. Un origen remoto exige HTTPS y este valor. La cookie de sesión se llama entonces `__Host-memory_session`; sin él, `memory_session` |
 | `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | Modelo de embeddings. Sus vectores deben ser compatibles con los índices existentes |
 | `OLLAMA_UPSTREAM` | `host.docker.internal:11434` | Destino `host:puerto` al que conecta el proxy interno de Ollama |
 | `OLLAMA_ALLOW_CHAT` | `0` | Con `0`, el proxy solo deja pasar `/api/embed` y `/api/version`; el resto recibe 403. Con `1`, también `/api/chat` |
@@ -237,7 +237,7 @@ API y worker tienen un pool cada uno; `admin` conecta sin pool. Cómo se clasifi
 
 Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cliente está en [Reintentar tras un 429](integration.es.md#reintentar-tras-un-429); cómo diagnosticarlos, en [operaciones](operations-troubleshooting.es.md#respuestas-429).
 
-- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con sus sucesoras de rotación.
+- **Quién comparte límite.** Cada sesión del portal tiene el suyo. Una clave lo comparte con sus sucesoras de rotación. Los dos límites por usuario suman todas las sesiones y claves de la persona.
 - **Fichas.** Cada credencial tiene un cubo de fichas en la memoria de `memory-api`. Cada petición gasta una y las fichas se reponen con el tiempo. Sin fichas, 429 `rate_limited`.
 - **Exentas.** `/health/*`, `/metrics` y el inicio y cierre de sesión. `GET /v1/auth/me` tiene un cubo propio.
 - **Por clave.** `admin set-key-limits` da a una clave sus propios valores.
@@ -253,7 +253,9 @@ Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cli
 | `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 a 2147483647; `0` la desactiva) | Escrituras de una clave por día UTC. No se aplica a las sesiones del portal. Agotada, 429 `quota_exceeded` hasta las 00:00 UTC; las lecturas siguen. Ver [cuota durante la rotación](operations-access.es.md#claves-que-comparten-límite) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 a 10000) | Cada cuántas escrituras se guarda la cuenta en la base. También se guarda al agotarse la cuota, cada minuto y en una parada ordenada. Tras una caída brusca pueden perderse hasta las escrituras de un lote |
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad abiertos a la vez por una credencial. El portal abre uno por pestaña con la vista de actividad. Por encima, 429 `too_many_streams` |
+| `MEMORY_STREAMS_PER_USER` | `12` (0 a 10000; `0` lo desactiva) | Lo mismo para un usuario, sumando todas sus sesiones y claves. El límite propio de una clave no lo sube |
 | `MEMORY_STREAMS_MAX` | `50` (0 a 100000; `0` lo desactiva) | Flujos simultáneos en total |
+| `MEMORY_READS_PER_USER` | `3` (0 a 1000; `0` lo desactiva) | Lecturas de un usuario que la API atiende a la vez, sumando todas sus sesiones y claves. Otra espera su turno hasta 5 segundos y después recibe 429 `rate_limited` con `Retry-After: 2`. Nunca pasa de un tercio de `MEMORY_POOL_MAX` menos una, para que un usuario deje siempre conexiones a los demás: para subirlo, sube los dos |
 
 Los rechazos se cuentan en `/metrics` como `kairos_limit_rejections_total{class, reason}`, sin clave ni usuario. El log registra `limit_rejected` con el id de la clave, como mucho una vez por minuto, credencial y motivo.
 

@@ -44,9 +44,11 @@ origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
 proyecto = "equipo-datos"
 
+cookie = "__Host-memory_session" if origen.startswith("https:") else "memory_session"
+
 def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
-    cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
+    cliente.cookies.set(cookie, getpass("Cookie " + cookie + " de " + titular + ": "))
     acceso = cliente.get("/v1/auth/me").raise_for_status().json()
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
@@ -64,7 +66,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, y el portal también lo renueva cuando lo necesita. Si la consola contesta entonces 403, vuelve a consultar `GET /v1/auth/me`.
+Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie de sesión desde las herramientas del navegador: `__Host-memory_session` con HTTPS, `memory_session` sin él. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, y el portal también lo renueva cuando lo necesita. Si la consola contesta entonces 403, vuelve a consultar `GET /v1/auth/me`.
 
 Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves y los enlaces de invitación se muestran solo al crearlos. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 

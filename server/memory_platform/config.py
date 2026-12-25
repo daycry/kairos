@@ -307,7 +307,9 @@ LIMIT_SETTINGS = {
     'write_quota_per_day': ('MEMORY_WRITE_QUOTA_PER_DAY', 9000, 0, 2_147_483_647),  # writes a key may make in a UTC day (`api_keys.write_quota_used` is an integer)
     'write_quota_batch': ('MEMORY_WRITE_QUOTA_BATCH', 32, 1, 10_000),  # writes counted in memory before they are saved: the most a crash loses per key, minus one
     'streams_per_credential': ('MEMORY_STREAMS_PER_CREDENTIAL', 4, 0, 10_000),  # activity streams a credential may hold open at once
+    'streams_per_user': ('MEMORY_STREAMS_PER_USER', 12, 0, 10_000),  # the same for a user, with all its credentials
     'streams_max': ('MEMORY_STREAMS_MAX', 50, 0, 100_000),  # activity streams open at once in the process
+    'reads_per_user': ('MEMORY_READS_PER_USER', 3, 0, 1_000),  # reads of a user, with all its credentials, that run at once; the others wait (`limits.UserReads`)
     # The cost of a request (fix1 of T-68, H1): a write takes one token plus one per whole block of its body, and at most `large_body_concurrency` requests with a body of 32 KiB or
     # more run at once in the process (`limits.LargeBodyGate`). Measured with the worst redaction family at the body limit: with one slot the reads of another key stay under 1 s
     # (p95) and the event loop under 500 ms; with two the GIL leaves the loop stalled for 1.7 s (docs/configuration.md).
@@ -785,7 +787,9 @@ class Settings:
     write_quota_per_day: int = 0  # MEMORY_WRITE_QUOTA_PER_DAY
     write_quota_batch: int = LIMIT_SETTINGS['write_quota_batch'][1]  # MEMORY_WRITE_QUOTA_BATCH (not a limit: how often the count is saved)
     streams_per_credential: int = 0  # MEMORY_STREAMS_PER_CREDENTIAL
+    streams_per_user: int = 0  # MEMORY_STREAMS_PER_USER
     streams_max: int = 0  # MEMORY_STREAMS_MAX
+    reads_per_user: int = 0  # MEMORY_READS_PER_USER: 0 = no gate
     rate_limit_write_block_bytes: int = 0  # MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: 0 = every request costs one token
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
     projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)

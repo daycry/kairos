@@ -1833,8 +1833,8 @@ class Portal:
         return True
 
     def enter(self, session):
-        """Use a session that is already open (`rehearsal_session`)."""
-        self.headers['Cookie'] = 'memory_session=' + session
+        """Use a session that is already open (`rehearsal_session`), with the two names of its cookie: each release and origin reads its own."""
+        self.headers['Cookie'] = f'memory_session={session}; __Host-memory_session={session}'
         self.headers['X-CSRF-Token'] = self.request('/v1/auth/me')['csrf_token']
 
     def logout(self):

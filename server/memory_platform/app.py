@@ -28,7 +28,12 @@ from .store import Store
 from .store_pool import attach_pool, close_pool, ready_probe
 from .tool_profiles import TOOL_PROFILES
 
-COOKIE = 'memory_session'
+
+def session_cookie(secure):
+    """Name of the cookie of the session. With HTTPS it has the prefix `__Host-`, as the cookie of the flow (`routes_identity.state_cookie`): it needs `Secure` and the path `/`."""
+    return '__Host-memory_session' if secure else 'memory_session'
+
+
 # Headers a reverse proxy adds: a request that carries any of them did not come from inside the internal network.
 PROXY_HEADERS = ('x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip', 'forwarded')
 # The 401 and 403 of the session routes, published in the OpenAPI (fix1 of the review of phase 3, gap 9): the body is the error envelope of every refusal.
@@ -279,7 +284,8 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     if retrieval is None:
         from .retrieval import Retrieval
         retrieval = Retrieval(store, settings)
-    app = FastAPI(title='Kairos', docs_url=None, redoc_url=None, redirect_slashes=False)  # that redirect is made from `Host`, which whoever asks writes
+    app = FastAPI(title='Kairos', docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)  # that redirect is made from `Host`, which whoever asks writes
+    cookie = session_cookie(settings.cookie_secure)
     counted_lifespan = app.router.lifespan_context
 
     @asynccontextmanager
@@ -414,7 +420,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 raise Unauthorized()
             actor = auth.authenticate_bearer(token)
         else:
-            actor = auth.authenticate_session(request.cookies.get(COOKIE))
+            actor = auth.authenticate_session(request.cookies.get(cookie))
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             auth.require_csrf(actor, request.headers.get('x-csrf-token'), request.headers.get('origin'))
         return actor
@@ -432,7 +438,12 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         kind, size = limits.route_class(getattr(request.scope.get('route'), 'operation_id', None)), request.scope.get(BODY_BYTES, 0)
         gate = app.state.limits.large_bodies
         if not gate.applies(request.method, kind, size):
-            yield await run_in_threadpool(proven, request, kind, size)
+            actor = await run_in_threadpool(proven, request, kind, size)
+            release = await app.state.limits.read_slot(actor, kind)  # a read waits for its turn among those of its user (`limits.UserReads`)
+            try:
+                yield actor
+            finally:
+                release()
             return
         actor = await run_in_threadpool(credential, request)
         release = await gate.acquire()
@@ -481,7 +492,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             return metrics_response()
 
     def set_session(response, token):
-        response.set_cookie(COOKIE, token, max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
+        response.set_cookie(cookie, token, max_age=settings.session_ttl, httponly=True, secure=settings.cookie_secure, samesite='strict', path='/')
 
     @app.post('/v1/auth/login', operation_id='memory_login', responses=LOGIN_GONE, deprecated=True)
     def login(payload: m.Login):
@@ -504,9 +515,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     @app.post('/v1/auth/logout', operation_id='memory_logout')
     def logout(request: Request, actor=Depends(identity)):
-        auth.logout(request.cookies.get(COOKIE, ''))
+        auth.logout(request.cookies.get(cookie, ''))
         response = JSONResponse({'status': 'logged_out'})
-        response.delete_cookie(COOKIE, path='/')
+        response.delete_cookie(cookie, path='/', secure=settings.cookie_secure)
         return response
 
     @app.post('/v1/auth/password', operation_id='memory_change_password', responses=PASSWORD_CHANGE_GONE, deprecated=True)
@@ -932,7 +943,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                 route.responses = {**route.responses, 429: refused}
     if settings.mount_mcp:  # MEMORY_MOUNT_MCP=0: nothing is mounted and every `/mcp` route is the plain 404
         from .mcp import mount_mcp
-        mount_mcp(app, auth, retrieval, store, app.state.limits)
+        mount_mcp(app, auth, retrieval, store, app.state.limits, cookie)
     return app
 
 

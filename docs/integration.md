@@ -112,6 +112,8 @@ Asking for `semantic: false` is not a degradation. A real failure arrives as an 
 
 The semantic search does not always go through the whole project. `backends.semantic.candidate_limit` gives the limit of the route that answered, and `candidates_truncated: true` says that it was reached: more than 10,000 authorised candidates in the exact route, or the tuple limit in the index route. Do not present that result as a complete search. The routes are in [configuration](configuration.md#vector-search-pgvector).
 
+The `temporal` layer reads the facts of the validated memories first and then of the newest ones, up to 2 million characters of facts or 10,000 memories. If there were more, `backends.temporal.providers.native.scan_limited: true` says so, and the search does not abstain. The map says it in `stats.truncated.links`.
+
 ### Order, confidence and abstention
 
 **Order.** The search combines the layers by reciprocal rank fusion: each hit adds `weight / (k + position)` for every layer where it appears (`k = 60`, weight 1). Validated, current hits also add `0.0001`: when positions are close the validated one wins, but an unvalidated hit in a much better position can pass it. You adjust the values in [configuration](configuration.md#how-search-layers-are-combined).
@@ -286,6 +288,8 @@ Keep the identifiers and the original body when you retry. After an uncertain de
 - It spends one more token of the bucket for every 32 KiB of body.
 - By default, `memory-api` serves a single write of 32 KiB or more at a time (`MEMORY_LARGE_BODY_CONCURRENCY`). Another one waits up to 1 s and then gets 429 `rate_limited` with `Retry-After: 2`, before it spends any quota. Reads do not take that slot, not even those that use `POST`.
 - A write that the [redaction](#what-the-redaction-refuses) refuses gives its write back to the daily quota, but not the token of the bucket. So does one refused with `invalid_request` because PostgreSQL cannot store a NUL character in it. Other validation errors, such as an `invalid_agent_input` for size, range or format, give nothing back once it is charged.
+
+**Reads at once.** `memory-api` serves three reads of the same user at a time, adding up all their sessions and keys (`MEMORY_READS_PER_USER`). Another one waits its turn, and after 5 s it gets 429 `rate_limited` with `Retry-After: 2`. Ask for your pages one after another.
 
 **What `kairos-mem` does:** it keeps the entries on disk. The sync that its hooks start in the background waits until the time that `Retry-After` gives. A `kairos-mem sync` that you run by hand does not wait: it sends at once, and can get another 429.
 

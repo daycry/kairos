@@ -94,7 +94,7 @@ Follow the steps of the [first access](#first-access). Search and agents work wi
 
 ## Update from 0.8.0
 
-Check your `.env` first: some variables did nothing in 0.8.0 and now count. Then follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`.
+Check your `.env` first: some variables did nothing in 0.8.0 and now count. If you use HTTPS, everybody signs in to the portal again once. Then follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`.
 
 To go back, from the same folder and with the same `.env`:
 

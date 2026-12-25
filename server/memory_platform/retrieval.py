@@ -56,8 +56,8 @@ def fuzzy_status(status, values):
 
 def lexical_complete(status):
     """A lexical layer gave its whole signal: `ok` (not `unavailable`, `partial`, `off` or degraded) and, in it and in every provider, without the trigram
-    fallback running out of time (`fuzzy_timeout`). Only then does the absence of a match mean something (docs/architecture.md, "Abstention: the signal")."""
-    if status.get('status') != 'ok' or status.get('fuzzy_timeout'):
+    fallback running out of time (`fuzzy_timeout`) or a search of facts that stopped before the last memory (`scan_limited`). Only then does the absence of a match mean something (docs/architecture.md, "Abstention: the signal")."""
+    if status.get('status') != 'ok' or status.get('fuzzy_timeout') or status.get('scan_limited'):
         return False
     return all(lexical_complete(provider) for provider in status.get('providers', {}).values())
 
@@ -115,7 +115,7 @@ class Retrieval:
                                       'ordinal': int(value['ref'].rsplit(':', 1)[-1])})
             results.append(hit({**value, 'ref': reference, 'layer': 'temporal',
                                 'excerpt': value.get('evidence', value.get('evidence_quote', ''))[:500]}))
-        return results, {'native': {'status': 'ok'}}
+        return results, {'native': {'status': 'ok', **({'scan_limited': True} if getattr(values, 'scan_limited', False) else {})}}
 
     async def search(self, actor, request):
         request = request if isinstance(request, m.Search) else m.Search.model_validate(request)

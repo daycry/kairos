@@ -278,6 +278,12 @@ class PortalVerificationTests(unittest.TestCase):
                 deploy.rehearsal_session(run, compose)
             run.assert_not_called()
 
+    def test_an_open_session_is_sent_with_the_name_each_release_and_origin_reads(self):
+        portal = deploy.Portal('http://127.0.0.1:5173')
+        with patch.object(portal, 'request', return_value={'csrf_token': 'csrf'}):
+            portal.enter('token')
+        self.assertEqual(portal.headers['Cookie'], 'memory_session=token; __Host-memory_session=token')
+
     def test_runtime_checks_the_current_session_through_the_published_port_even_without_projects(self):
         self.assertFalse(self.verify('198.51.100.40')['mcp_checked'])
         self.assertEqual([path for _, path, _ in self.calls], ['/v1/auth/login', '/v1/auth/sessions', '/v1/auth/logout'])

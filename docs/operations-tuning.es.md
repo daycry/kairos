@@ -162,6 +162,8 @@ El portal lee una parte acotada de los datos. Cuando un tope corta algo, la resp
 | Resumen (`GET /v1/overview`) | 100 proyectos. Por proyecto, 500 trabajos de cada estado, 5.000 memorias (20.000 en total) y 2.000 eventos (10.000 en total) | `jobs.capped`, `truncated` y `attention_more` |
 | Listas recientes | 100 por página | `has_more` y `next_cursor` |
 | Listas filtradas por validación | 10.000 memorias revisadas por página; una página puede venir vacía y tener siguiente | `has_more` y `next_cursor` |
+| Sesiones, trabajos, historial y actividad filtrados por texto (`q`, solo en la API) | 10.000 filas revisadas por página, de la misma forma | `scan_limited`, `has_more` y `next_cursor` |
+| Hechos buscados por texto | Los de 10.000 memorias, hasta 2 millones de caracteres: primero las memorias validadas y después las más recientes | `stats.truncated` en el mapa, `scan_limited` en la búsqueda |
 | Resumen de una sesión | 2.000 memorias leídas, 50 mostradas | `truncated` |
 | Mapa | 100 nodos de partida, 400 relaciones y 100 hechos | `stats.truncated` |
 

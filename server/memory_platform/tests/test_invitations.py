@@ -24,7 +24,7 @@ class InvitationFixture(GoogleFixture):
 
     def signed_in(self, username):
         browser, login = self.client(), sign_in(self.auth, username)
-        browser.cookies.set('memory_session', login['session_token'])
+        browser.cookies.set('__Host-memory_session', login['session_token'])
         return browser, {'Origin': ORIGIN, 'X-CSRF-Token': login['csrf_token']}
 
     def post(self, **body):
@@ -125,25 +125,25 @@ class CreateTests(InvitationFixture):
 
     def test_without_google_there_is_no_invitation_that_nobody_could_accept(self):
         browser = self.client(self.application(public_url=''))
-        browser.cookies.set('memory_session', self.root.cookies['memory_session'])
+        browser.cookies.set('__Host-memory_session', self.root.cookies['__Host-memory_session'])
         answer = browser.post(ROUTE, json={}, headers=self.csrf)
         self.assertEqual((answer.status_code, answer.json()['error']['code']), (503, 'oidc_not_configured'))
         self.assertEqual(self.listed(), [])
         ana, headers = self.signed_in('ana')
-        browser.cookies.set('memory_session', ana.cookies['memory_session'])
+        browser.cookies.set('__Host-memory_session', ana.cookies['__Host-memory_session'])
         self.assertEqual(browser.post(ROUTE, json={}, headers=headers).status_code, 403, 'only the administrator learns that there is no Google client')
 
     def test_its_life_is_the_one_of_the_settings(self):
         self.root = self.client(self.application(invite_ttl=3600))
         login = sign_in(self.auth, 'root-user')
-        self.root.cookies.set('memory_session', login['session_token'])
+        self.root.cookies.set('__Host-memory_session', login['session_token'])
         self.csrf = {'Origin': ORIGIN, 'X-CSRF-Token': login['csrf_token']}
         iid, _ = self.invite()
         self.assertAlmostEqual(float(self.one('SELECT extract(epoch FROM expires_at-created_at) FROM memory.invitations WHERE id=%s', iid)), 3600, delta=2)
 
     def test_each_one_spends_the_bucket_of_the_session(self):
         browser = self.client(self.application(rate_limit_per_minute=1, rate_limit_burst=3))
-        browser.cookies.set('memory_session', self.root.cookies['memory_session'])
+        browser.cookies.set('__Host-memory_session', self.root.cookies['__Host-memory_session'])
         self.assertEqual([browser.post(ROUTE, json={}, headers=self.csrf).status_code for _ in range(5)], [201, 201, 201, 429, 429])
 
 
