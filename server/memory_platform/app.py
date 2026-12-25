@@ -348,6 +348,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
         def access(status):
             route = mounted or getattr(request.scope.get('route'), 'path', None) or 'unmatched'  # a mount's own inner routes are not ours; the template, never the concrete path (ids)
+            observability.record_http(route, request.method, status, time.monotonic()-started)
             health = route.startswith('/health/') and status < 500
             observability.log_event('http_request', 'debug' if health else 'info', method=request.method, route=route, status=status,
                                     duration_ms=observability.elapsed_ms(started))

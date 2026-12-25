@@ -221,6 +221,13 @@ LIVE_QUEUE_SQL = ("SELECT state, destination, count(*) AS n, COALESCE(max(EXTRAC
                   "FROM memory.jobs WHERE state IN ('pending','running','unknown') GROUP BY state, destination") % (DUE_AT, DUE_AT)  # the live rows only, never the terminal bulk
 _QUEUE_CACHE = {'at': None, 'ok': False}
 
+HTTP_METHODS = ('GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE')
+HTTP_CLASSES = ('1xx', '2xx', '3xx', '4xx', '5xx')
+# K-15. `route` is the template the application declares (`/v1/jobs/{job_id}`), `mcp` for the mounted one and `unmatched` for what nothing serves: never the URL that was asked, which carries ids and
+# is written by whoever asks. The class of status is only in the counter, so the buckets of the histogram are not multiplied by it.
+HTTP_SECONDS = Histogram('kairos_http_request_seconds', 'Seconds until the answer of the API begins, by declared route and method (the activity stream and the internal MCP then go on)', ['route', 'method'], registry=REGISTRY,
+                         buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
+HTTP_REQUESTS = Counter('kairos_http_requests', 'Answers of the API, by declared route, method and class of status', ['route', 'method', 'status'], registry=REGISTRY)
 LAYER_SECONDS = Histogram('kairos_retrieval_layer_seconds', 'Latency of each retrieval layer of a search', ['layer'], registry=REGISTRY,
                           buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
 PROVIDER_ERRORS = Counter('kairos_provider_errors', 'Errors of the extraction and embedding providers, by code', ['provider', 'code'], registry=REGISTRY)
@@ -278,6 +285,13 @@ def record_layer(layer, seconds, status=None):
     """One executed retrieval layer: metric and log line (`duration_ms`, `layer`, the request id of the current request)."""
     observe_layer(layer, seconds)
     log_event('retrieval_layer', layer=closed(layer, LAYERS), duration_ms=round(seconds*1000, 1), status=status)
+
+
+def record_http(route, method, status, seconds):
+    """One answer of the API. `route` is the declared template: `app.py` takes it from the route that served the request, never from its URL."""
+    method = closed(method, HTTP_METHODS)
+    HTTP_SECONDS.labels(route, method).observe(max(0.0, seconds))
+    HTTP_REQUESTS.labels(route, method, closed('%dxx' % (status//100), HTTP_CLASSES)).inc()
 
 
 def count_provider_error(provider, code):
