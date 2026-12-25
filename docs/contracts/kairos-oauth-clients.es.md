@@ -349,7 +349,7 @@ La cadena de copia es **Kairos → `kairos-mem` → custom-agents**. `kairos-mem
 - `docs/contracts/kairos-mcp.json`;
 - `docs/contracts/mcp-write-tools.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents no lo recibe a través de `kairos-mem`: véase más abajo);
-- `docs/contracts/privacy-budget-cases.json` (hoy en `server/memory_platform/tests/`; se traslada a `docs/contracts/` en K8);
+- `docs/contracts/privacy-budget-cases.json` (publicado aquí para que se pueda copiar; `kairos-mem` 1.6.0 todavía no lo copia);
 - `mcp/tests/limit-messages.json` (se traslada a `docs/contracts/` en K8);
 - este contrato, `docs/contracts/kairos-oauth-clients.md`, y su `docs/contracts/kairos-oauth-clients.examples.json`;
 - los esquemas `docs/contracts/observation.v1.schema.json` y `docs/contracts/session-summary.v1.schema.json`;

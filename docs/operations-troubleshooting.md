@@ -46,7 +46,7 @@ The last command is only for the advanced deployment. It gathers the state and t
 
 ## 429 answers
 
-All of them have `Retry-After` with the seconds to wait. `kairos-mem` waits by itself and keeps the entries; `kairos-mem doctor` shows how many are waiting.
+All of them have `Retry-After` with the seconds to wait. `kairos-mem` keeps the entries, and its background sync waits by itself. A `kairos-mem sync` run by hand does not wait; `kairos-mem doctor` shows how many are waiting.
 
 | Code | What it means | What to do |
 |---|---|---|

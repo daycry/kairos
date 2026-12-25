@@ -60,6 +60,7 @@ COPY --chown=postgres:postgres docs/contracts/examples /app/docs/contracts/examp
 COPY --chown=postgres:postgres docs/contracts/kairos-mcp.json /app/docs/contracts/kairos-mcp.json
 COPY --chown=postgres:postgres docs/contracts/kairos-oauth-clients.examples.json /app/docs/contracts/kairos-oauth-clients.examples.json
 COPY --chown=postgres:postgres docs/contracts/redaction-cases.json /app/docs/contracts/redaction-cases.json
+COPY --chown=postgres:postgres docs/contracts/privacy-budget-cases.json /app/docs/contracts/privacy-budget-cases.json
 COPY --chown=postgres:postgres docs/contracts/memory-platform.openapi.json /app/docs/contracts/memory-platform.openapi.json
 COPY --chown=postgres:postgres docs/contracts/mcp-tool-permissions.json /app/docs/contracts/mcp-tool-permissions.json
 COPY --chown=postgres:postgres docs/contracts/mcp-write-tools.json /app/docs/contracts/mcp-write-tools.json

@@ -287,7 +287,7 @@ Keep the identifiers and the original body when you retry. After an uncertain de
 - By default, `memory-api` serves a single write of 32 KiB or more at a time (`MEMORY_LARGE_BODY_CONCURRENCY`). Another one waits up to 1 s and then gets 429 `rate_limited` with `Retry-After: 2`, before it spends any quota. Reads do not take that slot, not even those that use `POST`.
 - A write that the [redaction](#what-the-redaction-refuses) refuses gives its write back to the daily quota, but not the token of the bucket. So does one refused with `invalid_request` because PostgreSQL cannot store a NUL character in it. Other validation errors, such as an `invalid_agent_input` for size, range or format, give nothing back once it is charged.
 
-**What `kairos-mem` does:** it keeps the entries on disk and does not send again until the time that `Retry-After` gives.
+**What `kairos-mem` does:** it keeps the entries on disk. The sync that its hooks start in the background waits until the time that `Retry-After` gives. A `kairos-mem sync` that you run by hand does not wait: it sends at once, and can get another 429.
 
 The portal applies `quota_exceeded` only to writes, and keeps search and context working. [Default values and limits](configuration.md#limits-of-requests-quota-and-streams) · [Diagnosis for the operator](operations-troubleshooting.md#429-answers).
 

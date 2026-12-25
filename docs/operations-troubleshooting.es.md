@@ -46,7 +46,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 
 ## Respuestas 429
 
-Todas llevan `Retry-After` con los segundos de espera. `kairos-mem` espera solo y conserva las entradas; `kairos-mem doctor` enseña cuántas esperan.
+Todas llevan `Retry-After` con los segundos de espera. `kairos-mem` conserva las entradas, y su sincronización en segundo plano espera sola. Un `kairos-mem sync` lanzado a mano no espera; `kairos-mem doctor` enseña cuántas esperan.
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|

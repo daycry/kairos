@@ -14,6 +14,7 @@ The standalone Docker stack exposes the same MCP and REST contracts through the 
 | `fixtures/extracted-memory.json` | Which changes of a memory keep what Kairos extracted from it and which withdraw it: cases shared by the server and the portal |
 | `fixtures/mcp-refusals.json` | The answer of a tool refused with `forbidden` and with `capture_disabled`, with the code in `_meta` and without it, as 0.7.0 gives it. A test compares them with both MCP servers |
 | `redaction-cases.json` | Shared privacy inputs and expected sanitized output |
+| `privacy-budget-cases.json` | Texts nested in JSON layers, and whether the redaction accepts them or refuses them because reading them costs too much |
 | `observation.v1.schema.json` | JSON Schema 2020-12 of a structured observation |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 of a structured session summary |
 | `examples/<schema>/valid/`, `examples/<schema>/invalid/` | Examples that must be accepted / rejected by the matching schema |
@@ -114,9 +115,9 @@ Server-owned synthetic inputs cover rate and quota retries, the seven S01
 redaction cases, full capture and lost acknowledgements. The lifecycle probe
 checks that the raw private block is rejected, strips it before fingerprinting,
 then sends the same event twice and checks for one stored version.
-`kairos-mem` covers the persistent client queue, what is saved on disk, restart
-and the guarantee of no retry before the deadline, along with native hooks
-and `doctor`. The optional deployment `--roundtrip` writes and finds an
+`kairos-mem` covers the persistent client queue, what is saved on disk, restart,
+native hooks and `doctor`. Its background sync does not retry before the
+deadline; a `kairos-mem sync` run by hand does not wait for it. The optional deployment `--roundtrip` writes and finds an
 observation through kairos-mcp.
 
 ## Structured observations
