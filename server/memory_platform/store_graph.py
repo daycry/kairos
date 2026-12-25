@@ -45,13 +45,26 @@ def _anchor_node(project_id,kind,name):
     return {'id':kind+':'+project_id+':'+hashlib.sha256(name.encode()).hexdigest()[:24],'name':name,'type':kind,'project_id':project_id,'category':'','tags':[]}
 
 
-def _documents(store,actor,projects,limit,content):
-    """What `list_documents` gives for each project, in that order and with `limit` for each, in one query. Without `content` the text stays in the database: a map without a search does not look at it."""
+def _documents(store,actor,projects,limit,q,categories,tags):
+    """`(project, document without its text)` for what the search finds among what `list_documents` gives for each project, in that order: `limit` at most, which is all that fits in the map.
+    One query, read row by row: only one text is held at a time. Without a search the texts stay in the database. The comparison is of Python: `casefold` is not the `lower` of the database."""
+    wanted,found=q.casefold(),[]
     with store.transaction() as c:
         require_each(store,c,actor,projects,'read')
-        rows=c.execute("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
-            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(content,projects,min(limit,100))).fetchall()
-    return [(row['asked'],row['body']) for row in rows]
+        for row in c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
+            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(bool(q),projects,min(limit,100))):
+            if len(found)>=limit:
+                continue  # to leave the loop here would cancel the query, and with it the transaction
+            doc=row['body']
+            text=doc.pop('content','')
+            if q and wanted not in (doc.get('title','')+' '+text).casefold():
+                continue
+            if categories and doc.get('category') not in categories:
+                continue
+            if tags and not set(doc.get('tags',[])).intersection(tags):
+                continue
+            found.append((row['asked'],doc))
+    return found
 
 
 def _related(store,actor,projects,memories,documents,cited_too):
@@ -244,13 +257,7 @@ class GraphMixin:
                 if view.node({'id':item['ref'],'name':item.get('title',''),'type':'memory','project_id':item['project_id'],'category':item.get('category',''),'tags':item.get('tags',[]),'ref':item['ref'],'validation_status':item['validation_status']}):
                     memories.append(item)
         if 'documental' in layers:
-            for pid,doc in _documents(self,actor,projects,limit,bool(q)):
-                if q and q.casefold() not in (doc.get('title','')+' '+doc.get('content','')).casefold():
-                    continue
-                if request.get('categories') and doc.get('category') not in request['categories']:
-                    continue
-                if request.get('tags') and not set(doc.get('tags',[])).intersection(request['tags']):
-                    continue
+            for pid,doc in _documents(self,actor,projects,limit,q,request.get('categories'),request.get('tags')):
                 found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
                 if view.node(found):
                     documents[pid,doc['document_id']]=found
