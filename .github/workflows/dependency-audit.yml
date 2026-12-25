@@ -1,0 +1,83 @@
+name: dependency-audit
+
+# Weekly report of the known vulnerabilities of what Kairos is built with: the Python and npm dependencies and the base images. It blocks nothing and opens no issue: a vulnerability
+# leaves the run green and its line in the summary. It is red only when something could not be looked at, because then the report is not complete.
+# OSV-Scanner is the official client of OSV.dev, which gathers the advisories of PyPI, npm (GitHub), Debian and Alpine: one tool for the three kinds.
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/dependency-audit.yml
+      - .github/scripts/audit_summary.py
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OSV_VERSION: v2.8.1
+  OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  # osv-scanner_linux_amd64 of that release
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install the verified OSV-Scanner
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Look for known vulnerabilities
+        run: |
+          set -euo pipefail
+          mkdir report
+          scan() {
+            # 0: none; 1: some, and both are a report. Anything else is a failure of the scan (return codes of OSV-Scanner).
+            local name="$1" code=0
+            shift
+            "$RUNNER_TEMP/osv-scanner" scan "$@" > "report/$name.json" || code=$?
+            if [ "$code" -gt 1 ]; then
+              rm "report/$name.json"
+              echo "$name" >> report/not-scanned.txt
+            fi
+          }
+          files="$(git ls-files -- '*requirements*.txt' ':!docs')"
+          for file in $files; do
+            scan "python $(tr / - <<< "$file")" source --format json --lockfile "requirements.txt:$file"
+          done
+          scan 'npm web' source --format json --lockfile web/package-lock.json
+          # Every image that a Dockerfile starts from, once for each digest.
+          images="$(git grep -hoE '[a-z0-9./-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' -- '*Dockerfile*' ':!docs' | sort -r | awk -F@ '!seen[$2]++')"
+          for image in $images; do
+            name="${image%%[:@]*}"
+            local_tag="kairos-base/$name:$(cut -c 1-12 <<< "${image##*:}")"
+            docker pull --quiet "$image"
+            docker tag "$image" "$local_tag"
+            scan "image $(tr / - <<< "$name") ${local_tag##*:}" image --format json "$local_tag"
+          done
+      - name: Summary
+        if: always()
+        run: python3 .github/scripts/audit_summary.py report >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dependency-audit
+          if-no-files-found: ignore
+          retention-days: 30
+          path: report
+      - name: Everything was looked at
+        run: test ! -e report/not-scanned.txt

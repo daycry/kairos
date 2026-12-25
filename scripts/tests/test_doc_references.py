@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 # What an operator opens, and the code that explains itself with the guides. `schema_history.py` keeps the text of earlier releases, and the tests and the portal have their own readers.
-FILES = sorted({ROOT / name for name in ('.env.example', '.github/workflows/ci.yml',
+FILES = sorted({ROOT / name for name in ('.env.example', '.github/workflows/ci.yml', '.github/workflows/e2e.yml', '.github/workflows/dependency-audit.yml', '.github/e2e/Dockerfile',
                                          '.github/workflows/publish-images.yml', 'server/memory_platform/Caddyfile.example', 'server/memory_platform/schema.sql', 'server/memory_platform/Dockerfile')}
                | set(ROOT.glob('docker-compose*.yml')) | {path for folder in ('scripts', 'server/memory_platform', 'mcp/kairos_mcp', 'packaging/standalone') for path in (ROOT / folder).glob('*.py')})
 PAGE = re.compile(r'(?<![\w/.-])docs/([a-z][a-z-]*(?:\.es)?\.md)`?(?:(?:,| \()\s*(?:#\s*)?["«]([^"»]+)["»])?')

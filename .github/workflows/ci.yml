@@ -4,7 +4,8 @@ name: ci
 # no image or package is published, and nothing talks to a deployed Kairos installation.
 on:
   pull_request:
-  # Branch pushes (never main) so a branch is verified without opening a pull request; main is only reached through a PR.
+  # Branch pushes (never main) so a branch is verified without opening a pull request; main is only reached through a PR. Once the branch has one, the `pull_request` run is the
+  # only one that runs the suite: the job `once` stops the other.
   push:
     branches-ignore:
       - main
@@ -28,7 +29,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  once:
+    # One suite per change. A push is left to its pull request only when GitHub confirms that the request holds this commit and can be merged: with a conflict there is no
+    # `pull_request` run. In doubt, or if the question fails, the suite runs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.once.outputs.run }}
+    steps:
+      - name: Is this push already tested by its pull request?
+        id: once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            for attempt in 1 2 3 4 5 6; do
+              # GitHub works out `mergeable` a few seconds after the push; until then it is null.
+              states=''
+              if numbers="$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[].number')"; then
+                for number in $numbers; do
+                  if state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '"\(.head.sha) \(.mergeable)"')"; then states+="$state"$'\n'; fi
+                done
+              fi
+              if grep -qxF "$GITHUB_SHA true" <<< "$states"; then run=false; break; fi
+              if [ -z "$states" ] || grep -qxF "$GITHUB_SHA false" <<< "$states"; then break; fi
+              sleep 5
+            done
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" = true ]; then echo 'The suite runs here.'; else echo 'The suite runs in the pull request of this branch.'; fi >> "$GITHUB_STEP_SUMMARY"
+
   server:
+    needs: once
+    if: needs.once.outputs.run == 'true'
     # Full backend suite in the isolated PostgreSQL test image (same command as docs/extended-workflows.md).
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -54,6 +91,8 @@ jobs:
           test "${tests:-0}" -ge "$KAIROS_MIN_TESTS"
 
   retrieval-eval:
+    needs: once
+    if: needs.once.outputs.run == 'true'
     # Quality gate with the simulated (offline) embedding provider: recall@5 >= 0.80 and MRR >= 0.60 and the abstention goals of thresholds.json (C-05) or the build fails.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -75,6 +114,8 @@ jobs:
           echo "$line" | grep -q '"abstention": {"abstained_with_items": 0,'
 
   mcp:
+    needs: once
+    if: needs.once.outputs.run == 'true'
     # kairos-mcp: its image carries no database driver and its own tests run inside it (the in-process chain tests are in `server`).
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -94,6 +135,8 @@ jobs:
           fi
 
   web:
+    needs: once
+    if: needs.once.outputs.run == 'true'
     # Portal: dependencies from the lockfile, typecheck, tests, build, and the nginx/web image test target.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -120,6 +163,8 @@ jobs:
         run: docker build --target test -f web/Dockerfile -t kairos-web-test:ci .
 
   contracts:
+    needs: once
+    if: needs.once.outputs.run == 'true'
     # The MCP and OpenAPI contracts may only grow, by direction (compatible() of DC-09, test_contract_additive) and the exported files must match the versioned ones.
     runs-on: ubuntu-latest
     timeout-minutes: 15

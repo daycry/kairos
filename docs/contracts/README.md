@@ -36,9 +36,11 @@ Run `python scripts/export-contracts.py --check` in the Kairos checkout to detec
 
 Download the **kairos-it-stack** Actions artifact from the successful
 `publish-images.yml` run for the selected release. Verify its head SHA against
-the intended workflow commit. Both jobs check out that revision. The renderer
-uses its standalone Compose definition and the image digests from the publish job.
-The archive contains the tested `kairos-it.json` (embedding stub, registry images
+the intended workflow commit. All the jobs check out that revision. The workflow
+tests the images of the release ZIP before publishing them, and then renders the
+same stack with the digests from the publish job. The artifact exists only if the
+test passed and the published images are the tested ones.
+The archive contains `kairos-it.json` (embedding stub, registry images
 pinned by digest), `digests.txt`, `scripts/kairos-it.py`, `docs/contracts/kairos-mcp.json`
 and `SHA256SUMS`. Preserve these paths and bytes together in the external repository.
 
