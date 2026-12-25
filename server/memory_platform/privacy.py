@@ -108,8 +108,24 @@ _HEX_CHARS = frozenset('0123456789abcdefABCDEF')
 # U+FF1A) and the small equals sign (U+FE66) act as a plain equals sign, and
 # += appends a value as = assigns it.
 _ASSIGNMENT_SEPARATOR = re.compile(
-    r'''[A-Za-z0-9_.'"-][ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*(?:\+(?==))?(=>|[=:\uff1d\uff1a\ufe66])'''
+    r'''[A-Za-z0-9_.'"*\x60-][ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*(?:\+(?==))?(=>|[=:\uff1d\uff1a\ufe66])'''
     r'''[ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*''')
+# Markdown marks (bold, italics, a code span) do not change what is redacted: `**password**: v`, `**password:** v` and `password: v`
+# are read alike. The marks that close come between the name and its separator, or after the separator and before a blank, and
+# they count only if the same marks open earlier on the line (_MarkOpeners): `PASSWORD=*** next` is a masked value, not bold.
+# A code span that closes right after an equals sign (`TOKEN=`) mentions a name without a value.
+_MARKS = frozenset('*_`')
+_MARKS_MAX = 8
+_MARK_RUN = re.compile(r'\*+|_+|\x60+')
+_CLOSING_MARKS = re.compile(
+    r'[ \t]*(?P<marks>[*_\x60]{1,8})(?=[ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]|\Z)'
+    r'[ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*')
+# A run that can open: something follows it, and an underscore is not inside a word.
+_OPENING_MARKS = re.compile(r'[\r\n]|(?<!\*)\*+(?=[^* \t\r\n\f\v])|(?<!\x60)\x60+(?=[^\x60 \t\r\n\f\v])|(?<![A-Za-z0-9_])_+(?=[^_ \t\r\n\f\v])')
+# What Markdown puts between `name:` and its value: a quote mark (`> v`, `> - v`), or the two backticks and the
+# blank of a code span. A lone semicolon after the colon is not a value either.
+_QUOTE_LEAD = re.compile(r'(?:>(?:[ \t]*\r?\n)?[ \t]*)+(?<=[ \t])(?=[^ \t\r\n])(?:(?:[-*+\u2022]|[0-9]{1,9}[.)])[ \t]+(?=[^ \t\r\n]))?')
+_INLINE_LEAD = re.compile(r'(?:;|\x60\x60)[ \t]+(?=[^ \t\r\n])')
 _WIDE_SEPARATORS = {'\uff1d': '=', '\uff1a': '=', '\ufe66': '='}
 # Named forms without a separator after the name. Each one yields the same
 # tuple as an assignment, so the value rules (quotes, placeholders) still apply.
@@ -455,12 +471,14 @@ ENTROPY_FRACTION = 0.84
 ENTROPY_MIN_LENGTH = 24
 _ENTROPY_CONTEXT = r'key|auth|sig|signature|hmac|pat|credential'
 _ENTROPY_NAME = re.compile(_ENTROPY_CONTEXT, re.IGNORECASE | re.ASCII)
+_ENTROPY_MARKS = r'[ \t\f\v]*[*_%s]{1,8}(?=[ \t\r\n\f\v])'
 _ENTROPY_ASSIGNMENT = re.compile(
     r'''(?P<namequote>\\["']|["'\x60]|)(?:'''
-    + _ENTROPY_CONTEXT + r''')(?P=namequote)[ \t\f\v]*(?:(?:=>?|%3d)[ \t\f\v]*|(?P<colon>:)[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)''',
+    + _ENTROPY_CONTEXT + r''')(?P=namequote)(?P<before>[*_\x60]{0,8})[ \t\f\v]*(?:(?:=>?|%3d)(?P<after>''' + _ENTROPY_MARKS % ''
+    + r''')?[ \t\f\v]*|(?P<colon>:)(?P<following>''' + _ENTROPY_MARKS % r'\x60' + r''')?[ \t\f\v]*(?P<fold>\r?\n[ \t]+)?)''',
     re.IGNORECASE | re.ASCII,
 )
-_ENTROPY_VALUE = re.compile(r'''(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''')
+_ENTROPY_VALUE = re.compile(r'''(?P<stars>\*{0,3})(?P<quote>\\["']|["'\x60]|)(?P<value>[^ \t\r\n\f\v"'\x60,;<>}\]&]+)''')
 _ENTROPY_ALPHABET = re.compile(r'[A-Za-z0-9+/_=-]+')
 _ENTROPY_PATH = re.compile(r'^(?:/|(?:[a-z][a-z0-9_-]{2,}/){2})|//')
 _ENTROPY_PROTECTED = re.compile(
@@ -486,7 +504,18 @@ _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)
 _LINE_END = re.compile(r'\r?\n')
 _YAML_BREAK = re.compile(r'[\r\n]')
 _YAML_LINE_INDENT = re.compile(r'[ \t]*')
-_YAML_ITEM = re.compile(r'-(?=[ \t\r\n]|\Z)')
+# The bullets of a list under a name: `-` of YAML and those of Markdown. A list keeps the kind of its first item: another one is
+# another list.
+_YAML_ITEM = re.compile(r'(?:[-*+\u2022]|[0-9]{1,9}[.)])(?=[ \t\r\n]|\Z)')
+_YAML_ITEMS = {
+    '-': re.compile(r'-(?=[ \t\r\n]|\Z)'),
+    '*': re.compile(r'\*(?=[ \t\r\n]|\Z)'),
+    '+': re.compile(r'\+(?=[ \t\r\n]|\Z)'),
+    '\u2022': re.compile(r'\u2022(?=[ \t\r\n]|\Z)'),
+    '.': re.compile(r'[0-9]{1,9}\.(?=[ \t\r\n]|\Z)'),
+    ')': re.compile(r'[0-9]{1,9}\)(?=[ \t\r\n]|\Z)'),
+}
+_SEQUENCE_START = frozenset('-#&!*\r\n+\u20220123456789')
 _YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
 _YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
 _YAML_EMPHASIS = re.compile(r'\*+[ \t]*')
@@ -592,12 +621,45 @@ def _name_boundaries(text):
     return ends
 
 
+class _MarkOpeners:
+    """The Markdown marks that open on the line of a position. The positions asked about only move forward, so the text is read once."""
+
+    def __init__(self, text):
+        self.marks = _OPENING_MARKS.finditer(text)
+        self.next = None
+        self.longest = {}  # the longest run of each mark that opens on the line so far
+
+    def close(self, marks, position):
+        """Whether marks close what opens before position on its line: no more of a mark than its longest run there."""
+        if self.next is None:
+            self.next = next(self.marks, False)
+        while self.next and self.next.start() < position:
+            run = self.next[0]
+            _spend(len(run) + 1)
+            if run in '\r\n':
+                self.longest.clear()
+            else:
+                self.longest[run[0]] = max(self.longest.get(run[0], 0), min(len(run), position - self.next.start()))
+            self.next = next(self.marks, False)
+        return all(marks.count(mark) <= self.longest.get(mark, 0) for mark in set(marks))
+
+
+def _marks_start(text, position):
+    """Where the marks glued before position start."""
+    start = position
+    while start and position - start < _MARKS_MAX and text[start - 1] in _MARKS:
+        start -= 1
+    return start
+
+
 def _assignment_names(text):
     boundaries = _name_boundaries(text)
+    openers = _MarkOpeners(text)
     # A name cannot cross a separator. Walk back from each separator once,
     # counting a Unicode escape as one name character without decoding it.
     for separator in _ASSIGNMENT_SEPARATOR.finditer(text):
-        end = separator.start() + 1
+        end = _marks_start(text, separator.start() + 1)
+        marks = text[end:separator.start() + 1]  # what closes between the name and its separator
         if end and text[end - 1] in _NAME_QUOTES:
             end = _backslash_start(text, end - 1)
         # Even an escaped secret name needs three raw characters. Its last
@@ -648,7 +710,29 @@ def _assignment_names(text):
             match_start = _backslash_start(text, name_start - 1)
             if match_start and text[match_start - 1] in _NAME_CHARS:
                 match_start += 1
-        yield (match_start, name_start, end, separator.end(),
+        begin = separator.end()
+        after = _CLOSING_MARKS.match(text, separator.end(1))
+        if after and '`' in after['marks'] and separator[1] not in ':\uff1a':
+            after = None  # a code span that ends in `NAME=` names it, without a value
+        if marks or after:
+            _spend(_STEP)
+            lead = name_start
+            opened = openers.close('_', name_start)  # then the underscores of the name may be its own
+            while lead < end - 1 and text[lead] == '_':
+                lead += 1  # the underscores before the name can be marks
+            if after and openers.close(marks + after['marks'], lead):
+                marks += after['marks']
+                begin = after.end()
+            elif marks and not openers.close(marks, lead):
+                continue
+            if marks:
+                if normalized is None and not (opened and _secret_name(_normalize_name(text[name_start:end]))):
+                    name_start += min(lead - name_start, marks.count('_'))
+                closed = list(marks)
+                while match_start and text[match_start - 1] in closed:  # not the backtick of a code span that is still open
+                    match_start -= 1
+                    closed.remove(text[match_start])
+        yield (match_start, name_start, end, begin,
                _WIDE_SEPARATORS.get(separator[1], separator[1]), normalized)
 
 
@@ -1532,7 +1616,7 @@ class _YamlLines:
         self.end = (-1, -1)
         self.start = (0, 0)
         self.content = (-1, -1, None)
-        self.column = (-1, 0)
+        self.column = (-1, None, 0)
         self.quotes = None
 
     def line_end(self, position):
@@ -1554,16 +1638,16 @@ class _YamlLines:
         self.start = start, checked
         return start
 
-    def name_column(self, start):
-        """Indentation of the content of the line at start, past its leading dashes."""
-        line, column = self.column
-        if line != start:
+    def name_column(self, start, item):
+        """Indentation of the content of the line at start, past its leading bullets of the kind of item (its pattern)."""
+        line, kind, column = self.column
+        if line != start or kind is not item:
             text = self.text
             position = _YAML_LINE_INDENT.match(text, start).end()
-            while text.startswith('-', position) and text[position + 1:position + 2] in (' ', '\t'):
-                position = _YAML_LINE_INDENT.match(text, position + 1).end()
+            while (bullet := item.match(text, position)) and text[bullet.end():bullet.end() + 1] in (' ', '\t'):
+                position = _YAML_LINE_INDENT.match(text, bullet.end()).end()
             column = position - start
-            self.column = start, column
+            self.column = start, item, column
         return column
 
     def field_quotes(self, character, count, start, end):
@@ -1689,8 +1773,10 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         if position == len(text) or text[position] not in '\r\n':
             return None
         first = lines.first_content(position)
-    if first is None or not _YAML_ITEM.match(text, first[1]):
+    bullet = first and _YAML_ITEM.match(text, first[1])
+    if not bullet:
         return None
+    kind = _YAML_ITEMS[text[bullet.end() - 1]]
     line, content, comment_indent = first
     field = None
     if name_start and text[name_start - 1] in _NAME_QUOTES and text[name_end:name_end + 1] not in ('"', "'", '\\'):
@@ -1701,7 +1787,7 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
             return None
     else:
         line_start = lines.line_start(match_start)
-        column = lines.name_column(line_start)
+        column = lines.name_column(line_start, kind)
         if comment_indent is not None and comment_indent < column:
             # A comment less indented than the name before the first item
             # widens the block, as one between items does.
@@ -1720,7 +1806,7 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         if indent_end < stop:
             indent = indent_end - position
             comment = text[indent_end] == '#'
-            item = not comment and _YAML_ITEM.match(text, indent_end)
+            item = not comment and kind.match(text, indent_end)
             if not comment and (indent < column or (indent == column and not item)):
                 break
             if comment and indent < column:
@@ -1978,6 +2064,11 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
+        if separator == ':' and text[begin:begin + 1] in ('>', ';', '`'):
+            lead = _QUOTE_LEAD.match(text, begin) if text[begin] == '>' else _INLINE_LEAD.match(text, begin)
+            if lead and not _yaml_secret_block(text, match_start, begin):
+                _spend(lead.end() - begin)
+                begin = lead.end()
         if _clean_placeholder(text, begin, scan, unclosed):
             continue
         basic_password = None
@@ -2019,7 +2110,7 @@ def _assignments(text):
                 changed = True
             continue
         sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin)
-                    if yaml and begin < len(text) and text[begin] in '-#&!*\r\n' else None)
+                    if yaml and begin < len(text) and text[begin] in _SEQUENCE_START else None)
         if sequence:
             # Each item of a block sequence after a secret name is a value with
             # its continuation lines. Comments before the first item are text.
@@ -2144,7 +2235,8 @@ def _assignments(text):
                             end = max(begin, _backslash_start(text, end))
                     break
                 if not word_value:
-                    end = max(end, _line_value_end(text, name_start, begin, separator))
+                    head = match_start if text[match_start] in _MARKS else name_start
+                    end = max(end, _line_value_end(text, head, begin, separator))
                 if word_value:
                     word = _word_at(_DOCKER_WORD if docker else _SET_WORD, text, begin)
                     if word and word.end() > end:
@@ -2155,8 +2247,11 @@ def _assignments(text):
                         if end - begin >= _WINDOW:
                             end = _SET_REST.match(text, end).end()
                 plain = (begin, end)
-        if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
+        if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]) or _marked_placeholder(text, begin, end):
             continue
+        if (text[match_start] in _MARKS and match_start < name_start and not word_value and not quote and not container
+                and (inner := _inside_marks(text, begin, end))):
+            begin, end = inner  # the marks around the value stay
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
         parts.extend([text[position:begin],replacement]); position=end; changed=True
@@ -2178,6 +2273,26 @@ def _assignments(text):
                 else:
                     parts.extend([text[end:body], REDACTED])
     return ''.join(parts)+text[position:],changed
+
+
+def _inside_marks(text, begin, end):
+    """The span of what is between the same Markdown marks in text[begin:end] (`**v**`, a fence), without its blanks, or None."""
+    run = _MARK_RUN.match(text, begin, end)
+    if not run or end - begin <= 2 * len(run[0]) or not text.endswith(run[0], begin, end):
+        return None
+    _spend(end - begin)
+    begin, end = run.end(), end - len(run[0])
+    while begin < end and text[begin] in _ASCII_SPACE:
+        begin += 1
+    while end > begin and text[end - 1] in _ASCII_SPACE:
+        end -= 1
+    return (begin, end) if begin < end else None
+
+
+def _marked_placeholder(text, begin, end):
+    """Whether the value is a placeholder between the same Markdown marks: `**changeme**`."""
+    inner = _inside_marks(text, begin, end)
+    return bool(inner and _SAFE_VALUE.fullmatch(text[inner[0]:inner[1]]))
 
 
 def _assignment_quote_end(text, opener, unclosed, until=None):
@@ -2483,10 +2598,11 @@ def _entropy_candidates(text):
     # Consume rejected candidates as well, so key=key=... is scanned once.
     position = 0
     while match := _ENTROPY_ASSIGNMENT.search(text, position):
-        if not _left_boundary(text, match.start(), extra='./\\', word=_SK_WORD):
-            position = match.end()
-            continue
         position = match.end()
+        # The marks around the name are not asked to match here: the value has to look like a key anyway.
+        start = _marks_start(text, match.start()) if match['before'] or match['after'] or match['following'] else match.start()
+        if not _left_boundary(text, start, extra='./\\', word=_SK_WORD):
+            continue
         if match['colon'] and not match['fold']:
             block = _yaml_secret_block(text, match.start(), position)
             if block:
@@ -2509,6 +2625,9 @@ def _entropy_candidates(text):
             if end <= start or not text.startswith(quote, end):
                 continue
         else:
+            stars = len(value['stars'])
+            if stars and text.endswith('*' * stars, start, end):
+                end -= stars  # `**value**`
             while end > start and (text[end - 1] == ')' or (
                 text[end - 1] == '.' and (end < start + 2 or text[end - 2] != '/')
             )):
@@ -2936,7 +3055,9 @@ def _scan_text_in_scope(text, nesting, budget, budget_only, *, stabilize=False, 
     if budget_only:
         return text, False
     updated, redacted = _scan_plain_text(text, tokens_checked=tokens_checked)
-    if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated):
+    # A value that ran over a line break joins two lines, and the marks that opened on the first one can close on the second.
+    if stabilize and redacted and (_JOINED_QUOTE.search(updated) or '\n' in updated or '\r' in updated
+                                   or (('\n' in text or '\r' in text) and _OPENING_MARKS.search(updated))):
         updated = _stabilize_text(updated, nesting, redact_keys, budget)
     return updated, redacted
 
