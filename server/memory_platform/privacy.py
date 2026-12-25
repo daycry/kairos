@@ -481,7 +481,6 @@ _UNICODE_WORD = re.compile(r'\w')
 _AWS_WORD = re.compile(r'[A-Z0-9]')
 _SK_WORD = re.compile(r'[A-Za-z0-9_-]')
 _YAML_INDENT = re.compile(r'[ ]*')
-_YAML_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+')
 _YAML_PROPERTIES = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
 _YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#|\r?\n)')
 _LINE_END = re.compile(r'\r?\n')
@@ -489,7 +488,7 @@ _YAML_BREAK = re.compile(r'[\r\n]')
 _YAML_LINE_INDENT = re.compile(r'[ \t]*')
 _YAML_ITEM = re.compile(r'-(?=[ \t\r\n]|\Z)')
 _YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
-_YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
+_YAML_WORD_END = re.compile(r'[ \t\r\n\f\v,\[\]{}]')  # what ends an anchor or a tag
 _YAML_EMPHASIS = re.compile(r'\*+[ \t]*')
 _YAML_FIELD_QUOTE = re.compile(r'''(?<!\\)\\*["']''')
 _YAML_VALUE_OPENERS = re.compile(r'(?:-[ \t]+)*[\[{ \t]*')
@@ -1534,7 +1533,19 @@ class _YamlLines:
         self.start = (0, 0)
         self.content = (-1, -1, None)
         self.column = (-1, 0)
+        self.words = _Finder(_YAML_WORD_END, text)
+        self.word = (-1, 0)
         self.quotes = None
+
+    def property_end(self, position):
+        """Where the anchor or tag at position ends, with the blanks after it, or None if it is only its sign."""
+        word = self.words(position + 1)
+        stop = word.start() if word else len(self.text)
+        if stop <= position + 1:
+            return None
+        if self.word[0] != stop:
+            self.word = stop, _YAML_LINE_INDENT.match(self.text, stop).end()
+        return self.word[1]
 
     def line_end(self, position):
         start, end = self.end
@@ -1679,10 +1690,9 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         # Only a property, a Markdown emphasis closer or a comment may follow the name on its line.
         position = begin
         if text[position] in '&!':
-            prop = _YAML_TAIL_PROPERTY.match(text, position)
-            if not prop:
+            position = lines.property_end(position)
+            if position is None:
                 return None
-            position = prop.end()
         elif text[position] == '*':
             position = _YAML_EMPHASIS.match(text, position).end()
         if position < len(text) and text[position] == '#' and text[position - 1] in ' \t':
@@ -1828,6 +1838,7 @@ class _Scan:
         self.eols = _Finder(_LINE_END_CHARS, text)
         self.fields = _Finder(_FIELD_END, text)
         self._heredocs = None
+        self._words = _Finder(_YAML_WORD_END, text)
         self._properties = (0, 0)
 
     def line_limit(self, position):
@@ -1837,7 +1848,10 @@ class _Scan:
 
     def yaml_properties(self, position):
         """Where the anchors and tags that start at position end, or None. The names inside a run of them share its end."""
-        if not _YAML_PROPERTY.match(self.text, position):
+        if self.text[position:position + 1] not in ('&', '!'):
+            return None
+        word = self._words(position + 1)
+        if not word or word.start() == position + 1 or word[0] not in ' \t':
             return None
         start, end = self._properties
         if not start <= position < end:

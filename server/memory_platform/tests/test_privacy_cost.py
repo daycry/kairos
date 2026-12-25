@@ -2014,23 +2014,26 @@ class WindowTests(unittest.TestCase):
 
     def test_the_names_of_one_line_share_the_block_after_it(self):
         for text in ('pwd: > #; ' * 6000, 'pwd: | #; ' * 6000, 'key: > #; ' * 6000, 'key: |2 #; ' * 6000, '&pwd: ' * 10000,
-                     '!pwd: ' * 10000, 'pwd: > # ' * 3000 + '\n' + '  \n' * 20000):
+                     '!pwd: ' * 10000, '&pwd:' * 10000, 'pwd:&' * 10000, '&pwd:' * 10000 + ' ', 'pwd: > # ' * 3000 + '\n' + '  \n' * 20000):
             with self.subTest(text=text[:10]):
                 started = time.perf_counter()
                 _sanitize_text(text)
                 self.assertLess(time.perf_counter() - started, 10)
 
     def test_the_lines_and_the_properties_that_names_share_are_those_of_each_name(self):
-        text = 'a: |\n  b\n  pwd: > # pwd: |2\n    c\n   d\n&x !y&z pwd: &a !b&c  &d\n'
+        text = 'a: |\n  b\n  pwd: > # pwd: |2\n    c\n   d\n&x !y&z pwd: &a !b&c  &d\n& ![a] &q'
         for order in (range(len(text)), reversed(range(len(text)))):
             blocks = privacy._YamlBlocks(text, privacy._Finder(privacy._LINE_END_CHARS, text))
-            scan = privacy._Scan(text)
+            scan, lines = privacy._Scan(text), privacy._YamlLines(text)
             for name in order:
                 for start in range(name, len(text)):
                     fresh = privacy._YamlBlocks(text, privacy._Finder(privacy._LINE_END_CHARS, text))
                     self.assertEqual(blocks(name, start), fresh(name, start), (name, start))
                 run = privacy._YAML_PROPERTIES.match(text, name)
                 self.assertEqual(scan.yaml_properties(name), run and run.end(), name)
+                if text[name] in '&!':
+                    one = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*').match(text, name)
+                    self.assertEqual(lines.property_end(name), one and one.end(), name)
 
     def test_two_names_with_the_same_block_keep_the_indentation_of_their_own_line(self):
         self.assertEqual(self.redacted('  pwd:\n> # pwd: > # x\n Hunter2\nnext', 'Hunter2'),
