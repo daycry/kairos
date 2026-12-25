@@ -19,8 +19,8 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
    node .kairos/runtime/0.4.2/bin/kairos.mjs status --root .
    ```
 
-   Repítelos hasta que `admission_pending`, `pending`, `unknown` y `failed`, dentro de `phases`, estén a 0. [Si no llegan a 0](#si-algo-no-sale).
-2. **Desconecta el cliente anterior.** Quita su entrada `kairos` y sus hooks de los ficheros de tu agente. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás.
+   Repítelos hasta que `admission_pending`, `pending`, `unknown` y `failed`, dentro de `phases`, estén a 0, y también el `admission_pending` de fuera de `phases`. Esas capturas solo están en la memoria de un proceso: si apagas antes el equipo, se pierden. [Si no llegan a 0](#si-algo-no-sale).
+2. **Desconecta el cliente anterior.** Quita su entrada `kairos` y sus hooks de los ficheros de tu agente. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás. **Con Codex, haz los pasos 1 y 2 en todos tus proyectos antes de seguir.** Con la entrada nueva del paso 6 en `~/.codex/config.toml` y la anterior todavía en un proyecto, Codex no arranca en él (`url is not supported for stdio`). Para volver atrás después del paso 6, quita también la entrada nueva.
 3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también:
 
    ```sh
@@ -30,11 +30,11 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
 4. **Enlaza el proyecto:** `kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes`.
 5. **Inicia sesión:** `kairos-mem login`. No necesita clave.
 6. **Registra las herramientas de Kairos en tu agente.** El paso 2 quitó la entrada `kairos` anterior, y el plugin no añade la nueva. [Las órdenes de cada agente](../docs/install.es.md#conectar-iniciando-sesión-sin-clave).
-7. **Compruébalo.** `kairos-mem doctor --online` mira la sincronización, no las herramientas. Para las herramientas, pide a tu agente que liste los proyectos de Kairos.
+7. **Compruébalo** con `kairos-mem doctor --online`. Para las herramientas, pide a tu agente que liste los proyectos de Kairos.
 8. **Limpia**, cuando todo funcione:
    - En cada proyecto, borra `.kairos/runtime/`, `.kairos/installation.json`, `.kairos/backups/` y `.kairos/.gitignore`. **No borres la carpeta `.kairos/` entera:** `.kairos/project.json` ya es de `kairos-mem`.
    - Borra el fichero de la clave y revócala en **Proyecto → Claves**.
-   - Cuando ningún proyecto use el cliente anterior, borra su cola. Puede guardar texto que capturó. Está en `%LOCALAPPDATA%\Kairos\memory` en Windows y en `~/.local/state/Kairos/memory` en los demás sistemas.
+   - Cuando ningún proyecto use el cliente anterior, borra su cola. Puede guardar texto que capturó. Está en `%LOCALAPPDATA%\Kairos\memory` en Windows y en `~/.local/state/Kairos/memory` en los demás sistemas, o en la carpeta que diste a `--state-dir`. No borres la carpeta `kairos-mem`, al lado de `Kairos`: es la memoria nueva.
 
 ### Si algo no sale
 
@@ -44,8 +44,8 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
   node .kairos/runtime/0.4.2/bin/kairos.mjs queue-retry --event-id <event_id> --root . --yes
   ```
 
-  Si una no te hace falta, o vuelve a fallar, descártala con `queue-retire` y las mismas opciones. No llegará a Kairos.
-- **`automation_not_enabled`.** La captura está desactivada en ese proyecto: no hay nada que enviar. Pasa al paso siguiente.
+  Si una no te hace falta, o vuelve a `failed`, descártala con `queue-retire` y las mismas opciones. Una con `capture_processing_failed` ya está en Kairos: no pierdes nada. Las demás no llegarán.
+- **`automation_not_enabled`.** La captura automática está desactivada en ese proyecto. Si siempre lo estuvo, no hay nada que enviar: pasa al paso siguiente. Si la desactivaste con capturas pendientes, siguen en la cola: vuelve a activarla y repite el paso 1.
 - **`dispatcher_start_timeout`.** El proceso que envía tardó demasiado en arrancar. Repite la orden.
 
 ## Qué no tiene sustituto

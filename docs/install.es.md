@@ -82,5 +82,6 @@ Usa HTTPS con un servidor remoto. Un token acaba a los 90, 180 o 365 días: [cá
 El cliente `@daycry/kairos` (la orden `kairos install`) ya no está en este repositorio. Lo sustituye `kairos-mem`. Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones.
 
 - Para cambiar, sigue [actualizar desde 0.4.x](https://github.com/daycry/kairos-mem/blob/main/docs/upgrade-from-0.4.es.md). Envía antes lo que el cliente anterior tenga en su cola, también lo que falló: [cómo hacerlo](../client/README.es.md#pasar-a-kairos-mem).
+- Con Codex, quita el cliente anterior de todos tus proyectos antes de registrar la dirección de Kairos. Si alguno lo tiene todavía, Codex no arranca en él (`url is not supported for stdio`).
 - Qué no tiene sustituto, y dónde están el código y las guías del cliente anterior: [el cliente se ha trasladado](../client/README.es.md).
 - No uses los dos en el mismo proyecto: el agente tendría las herramientas dos veces y capturarían los dos.
