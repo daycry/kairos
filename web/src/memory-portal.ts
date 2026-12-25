@@ -1,5 +1,5 @@
 import './memory-portal.css';
-import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
+import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
 import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
@@ -171,7 +171,15 @@ function shell(): void {
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
   };
-  projectSearch.addEventListener('input', renderProjects); renderProjects(); scopeBox.append(projectList); sidebar.append(scopeBox);
+  projectSearch.addEventListener('input', renderProjects); renderProjects();
+  drawProjects = () => {
+    const trees = () => [...projectList.querySelectorAll<HTMLDetailsElement>('details')]; const name = (tree: Element) => tree.querySelector<HTMLElement>('summary')!.title;
+    const opened = trees().filter(tree => tree.open).map(name); const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.project-list') ? focused : undefined;
+    const tree = inside?.closest('details'); const said = inside?.textContent; const of = tree ? name(tree) : ''; renderProjects();
+    for (const each of trees()) each.open ||= opened.includes(name(each));
+    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? projectSearch).focus(); }
+  };
+  scopeBox.append(projectList); sidebar.append(scopeBox);
   const foot = el('div', 'sidebar-footer'); foot.append(el('p', 'hint', 'Memoria, fuentes y mapa en un único espacio.')); sidebar.append(foot);
   const area = el('div', 'workspace'); const top = el('header', 'topbar');
   const toggle = button('Menú', () => { const open = layout.classList.toggle('sidebar-open'); toggle.setAttribute('aria-expanded', String(open)); }, 'button secondary menu-button'); toggle.setAttribute('aria-controls', 'sidebar'); toggle.setAttribute('aria-expanded', 'false');
@@ -188,6 +196,8 @@ function shell(): void {
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
 }
+/** Draws the list of projects again, as the person had it: what was open, and the button that had the focus. */
+let drawProjects = () => {};
 function selectProject(id: string, cat = ''): void {
   if (issuingKey) return;
   keepDraft?.(); if (draft) draft.category = cat; keepDraft = undefined;
@@ -289,11 +299,18 @@ function renderView(focus = true): void {
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
-/** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. */
-async function projectsChanged(id: string, message: Sentence): Promise<void> {
-  const { signal } = controller; await loadIdentity(); if (signal.aborted) return; await loadProjects(); if (signal.aborted) return;
+const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página es ahora la suya.';
+/** The projects of this person have changed while something else is on the page: reads them and draws only their list. The view and what is written in it stay. `undefined`: they are of another account. */
+async function projectsRead(): Promise<Project[] | undefined> {
+  const before = actor?.id; await loadIdentity(); await loadProjects();
+  if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
+  drawProjects(); return projects;
+}
+/** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
+async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
+  const { signal } = controller; await loadIdentity(); if (signal.aborted) return false; await loadProjects(); if (signal.aborted) return false;
   projectId = projects.find(p => p.id === id)?.id ?? ''; category = ''; const tabs = tabsOf(view, capabilities); tab = (tabs.find(item => item.id === tab) ?? tabs[0])?.id ?? '';
-  writeUrl(true); shell(); announce(message); main.focus();
+  writeUrl(true); shell(); announce(message); main.focus(); return true;
 }
 function projectView(): void {
   if (tab === 'keys') { accessView('keys'); return; }
@@ -302,14 +319,14 @@ function projectView(): void {
       reload: async () => {
         const before = actor!.id; await loadIdentity(); await loadProjects();
         // Another account signed in from another tab: what this page says is of the one before, «Tú» included.
-        if (!signal.aborted && actor!.id !== before) await projectsChanged(projectId, 'En este navegador ha entrado otra cuenta. Esta página es ahora la suya.');
+        if (!signal.aborted && actor!.id !== before) await projectsChanged(projectId, anotherAccount);
         return { capabilities, projects };
       } }));
     return;
   }
   if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }
   open(import('./project-panel.ts'), ({ mountCapture }, signal) => {
-    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged, announce });
+    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged, read: projectsRead, announce });
   });
 }
 function accessView(section: 'keys' | 'users'): void {
@@ -516,7 +533,7 @@ function removeDocumentDialog(hit: Hit): void {
   const remove = button('Confirmar retirada', async () => { remove.disabled = asked = true;
     try { await api.request(`/v1/projects/${encodeURIComponent(hit.project_id)}/documents/${encodeURIComponent(hit.item_id)}?version=${hit.version + 1}`, 'DELETE');
       remove.hidden = true; status.textContent = 'Retirada recibida.' + whereToCheck(); memoryTools().changed();
-    } catch (error) { status.textContent = formatError(error); remove.textContent = 'Reintentar la misma retirada'; remove.disabled = false; }
+    } catch (error) { asked = unanswered(error); status.textContent = formatError(error); remove.textContent = 'Reintentar la misma retirada'; remove.disabled = false; }
   }, 'button danger'); body.append(remove);
 }
 
@@ -634,7 +651,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     } catch (err) {
       status.textContent = formatError(err); send.disabled = false;
       if (submission.pending && err instanceof MemoryApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
-        submission = start(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
+        submission.forget(); submission = start(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
         if (err.status === 409 && editing) { send.disabled = true; status.textContent = await overtaken() || status.textContent; send.disabled = false; }
         (theirs.querySelector('button') ?? send).focus(); // it was disabled while it was sent, and lost the focus
       } else if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
@@ -662,7 +679,7 @@ window.addEventListener('popstate', () => {
   if (redirected) announce(redirected);
 });
 // Going back can also leave the portal, and the page cannot stop that step: the browser asks.
-window.addEventListener('beforeunload', event => { if (losesOnLeave()) warnOnLeave(event); });
+window.addEventListener('beforeunload', event => { if (api.sending || losesOnLeave()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.
 window.addEventListener('hashchange', () => { const next = takeInvitation(); if (next?.token) { invitation = next; void boot(); } });
 void boot();

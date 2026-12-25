@@ -101,6 +101,9 @@ export function givenNow(input: HTMLInputElement | HTMLTextAreaElement | HTMLSel
 export function unsavedWhile(d: HTMLDialogElement, unsaved: () => boolean): void { views.get(d)!.unsaved = unsaved; }
 /** Something was sent and nobody knows yet how it ended. The dialog asks by itself before it closes; this is for the page that goes away. */
 export function pendingWhile(d: HTMLDialogElement, pending: () => boolean): void { views.get(d)!.pending = pending; }
+const pendings = new Set<() => boolean>();
+/** The same as `pendingWhile`, for a form of the page: what it sent and nobody knows how it ended. Until `signal`, when it goes away with its view. */
+export function pendingHere(pending: () => boolean, signal?: AbortSignal): void { pendings.add(pending); signal?.addEventListener('abort', () => pendings.delete(pending), { once: true }); }
 const openDialogs = () => [...document.querySelectorAll<HTMLDialogElement>('dialog')].filter(d => d.open);
 /** Something typed or ticked that is still to be sent. A field that is off is already sent, or being sent. */
 function holds(d: HTMLDialogElement): boolean {
@@ -109,7 +112,7 @@ function holds(d: HTMLDialogElement): boolean {
     && !input.closest('fieldset')?.disabled && given.get(input) !== (input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value));
 }
 /** Leaving the portal would lose something written, or the answer of something sent. */
-export const losesOnLeave = (): boolean => openDialogs().some(d => holds(d) || !!views.get(d)?.pending?.());
+export const losesOnLeave = (): boolean => [...pendings].some(pending => pending()) || openDialogs().some(d => holds(d) || !!views.get(d)?.pending?.());
 /** The page is about to show something else: closes what is open on top of it, asking the same as «Cerrar». `false`: something stays, with its reason. */
 export function leaveDialogs(): boolean {
   const open = openDialogs(); const held = open.filter(holds).at(-1);

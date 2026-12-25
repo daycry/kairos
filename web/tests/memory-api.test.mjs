@@ -23,6 +23,13 @@ test('HTTP 429 parses bounded delta seconds, keeps unknown codes and falls back 
   }
 });
 
+test('a change says that it is on its way until it is answered; a read does not', async () => {
+  let answer; const api = new MemoryApi(() => new Promise((resolve, reject) => { answer = { resolve, reject }; }));
+  for (const [path, method, sending] of [['/v1/projects', 'POST', true], ['/v1/keys/a', 'DELETE', true], ['/v1/projects', 'GET', false], ['/v1/search', 'POST', false], ['/v1/projects/a/observations/get', 'POST', false]]) for (const lost of [false, true]) {
+    const asked = api.request(path, method).catch(() => {}); assert.equal(api.sending, sending, path); if (lost) answer.reject(new TypeError('lost')); else answer.resolve(json({})); await asked; assert.equal(api.sending, false);
+  }
+});
+
 test('write quota waits across write routes while reads and authentication reach the API', async t => {
   t.mock.method(Date, 'now', () => 10_000);
   const calls = [];

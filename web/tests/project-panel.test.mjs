@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tick } from './boundary-dom.mjs';
-import { session } from './portal-fixture.mjs';
+import { leaving, session } from './portal-fixture.mjs';
 import { both, caps, everything, failed, open, words } from './project-fixture.mjs';
 
 test('Captura says when the server does not extract, and only the general administrator gets the way to change it', async () => {
@@ -104,9 +104,10 @@ test('a new project opens, ready to choose what it keeps; without room there is 
 });
 
 /** A server that makes projects. `post` and `put`: what happens with the answer; a lost one is of something done. */
-async function maker({ post = () => undefined, put = () => undefined, policy = () => undefined, list = () => undefined, taken = [] } = {}) {
+async function maker({ post = () => undefined, put = () => undefined, policy = () => undefined, list = () => undefined, me = () => undefined, taken = [] } = {}) {
   const made = new Map(); const posts = []; const app = await open('capture', { handler: (path, body, { method }) => {
     if (path === '/v1/projects' && method === 'POST') { posts.push(body); if (made.has(body.id) || taken.includes(body.id)) return failed(409, 'conflict'); return post(body, () => made.set(body.id, { ...body, capture_mode: 'off' })) ?? (made.set(body.id, { ...body, capture_mode: 'off' }), body); }
+    if (path === '/v1/auth/me') return me();
     if (path === '/v1/projects') return list() ?? { projects: [...both, ...[...made.values()].map(({ id, title, capture_mode }) => ({ id, title, capture_mode }))] };
     const id = /^\/v1\/projects\/(.+)\/policy$/.exec(path)?.[1]; const project = made.get(id); if (!project) return;
     if (method === 'PUT') { const apply = () => { project.capture_mode = body.capture_mode; }; return put(apply) ?? (apply(), body); }
@@ -143,6 +144,55 @@ test('whoever has left the page is told how the new project ended, with its name
   assert.match(await leaves(slow => ({ put: slow(lost), policy: lost })), /No sabemos si la captura se activó; compruébalo en Proyecto › Captura/);
   assert.match(await leaves(slow => ({ post: slow((_, keep) => { keep(); return lost(); }) })), /Proyecto «\s*Nuevo\s*»: creado\. Los agentes ya pueden guardar/);
   assert.match(await leaves(slow => ({ post: slow(lost) })), /Proyecto «\s*Nuevo\s*»: no se ha creado/);
+});
+const go = async (app, view) => { app.find(node => node.dataset?.view === view).dispatchEvent(new Event('click')); await tick(); };
+const menu = app => app.mount.querySelectorAll('summary').map(node => node.textContent); const said = app => words(app.find(node => node.className === 'live-status'));
+/** A maker whose POST waits: `end` lets it finish. */
+async function slow(options = {}) { let end; const gate = new Promise(resolve => { end = resolve; }); const all = await maker({ ...options, post: async (body, keep) => { await gate; if (options.post) return options.post(body, keep); keep(); return body; } }); return { ...all, end }; }
+test('a project that ends in another view is in the menu, and what is written there stays', async () => {
+  const { app, end } = await slow(); const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); await app.fill('q', 'a medio escribir'); const field = app.named('q'); field.focus();
+  const beta = app.mount.querySelectorAll('details').find(node => /Beta/.test(node.textContent)); beta.open = true; assert.equal(leaving(app), true, 'it is on its way'); end(); await sending; await tick();
+  assert.deepEqual(menu(app).filter(name => name === 'Nuevo'), ['Nuevo']); assert.equal(app.named('q'), field, 'the view is not drawn again'); assert.equal(field.value, 'a medio escribir'); assert.equal(app.document.activeElement, field); assert.equal(leaving(app), false);
+  assert.equal(app.mount.querySelectorAll('details').find(node => /Beta/.test(node.textContent)).open, true); assert.match(said(app), /creado\. Los agentes ya pueden guardar/);
+  await go(app, 'project'); assert.equal(app.named('id').value, '');
+});
+test('the focus stays on its button when the list of projects is drawn again', async () => {
+  const { app, end } = await slow(); const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); const whole = () => app.mount.querySelectorAll('details').find(node => /Beta/.test(node.textContent)).querySelectorAll('button')[0];
+  const before = whole(); before.focus(); end(); await sending; await tick(); assert.notEqual(whole(), before); assert.equal(app.document.activeElement, whole());
+});
+test('a project that ends when another account has entered in this browser is not told to that one', async () => {
+  let other = false; const { app, end } = await slow({ me: () => other ? { actor: { id: 'bea-id', username: 'Bea', scopes: [], project_ids: [] }, csrf_token: 'csrf', capabilities: caps() } : undefined });
+  const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); other = true; end(); await sending; await tick(); assert.match(said(app), /ha entrado otra cuenta/); assert.doesNotMatch(said(app), /Nuevo/); assert.match(words(app.mount), /Bea/);
+});
+test('a project that nobody knows whether it was made is not forgotten with its form: coming back goes on with the same one', async () => {
+  let blind = false; const { app, end, posts, made } = await slow({ post: (_, keep) => { keep(); blind = true; return lost(); }, list: () => blind ? lost() : undefined });
+  const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); end(); await sending; await tick(); assert.match(said(app), /no sabemos si se creó\. Vuelve a Proyecto › Captura/); assert.equal(leaving(app), true);
+  await go(app, 'project'); assert.match(words(app.mount), /No sabemos si el proyecto se creó/); assert.deepEqual(['id', 'title', 'new-capture'].map(name => app.named(name).value), ['nuevo', 'Nuevo', 'summary']);
+  blind = false; await app.click('Crear proyecto'); await tick(); assert.match(words(app.mount), /Proyecto creado\. Los agentes ya pueden guardar/); assert.equal(made.size, 1); assert.equal(posts.length, 2); assert.ok(menu(app).includes('Nuevo')); assert.equal(leaving(app), false);
+});
+test('from another view a lost answer is looked at twice before saying that nobody knows', async () => {
+  let blind = false; const { app, end } = await slow({ post: (_, keep) => { keep(); blind = true; return lost(); }, list: () => { if (!blind) return undefined; blind = false; return lost(); } });
+  const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); end(); await sending; await tick(); assert.match(said(app), /creado\. Los agentes ya pueden guardar/); assert.ok(menu(app).includes('Nuevo')); assert.equal(leaving(app), false);
+});
+test('while a project is being made there is no other form, and then there is', async () => {
+  const { app, end } = await slow(); const sending = app.click('Crear proyecto'); await tick(); await go(app, 'search'); await go(app, 'project'); assert.equal(app.named('id'), undefined); assert.match(words(app.mount), /Se está creando el proyecto «\s*Nuevo\s*»/);
+  end(); await sending; await tick(); assert.equal(app.named('id').value, ''); assert.match(said(app), /creado/); assert.ok(menu(app).includes('Nuevo'));
+});
+test('whoever leaves while the page is read again finds the project too', async () => {
+  let hold = false; let release; const { app } = await maker({ list: () => { if (!hold) return undefined; hold = false; return new Promise(resolve => { release = () => resolve(undefined); }); }, put: () => { hold = true; } });
+  const sending = app.click('Crear proyecto'); await tick(); assert.ok(release); await go(app, 'search'); release(); await sending; await tick(); assert.match(said(app), /Proyecto «\s*Nuevo\s*»: creado/); assert.ok(menu(app).includes('Nuevo')); assert.equal(app.document.title.includes('Buscar'), true);
+});
+test('a name corrected between two tries: it is said with which one the project was made', async () => {
+  let blind = false; const { app, made } = await maker({ post: (_, keep) => { keep(); blind = true; return lost(); }, list: () => blind ? lost() : undefined });
+  await app.fill('title', 'Nuebo'); await app.click('Crear proyecto'); await tick(); blind = false; await app.fill('title', 'Nuevo'); await app.click('Crear proyecto'); await tick();
+  assert.equal(made.get('nuevo').title, 'Nuebo'); assert.match(said(app), /Proyecto creado con el nombre «\s*Nuebo\s*», el de un intento anterior\. Los agentes ya pueden/);
+});
+test('leaving asks while a project or a policy has no answer, and not for what is only written', async () => {
+  let blind = false; let first = true; const { app } = await maker({ post: () => { blind = first; first = false; return lost(); }, list: () => blind ? lost() : undefined }); assert.equal(leaving(app), false);
+  await app.click('Crear proyecto'); await tick(); assert.equal(leaving(app), true); await app.click('Crear proyecto'); await tick(); assert.equal(leaving(app), false, 'it was looked at, and it is not there');
+  const page = await open('capture', { handler: (path, body, { method }) => path.endsWith('/policy') && method === 'PUT' ? body.capture_mode === 'off' ? failed(403, 'forbidden') : body.temporal_projection ? body : failed(503, 'x') : undefined });
+  const save = async (mode, facts) => { page.named('capture_mode').value = mode; page.boxes()[0].checked = facts; await page.click('Guardar política'); return leaving(page); };
+  assert.deepEqual([await save('summary', false), await save('off', false), await save('summary', false), await save('summary', true)], [true, false, true, false]);
 });
 test('pressing twice makes one project', async () => {
   let release; const { app, posts } = await maker({ post: () => new Promise(resolve => { release = () => resolve(undefined); }) });

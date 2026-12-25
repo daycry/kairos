@@ -64,12 +64,17 @@ const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\
 /** These routes wait on their own: neither a refused login nor too many searches of a person (a limit of 15 minutes) block the work of the portal. */
 const OWN_WAIT_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start', '/v1/users/lookup']);
 
+const changes = (route: string, method: string): boolean => method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
+/** The server did not say what happened with a change: it may have been made. */
+export const unanswered = (error: unknown): boolean => !(error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429);
+
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
   private actor = '';
   private renewing?: Promise<void>;
   private sessions = 0;
+  private changing = 0;
   private readonly waits = new Map<string, MemoryApiError>();
   /** The events this page sent, by their id: the live activity does not tell a person what they did themselves. */
   readonly sent = new Map<string, SentEvent>();
@@ -81,7 +86,7 @@ export class MemoryApi {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
     const bucket = OWN_WAIT_ROUTES.has(route) ? route : 'work';
-    const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
+    const writes = changes(route, method);
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
       route === '/v1/activity' ? this.waits.get('streams') : undefined,
@@ -122,7 +127,14 @@ export class MemoryApi {
     if (code === 'use_public_url') error.publicUrl = publicOrigin(detail.public_url);
     return error;
   }
+  /** A change is on its way: whoever leaves now does not know how it ends. */
+  get sending(): boolean { return this.changing > 0; }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!changes(path.split('?')[0], method)) return this.exchange<T>(path, method, body, signal);
+    this.changing++;
+    try { return await this.exchange<T>(path, method, body, signal); } finally { this.changing--; }
+  }
+  private async exchange<T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const used = this.csrf;
     let response = await this.send(path, method, 'application/json', body, signal);
     // Every page that opens renews the only CSRF token of the session, and leaves this one with the old. A 403 has changed nothing: it is sent once more.

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { all, tick } from './boundary-dom.mjs';
-import { portal, session, admin } from './portal-fixture.mjs';
+import { leaving, portal, session, admin } from './portal-fixture.mjs';
 
 const entry = (app, view) => app.find(n => n.dataset.view === view && n.parent.tagName === 'nav');
 const nav = app => all(app.mount).find(n => n.className === 'navigation').children;
@@ -58,7 +58,6 @@ const opened = async () => {
     : path.includes('/versions?') ? { ...item, superseded_by: null, has_more: false, chain: [], versions: [{ version: 1, current: true, event_type: 'note', agent_id: 'ana', title: item.title, content: 'Texto', tags: [] }] } : undefined });
   await app.click(item.title); assert.ok(app.dialog()); return app;
 };
-const leaving = app => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
 test('back and forward close the card of a memory, and leave the view they go to with the focus', async () => {
   for (const route of ['?view=search&project=alpha', '?view=memory&project=alpha&tab=rules', '?view=memory&project=alpha&filter=unverified']) {
     const app = await opened(); await app.travel(route); await tick();
@@ -96,6 +95,31 @@ test('a step that is held leaves the history as it was, back and forward, one or
   // Two in a row, faster than they are undone.
   app.context.history.go(-1); app.context.history.go(-1); await app.travel(0); assert.deepEqual(app.steps(), here);
   await app.click('Cerrar'); await app.travel(1); assert.match(app.steps()[3], /^> .*view=work/); assert.equal(app.document.title.includes('Trabajo'), true); await app.travel(-3); assert.match(app.steps()[0], /^> .*view=home/); assert.equal(app.steps().length, 4);
+});
+test('a step is held in its place also when a refused login was the first thing the portal cleaned', async () => {
+  const app = await portal({ pathname: '/login', route: '?error=access_denied' }); await press(app, entry(app, 'memory')); await app.click('+ Nueva memoria'); await app.fill('title', 'A medias');
+  const here = app.steps(); await app.travel(-1); assert.deepEqual(app.steps(), here); assert.equal(app.named('title').value, 'A medias'); assert.equal(app.document.title, 'Memorias · Memoria · Kairos');
+});
+test('a refused withdrawal of a document leaves nothing to ask about; one without an answer does', async () => {
+  const hit = { ref: 'documental:alpha:d1:1', item_id: 'd1', title: 'Guía', project_id: 'alpha', layer: 'documental', excerpt: '', version: 1, validation_status: 'validated' };
+  for (const [status, asks] of [[409, false], [403, false], [503, true], [429, true]]) {
+    const app = await portal({ route: '?view=search&project=alpha', handler: (path, _body, { method }) => path === '/v1/search' ? { items: [hit], backends: {}, partial: false } : path === '/v1/details' ? { items: [{ ...hit, content: 'x' }] }
+      : method === 'DELETE' ? Response.json({ error: { code: 'x' } }, { status }) : undefined });
+    await app.fill('q', 'x'); await app.submit('q'); await app.click('Guía'); await app.click('Retirar este documento'); assert.equal(leaving(app), false); await app.click('Confirmar retirada'); assert.equal(leaving(app), asks, String(status));
+  }
+});
+test('a memory changed after a refusal is not sent by the late news of the first try', async () => {
+  const sent = []; const app = await portal({ route: '?view=memory&project=alpha', handler: (path, body) => { if (path === '/v1/events') { sent.push(body); return new Response('{}', { status: sent.length === 1 ? 503 : 422 }); } } });
+  await app.click('+ Nueva memoria'); for (const name of ['title', 'content', 'session_id']) await app.fill(name, 'uno'); await app.submit('title'); await tick(); await app.submit('title'); await tick(); assert.equal(sent.length, 2);
+  await app.fill('title', 'uno, a medio cambiar'); app.streams[0].emit('activity', { event_id: sent[0].event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick(); assert.equal(sent.length, 2); assert.equal(app.named('title').value, 'uno, a medio cambiar');
+});
+test('a task on its way, or without an answer, asks before leaving; one only written, or refused, does not', async () => {
+  let answer; const app = await portal({ route: '?view=work&project=alpha', handler: (path, _body, { method }) => path.includes('/team-work') ? method === 'POST' ? new Promise(resolve => { answer = status => resolve(Response.json(status === 200 ? {} : { error: { code: 'x' } }, { status })); }) : { project: 'alpha', lists: [{ list: 'L', version: 1, updated_at: '2026-12-01T10:00:00Z', state: { fields: {}, tasks: { Una: { status: 'todo' } } } }] } : undefined });
+  await app.fill('work-list', 'L'); await app.fill('work-task', 'T'); assert.equal(leaving(app), false, 'as when the view changes');
+  for (const [status, asks] of [[503, true], [403, false], [200, false]]) { const sending = app.submit('work-task'); await tick(); assert.equal(leaving(app), true, 'on its way'); answer(status); await sending; await tick(); assert.equal(leaving(app), asks, String(status)); }
+  for (const [label, status, asks] of [['Completar', 503, true], ['Reintentar confirmación', 200, false]]) { const sending = app.click(label); await tick(); assert.equal(leaving(app), true); answer(status); await sending; await tick(); assert.equal(leaving(app), asks, label); }
+  // What a view held goes away with it.
+  await app.fill('work-task', 'T'); const sending = app.submit('work-task'); await tick(); answer(503); await sending; await tick(); assert.equal(leaving(app), true); await press(app, entry(app, 'home')); assert.equal(leaving(app), false);
 });
 test('leaving the portal with something sent and not confirmed asks first', async () => {
   let release; const app = await portal({ route: '?view=memory&project=alpha', handler: path => path === '/v1/events' ? new Promise(resolve => { release = status => resolve(new Response('{}', { status })); }) : undefined });

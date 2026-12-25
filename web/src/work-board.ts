@@ -1,5 +1,5 @@
-import { MemoryApi, MemoryApiError } from './memory-api.ts';
-import { date, el as element, isolated, searchText } from './portal-ui.ts';
+import { MemoryApi, MemoryApiError, unanswered } from './memory-api.ts';
+import { date, el as element, isolated, pendingHere, searchText } from './portal-ui.ts';
 import type { Project } from './memory-types.ts';
 import { workFieldName } from './server-names.ts';
 
@@ -77,6 +77,8 @@ export function mountWorkBoard(options: {
   const confirmations = new Map<string, {
     button: HTMLButtonElement; projectId: string; list: string; version: number;
   }>();
+  /** The ones of `confirmations` that were sent and not answered. */
+  const doubts = new Set<string>(); pendingHere(() => doubts.size > 0, signal);
   function completionButton(project: Project, list: string, version: number, task: string): HTMLButtonElement {
     const path = `/v1/projects/${encodeURIComponent(project.id)}/${team ? 'team-work' : 'work-state'}`;
     const key = JSON.stringify([path, list, version, task]);
@@ -93,8 +95,10 @@ export function mountWorkBoard(options: {
         await api.request(path, 'POST', {
           list, fields: { task, status: 'done' }, request_id: requestId, expected_version: version,
         }, signal);
+        doubts.delete(key);
       } catch (error) {
         if (signal.aborted) return;
+        if (unanswered(error)) doubts.add(key); else doubts.delete(key);
         done.disabled = false;
         done.textContent = 'Reintentar confirmación';
         announce(error instanceof MemoryApiError ? error.message : 'No se pudo confirmar la actualización. Reintenta la misma operación.');
@@ -210,7 +214,7 @@ export function mountWorkBoard(options: {
     for (const [key, pending] of confirmations) {
       const projectRows = results[projects.findIndex(p => p.id === pending.projectId)];
       if (projectRows && !projectRows.some(({ list }) => list.list === pending.list && list.version === pending.version)) {
-        confirmations.delete(key);
+        confirmations.delete(key); doubts.delete(key);
       }
     }
     unread = false; render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
@@ -232,7 +236,7 @@ export function mountWorkBoard(options: {
     const owner = input('Responsable (referencia de texto, opcional)', 'work-owner');
     const state = element('p', 'form-status'); state.setAttribute('role', 'status');
     const send = element('button', 'button primary', 'Guardar tarea'); send.type = 'submit';
-    let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false;
+    let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false; let doubt = false; pendingHere(() => busy || doubt, signal);
     form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Si la lista no existe, se crea.'), send, state);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || signal.aborted || (!pending && (!name.value.trim() || !task.value.trim()))) return;
@@ -248,10 +252,10 @@ export function mountWorkBoard(options: {
             expected_version: known?.version ?? 0, request_id: crypto.randomUUID()}};
         }
         await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
-        pending = undefined; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
+        pending = undefined; doubt = false; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
       } catch (error) {
         if (!signal.aborted && !pending) { fields.disabled = false; options.hold?.(false); state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo leer la lista.'} No se ha guardado nada.`; }
-        else if (!signal.aborted) { send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
+        else if (!signal.aborted) { doubt = unanswered(error); send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
       finally { busy = false; send.disabled = false; }
     });
     details.append(form); target.append(details);

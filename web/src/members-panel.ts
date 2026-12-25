@@ -1,15 +1,15 @@
-import { MemoryApiError, type MemoryApi } from './memory-api.ts';
+import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, offersTo, type Capabilities, type Project, type ProjectMember, type ShareLevel } from './memory-types.ts';
 import { adminHelp, levelHelp, levelName, levelNames, levelScopes, permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, confirmAction, date, doneUnread, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
+import { button, confirmAction, date, doneUnread, el, field, fieldError, formatError, formError, isolated, offering, panel, paragraph, pendingHere, projectChoice, put, submitButton, type Sentence } from './portal-ui.ts';
 
 interface MembersPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; actorId: string; projects: Project[]; projectId: string;
   /** Reads again what this person may do and its projects. */
   reload: () => Promise<{ capabilities: Capabilities; projects: Project[] }>;
   /** The projects of this person have changed: draws the portal in this one, if it can still be entered, and says why. */
-  moved: (projectId: string, message: Sentence) => Promise<void>;
+  moved: (projectId: string, message: Sentence) => Promise<unknown>;
   go: (view: View, tab?: string) => void;
 }
 
@@ -18,6 +18,7 @@ const refused = (error: unknown, code: string) => error instanceof MemoryApiErro
 /** «Proyecto › Compartir»: who may enter a project, with which level, and handing the project on. Only for whoever administers one, or has been offered one. */
 export function mountMembers({ target, api, signal, actorId, projectId, reload, moved, go, ...now }: MembersPanel): void {
   let { capabilities, projects } = now; let shown = ''; let members: ProjectMember[] = []; let generation = 0;
+  let doubt = false; pendingHere(() => doubt, signal); // a change without an answer
   const status = formError(target); status.tabIndex = -1;
   const offers = el('div'); const area = el('div'); target.append(offers, area);
   const title = (id: string) => isolated(projects.find(project => project.id === id)?.title ?? id);
@@ -27,18 +28,19 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
 
   /** One change at a time on these controls. A refusal leaves them as they were. `after` reads and says how things are now: if it fails, the change is still made. What `change` returns is
    * the reason why there was nothing to change. */
-  async function act(controls: { disabled: boolean }[], change: () => Promise<string | void>, after: (instead: string | void) => Promise<void>): Promise<void> {
+  async function act(controls: { disabled: boolean }[], change: () => Promise<string | void>, after: (instead: string | void) => Promise<unknown>): Promise<void> {
     if (controls.some(control => control.disabled)) return;
     controls.forEach(control => { control.disabled = true; }); let instead: string | void;
     try { instead = await change(); }
     catch (error) {
       if (signal.aborted) return;
-      controls.forEach(control => { control.disabled = false; });
+      doubt = unanswered(error); controls.forEach(control => { control.disabled = false; });
       const gone = refused(error, 'user_not_found'); if (gone) await load();
       if (!signal.aborted) say(gone ? 'Esa persona ya no está en el proyecto o su cuenta está desactivada.' : formatError(error));
       return;
     }
     if (signal.aborted) return;
+    doubt = false;
     try { await after(instead); } catch { if (!signal.aborted) say(instead ?? doneUnread); }
   }
   /** An answer to an offer that is not there any more: said, and nothing else to do. */
@@ -80,7 +82,7 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
     const id = shown; const current = ++generation;
     try {
       const items = await api.members(id); if (signal.aborted || current !== generation) return;
-      members = items; list.replaceChildren(...members.map(row)); drawTransfer();
+      members = items; doubt = false; list.replaceChildren(...members.map(row)); drawTransfer();
     } catch (error) {
       if (signal.aborted || current !== generation) return;
       list.replaceChildren(el('p', 'field-error', formatError(error)), button('Volver a intentar', () => void load(), 'button secondary')); transfer.replaceChildren();
@@ -133,17 +135,18 @@ export function mountMembers({ target, api, signal, actorId, projectId, reload, 
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (send.disabled) return;
       report(); help.replaceChildren(); const wanted = level.value as ShareLevel; const asked = who.value.trim(); if (!asked) { report('Escribe el correo o el usuario.'); return; }
-      send.disabled = true;
+      send.disabled = true; let sent = false;
       try {
         const found = await api.lookupUser(asked); if (signal.aborted) return;
         if (found.actor_id === actorId) { report('Eres tú: ya puedes entrar.'); return; }
         // Asked now: giving a level replaces the one it had, and nobody must lose access by being added again.
         const items = await api.members(id); if (signal.aborted) return;
         if (items.some(member => member.actor_id === found.actor_id)) { await load(); if (!signal.aborted) report('Ya tiene acceso. Cambia su nivel en la lista.'); return; }
-        await api.setMember(id, found.actor_id, wanted); if (signal.aborted) return;
+        sent = true; await api.setMember(id, found.actor_id, wanted); sent = false; if (signal.aborted) return;
         who.value = ''; await load(); if (signal.aborted) return; put(feedback, ['«', isolated(found.username), `» ya tiene acceso: ${levelName(wanted)}.`]); who.focus();
       } catch (error) {
         if (signal.aborted) return;
+        doubt = sent && unanswered(error);
         if (!refused(error, 'user_not_found')) { report(formatError(error)); return; }
         const invites = capabilities.actions.includes('invites.manage');
         report('No hay nadie con ese correo o usuario. Revisa que esté completo.' + (invites ? '' : ' Si aún no ha entrado nunca, pide a quien administra Kairos que le invite.'));

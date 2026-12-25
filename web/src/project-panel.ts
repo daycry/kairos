@@ -1,14 +1,16 @@
-import { MemoryApiError, type MemoryApi } from './memory-api.ts';
+import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project } from './memory-types.ts';
 import { permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, check, doneUnread, el, field, formatError, formError, isolated, panel, paragraph, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
+import { button, check, doneUnread, el, field, formatError, formError, isolated, panel, paragraph, pendingHere, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
 
 interface CapturePanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; projects: Project[]; projectId: string; actorId: string;
   failure: (target: HTMLElement, error: unknown, retry?: () => void) => void;
-  /** The projects of this person have changed: reads them again, draws the portal in this one and says why. */
-  moved: (projectId: string, message: Sentence) => Promise<void>;
+  /** The projects of this person have changed: reads them again, draws the portal in this one and says why. `false`: the person is already in another view, and nothing was drawn. */
+  moved: (projectId: string, message: Sentence) => Promise<boolean>;
+  /** Reads them again for whoever is in another view: only their list is drawn. `undefined`: this browser has now another account. */
+  read: () => Promise<Project[] | undefined>;
   /** Says it above the view, whatever it is by then. */
   announce: (message: Sentence) => void;
   go: (view: View, tab?: string) => void;
@@ -31,14 +33,17 @@ function captureChoice(form: HTMLElement, name: string, value: string, help: (mo
   mode.addEventListener('change', () => { tell(); changed(); }); tell();
   return { mode, asked, agreed: () => { if (mode.value !== 'full') return true; if (!consent) tell(); return !!consent?.checked; } };
 }
-/** The server did not say what happened: it may have been done. */
-const unanswered = (error: unknown): boolean => !(error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429);
 /** After a limit the same address cannot be read until it passes: a short wait, or nothing. */
 const limitPassed = (error: unknown): Promise<void> => { const wait = error instanceof MemoryApiError ? (error.retryAt ?? 0) - Date.now() : 0; return wait > 0 && wait <= 5000 ? new Promise(resolve => setTimeout(resolve, wait)) : Promise.resolve(); };
+/** A project whose answer was lost: it may be there already, with one of these names. `unread`: it could not be looked at either. */
+interface Doubt { actorId: string; made: string; names: string[]; chosen: string; unread: boolean }
+// Out of the form, which goes away with its view: whoever comes back goes on with the same project, and does not make another one.
+let doubt: Doubt | undefined; let making: { name: string; end: Promise<void> } | undefined;
+pendingHere(() => !!making || !!doubt?.unread);
 const extractions = (count: number) => count === 1 ? '1 extracción' : `${count} extracciones`;
 
 /** «Proyecto › Captura»: what a project keeps, for whoever decides it; what it is and one's own access, for the rest; and a new project. */
-export function mountCapture({ target, api, signal, capabilities, projects, projectId, actorId, failure, moved, announce, go }: CapturePanel): void {
+export function mountCapture({ target, api, signal, capabilities, projects, projectId, actorId, failure, moved, read: readAgain, announce, go }: CapturePanel): void {
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   const managed = projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
   const known = projects.find(project => project.id === projectId) ?? (projects.length === 1 ? projects[0] : undefined);
@@ -56,7 +61,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     if (may?.leave) box.append(leaving(known));
     grid.append(box);
   } else if (projects.length) grid.append(panel('Qué se guarda', 'Elige un proyecto en el menú para ver qué guarda.'));
-  if (capabilities.actions.includes('projects.create')) grid.append(creation());
+  if (capabilities.actions.includes('projects.create')) { const place = el('div'); place.append(creation(place)); grid.append(place); }
 
   function leaving(project: Project): HTMLElement {
     const box = el('div'); const said = el('p', 'form-status'); said.setAttribute('role', 'status'); const name = () => isolated(project.title);
@@ -69,48 +74,64 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     box.append(leave, said); return box;
   }
 
-  function creation(): HTMLElement {
+  /** `place`: where this is, to put the form there when the project that is being made ends. */
+  function creation(place: HTMLElement): HTMLElement {
+    if (doubt && (doubt.actorId !== actorId || projects.some(project => project.id === doubt!.made))) doubt = undefined;
     const quota = capabilities.project_quota; const create = panel('Crear proyecto', 'La captura decide qué guardan los agentes en el proyecto. Puedes elegirla ahora o más tarde, en esta misma página.');
     if (quota && quota.used >= quota.limit) { create.append(el('p', 'hint', `Tienes ${quota.used} de ${quota.limit} proyectos: no cabe otro. Puedes pasar uno a otra persona en Compartir.`)); return create; }
-    const form = el('form'); const id = field(form, 'Identificador', { name: 'id', required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_\\-]{0,63}';
-    const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 });
-    const capture = captureChoice(form, 'new-capture', 'off', mode => mode === 'off' ? 'No se guarda nada: si un agente intenta guardar algo, el servidor lo rechaza.' : modes.find(([id]) => id === mode)?.[2] ?? '', () => { status.textContent = ''; }); form.append(capture.asked);
+    if (making) {
+      create.append(paragraph('form-status', ['Se está creando el proyecto «', isolated(making.name), '». Cuando termine, podrás crear otro.']));
+      void making.end.then(() => { if (!signal.aborted) place.replaceChildren(creation(place)); }); return create;
+    }
+    const left = doubt?.unread ? doubt : undefined;
+    const form = el('form'); const id = field(form, 'Identificador', { name: 'id', value: left?.made, required: true, max: 64, hint: 'Minúsculas, números, guiones y guiones bajos.' }) as HTMLInputElement; id.pattern = '[a-z0-9][a-z0-9_\\-]{0,63}';
+    const title = field(form, 'Nombre del proyecto', { name: 'title', value: left?.names.at(-1), required: true, max: 200 });
+    const capture = captureChoice(form, 'new-capture', left?.chosen ?? 'off', mode => mode === 'off' ? 'No se guarda nada: si un agente intenta guardar algo, el servidor lo rechaza.' : modes.find(([id]) => id === mode)?.[2] ?? '', () => { status.textContent = ''; }); form.append(capture.asked);
     const status = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
-    /** The project whose answer was lost: it may be there already. */
-    let doubt: { made: string; name: string } | undefined;
-    /** Whether this person has now a project that this form made. `undefined`: it could not be read. */
-    const there = async (made: string, name: string): Promise<boolean | undefined> => {
-      if (projects.some(project => project.id === made)) return false; // it was there before
-      try { return (await api.request<{ projects: Project[] }>('/v1/projects')).projects.some(project => project.id === made && project.title === name); } catch { return undefined; }
+    const unsure = 'No sabemos si el proyecto se creó. Vuelve a intentarlo con el mismo identificador: si ya existe, sigue con él.'; if (left) status.textContent = unsure;
+    /** The name with which this person has now the project in doubt. `''`: it is not there. `undefined`: it could not be read. */
+    const named = (list: Project[], { made, names }: Doubt): string => list.find(project => project.id === made && names.includes(project.title))?.title ?? '';
+    const there = async (sent: Doubt): Promise<string | undefined> => {
+      if (projects.some(project => project.id === sent.made)) return ''; // it was there before
+      try { return named((await api.request<{ projects: Project[] }>('/v1/projects')).projects, sent); } catch { return undefined; }
     };
     form.addEventListener('submit', async event => {
-      event.preventDefault(); if (send.disabled) return;
+      event.preventDefault(); if (send.disabled || making) return;
       if (!capture.agreed()) { status.textContent = unconfirmed; return; }
-      const made = id.value; const name = title.value; const chosen = capture.mode.value; send.disabled = true;
+      send.disabled = true; const end = make(); making = { name: title.value, end }; void end.finally(() => { making = undefined; }); await end;
+    });
+    async function make(): Promise<void> {
+      const made = id.value; const name = title.value; const chosen = capture.mode.value; let kept = name;
       /** For whoever is no longer in this page: the name says of what, and the place, where it is looked at. */
-      const tell = (message: string) => { if (!form.isConnected) announce(['Proyecto «', isolated(name), `»: ${message}`]); };
+      const tell = (message: string) => { announce(['Proyecto «', isolated(kept), `»: ${message}`]); };
       try {
         await api.request('/v1/projects', 'POST', { id: made, title: name, capture_mode: 'off', temporal_projection: false });
       } catch (error) {
         const taken = error instanceof MemoryApiError && error.code === 'conflict';
         if (doubt?.made !== made) doubt = undefined;
-        if (unanswered(error)) doubt ??= { made, name };
-        if (doubt) await limitPassed(error); const found = doubt ? await there(made, doubt.name) : false;
+        if (unanswered(error)) { doubt ??= { actorId, made, names: [], chosen, unread: true }; doubt.names.push(name); doubt.chosen = chosen; }
+        const sent = doubt; if (sent) await limitPassed(error); let found = sent ? await there(sent) : '';
+        if (sent && found === undefined && !form.isConnected) found = await readAgain().then(list => list && named(list, sent), () => undefined);
         if (!found) {
-          const said = found === undefined ? 'No sabemos si el proyecto se creó. Vuelve a intentarlo con el mismo identificador: si ya existe, sigue con él.' : taken ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
-          send.disabled = false; if (form.isConnected) status.textContent = said; else tell(found === undefined ? 'no sabemos si se creó. Compruébalo en la lista de proyectos.' : `no se ha creado. ${said}`);
+          if (sent) sent.unread = found === undefined;
+          const said = found === undefined ? unsure : taken ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
+          send.disabled = false; if (form.isConnected) status.textContent = said; else tell(found === undefined ? 'no sabemos si se creó. Vuelve a Proyecto › Captura y pulsa Crear proyecto: si ya existe, sigue con él.' : `no se ha creado. ${said}`);
           return;
         }
+        kept = found;
       }
+      doubt = undefined;
       // The server makes every project with the capture off: what was chosen is its first change.
       const { now, error } = chosen === 'off' ? { now: 'off', error: undefined } : await activate(made, chosen);
       const said = now === undefined ? '. No sabemos si la captura se activó; compruébalo aquí.'
         : now !== 'off' ? '. Los agentes ya pueden guardar en él.'
         : error ? `, pero la captura sigue desactivada. ${formatError(error)} Elígela otra vez aquí.` : '. La captura está desactivada: los agentes no podrán guardar nada hasta que la actives aquí.';
-      // A late response must never replace a different view or its form.
-      if (form.isConnected) try { await moved(made, `Proyecto creado${said}`); } catch { status.textContent = doneUnread; }
-      else tell(`creado${said.replace(/aquí\.$/, 'en Proyecto › Captura.')}`);
-    });
+      const before = 'el de un intento anterior'; // the name was changed after a lost answer, and the first one had arrived
+      if (form.isConnected) try { if (await moved(made, kept === name ? `Proyecto creado${said}` : ['Proyecto creado con el nombre «', isolated(kept), `», ${before}${said}`])) return; } catch { if (form.isConnected) { status.textContent = doneUnread; return; } }
+      // A late response must never replace a different view or its form: only the list of projects is drawn again.
+      let unread = ''; try { if (!await readAgain()) return; } catch { unread = ' Vuelve a cargar la página para verlo en la lista.'; }
+      tell(`creado${kept === name ? '' : ` con este nombre, ${before}`}${said.replace(/aquí\.$/, 'en Proyecto › Captura.')}${unread}`);
+    }
     return create;
   }
   /** What the capture is after asking for `chosen`. Without a clear answer the server is asked, because the change may have been made. */
@@ -134,7 +155,7 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
   }
 
   function policyForm(id: string, now: Policy, found: CapturePolicy['extraction']): HTMLElement {
-    const form = el('form'); const { mode: capture, asked, agreed } = captureChoice(form, 'capture_mode', now.capture_mode, mode => modes.find(([id]) => id === mode)?.[2] ?? '', () => { feedback.textContent = ''; });
+    let lost = false; const form = el('form'); pendingHere(() => lost && form.isConnected, signal); const { mode: capture, asked, agreed } = captureChoice(form, 'capture_mode', now.capture_mode, mode => modes.find(([id]) => id === mode)?.[2] ?? '', () => { feedback.textContent = ''; });
     const temporal = check(form, 'Conservar hechos y relaciones de los nuevos eventos', now.temporal_projection);
     const extraction = el('div'); form.append(extraction); drawExtraction(id, extraction, found);
     form.append(asked); const feedback = formError(form); const save = submitButton(form, 'Guardar política');
@@ -144,8 +165,8 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
       save.disabled = true;
       try {
         const saved = await api.request<Policy>(`/v1/projects/${encodeURIComponent(id)}/policy`, 'PUT', { capture_mode: capture.value, temporal_projection: temporal.checked });
-        const cached = projects.find(project => project.id === id); if (cached) cached.capture_mode = saved.capture_mode; feedback.textContent = 'Política guardada.';
-      } catch (error) { feedback.textContent = formatError(error); } finally { save.disabled = false; }
+        const cached = projects.find(project => project.id === id); if (cached) cached.capture_mode = saved.capture_mode; lost = false; feedback.textContent = 'Política guardada.';
+      } catch (error) { lost = unanswered(error); feedback.textContent = formatError(error); } finally { save.disabled = false; }
     });
     return form;
   }

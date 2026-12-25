@@ -1,6 +1,6 @@
-import type { MemoryApi } from './memory-api.ts';
+import { unanswered, type MemoryApi } from './memory-api.ts';
 import type { Generation, GenerationInput, GenerationProvider, GenerationRequest } from './memory-types.ts';
-import { button, check, confirmAction, date, el, field, formatError, formError, isolated, panel, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, formatError, formError, isolated, panel, pendingHere, submitButton } from './portal-ui.ts';
 
 interface GenerationPanel { target: HTMLElement; api: MemoryApi; signal: AbortSignal }
 
@@ -17,7 +17,7 @@ export function mountGenerationPanel({ target, api, signal }: GenerationPanel): 
   target.append(section);
   /** Said where the user is: the button it pressed may no longer exist. */
   const say = (message: string) => { status.textContent = message; status.focus(); };
-  let turn = 0;
+  let turn = 0; let doubt = false; pendingHere(() => doubt, signal); // a change without an answer
 
   async function refresh(): Promise<void> {
     const id = ++turn;
@@ -33,7 +33,7 @@ export function mountGenerationPanel({ target, api, signal }: GenerationPanel): 
   }
 
   function show(found: Generation): void {
-    turn++;  // an older answer that is still on its way is not painted over this one
+    doubt = false; turn++;  // an older answer that is still on its way is not painted over this one
     content.replaceChildren(inUse(found));
     if (found.managed !== 'package') {
       content.append(el('p', 'hint', 'Esta instalación se configura con variables de entorno: aquí solo se consulta. Cambia MEMORY_LLM_MODEL, MEMORY_EXTRACT_ENABLED y MEMORY_CORPUS_ANSWER en el .env del servidor, '
@@ -104,7 +104,7 @@ export function mountGenerationPanel({ target, api, signal }: GenerationPanel): 
       if (signal.aborted) return;
       show(found); say(done);
     } catch (error) {
-      if (!signal.aborted) say(formatError(error));
+      if (!signal.aborted) { doubt = unanswered(error); say(formatError(error)); }
     }
   }
   void refresh();
