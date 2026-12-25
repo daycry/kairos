@@ -1,6 +1,7 @@
 """The Map draws relations from the data it already has (identity-oauth T-86, DC-12, CA-69 and CA-70): one test per kind of edge, the two passes and their bounds."""
 from contextlib import contextmanager
 import json
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import uuid
@@ -14,6 +15,18 @@ from memory_platform.tests.test_store import create_core, event
 
 KINDS = ('fact', 'supersedes', 'evidence', 'mentions', 'session', 'initiative', 'artifact')
 FACT = {'subject': 'T-30', 'predicate': 'toca', 'object': 'lib/cli.mjs', 'evidence_quote': 'T-30 toca lib/cli.mjs'}
+
+
+@contextmanager
+def statements():
+    """The queries sent while it is open, also the ones read row by row."""
+    import psycopg
+    sent = []
+
+    def counted(run):
+        return lambda cursor, query, *args, **kw: sent.append(query) or run(cursor, query, *args, **kw)
+    with patch.object(psycopg.Cursor, 'execute', counted(psycopg.Cursor.execute)), patch.object(psycopg.Cursor, 'stream', counted(psycopg.Cursor.stream)):
+        yield sent
 
 
 class GraphFixture(unittest.TestCase):
@@ -305,18 +318,11 @@ class GraphPermissionTests(GraphFixture):
         def key(scope, ids):
             return Auth(self.store).authenticate_bearer(self.store.create_key(self.actor, {'name': scope, 'project_ids': ids, 'scopes': [scope]})['token'])
         person = {**self.store.create_user(self.actor, {'username': self.project + '-reader', 'project_ids': projects, 'scopes': ['read']}), 'credential_type': 'bootstrap'}
-        original = self.store.transaction
         for name, actor in (('administrator', self.actor), ('person', person), ('key', key('read', projects))):
             for q in ('', 'of'):
                 counted = []
                 for ids in (projects[:2], projects):
-                    executed = []
-
-                    @contextmanager
-                    def spied():
-                        with original() as c, patch.object(c, 'execute', lambda *args, run=c.execute, **kw: executed.append(args) or run(*args, **kw)):
-                            yield c
-                    with patch.object(self.store, 'transaction', spied):
+                    with statements() as executed:
                         graph = self.graph(actor, project_ids=ids, q=q)
                     counted.append(len(executed))
                     self.assertEqual([node['project_id'] for node in graph['nodes'] if node['type'] == 'document'], ids, 'the documents come project by project, in the order asked for')
@@ -343,6 +349,56 @@ class GraphPermissionTests(GraphFixture):
                 with self.subTest(q=q, limit=limit):
                     self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'])['nodes']], expected)
         self.assertEqual(self.graph(q='nothing like this', layers=['documental'])['nodes'], [])
+
+    def test_the_search_of_the_map_holds_one_text_at_a_time(self):
+        """The texts of the documents are only compared: what the map keeps in memory does not grow with them, nor with the projects."""
+        size, projects = 180_000, [self.project + suffix for suffix in ('', '-b', '-c', '-d')]
+        for project in projects[1:]:
+            self.store.create_project(self.actor, {'id': project, 'title': 'P'})
+        for project in projects:
+            for number in range(12):
+                self.store.publish_document(self.actor, project, document(('asterion %s %d ' % (project, number)).ljust(size, 'x')))
+        self.graph(project_ids=projects, q='asterion', layers=['documental'])  # what is loaded only once
+        for q, limit, drawn in (('asterion', 100, 48), ('asterion', 5, 5), ('nothing like this', 100, 0)):
+            tracemalloc.start()
+            try:
+                graph = self.graph(project_ids=projects, q=q, limit=limit, layers=['documental'])
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            with self.subTest(q=q, limit=limit):
+                self.assertEqual(len(graph['nodes']), drawn)
+                self.assertLess(peak, 10 * size, 'a few copies of one text, and not the 48')
+
+    def test_the_search_of_the_map_stops_reading_when_the_map_is_full(self):
+        import psycopg
+        for number in range(12):
+            self.store.publish_document(self.actor, self.project, document('asterion %d' % number))
+        read, original = [], psycopg.Cursor.stream
+
+        def counted(cursor, *args, **kw):
+            for row in original(cursor, *args, **kw):
+                read.append(row)
+                yield row
+        for q, limit, rows in (('asterion', 5, 5), ('', 3, 3), ('asterion 1', 100, 12)):
+            read.clear()
+            with self.subTest(q=q, limit=limit), patch.object(psycopg.Cursor, 'stream', counted):
+                self.graph(q=q, limit=limit, layers=['documental', 'temporal'])  # what comes after still works
+                self.assertEqual(len(read), rows)
+
+    def test_the_search_of_the_map_compares_as_python_does_and_filters_after_the_bound_of_each_project(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(6):
+                self.store.publish_document(self.actor, project, document('Die Straße %d' % number if number % 2 else 'none', title='T%d' % number, category='AB'[number % 2], tags=[['x'], ['y', 'z'], []][number % 3]))
+        for q in ('', 'STRASSE', 'T1'):
+            for limit in (2, 3, 100):
+                for extra in ({}, {'categories': ['B']}, {'tags': ['x', 'z']}, {'categories': ['B'], 'tags': ['z']}):
+                    expected = [f"documental:{project}:{doc['document_id']}:1" for project in (other, self.project) for doc in self.store.list_documents(self.actor, project, limit)
+                                if q.casefold() in (doc['title'] + ' ' + doc['content']).casefold() and doc['category'] in extra.get('categories', 'AB') and (not extra.get('tags') or set(doc['tags']) & set(extra['tags']))][:limit]
+                    with self.subTest(q=q, limit=limit, **extra):
+                        self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'], **extra)['nodes']], expected)
 
     def test_the_map_does_not_ask_per_memory(self):
         original, counted = self.store.transaction, []

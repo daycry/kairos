@@ -9,7 +9,7 @@ The portal is in Spanish. This manual writes its labels as they appear, with a t
 ## Your first session
 
 1. If you have just installed the server, open the portal and complete [the assistant](server-install.md). If your team already uses Kairos, enter with your Google account.
-2. In **Proyecto → Captura** (Project → Capture) create a test project. Capture starts off: choose **Resúmenes y aprendizajes** (Summaries and learnings) and press **Guardar política** (Save policy).
+2. In **Proyecto → Captura** (Project → Capture), fill in **Crear proyecto** (Create a project) with a test project. In **Memoria que se puede capturar** (Memory that can be captured) choose **Resúmenes y aprendizajes** (Summaries and learnings), because it starts off, and press **Crear proyecto**.
 3. In **Proyecto → Conectar agente** (Project → Connect an agent) choose your program and copy its commands. You do not need a key.
 4. Ask the agent to save a sample decision with its reason. Open another session and ask it to recover the decision with its source.
 5. Look at the result in **Memoria → Memorias** (Memory → Memories).
@@ -66,7 +66,7 @@ The lists, the search, the map and the work accept up to 20 projects at once. If
 
 With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. If the connection drops, press **Reconectar actividad** (Reconnect the activity).
 
-**Back** and **Forward** of the browser close the window you have open and change the page. If something you wrote in it is not saved, you stay: save it, or close the window to discard it.
+**Back** and **Forward** of the browser close the window you have open and change the page. If something you wrote or chose in it is not saved, you stay: save it, or close the window to discard it. If you are about to leave the portal with something not saved or still being sent, the browser asks you.
 
 ### What you can do depends on your permissions
 
@@ -138,7 +138,7 @@ If the answer is lost, press **Comprobar consulta pendiente** (Check the pending
 
 ### Ver como mapa (See as a map)
 
-The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. Drag to turn it, use the wheel to zoom and the right button to move it. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
+The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. Drag the background to turn it, use the wheel to zoom and the right button to move it. Point at an item to highlight its relations. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
 
 The lines come from the data saved with each memory, without a language model:
 
@@ -255,7 +255,7 @@ You only see the pages that are useful to you. With a project chosen in the side
 
 ### Captura (Capture)
 
-**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. The server may limit how many projects each person owns. Choose what is saved right there, with the options of the table. If you leave the capture **Desactivada** (Off), the agents cannot save anything in the project until you turn it on.
+**Create a project** in **Crear proyecto** (Create a project). The identifier has lower-case letters, digits, hyphens and underscores, and does not change. The server may limit how many projects each person owns. Choose what is saved right there, with the options of the table. If you leave the capture **Desactivada** (Off), the agents cannot save anything in the project until you turn it on. If the connection fails halfway, the portal tells you how it ended, also when you are already on another page.
 
 **Decide what is saved.** Whoever has `admin` chooses it in **Política de captura** (Capture policy) and presses **Guardar política**:
 
@@ -312,7 +312,7 @@ The commands to copy, with the address of your Kairos and without a key.
 3. Choose what you want:
    - **Que el agente consulte Kairos** (Let the agent look up Kairos): the agent uses its tools when you ask it to.
    - **Memoria automática con kairos-mem** (Automatic memory with kairos-mem): it also saves the decisions of each session, and gives them to the agent in the next one. It needs git and Node.js 20.12 or later.
-4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access).
+4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access). If you use several projects with kairos-mem, mark them all: each `kairos-mem login` replaces the one before.
 
 If capture is off, the page warns you: Kairos will not save what the agent sends. The commands for Cursor follow its documentation and are not tested in a real one. For another program, copy the address in **Otro programa, o una automatización** (Another program, or an automation). More cases in [connect a client](install.md#connect-by-signing-in-without-a-key).
 

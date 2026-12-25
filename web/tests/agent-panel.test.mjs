@@ -32,6 +32,14 @@ test('a computer without a browser signs in with a code, and only what can do it
   app.named('connect-client').value = 'opencode1'; app.named('connect-client').dispatchEvent(new Event('change')); assert.deepEqual(commands(app), []); assert.match(words(app.mount), /necesita un navegador/);
 });
 
+test('who uses several projects is told to mark them all when signing in, with a browser and without one', async () => {
+  const app = await open('connect'); const step = () => words(app.mount.querySelectorAll('li').find(item => /kairos-mem login/.test(item.textContent)));
+  for (const client of ['claude', 'codex', 'opencode2', 'cursor']) for (const device of [false, true]) {
+    app.named('connect-client').value = client; const box = app.named('connect-device'); box.checked = device; box.dispatchEvent(new Event('change'));
+    assert.equal(/login --device/.test(step()), device); assert.match(step(), /varios proyectos con este Kairos, márcalos todos: cada entrada sustituye a la anterior/, `${client} ${device}`);
+  }
+});
+
 test('it says that nothing would be kept before the person connects anything, and copies one command', async () => {
   const app = await open('connect', { projects: [{ ...both[0], capture_mode: 'off' }] }); assert.match(words(app.mount), /La captura de.*Alfa.*está desactivada/);
   let copied; app.context.navigator.clipboard.writeText = async value => { copied = value; }; const first = app.mount.querySelector('.command').querySelector('button'); first.dispatchEvent(new Event('click')); await new Promise(resolve => setTimeout(resolve)); assert.equal(copied, commands(app)[0]); assert.match(first.getAttribute('aria-label'), /claude mcp add/); assert.match(words(app.mount.querySelector('.command')), /Copiado/, 'said beside the button: the end of the panel may be out of sight');

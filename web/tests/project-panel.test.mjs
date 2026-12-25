@@ -1,6 +1,7 @@
 // «Proyecto › Captura» (T-91): what a project keeps, and the extraction of the server (DC-16, CA-05).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tick } from './boundary-dom.mjs';
 import { session } from './portal-fixture.mjs';
 import { both, caps, everything, failed, open, words } from './project-fixture.mjs';
 
@@ -75,7 +76,7 @@ test('a new project says what the capture is, and keeps what was chosen there', 
     let projects = both; const sent = []; const app = await open('capture', { handler: (path, body, { method }) => {
       if (path === '/v1/projects' && method === 'POST') { sent.push([path, body]); projects = [...both, { id: body.id, title: body.title, capture_mode: 'off' }]; return projects.at(-1); }
       if (path === '/v1/projects') return { projects };
-      if (path === '/v1/projects/nuevo/policy' && method === 'PUT') { if (refuse) return failed(503, 'service_unavailable'); sent.push([path, body]); projects.at(-1).capture_mode = body.capture_mode; return body; }
+      if (path === '/v1/projects/nuevo/policy' && method === 'PUT') { if (refuse) return failed(refuse, 'forbidden'); sent.push([path, body]); projects.at(-1).capture_mode = body.capture_mode; return body; }
       if (path.endsWith('/capture-policy')) return { capture_mode: 'off', extraction: { server_enabled: true, pending_jobs: 0, disabled_jobs: 0 } };
     } });
     await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); await choose?.(app); await app.click('Crear proyecto'); return { app, sent };
@@ -89,7 +90,7 @@ test('a new project says what the capture is, and keeps what was chosen there', 
   const full = await made(pick('full')); assert.deepEqual(full.sent, []); assert.match(words(full.app.mount), /Confirma la revisión del consentimiento/);
   consent(full.app).children[0].checked = true; await full.app.click('Crear proyecto'); assert.equal(full.sent.at(-1)[1].capture_mode, 'full');
   // The project is made: a refusal of the second step is told in its page, and does not make another one.
-  const half = await made(pick('summary'), { refuse: true }); assert.match(half.app.addresses.at(-1), /project=nuevo/); assert.match(words(half.app.mount), /Proyecto creado, pero la captura sigue desactivada/); assert.equal(half.sent.length, 1);
+  const half = await made(pick('summary'), { refuse: 403 }); assert.match(half.app.addresses.at(-1), /project=nuevo/); assert.match(words(half.app.mount), /Proyecto creado, pero la captura sigue desactivada/); assert.equal(half.sent.length, 1);
 });
 
 test('a new project opens, ready to choose what it keeps; without room there is no form', async () => {
@@ -100,4 +101,50 @@ test('a new project opens, ready to choose what it keeps; without room there is 
   } });
   await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); await app.click('Crear proyecto'); assert.match(app.addresses.at(-1), /project=nuevo/); assert.match(words(app.mount), /Proyecto creado/);
   const full = await open('capture', { capabilities: caps({ project_quota: { used: 10, limit: 10 } }) }); assert.equal(full.named('id'), undefined); assert.match(words(full.mount), /10 de 10 proyectos/);
+});
+
+/** A server that makes projects. `post` and `put`: what happens with the answer; a lost one is of something done. */
+async function maker({ post = () => undefined, put = () => undefined, policy = () => undefined, list = () => undefined, taken = [] } = {}) {
+  const made = new Map(); const posts = []; const app = await open('capture', { handler: (path, body, { method }) => {
+    if (path === '/v1/projects' && method === 'POST') { posts.push(body); if (made.has(body.id) || taken.includes(body.id)) return failed(409, 'conflict'); return post(body, () => made.set(body.id, { ...body, capture_mode: 'off' })) ?? (made.set(body.id, { ...body, capture_mode: 'off' }), body); }
+    if (path === '/v1/projects') return list() ?? { projects: [...both, ...[...made.values()].map(({ id, title, capture_mode }) => ({ id, title, capture_mode }))] };
+    const id = /^\/v1\/projects\/(.+)\/policy$/.exec(path)?.[1]; const project = made.get(id); if (!project) return;
+    if (method === 'PUT') { const apply = () => { project.capture_mode = body.capture_mode; }; return put(apply) ?? (apply(), body); }
+    return policy() ?? { capture_mode: project.capture_mode, temporal_projection: false };
+  } });
+  await app.fill('id', 'nuevo'); await app.fill('title', 'Nuevo'); const mode = app.named('new-capture'); mode.value = 'summary'; mode.dispatchEvent(new Event('change')); return { app, made, posts };
+}
+const lost = () => { throw new TypeError('lost'); };
+test('a capture whose answer is lost says what the project really has, and nothing that is not known', async () => {
+  const says = async options => { const { app } = await maker(options); await app.click('Crear proyecto'); await tick(); return words(app.mount); };
+  for (const answer of [lost, () => failed(503, 'service_unavailable')]) {
+    assert.match(await says({ put: apply => { apply(); return answer(); } }), /Proyecto creado\. Los agentes ya pueden guardar en él/); assert.match(await says({ put: answer }), /Proyecto creado, pero la captura sigue desactivada\..*Elígela otra vez aquí/);
+  }
+  // After a limit nothing can be asked until it passes.
+  const limited = await maker({ put: () => Response.json({ error: { code: 'rate_limited' } }, { status: 429, headers: { 'Retry-After': '1' } }) }); await limited.app.click('Crear proyecto'); await new Promise(resolve => setTimeout(resolve, 1200)); await tick(); assert.match(words(limited.app.mount), /pero la captura sigue desactivada/);
+  const blind = await says({ put: apply => { apply(); return lost(); }, policy: lost }); assert.match(blind, /Proyecto creado\. No sabemos si la captura se activó; compruébalo aquí/); assert.doesNotMatch(blind, /sigue desactivada/);
+});
+test('a project whose answer is lost is looked for, and what was chosen is applied to it', async () => {
+  const there = await maker({ post: (_, keep) => { keep(); return lost(); } }); await there.app.click('Crear proyecto'); await tick();
+  assert.equal(there.made.get('nuevo').capture_mode, 'summary'); assert.match(words(there.app.mount), /Proyecto creado\. Los agentes ya pueden guardar/); assert.equal(there.posts.length, 1);
+  // It cannot be read either: trying again finds it, instead of saying that the name is taken.
+  let blind = false; const later = await maker({ post: (_, keep) => { keep(); return lost(); }, list: () => blind ? lost() : undefined }); blind = true; await later.app.click('Crear proyecto'); await tick();
+  assert.match(words(later.app.mount), /No sabemos si el proyecto se creó/); blind = false; await later.app.click('Crear proyecto'); await tick();
+  assert.equal(later.made.get('nuevo').capture_mode, 'summary'); assert.match(words(later.app.mount), /Proyecto creado\. Los agentes ya pueden guardar/);
+  // It was not made: the same as always. And a name of somebody else is still taken.
+  const never = await maker({ post: lost }); await never.app.click('Crear proyecto'); await tick(); assert.doesNotMatch(words(never.app.mount), /Proyecto creado|No sabemos/); assert.equal(never.app.button('Crear proyecto').disabled, false);
+  const taken = await maker({ taken: ['nuevo'] }); await taken.app.click('Crear proyecto'); await tick(); assert.match(words(taken.app.mount), /Ya hay un proyecto con ese identificador/);
+});
+test('whoever has left the page is told how the new project ended, with its name and where to look', async () => {
+  const leaves = async options => { let go; const gate = new Promise(resolve => { go = resolve; }); const slow = answer => async (...args) => { await gate; return answer?.(...args); };
+    const { app } = await maker(options(slow)); const sending = app.click('Crear proyecto'); await tick(); app.find(node => node.dataset?.view === 'search').dispatchEvent(new Event('click')); await tick(); go(); await sending; await tick();
+    assert.equal(app.document.title.includes('Buscar'), true, 'and stays where it is'); return words(app.find(node => node.className === 'live-status')); };
+  assert.match(await leaves(slow => ({ put: slow(() => failed(403, 'forbidden')) })), /Proyecto «\s*Nuevo\s*»: creado, pero la captura sigue desactivada\..*Elígela otra vez en Proyecto › Captura/);
+  assert.match(await leaves(slow => ({ put: slow(lost), policy: lost })), /No sabemos si la captura se activó; compruébalo en Proyecto › Captura/);
+  assert.match(await leaves(slow => ({ post: slow((_, keep) => { keep(); return lost(); }) })), /Proyecto «\s*Nuevo\s*»: creado\. Los agentes ya pueden guardar/);
+  assert.match(await leaves(slow => ({ post: slow(lost) })), /Proyecto «\s*Nuevo\s*»: no se ha creado/);
+});
+test('pressing twice makes one project', async () => {
+  let release; const { app, posts } = await maker({ post: () => new Promise(resolve => { release = () => resolve(undefined); }) });
+  const one = app.submit('id'); const two = app.submit('id'); await tick(); assert.equal(posts.length, 1); release(); await one; await two; assert.equal(posts.length, 1);
 });

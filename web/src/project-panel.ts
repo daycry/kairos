@@ -9,6 +9,8 @@ interface CapturePanel {
   failure: (target: HTMLElement, error: unknown, retry?: () => void) => void;
   /** The projects of this person have changed: reads them again, draws the portal in this one and says why. */
   moved: (projectId: string, message: Sentence) => Promise<void>;
+  /** Says it above the view, whatever it is by then. */
+  announce: (message: Sentence) => void;
   go: (view: View, tab?: string) => void;
 }
 
@@ -29,10 +31,14 @@ function captureChoice(form: HTMLElement, name: string, value: string, help: (mo
   mode.addEventListener('change', () => { tell(); changed(); }); tell();
   return { mode, asked, agreed: () => { if (mode.value !== 'full') return true; if (!consent) tell(); return !!consent?.checked; } };
 }
+/** The server did not say what happened: it may have been done. */
+const unanswered = (error: unknown): boolean => !(error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429);
+/** After a limit the same address cannot be read until it passes: a short wait, or nothing. */
+const limitPassed = (error: unknown): Promise<void> => { const wait = error instanceof MemoryApiError ? (error.retryAt ?? 0) - Date.now() : 0; return wait > 0 && wait <= 5000 ? new Promise(resolve => setTimeout(resolve, wait)) : Promise.resolve(); };
 const extractions = (count: number) => count === 1 ? '1 extracción' : `${count} extracciones`;
 
 /** «Proyecto › Captura»: what a project keeps, for whoever decides it; what it is and one's own access, for the rest; and a new project. */
-export function mountCapture({ target, api, signal, capabilities, projects, projectId, actorId, failure, moved, go }: CapturePanel): void {
+export function mountCapture({ target, api, signal, capabilities, projects, projectId, actorId, failure, moved, announce, go }: CapturePanel): void {
   const grid = el('div', 'settings-grid access-grid'); target.append(grid);
   const managed = projects.filter(project => capabilities.delegate_keys[project.id]?.includes('admin'));
   const known = projects.find(project => project.id === projectId) ?? (projects.length === 1 ? projects[0] : undefined);
@@ -70,25 +76,52 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     const title = field(form, 'Nombre del proyecto', { name: 'title', required: true, max: 200 });
     const capture = captureChoice(form, 'new-capture', 'off', mode => mode === 'off' ? 'No se guarda nada: si un agente intenta guardar algo, el servidor lo rechaza.' : modes.find(([id]) => id === mode)?.[2] ?? '', () => { status.textContent = ''; }); form.append(capture.asked);
     const status = formError(form); const send = submitButton(form, 'Crear proyecto'); create.append(form);
+    /** The project whose answer was lost: it may be there already. */
+    let doubt: { made: string; name: string } | undefined;
+    /** Whether this person has now a project that this form made. `undefined`: it could not be read. */
+    const there = async (made: string, name: string): Promise<boolean | undefined> => {
+      if (projects.some(project => project.id === made)) return false; // it was there before
+      try { return (await api.request<{ projects: Project[] }>('/v1/projects')).projects.some(project => project.id === made && project.title === name); } catch { return undefined; }
+    };
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (send.disabled) return;
       if (!capture.agreed()) { status.textContent = unconfirmed; return; }
-      const made = id.value; const chosen = capture.mode.value; let said = 'Proyecto creado. La captura está desactivada: los agentes no podrán guardar nada hasta que la actives aquí.'; send.disabled = true;
+      const made = id.value; const name = title.value; const chosen = capture.mode.value; send.disabled = true;
+      /** For whoever is no longer in this page: the name says of what, and the place, where it is looked at. */
+      const tell = (message: string) => { if (!form.isConnected) announce(['Proyecto «', isolated(name), `»: ${message}`]); };
       try {
-        await api.request('/v1/projects', 'POST', { id: made, title: title.value, capture_mode: 'off', temporal_projection: false });
+        await api.request('/v1/projects', 'POST', { id: made, title: name, capture_mode: 'off', temporal_projection: false });
       } catch (error) {
-        send.disabled = false; if (form.isConnected) status.textContent = error instanceof MemoryApiError && error.code === 'conflict' ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
-        return;
+        const taken = error instanceof MemoryApiError && error.code === 'conflict';
+        if (doubt?.made !== made) doubt = undefined;
+        if (unanswered(error)) doubt ??= { made, name };
+        if (doubt) await limitPassed(error); const found = doubt ? await there(made, doubt.name) : false;
+        if (!found) {
+          const said = found === undefined ? 'No sabemos si el proyecto se creó. Vuelve a intentarlo con el mismo identificador: si ya existe, sigue con él.' : taken ? 'Ya hay un proyecto con ese identificador. Elige otro.' : formatError(error);
+          send.disabled = false; if (form.isConnected) status.textContent = said; else tell(found === undefined ? 'no sabemos si se creó. Compruébalo en la lista de proyectos.' : `no se ha creado. ${said}`);
+          return;
+        }
       }
       // The server makes every project with the capture off: what was chosen is its first change.
-      if (chosen !== 'off') try {
-        await api.request(`/v1/projects/${encodeURIComponent(made)}/policy`, 'PUT', { capture_mode: chosen, temporal_projection: false });
-        said = 'Proyecto creado. Los agentes ya pueden guardar en él.';
-      } catch (error) { said = `Proyecto creado, pero la captura sigue desactivada. ${formatError(error)} Elígela otra vez aquí.`; }
+      const { now, error } = chosen === 'off' ? { now: 'off', error: undefined } : await activate(made, chosen);
+      const said = now === undefined ? '. No sabemos si la captura se activó; compruébalo aquí.'
+        : now !== 'off' ? '. Los agentes ya pueden guardar en él.'
+        : error ? `, pero la captura sigue desactivada. ${formatError(error)} Elígela otra vez aquí.` : '. La captura está desactivada: los agentes no podrán guardar nada hasta que la actives aquí.';
       // A late response must never replace a different view or its form.
-      if (form.isConnected) try { await moved(made, said); } catch { status.textContent = doneUnread; }
+      if (form.isConnected) try { await moved(made, `Proyecto creado${said}`); } catch { status.textContent = doneUnread; }
+      else tell(`creado${said.replace(/aquí\.$/, 'en Proyecto › Captura.')}`);
     });
     return create;
+  }
+  /** What the capture is after asking for `chosen`. Without a clear answer the server is asked, because the change may have been made. */
+  async function activate(id: string, chosen: string): Promise<{ now?: string; error?: unknown }> {
+    const path = `/v1/projects/${encodeURIComponent(id)}/policy`;
+    try { return { now: (await api.request<Policy>(path, 'PUT', { capture_mode: chosen, temporal_projection: false })).capture_mode }; }
+    catch (error) {
+      if (!unanswered(error)) return { now: 'off', error };
+      await limitPassed(error);
+      try { return { now: (await api.request<Policy>(path)).capture_mode, error }; } catch { return { error }; }
+    }
   }
 
   async function read(id: string, area: HTMLElement, latest: () => number, turn: number): Promise<void> {

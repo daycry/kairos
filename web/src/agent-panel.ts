@@ -30,6 +30,9 @@ const plugin: Partial<Record<Agent, { first?: Step; last?: Step }>> = {
   cursor: { last: { title: 'Actívalo en Cursor', commands: ['kairos-mem setup --client cursor --yes'] } },
 };
 
+/** Each `kairos-mem login` replaces the one before: a project that is not marked in the last one stops syncing. */
+const everyProject = 'Si usas varios proyectos con este Kairos, márcalos todos: cada entrada sustituye a la anterior.';
+
 /** What to do in `agent`. `project`: the one its memory goes to, '' without one to write in. `device`: that computer has no browser. */
 export function waysOf(agent: Agent, origin: string, project: string, device: boolean): Way[] {
   const ways: Way[] = []; const own = tools[agent]; const extra = plugin[agent];
@@ -39,8 +42,8 @@ export function waysOf(agent: Agent, origin: string, project: string, device: bo
   if (project) {
     steps.push({ title: 'Enlaza tu repositorio con el proyecto', where: 'Dentro de la carpeta del repositorio:', commands: [`kairos-mem setup --url ${origin} --project ${project} --yes`] });
     if (extra.last) steps.push({ ...extra.last, where: 'En la misma carpeta:' });
-    steps.push(device ? { title: 'Entra con un código', commands: ['kairos-mem login --device'], then: 'Enseña una dirección y un código de 8 letras. Ábrela en tu móvil o en otro equipo, escribe el código y marca el proyecto. Aprueba solo un código que acabes de pedir tú.', code: true }
-      : { title: 'Entra', commands: ['kairos-mem login'], then: 'Se abre el navegador. Marca el proyecto: al principio no hay ninguno marcado.' });
+    steps.push(device ? { title: 'Entra con un código', commands: ['kairos-mem login --device'], then: 'Enseña una dirección y un código de 8 letras. Ábrela en tu móvil o en otro equipo, escribe el código y marca el proyecto. ' + everyProject + ' Aprueba solo un código que acabes de pedir tú.', code: true }
+      : { title: 'Entra', commands: ['kairos-mem login'], then: 'Se abre el navegador. Marca el proyecto: al principio no hay ninguno marcado. ' + everyProject });
     if (agent === 'opencode2' && !device) steps.push({ title: 'Deja que el agente consulte Kairos', commands: ['opencode mcp auth kairos'] });
     steps.push({ title: 'Comprueba que funciona', commands: ['kairos-mem doctor --online'] });
   }

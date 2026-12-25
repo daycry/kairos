@@ -54,3 +54,14 @@ test('revoking needs a confirmation; one accepted meanwhile is explained; a fini
   const done = await open(path => path === '/v1/invitations' ? { items: [{ ...item, status: 'used', used_by: 'new@example.com', used_at: '2026-12-02T10:00Z' }] } : undefined);
   assert.match(done.mount.textContent, /Aceptada por new@example.com/); assert.doesNotMatch(done.mount.textContent, /Revocar/);
 });
+
+test('the link that is shown once does not go away with a step back, nor with the menu', async () => {
+  const url = 'https://kairos.example.com/app/invite#kinv_fixture'; const app = await open((path, body) => path === '/v1/invitations' && body ? { id: 'i2', url, expires_at: item.expires_at } : undefined);
+  const leaving = () => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
+  const search = () => app.find(node => node.dataset?.view === 'search').dispatchEvent(new Event('click')); search(); await app.travel(-1); // there is something behind and something ahead
+  assert.equal(leaving(), false); await app.click('Crear invitación'); const steps = app.steps(); assert.equal(leaving(), true);
+  assert.equal(steps.length, 2); await app.travel(1); assert.equal(app.named('invite-link').value, url); assert.deepEqual(app.steps(), steps, 'the history stays as it was');
+  await app.travel('?view=memory&project=alpha'); assert.equal(app.named('invite-link').value, url); assert.equal(app.document.title, 'Usuarios · Diagnóstico · Kairos'); assert.deepEqual(app.steps().slice(1), steps);
+  search(); assert.equal(app.named('invite-link').value, url);
+  await app.confirm('Cerrar'); assert.equal(app.named('invite-link'), undefined); assert.equal(leaving(), false); await app.travel(-1); assert.match(app.document.title, /Memoria/);
+});

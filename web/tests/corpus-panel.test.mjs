@@ -83,3 +83,10 @@ test('empty corpus scope opens the creation disclosure and closes it after savin
   assert.equal(app.find(n=>n.className==='corpus-builder').open,true);app.named('corpus-name').value='Árbol: "uno,dos" 🌳';await app.submit('corpus-name');
   assert.equal(app.find(n=>n.className==='corpus-builder').open,false);assert.equal(app.calls.some(c=>c.path.endsWith('/answers')),false);
 });
+
+test('an answer that nobody knows how it ended says so, with its cause',async()=>{
+  for(const [more,said] of [[{status:'unknown'},/No sabemos si la respuesta llegó a generarse\. Se conserva/],[{status:'unknown',error_code:'provider_timeout'},/No sabemos si la respuesta llegó a generarse\. [^.]+ \(provider_timeout\)\. Se conserva/],[{status:'pending'},/sigue en curso\. Se conserva/]]){
+    const app=await panel({handler(path,method,body){if(path.endsWith('/answers')&&method==='POST')return{...answer(body.request_id),result:null,...more};}});
+    app.named('corpus-question').value='fencing';await app.submit('corpus-question');assert.match(app.target.textContent.replace(/\s+/g,' '),said);assert.doesNotMatch(app.target.textContent,/Resultado: unknown/);
+  }
+});

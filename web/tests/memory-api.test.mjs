@@ -306,7 +306,7 @@ test('what this page wrote itself is not new activity, and neither is what was w
     await flushActivity(); return { received, saved };
   };
   assert.deepEqual(await follow(), { received: ['theirs'], saved: ['c1', 'c2', 'c3'] }, 'five seconds before, the view had already read it');
-  await submission.submit(api, build); assert.deepEqual((await follow('seen')).received, ['shown', 'theirs'], 'the next view of the same page goes on from the cursor');
+  assert.deepEqual((await follow('seen')).received, ['shown', 'theirs'], 'the next view of the same page goes on from the cursor');
 });
 test('normal SSE end reconnects with the cursor while errors stop and check identity once', async t => {
   const sources = []; const states = []; let checks = 0;
@@ -504,4 +504,36 @@ test('the identity types of the portal follow the exported contract', async () =
     rotated[key] = { ...rotated[key], optional: true };
   }
   assert.deepEqual(typeFields(types, 'IssuedKey'), rotated, 'IssuedKey against KeyRotated');
+});
+test('what is not new is counted from when the view opened, however late the first connection comes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-24T10:00:00Z') }); const start = Date.now(); const at = seconds => new Date(start + seconds * 1000).toISOString();
+  /** `refuse`: what the server answers to each try before it lets it connect. */
+  const follow = async refuse => {
+    const first = (Date.now() - start) / 1000; const sources = []; const received = []; let tries = 0;
+    const api = new MemoryApi(async (url, init) => { const answer = await refuse(++tries); if (answer) return answer; const source = activityFixture(url, init); source.response.headers.set('Date', new Date(Date.now()).toUTCString()); sources.push(source); return source.response; });
+    const feed = new ActivitySubscription({ api, projectId: 'alpha', signal: new AbortController().signal, state() {}, refreshIdentity: async () => {}, receive: event => received.push(event.event_id) });
+    t.after(() => feed.dispose()); feed.connect(); await flushActivity(); return { feed, sources, received, first };
+  };
+  const say = async ({ sources, received }, first, meanwhile) => { const [source] = sources; source.emit('activity', { event_id: 'before', project_id: 'alpha', created_at: at(first - 10) }, 'c1'); source.emit('activity', { event_id: 'meanwhile', project_id: 'alpha', created_at: at(first + meanwhile) }, 'c2'); await flushActivity(); return received; };
+  const limited = await follow(tries => tries === 1 ? json({ error: { code: 'too_many_streams' } }, 429, { 'Retry-After': '60' }) : undefined);
+  assert.equal(limited.sources.length, 0); t.mock.timers.tick(60_000); await flushActivity(); assert.deepEqual(await say(limited, limited.first, 20), ['meanwhile'], 'after a 429');
+  const lost = await follow(tries => tries === 1 ? json({ error: { code: 'service_unavailable' } }, 503) : undefined);
+  t.mock.timers.tick(300_000); lost.feed.connect(); await flushActivity(); assert.deepEqual(await say(lost, lost.first, 100), ['meanwhile'], 'connected by hand five minutes later');
+  // The connection itself takes its time.
+  let connect; const slow = await follow(() => new Promise(resolve => { connect = resolve; })); t.mock.timers.tick(10_000); connect(); await flushActivity(); assert.deepEqual(await say(slow, slow.first, 4), ['meanwhile'], 'while it connected');
+});
+test('a submission without an answer is known as stored when the live activity brings it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const sources = []; let posts = 0; let hold;
+  const api = new MemoryApi(async (url, init) => { if (init.method === 'POST') { posts++; if (hold) await new Promise(resolve => { hold = resolve; }); return new Response('{}', { status: 503 }); } const source = activityFixture(url, init); sources.push(source); return source.response; });
+  const received = []; let own = 0; const feed = new ActivitySubscription({ api, projectId: 'alpha', signal: new AbortController().signal, state() {}, refreshIdentity: async () => {}, own: () => own++, receive: event => received.push(event.event_id) });
+  t.after(() => feed.dispose()); feed.connect(); await flushActivity(); let turn = 0; let made = 0; const next = () => ({ ...draft(), event_id: `event-${++made}` });
+  const arrives = async submission => { sources[0].emit('activity', { event_id: submission.pending.event_id, project_id: 'alpha' }, 'c' + ++turn); await flushActivity(); };
+  // Nobody finishes it: the view is refreshed, and nothing is announced.
+  const alone = new EventSubmission(); await assert.rejects(alone.submit(api, next)); await arrives(alone); assert.equal(own, 1); assert.deepEqual(received, []);
+  const receipt = await alone.submit(api, next); assert.equal(posts, 1, 'it is not sent again'); assert.deepEqual([receipt.event_id, receipt.item_id, receipt.version, receipt.unread], [alone.pending.event_id, alone.pending.item_id, 1, true]);
+  // Its form is there: it finishes, and refreshes by itself.
+  let finished = 0; const open = new EventSubmission(() => { finished++; return true; }); await assert.rejects(open.submit(api, next)); await arrives(open); assert.deepEqual([own, finished], [1, 1]);
+  const closed = new EventSubmission(() => { finished++; return true; }); await assert.rejects(closed.submit(api, next)); closed.forget(); await arrives(closed); assert.deepEqual([own, finished], [2, 1], 'the form has closed');
+  // It arrives before its answer, which then is lost.
+  hold = true; const early = new EventSubmission(() => { finished++; return true; }); const sending = early.submit(api, next); await flushActivity(); await arrives(early); assert.deepEqual([own, finished], [2, 1], 'it is still being sent'); hold(); assert.equal((await sending).unread, true); assert.deepEqual(received, []);
 });

@@ -94,17 +94,22 @@ export function projectChoice(target: HTMLElement, name: string, projects: { id:
   selector.addEventListener('change', () => show(selector.value)); show(selector.value);
 }
 
-const views = new WeakMap<HTMLDialogElement, { status: HTMLElement; unsaved?: () => boolean }>();
+const views = new WeakMap<HTMLDialogElement, { status: HTMLElement; unsaved?: () => boolean; pending?: () => boolean }>();
+/** What this field says now is what it was given, and not something that the person chose. */
+export function givenNow(input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void { given.set(input, input.value); }
 /** For a dialog whose fields do not say by themselves what is still to be saved. */
 export function unsavedWhile(d: HTMLDialogElement, unsaved: () => boolean): void { views.get(d)!.unsaved = unsaved; }
+/** Something was sent and nobody knows yet how it ended. The dialog asks by itself before it closes; this is for the page that goes away. */
+export function pendingWhile(d: HTMLDialogElement, pending: () => boolean): void { views.get(d)!.pending = pending; }
 const openDialogs = () => [...document.querySelectorAll<HTMLDialogElement>('dialog')].filter(d => d.open);
 /** Something typed or ticked that is still to be sent. A field that is off is already sent, or being sent. */
 function holds(d: HTMLDialogElement): boolean {
   const own = views.get(d)?.unsaved; if (own) return own();
-  return [...d.querySelectorAll<HTMLInputElement>('input'), ...d.querySelectorAll<HTMLTextAreaElement>('textarea')].some(input => given.has(input) && !input.disabled && !input.readOnly && input.type !== 'search'
+  return [...d.querySelectorAll<HTMLInputElement>('input'), ...d.querySelectorAll<HTMLTextAreaElement>('textarea'), ...d.querySelectorAll<HTMLSelectElement>('select')].some(input => given.has(input) && !input.disabled && !(input as HTMLInputElement).readOnly && input.type !== 'search'
     && !input.closest('fieldset')?.disabled && given.get(input) !== (input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value));
 }
-export const unsavedDialog = (): boolean => openDialogs().some(holds);
+/** Leaving the portal would lose something written, or the answer of something sent. */
+export const losesOnLeave = (): boolean => openDialogs().some(d => holds(d) || !!views.get(d)?.pending?.());
 /** The page is about to show something else: closes what is open on top of it, asking the same as «Cerrar». `false`: something stays, with its reason. */
 export function leaveDialogs(): boolean {
   const open = openDialogs(); const held = open.filter(holds).at(-1);

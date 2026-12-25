@@ -2,7 +2,7 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, type ApiKey, type Capabilities, type IssuedKey, type ListedUser, type Project, type ProjectGrant, type Scope, type ShareLevel } from './memory-types.ts';
 import { keyKind, keyOrigin, levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
-import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, sessionRows, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, pendingWhile, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
   target: HTMLElement;
@@ -314,7 +314,7 @@ function editGrants({ options: { api, signal, capabilities, projects }, refresh,
     report('Hay permisos que no se pueden editar en esta vista. Actualiza la página antes de guardar.');
     save.disabled = true;
   }
-  d.addEventListener('cancel', event => { if (save.disabled && !feedback.textContent) event.preventDefault(); });
+  const saving = () => save.disabled && !feedback.textContent; pendingWhile(d, saving); d.addEventListener('cancel', event => { if (saving()) event.preventDefault(); });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (save.disabled) return;

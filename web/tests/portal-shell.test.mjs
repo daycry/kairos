@@ -87,6 +87,41 @@ test('back does not close what is being sent', async () => {
   app.context.confirm = () => true; await app.travel('?view=search&project=alpha'); await tick(); assert.equal(app.dialog(), undefined);
 });
 
+test('a step that is held leaves the history as it was, back and forward, one or several at once', async () => {
+  const app = await portal({ route: '?view=home&project=alpha' }); for (const label of ['⌕ Buscar', '◇ Memoria', '✓ Trabajo']) await press(app, entry(app, { '⌕ Buscar': 'search', '◇ Memoria': 'memory', '✓ Trabajo': 'work' }[label]));
+  const all = app.steps(); assert.equal(all.length, 4);
+  await app.travel(-1); const here = app.steps(); assert.match(here[2], /^> .*view=memory/); assert.equal(app.document.title, 'Memorias · Memoria · Kairos');
+  await app.click('+ Nueva memoria'); await app.fill('title', 'A medias');
+  for (const steps of [-1, 1, -2, -1, 1]) { await app.travel(steps); assert.deepEqual(app.steps(), here, String(steps)); assert.equal(app.named('title').value, 'A medias'); assert.equal(app.document.title, 'Memorias · Memoria · Kairos'); }
+  // Two in a row, faster than they are undone.
+  app.context.history.go(-1); app.context.history.go(-1); await app.travel(0); assert.deepEqual(app.steps(), here);
+  await app.click('Cerrar'); await app.travel(1); assert.match(app.steps()[3], /^> .*view=work/); assert.equal(app.document.title.includes('Trabajo'), true); await app.travel(-3); assert.match(app.steps()[0], /^> .*view=home/); assert.equal(app.steps().length, 4);
+});
+test('leaving the portal with something sent and not confirmed asks first', async () => {
+  let release; const app = await portal({ route: '?view=memory&project=alpha', handler: path => path === '/v1/events' ? new Promise(resolve => { release = status => resolve(new Response('{}', { status })); }) : undefined });
+  await app.click('+ Nueva memoria'); for (const name of ['title', 'content', 'session_id']) await app.fill(name, 'uno');
+  const sending = app.submit('title'); await tick(); for (const name of ['title', 'content', 'session_id']) app.named(name).value = ''; assert.equal(leaving(app), true, 'it is being sent');
+  release(503); await sending; await tick(); assert.equal(app.named('title').disabled || app.named('title').closest('fieldset').disabled, true); assert.equal(leaving(app), true, 'nobody knows how it ended');
+  app.context.confirm = () => true; await app.click('Cerrar'); await tick(); assert.equal(leaving(app), false);
+  const card = await opened(); assert.equal(leaving(card), false); await card.click('Retirar'); const text = card.dialog().textContent; assert.match(text, /Confirmar retirada/);
+});
+test('a memory stored without an answer ends its form when the live activity brings it, and announces nothing', async () => {
+  let sent; const app = await portal({ route: '?view=memory&project=alpha', handler: (path, body) => { if (path === '/v1/events') { sent = body; return new Response('{}', { status: 503 }); } } });
+  await app.click('+ Nueva memoria'); for (const name of ['title', 'content', 'session_id']) await app.fill(name, 'uno'); await app.submit('title'); await tick();
+  assert.match(app.dialog().textContent, /Se conserva el envío/); const reads = () => app.calls.filter(c => c.path.startsWith('/v1/notes?')).length; const before = reads();
+  app.streams[0].emit('activity', { event_id: sent.event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick();
+  assert.match(app.dialog().textContent, /Memoria guardada, aunque su respuesta no llegó · Versión 1\./); assert.equal(app.calls.filter(c => c.path === '/v1/events').length, 1, 'it is not sent again'); assert.ok(reads() > before); assert.doesNotMatch(app.mount.textContent, /actividad nueva/i); assert.equal(leaving(app), false);
+  // The form was closed without knowing: the list is read, and nothing is announced either.
+  await app.click('Cerrar'); await app.click('+ Nueva memoria'); for (const name of ['title', 'content', 'session_id']) await app.fill(name, 'dos'); await app.submit('title'); await tick(); await app.click('Cerrar'); await tick(); const then = reads();
+  app.streams[0].emit('activity', { event_id: sent.event_id, project_id: 'alpha' }, 'c2'); await tick(); await tick(); assert.ok(reads() > then); assert.doesNotMatch(app.mount.textContent, /actividad nueva/i);
+});
+test('a choice alone is something to save, and what the form fills by itself is not', async () => {
+  const app = await opened(); await app.click('Corregir'); const change = (name, value) => { const input = app.named(name); input.value = value; input.dispatchEvent(new Event('change')); };
+  assert.equal(leaving(app), false, 'as it opens, with the states filled afterwards'); change('project', 'beta'); assert.equal(leaving(app), false, 'the project of a memory is off');
+  change('event_type', 'learning'); assert.equal(leaving(app), true); change('event_type', 'note'); assert.equal(leaving(app), false);
+  change('validation_status', 'observed'); assert.equal(leaving(app), true); await app.travel('?view=search&project=alpha'); assert.match(app.body.textContent, /Tienes algo sin guardar/);
+});
+
 test('Diagnóstico by hand takes whoever is not the global administrator to Inicio, says why and asks the server nothing', async () => {
   for (const route of ['?view=operations', '?view=diagnostics&tab=users', '?view=diagnostics&tab=health']) {
     const app = await portal({ route, capabilities: session });

@@ -30,12 +30,16 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 ### Changed — Portal
 
 - **You choose what is saved when you create a project.** The portal explains the capture and lets you turn it on there. It still starts off, and full content asks for the same confirmation as in Captura (Capture).
-- **The map is easier to read.** The lines are seen on the dark background, and the help to move it is in Spanish, as the rest of the portal.
+- **Conectar agente (Connect an agent) tells you to mark all your projects when you sign in with kairos-mem.** Each sign-in replaces the one before, and a project left out stops syncing.
+- **The map is easier to read.** It opens framed, and **Centrar mapa** (Centre the map) goes back to that frame. The lines are thicker and their colours are easier to tell apart. Pointing at an item highlights its relations, and the help to move it is in Spanish, as the rest of the portal.
 
 ### Fixed
 
-- **Back and Forward close the open window.** The card of a memory used to stay on top of the next page. If you wrote something and did not save it, you stay and the portal tells you.
-- **«Hay actividad nueva» (There is new activity) no longer appears for what you have just saved yourself.** What others do is still announced.
+- **Back and Forward close the open window.** The card of a memory used to stay on top of the next page. If you wrote or chose something and did not save it, you stay, the portal tells you, and the history of the browser is left as it was.
+- **«Hay actividad nueva» (There is new activity) no longer appears for what you have just saved yourself.** What others do is still announced, also what arrives while it connects.
+- **If the answer of something that was saved is lost, the portal takes it as received** when the live activity brings it, and refreshes the list.
+- **If the connection fails while you create a project, the portal checks how it ended** and tells you, even if you are already on another page. It could say that the capture was still off when it was not.
+- **The browser asks if you leave with something half sent**, and the link of an invitation, which is shown only once, no longer closes with Back.
 - **The portal no longer mixes in English.** The kinds, the destinations, the errors, the warnings of the context and the fields of the work are read in Spanish. The API answers as before.
 - **The map and the search over many projects load sooner.** The server no longer asks the database project by project.
 - **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
