@@ -370,6 +370,22 @@ class GraphPermissionTests(GraphFixture):
                 self.assertEqual(len(graph['nodes']), drawn)
                 self.assertLess(peak, 10 * size, 'a few copies of one text, and not the 48')
 
+    def test_the_search_of_the_map_stops_reading_when_the_map_is_full(self):
+        import psycopg
+        for number in range(12):
+            self.store.publish_document(self.actor, self.project, document('asterion %d' % number))
+        read, original = [], psycopg.Cursor.stream
+
+        def counted(cursor, *args, **kw):
+            for row in original(cursor, *args, **kw):
+                read.append(row)
+                yield row
+        for q, limit, rows in (('asterion', 5, 5), ('', 3, 3), ('asterion 1', 100, 12)):
+            read.clear()
+            with self.subTest(q=q, limit=limit), patch.object(psycopg.Cursor, 'stream', counted):
+                self.graph(q=q, limit=limit, layers=['documental', 'temporal'])  # what comes after still works
+                self.assertEqual(len(read), rows)
+
     def test_the_search_of_the_map_compares_as_python_does_and_filters_after_the_bound_of_each_project(self):
         other = self.project + '-z'
         self.store.create_project(self.actor, {'id': other, 'title': 'Other'})

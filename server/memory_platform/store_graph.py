@@ -1,7 +1,10 @@
 """Store mixin: timeline, native facts and graph data."""
 from collections import Counter
+from contextlib import closing
 import hashlib
 import re
+
+from psycopg import Rollback
 
 from .auth_scope import require_each
 from .errors import NotFound
@@ -51,19 +54,21 @@ def _documents(store,actor,projects,limit,q,categories,tags):
     wanted,found=q.casefold(),[]
     with store.transaction() as c:
         require_each(store,c,actor,projects,'read')
-        for row in c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
-            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(bool(q),projects,min(limit,100))):
-            if len(found)>=limit:
-                continue  # to leave the loop here would cancel the query, and with it the transaction
-            doc=row['body']
-            text=doc.pop('content','')
-            if q and wanted not in (doc.get('title','')+' '+text).casefold():
-                continue
-            if categories and doc.get('category') not in categories:
-                continue
-            if tags and not set(doc.get('tags',[])).intersection(tags):
-                continue
-            found.append((row['asked'],doc))
+        # A savepoint: to leave before the last row cancels the query, and that would end the transaction.
+        with c.transaction() as reading,closing(c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
+            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(bool(q),projects,min(limit,100)))) as rows:
+            for row in rows:
+                doc=row['body']
+                text=doc.pop('content','')
+                if q and wanted not in (doc.get('title','')+' '+text).casefold():
+                    continue
+                if categories and doc.get('category') not in categories:
+                    continue
+                if tags and not set(doc.get('tags',[])).intersection(tags):
+                    continue
+                found.append((row['asked'],doc))
+                if len(found)>=limit:
+                    raise Rollback(reading)
     return found
 
 
