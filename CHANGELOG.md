@@ -38,8 +38,8 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 - **Back and Forward close the open window.** The card of a memory used to stay on top of the next page. If you wrote or chose something and did not save it, you stay, the portal tells you, and the history of the browser is left as it was.
 - **«Hay actividad nueva» (There is new activity) no longer appears for what you have just saved yourself.** What others do is still announced, also what arrives while it connects.
 - **If the answer of something that was saved is lost, the portal takes it as received** when the live activity brings it, and refreshes the list.
-- **If the connection fails while you create a project, the portal checks how it ended** and tells you, even if you are already on another page. It could say that the capture was still off when it was not.
-- **The browser asks if you leave with something half sent**, and the link of an invitation, which is shown only once, no longer closes with Back.
+- **If the connection fails while you create a project, the portal checks how it ended** and tells you, even if you are already on another page. The project is then in the menu, and if it could not be checked, the form keeps the same identifier so that you do not make two. It could say that the capture was still off when it was not.
+- **The browser asks if you leave with something sent and not confirmed**, also from the forms of the page, such as **Crear proyecto** (Create a project) or **Guardar una tarea** (Save a task), and the link of an invitation, which is shown only once, no longer closes with Back.
 - **The portal no longer mixes in English.** The kinds, the destinations, the errors, the warnings of the context and the fields of the work are read in Spanish. The API answers as before.
 - **The map and the search over many projects load sooner.** The server no longer asks the database project by project.
 - **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
