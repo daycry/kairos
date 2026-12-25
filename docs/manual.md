@@ -107,7 +107,7 @@ You need `read`. What you write in **Buscar** goes with you to **Contexto**.
 
 1. Write a specific question in **¿Qué necesitas resolver?** (What do you need to solve?). For example: "What must we check before we deploy the backend?".
 2. Choose the layers: **Memoria** (Memory), **Documentos** (Documents) and **Hechos y relaciones** (Facts and relations).
-3. If you want, narrow it in **Categoría y etiquetas** (Category and tags). **Limpiar filtros** (Clear the filters) removes them.
+3. If you want, narrow it in **Categoría y etiquetas** (Category and tags). You choose the category from the ones your projects have. **Limpiar filtros** (Clear the filters) removes them.
 4. Press **Buscar**. You get up to 20 results. Open a title to see the whole record.
 
 What you can expect from the search:
@@ -122,7 +122,7 @@ An empty result does not prove that the knowledge does not exist. Review the pro
 
 ### Contexto (Context)
 
-**Preparar contexto para la tarea** (Prepare context for the task) returns one text of up to 12,000 characters, with the origin of each part, ready to give to an agent. Read its warnings: they say whether a layer did not answer or something did not fit. It is a selection, not a guarantee that everything relevant is there.
+**Preparar contexto para la tarea** (Prepare context for the task) returns one text of up to 12,000 characters, with the origin of each part, ready to give to an agent: **Copiar** (Copy) takes it to the clipboard. If the browser does not allow it, as in an address without HTTPS, the text is left selected for you to copy. Read its warnings: they say whether a layer did not answer or something did not fit. It is a selection, not a guarantee that everything relevant is there.
 
 ### Preguntar (Ask)
 

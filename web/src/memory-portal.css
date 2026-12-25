@@ -260,6 +260,8 @@ ol .card-actions { margin-top: 10px; }
 .import-rule .prose { margin: 4px 0 0 24px; font-size: 12px; max-height: 12em; overflow: auto; }
 .import-rule .hint:empty { display: none; }
 .context-text { margin-bottom: 16px; }
+.context-text .results-heading { align-items: center; margin: 0 0 8px; }
+.context-text .form-status { margin: 0 0 12px; }
 .list-toolbar { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 5px; }
 .list-toolbar .field { flex: 1; max-width: 520px; }
 .list-toolbar .button { margin-top: 25px; }

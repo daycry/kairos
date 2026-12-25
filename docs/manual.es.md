@@ -107,7 +107,7 @@ Necesitas `read`. Lo que escribes en **Buscar** te acompaña a **Contexto**.
 
 1. Escribe una pregunta concreta en **¿Qué necesitas resolver?** Por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?».
 2. Elige las capas: **Memoria**, **Documentos** y **Hechos y relaciones**.
-3. Si quieres, acota en **Categoría y etiquetas**. **Limpiar filtros** los quita.
+3. Si quieres, acota en **Categoría y etiquetas**. La categoría se elige entre las que tienen tus proyectos. **Limpiar filtros** los quita.
 4. Pulsa **Buscar**. Recibes hasta 20 resultados. Abre un título para ver la ficha entera.
 
 Qué puedes esperar de la búsqueda:
@@ -122,7 +122,7 @@ Un resultado vacío no demuestra que el conocimiento no exista. Revisa el proyec
 
 ### Contexto
 
-**Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
+**Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente: **Copiar** lo lleva al portapapeles. Si el navegador no lo permite, como en una dirección sin HTTPS, el texto queda seleccionado para que lo copies tú. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
 
 ### Preguntar
 

@@ -399,6 +399,11 @@ function mapView(): void {
   };
   form.addEventListener('submit', event => { event.preventDefault(); void draw(); }); void draw();
 }
+/** The categories of the projects in view, and the one that is asked for even if no project says it. */
+function categoryChoices(asked: string): [string, string][] {
+  const known = new Set(inView().flatMap(p => p.categories ?? [])); if (asked) known.add(asked);
+  return [['', 'Todas las categorías'], ...[...known].sort((a, b) => a.localeCompare(b, 'es')).map((name): [string, string] => [name, name])];
+}
 function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '' }; }
 function searchView(contextMode: boolean): void {
   const kept = draft ?? emptyDraft();
@@ -408,7 +413,7 @@ function searchView(contextMode: boolean): void {
   const filters = el('div', 'search-filters'); const layerField = el('fieldset', 'layers'); layerField.append(el('legend', '', 'Capas de conocimiento'));
   const chosen = (Object.keys(layerNames) as Layer[]).map(layer => ({ layer, input: check(layerField, layerNames[layer], kept.layers.includes(layer)) })); filters.append(layerField);
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
-  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, max: 200 });
+  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) });
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
@@ -440,7 +445,7 @@ function searchView(contextMode: boolean): void {
           const { said, about } = contextWarning(warning); const line = el('p', '', said); if (about) line.append(isolated(response.items.find(hit => hit.ref === about)?.title || about)); advice.append(line);
         }
         result.append(advice);
-        if (responseContext.context) { const contextBox = el('section', 'context-text panel'); contextBox.append(el('h3', '', 'Contexto recuperado'), el('pre', 'prose', responseContext.context)); result.append(contextBox); }
+        if (responseContext.context) result.append(contextText(responseContext.context));
       }
       if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
       else for (const hit of response.items) result.append(hitCard(hit));
@@ -450,6 +455,15 @@ function searchView(contextMode: boolean): void {
   };
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
   refreshView = async () => { if (request) await run(); return true; };
+}
+/** The text to take to an agent. The browser gives the clipboard only to a page with HTTPS or of the same computer: without it, the text is left selected. */
+function contextText(value: string): HTMLElement {
+  const box = el('section', 'context-text panel'); const words = el('pre', 'prose', value); const said = el('p', 'form-status'); said.setAttribute('role', 'status');
+  const copy = button('Copiar', async () => {
+    try { await navigator.clipboard.writeText(value); said.textContent = 'Contexto copiado.'; }
+    catch { getSelection()?.selectAllChildren(words); said.textContent = 'No se ha podido copiar solo. El texto está seleccionado: usa Copiar en tu navegador.'; }
+  }, 'button primary'); copy.setAttribute('aria-label', 'Copiar el contexto');
+  const heading = el('div', 'results-heading'); heading.append(el('h3', '', 'Contexto recuperado'), copy); box.append(heading, said, words); return box;
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');
