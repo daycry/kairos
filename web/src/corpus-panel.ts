@@ -70,7 +70,7 @@ export function mountCorpusPanel({target, api, projects, signal, writable, categ
       if (answer.status === 'invalidated') { const c = current(); if (c) c.primed = false; }
       return;
     }
-    if (answer.status !== 'completed' && answer.status !== 'no_evidence') { status.textContent = `${answer.status === 'pending' ? 'La respuesta sigue en curso' : `Resultado: ${answer.status}`}. Se conserva ${answer.request_id}; comprueba el estado sin reenviar.`; return; }
+    if (answer.status !== 'completed' && answer.status !== 'no_evidence') { status.textContent = `${answer.status === 'pending' ? 'La respuesta sigue en curso' : answer.status === 'unknown' ? 'No sabemos si la respuesta llegó a generarse' : `Resultado: ${answer.status}`}.${answer.error_code ? ` ${errorCause(answer.error_code)}.` : ''} Se conserva ${answer.request_id}; comprueba el estado sin reenviar.`; return; }
     uncertain = undefined; const card = node('article'); card.className = 'result-card';
     card.append(node('h3', answer.status === 'no_evidence' ? 'No hay evidencia suficiente' : 'Respuesta generada · Sin validar'));
     if (answer.result) { card.append(node('p', answer.result.answer)); for (const citation of answer.result.citations) { const quote = node('blockquote', citation.quote); card.append(quote, node('p', citation.ref)); } }

@@ -21,3 +21,4 @@ test('every warning of the context has its sentence', () => {
   const context = read('retrieval.py'); const warnings = [/warnings = \['([^']+)'\]/.exec(context)[1], ...[...context.matchAll(/warnings\.append\('([^']+)'\+/g)].map(([, start]) => start + 'ref')];
   assert.equal(warnings.length, 3); for (const warning of warnings) assert.notEqual(contextWarning(warning).said, warning, warning);
 });
+test('a word that every object has is not the name of an error', () => { for (const word of ['constructor', 'toString', '__proto__']) assert.equal(errorCause(word), word); });
