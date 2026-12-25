@@ -86,6 +86,8 @@ export interface KeyOwner { id: string; username: string }
 export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: string | null; client_name?: string | null; owner?: KeyOwner; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
 export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
+/** `GET /v1/projects?view=summary`: without categories or counts. A server that does not know `view` gives the full list, and neither `total` nor `truncated`. */
+export interface ProjectList { projects: Project[]; total?: number; truncated?: boolean }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
 /** `GET /v1/projects/{id}/capture-policy`. `disabled_jobs`: the extractions that stopped because the server does not extract. */

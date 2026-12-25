@@ -18,8 +18,10 @@ export async function portal({ loggedIn = true, username = 'Ana', scopes = ['rea
   const streams = [];
   const actor = { id: 'ana-id', username, scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
-    const path = url.replace('/memory-api', ''); const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body });
-    const custom = await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
+    // A test that does not answer `?view=summary` is a server that ignores the parameter.
+    const asked = url.replace('/memory-api', ''); const summary = asked === '/v1/projects?view=summary'; const path = summary ? '/v1/projects' : asked;
+    const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body, summary });
+    const custom = (summary ? await handler?.(asked, body, options) : undefined) ?? await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
     if (path.startsWith('/v1/activity?')) {
       const source = activityFixture(url, options); streams.push(source); return source.response;
     }

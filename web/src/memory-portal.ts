@@ -12,7 +12,7 @@ import { connectEntry, connectPage, devicePage, requestInAddress } from './conne
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
-import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
+import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
@@ -21,6 +21,8 @@ const api = new MemoryApi();
 const mount = document.querySelector<HTMLDivElement>('#memory-app')!;
 let actor: Actor | undefined;
 let projects: Project[] = [];
+/** How many this person sees, when the server does not give them all. */
+let allProjects = 0;
 let projectId = '';
 let category = '';
 let view: View = 'home';
@@ -118,9 +120,31 @@ async function boot(): Promise<void> {
   finally { mount.setAttribute('aria-busy', 'false'); }
 }
 async function loadProjects(): Promise<void> {
-  const result = await api.request<{ projects: Project[] }>('/v1/projects');
+  const result = await api.request<ProjectList>('/v1/projects?view=summary');
   if (!Array.isArray(result.projects)) throw new MemoryApiError(502, 'invalid_response');
-  projects = result.projects;
+  const before = new Map(projects.map(p => [p.id, p.categories])); allProjects = result.truncated ? result.total ?? 0 : 0;
+  categoryRead?.abort(); categoryRead = undefined; categoryState = result.truncated === undefined ? 'read' : 'unread';
+  projects = result.projects.map(p => ({ ...p, categories: p.categories ?? before.get(p.id) }));
+}
+let categoryState: 'unread' | 'reading' | 'read' | 'failed' = 'unread';
+let categoryRead: AbortController | undefined;
+/** The filters of the view, if it has them: drawn again when the categories change. */
+let drawCategories = () => {};
+/** To know the categories the server reads every memory: they are asked for once, and only when they are going to be seen. After a failure only the person asks again. */
+async function needCategories(again = false): Promise<void> {
+  if (categoryState !== 'unread' && !(again && categoryState === 'failed')) return;
+  const { signal } = categoryRead = new AbortController(); const draw = () => { drawProjects(); drawCategories(); };
+  categoryState = 'reading'; draw();
+  try {
+    const known = new Map((await api.request<ProjectList>('/v1/projects', 'GET', undefined, signal)).projects.map(p => [p.id, p.categories])); if (signal.aborted) return;
+    projects.forEach(p => { p.categories = known.get(p.id) ?? []; }); categoryState = 'read';
+  } catch { if (signal.aborted) return; categoryState = 'failed'; }
+  draw();
+}
+/** What is said in the place of the categories while they are not there. */
+function categoryNote(): HTMLElement[] {
+  if (categoryState === 'reading') return [el('p', 'hint', 'Cargando categorías…')];
+  return categoryState === 'failed' ? [el('p', 'hint', 'No se han podido cargar las categorías.'), button('Reintentar', () => { void needCategories(true); }, 'button quiet')] : [];
 }
 function showInvite(token: string): void {
   entryScreen(...inviteEntry(api, token)); document.title = 'Invitación · Kairos';
@@ -138,7 +162,7 @@ function showLogin(error?: unknown): void {
   document.title = 'Entrar · Kairos';
 }
 function entryScreen(...content: HTMLElement[]): void {
-  controller.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; document.querySelectorAll('dialog').forEach(d => d.remove());
+  controller.abort(); categoryRead?.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; document.querySelectorAll('dialog').forEach(d => d.remove());
   mount.replaceChildren(); const screen = el('main', 'login-screen'); screen.id = 'main';
   const story = el('section', 'login-story'); story.append(brand(), el('span', 'eyebrow', 'CONTINUIDAD PARA TU TRABAJO'),
     el('h1', '', 'El siguiente paso empieza con lo aprendido.'), el('p', '', 'Memoria de agentes, fuentes documentales e historia. Un lugar para recuperar contexto, revisar evidencia y evitar repetir errores.'));
@@ -166,9 +190,11 @@ function shell(): void {
       const summary = el('summary', '', p.title); summary.title = p.id; details.append(summary);
       const choose = button('Todo el proyecto', () => selectProject(p.id), 'project-item'); choose.setAttribute('aria-pressed', String(p.id === projectId && !category)); details.append(choose);
       for (const cat of p.categories ?? []) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
+      details.append(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
       projectList.append(details);
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
+    if (allProjects) projectList.append(el('p', 'hint', `Se muestran ${projects.length} de tus ${allProjects} proyectos. Los demás no salen aquí ni en lo que pides para todos.`));
   };
   projectSearch.addEventListener('input', renderProjects); renderProjects();
   drawProjects = () => {
@@ -176,7 +202,7 @@ function shell(): void {
     const opened = trees().filter(tree => tree.open).map(name); const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.project-list') ? focused : undefined;
     const tree = inside?.closest('details'); const said = inside?.textContent; const of = tree ? name(tree) : ''; renderProjects();
     for (const each of trees()) each.open ||= opened.includes(name(each));
-    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? projectSearch).focus(); }
+    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? (tree && place?.querySelector('summary')) ?? projectSearch).focus(); }
   };
   scopeBox.append(projectList); sidebar.append(scopeBox);
   const foot = el('div', 'sidebar-footer'); foot.append(el('p', 'hint', 'Memoria, fuentes y mapa en un único espacio.')); sidebar.append(foot);
@@ -194,6 +220,7 @@ function shell(): void {
   main = el('main', 'main'); main.id = 'main'; main.tabIndex = -1;
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
+  if (projectId) void needCategories(); // its tree is unfolded
 }
 /** Draws the list of projects again, as the person had it: what was open, and the button that had the focus. */
 let drawProjects = () => {};
@@ -241,7 +268,7 @@ function visit(): number | undefined { return actor && previousVisit(actor.id); 
 function renderView(focus = true): void {
   visit();
   keepDraft?.(); keepDraft = undefined;
-  controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; main.replaceChildren();
+  controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; drawCategories = () => {}; main.replaceChildren();
   mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const entry = entries[view]; const tabs = tabsOf(view, capabilities); const section = tabs.find(item => item.id === tab);
   const heading = el('div', 'page-heading'); const textBox = el('div'); const current = projects.find(p => p.id === projectId);
@@ -306,7 +333,7 @@ const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página e
 async function projectsRead(): Promise<Project[] | undefined> {
   const before = actor?.id; await loadIdentity(); await loadProjects();
   if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
-  drawProjects(); return projects;
+  drawProjects(); if (projectId) void needCategories(); return projects;
 }
 /** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
 async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
@@ -358,7 +385,7 @@ function activityView(): void {
   const feed = new ActivitySubscription({ api, projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
     // Checking stream access must not renew the CSRF token underneath an
     // in-flight form submission. This authenticated read rechecks the session.
-    refreshIdentity: () => api.request('/v1/projects', 'GET', undefined, signal),
+    refreshIdentity: () => api.request('/v1/projects?view=summary', 'GET', undefined, signal),
     state: (value, code, error) => {
       if (signal.aborted) return; bar.dataset.state = value;
       status.textContent = value === 'limited' ? formatError(error)
@@ -420,8 +447,10 @@ function searchView(contextMode: boolean): void {
   const filters = el('div', 'search-filters'); const layerField = el('fieldset', 'layers'); layerField.append(el('legend', '', 'Capas de conocimiento'));
   const chosen = (Object.keys(layerNames) as Layer[]).map(layer => ({ layer, input: check(layerField, layerNames[layer], kept.layers.includes(layer)) })); filters.append(layerField);
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
-  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) });
+  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) }); const note = el('div'); details.append(note);
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
+  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; note.replaceChildren(...categoryNote()); };
+  note.replaceChildren(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
   const actions = el('div', 'search-actions');
