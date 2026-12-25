@@ -9,12 +9,15 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 ### Cambiado
 
 - **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
-- **El mapa se entiende mejor.** Las líneas se ven sobre el fondo oscuro, y la ayuda para moverlo está en español.
+- **El mapa se entiende mejor.** Se abre encuadrado, y **Centrar mapa** vuelve a ese encuadre. Las líneas son más gruesas y sus colores se distinguen mejor. Al señalar un elemento se resaltan sus relaciones, y la ayuda para moverlo está en español.
 
 ### Corregido
 
-- **Atrás y Adelante cierran la ventana abierta.** Antes la ficha de una memoria se quedaba encima de la página siguiente. Si has escrito algo sin guardar, no te mueves y el portal te avisa.
-- **«Hay actividad nueva» ya no sale por lo que acabas de guardar tú.** Lo de los demás se sigue avisando.
+- **Atrás y Adelante cierran la ventana abierta.** Antes la ficha de una memoria se quedaba encima de la página siguiente. Si has escrito o elegido algo sin guardar, no te mueves, el portal te avisa y el historial del navegador queda como estaba.
+- **«Hay actividad nueva» ya no sale por lo que acabas de guardar tú.** Lo de los demás se sigue avisando, también lo que llega mientras se conecta.
+- **Si se pierde la respuesta de un envío que sí se guardó, el portal lo da por recibido** en cuanto le llega por la actividad en vivo, y pone la lista al día.
+- **Si la conexión falla al crear un proyecto, el portal comprueba cómo ha quedado** y te lo dice, aunque ya estés en otra página. Antes podía decir que la captura seguía desactivada cuando no era así.
+- **El navegador pregunta si sales con algo a medio enviar**, y el enlace de una invitación, que se enseña una sola vez, ya no se cierra con Atrás.
 - **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
 - **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
