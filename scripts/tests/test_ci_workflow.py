@@ -735,7 +735,7 @@ class SupplyChainTests(unittest.TestCase):
 
 
 # The workflows that only look: they follow the rules of `ci.yml`.
-READERS = ('e2e.yml',)
+READERS = ('e2e.yml', 'dependency-audit.yml')
 
 
 class ReaderWorkflowTests(unittest.TestCase):
@@ -806,6 +806,87 @@ class BrowserTestsTests(unittest.TestCase):
         real = {name: value[1] for name, value in config.LIMIT_SETTINGS.items()}
         self.assertEqual({name for name in real if limits[name] != real[name]}, {'rate_limit_per_minute', 'rate_limit_identity_per_minute'})
         self.assertIn("patch.object(e2e_fixture,'Settings',functools.partial(config.Settings,**harness_limits()))", source)
+
+
+class DependencyAuditTests(unittest.TestCase):
+    """K-17: the weekly report blocks nothing, says what it could not look at and makes no noise."""
+    ROOT = WORKFLOW.parents[2]
+
+    def job(self):
+        return jobs(WORKFLOW.with_name('dependency-audit.yml').read_text(encoding='utf-8'))['report']
+
+    def summary(self, reports, missing=()):
+        spec = importlib.util.spec_from_file_location('audit_summary', self.ROOT / '.github/scripts/audit_summary.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, report in reports.items():
+                (Path(folder) / (name + '.json')).write_text(json.dumps(report), encoding='utf-8')
+            if missing:
+                (Path(folder) / 'not-scanned.txt').write_text('\n'.join(missing) + '\n', encoding='utf-8')
+            return module.summary(folder)
+
+    @staticmethod
+    def package(name, version, severity, fixed=None, ecosystem='PyPI', listed=None):
+        events = [{'introduced': '0'}] + ([{'fixed': fixed}] if fixed else [])
+        return {'package': {'name': name, 'version': version, 'ecosystem': ecosystem}, 'groups': [{'ids': ['GHSA-' + name], 'max_severity': severity}],
+                'vulnerabilities': [{'id': 'GHSA-' + name, 'affected': [{'package': {'name': listed or name, 'ecosystem': ecosystem}, 'ranges': [{'type': 'ECOSYSTEM', 'events': events}]},
+                                                                      {'package': {'name': 'other', 'ecosystem': ecosystem}, 'ranges': [{'type': 'ECOSYSTEM', 'events': [{'fixed': '99'}]}]}]}]}
+
+    def test_the_summary_puts_first_what_is_severe_and_has_a_fix(self):
+        text = self.summary({'python x': {'results': [{'source': {}, 'packages': [self.package('mild', '1', '3.1', '2'), self.package('PyJWT', '2.0', '9.8', '2.1', listed='pyjwt'),
+                                                                                 self.package('unfixed', '1', '7.0'), {'package': {'name': 'clean', 'version': '1', 'ecosystem': 'PyPI'}}]}]},
+                             'npm web': {'results': []}})
+        self.assertIn('3 vulnerable packages, 2 with a fix.', text)
+        self.assertIn('| PyJWT | 2.0 | 2.1 | 9.8 | GHSA-PyJWT |\n| mild | 1 | 2 | 3.1 | GHSA-mild |', text)
+        self.assertNotIn('unfixed', text)
+        self.assertIn('### npm web\n\nNothing known.', text)
+        self.assertNotIn('not complete', text)
+
+    def test_the_summary_says_what_was_not_looked_at(self):
+        self.assertIn('**Not scanned, so this report is not complete:** npm web', self.summary({}, ['npm web']))
+        self.assertIn('There is no report', self.summary({}))
+
+    def test_a_vulnerability_is_not_a_failure_and_a_broken_scan_is(self):
+        if BASH is None:
+            self.skipTest('bash not found: the scan step runs in CI')
+        script = step_script(self.job(), 'Look for known vulnerabilities')
+        images = '\n'.join(('python@sha256:' + 'b' * 64, 'python:3.12-slim@sha256:' + 'b' * 64, 'nginx@sha256:' + 'c' * 64))
+        fake = f"""git() {{ case "$1" in ls-files) printf 'mcp/requirements.txt\\nserver/requirements-test.txt\\n' ;; grep) echo '{images}' ;; esac; }}
+docker() {{ echo "docker $*" >> asked; }}
+"""
+        for name, codes, missing in (('nothing known', {}, ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, ''),
+                                     ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\nimage nginx cccccccccccc\n')):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
+                scanner = '#!/usr/bin/env bash\necho "scan $*" >> asked\necho "{}"\ncase "${!#}" in\n' + ''.join(f'  {target}) exit {code} ;;\n' for target, code in codes.items()) + 'esac\n'
+                (Path(folder) / 'osv-scanner').write_text(scanner, newline='\n')
+                (Path(folder) / 'osv-scanner').chmod(0o755)
+                (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
+                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix()},
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = Path(folder) / 'report'
+                failed = report / 'not-scanned.txt'
+                self.assertEqual(failed.read_text() if failed.is_file() else '', missing)
+                every = {'python mcp-requirements.txt', 'python server-requirements-test.txt', 'npm web', 'image python bbbbbbbbbbbb', 'image nginx cccccccccccc'}
+                self.assertEqual({path.stem for path in report.glob('*.json')}, every - set(missing.splitlines()))
+                self.assertEqual((Path(folder) / 'asked').read_text().count('docker pull'), 2, 'one digest, one scan')
+        self.assertIn('run: test ! -e report/not-scanned.txt', self.job())
+
+    def test_the_scanner_is_verified_before_it_runs(self):
+        script = step_script(self.job(), 'Install the verified OSV-Scanner')
+        self.assertLess(script.index('sha256sum --check'), script.index('chmod +x'))
+        self.assertRegex(WORKFLOW.with_name('dependency-audit.yml').read_text(encoding='utf-8'), r'(?m)^  OSV_SHA256: [0-9a-f]{64} ')
+
+    def test_dependabot_only_opens_security_updates_in_one_request_per_ecosystem(self):
+        text = (self.ROOT / '.github/dependabot.yml').read_text(encoding='utf-8')
+        blocks = text.split('  - package-ecosystem: ')[1:]
+        self.assertEqual([block.split('\n')[0] for block in blocks], ['pip', 'npm'])
+        for block in blocks:
+            self.assertIn('    open-pull-requests-limit: 0\n', block)
+            self.assertIn('applies-to: security-updates\n', block)
+        for folder in re.findall(r'(?m)^(?:      - |    directory: )/(\S+)$', text):
+            self.assertTrue(list((self.ROOT / folder).glob('*requirements*.txt')) or (self.ROOT / folder / 'package-lock.json').is_file(), folder)
 
 
 class HygieneTests(unittest.TestCase):

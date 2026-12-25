@@ -223,6 +223,8 @@ La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto 
 
 Las [pruebas de navegador del portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) se ejecutan cada noche sobre `main`, en un Chromium real sin red y con Google simulado. Para lanzarlas en una rama: `gh workflow run e2e.yml --ref <rama>`. Si fallan, el artefacto `e2e-portal` tiene las capturas y el registro.
 
+Cada lunes, el [informe de dependencias](https://github.com/daycry/kairos/actions/workflows/dependency-audit.yml) busca vulnerabilidades conocidas en las dependencias de Python y npm y en las imágenes base. El resultado está en el resumen de la ejecución. No bloquea nada.
+
 La documentación se escribe en inglés (`X.md`) y en español (`X.es.md`). `scripts/tests/test_docs_bilingual.py` comprueba que las dos ediciones se corresponden.
 
 ## Guías

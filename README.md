@@ -223,6 +223,8 @@ The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these a
 
 The [browser tests of the portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) run every night on `main`, in a real Chromium without network and with Google simulated. To run them on a branch: `gh workflow run e2e.yml --ref <branch>`. If they fail, the `e2e-portal` artifact has the pictures and the log.
 
+Every Monday, the [dependency report](https://github.com/daycry/kairos/actions/workflows/dependency-audit.yml) looks for known vulnerabilities in the Python and npm dependencies and in the base images. The result is in the summary of the run. It blocks nothing.
+
 Documentation is written in English (`X.md`) and Spanish (`X.es.md`). `scripts/tests/test_docs_bilingual.py` checks that both editions match.
 
 ## Guides
