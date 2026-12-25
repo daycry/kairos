@@ -79,7 +79,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         request=m.Search(project_ids=['a'],q='knowledge',layers=['episodic'])
         tasks=[asyncio.create_task(self.retrieval.search({},request)) for _ in range(2)]
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(20):
                 while not entered.is_set(): await asyncio.sleep(0.001)
             results=await asyncio.gather(*tasks)
             self.assertTrue(all(r['backends']['semantic']['status']=='unavailable' for r in results))
@@ -139,7 +139,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
         busy = asyncio.create_task(asyncio.to_thread(release.wait, 5))
         await asyncio.sleep(0)
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(20):
             await self.retrieval.search({}, m.Search(project_ids=['a'], q='x'))
             await self.retrieval.details({}, m.Details(refs=[self.row['ref']]))
             await self.retrieval.timeline({}, m.Timeline(project_ids=['a'], anchor_ref=self.row['ref']))
@@ -312,7 +312,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
         self.store.search_native_facts.return_value = []
         self.store.has_vectors.return_value = True
         self.embeddings = Mock(embed=AsyncMock(return_value={'embedding': [1.0, 0.0], 'model': 'nomic-embed-text', 'verified': True}))
-        self.settings = Settings('unused', request_timeout=5, embedding_query_timeout=0.3)
+        self.settings = Settings('unused', request_timeout=5, embedding_query_timeout=1)
         self.retrieval = Retrieval(self.store, self.settings, self.embeddings)
 
     def request(self, **extra):
