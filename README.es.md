@@ -48,8 +48,7 @@ El portal está en español. Las guías en inglés citan el texto que se ve en p
 
 ```mermaid
 flowchart LR
-  A[Claude Code / Codex / OpenCode] --> B[Puente local, Node]
-  B -->|/mcp/| W[memory-web]
+  A[Claude Code / Codex / OpenCode] -->|/mcp/| W[memory-web]
   P[Navegador] --> W
   W -->|/mcp/| M[memory-mcp: 34 herramientas]
   W -->|portal, /v1| S[memory-api]
@@ -96,21 +95,14 @@ claude mcp login kairos
 
 El navegador abre Kairos. Elige los proyectos, los permisos y durante cuánto tiempo, y pulsa **Permitir acceso**. Puedes terminar ese acceso cuando quieras en **Mi cuenta**. [Codex, OpenCode y otros casos](docs/install.es.md#conectar-iniciando-sesión-sin-clave).
 
-**Con una clave y el instalador.** Su puente sirve también para programas que no saben iniciar sesión.
+**Con memoria automática.** El plugin [`kairos-mem`](https://github.com/daycry/kairos-mem) guarda solo las decisiones de cada sesión y se las da al agente en la siguiente. [Instálalo y enlázalo con este servidor](docs/install.es.md#memoria-automática-con-kairos-mem).
 
-1. En **Proyecto → Claves**, crea un token para tu proyecto con los permisos que necesite el agente. Guárdalo en un fichero privado fuera del repositorio.
-2. Sigue la [guía del cliente](docs/install.es.md). Necesita Node 20.12 o posterior y un comando, que primero te enseña lo que va a escribir. El cliente `@daycry/kairos` está en la 0.4.2, funciona con el servidor 0.8.0 y no está en npm: su paquete se genera desde un clon.
-3. En tu proyecto, comprueba la conexión:
+**Con una clave**, para la CI y los programas que no saben iniciar sesión:
 
-   ```sh
-   node .kairos/runtime/0.4.2/bin/kairos.mjs doctor --root . --online
-   ```
+1. En **Proyecto → Claves**, crea un token para tu proyecto con los permisos que necesite el programa. Guárdalo en un fichero privado fuera del repositorio.
+2. Registra la dirección de tu Kairos seguida de `/mcp/`, con ese token. [Pasos y ejemplos](docs/install.es.md#conectar-con-una-clave).
 
-| Cliente | Fichero que escribe el instalador |
-|---|---|
-| Claude Code | `.mcp.json` |
-| Codex | `.codex/config.toml` |
-| OpenCode 1 y 2 | `opencode.json` |
+El cliente anterior, `@daycry/kairos`, ya no está en este repositorio. [Cómo pasar a `kairos-mem`](docs/install.es.md#dejar-el-cliente-anterior).
 
 ### Prueba el relevo
 
@@ -147,7 +139,7 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 
 | Proyecto | Qué hace | Relación con Kairos |
 |---|---|---|
-| **Kairos** (este repositorio) | El servidor, el portal, el servidor MCP y el cliente `@daycry/kairos` | — |
+| **Kairos** (este repositorio) | El servidor, el portal y el servidor MCP | — |
 | [**kairos-mem**](https://github.com/daycry/kairos-mem) | Plugin de memoria para Claude Code, Codex y OpenCode 2. Guarda en tu disco, sin cuenta, las decisiones y los pendientes de cada sesión, y se los da al agente en la siguiente | Sincroniza esa memoria con Kairos desde la 0.7.0, tras `kairos-mem login`. Con una versión anterior solo funciona en local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.es.md) |
 
@@ -210,7 +202,7 @@ Una copia solo sirve si se restaura. Pruébala en una base aislada.
 |---|---|
 | `server/memory_platform` | API REST, trabajador, almacenamiento y administración (Python, FastAPI, PostgreSQL) |
 | `mcp` | `kairos-mcp`, el servidor MCP |
-| `client` | Instalador, puente local y captura (Node, sin dependencias npm) |
+| `client` | Solo una nota: el cliente anterior se ha trasladado a `kairos-mem` |
 | `web` | Web pública y portal (TypeScript, Vite) |
 | `packaging/standalone` | Paquete de instalación rápida |
 | `scripts` | Despliegue, contratos y ensayos |
@@ -222,9 +214,6 @@ docker build --target test -f server/memory_platform/Dockerfile -t kairos-test .
 # Servidor MCP
 docker build -f mcp/Dockerfile -t kairos-mcp mcp/
 docker run --rm kairos-mcp python -m unittest discover -s tests
-
-# Cliente
-cd client && npm test
 
 # Portal
 cd web && npm ci && npm run typecheck && npm test && npm run build

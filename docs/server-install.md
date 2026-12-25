@@ -196,7 +196,7 @@ Copy-Item -LiteralPath .env.example -Destination .env
 
 The third command moves to the last published version: `main` can be ahead of it. On Linux and macOS, use `cp .env.example .env` instead of `Copy-Item …`.
 
-The root of the repository holds `docker-compose.yml`, `.env.example` and the folders `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` and `docs`.
+The root of the repository holds `docker-compose.yml`, `.env.example` and the folders `server`, `mcp`, `web`, `ollama-proxy`, `packaging`, `scripts` and `docs`.
 
 Edit `.env` with the [configuration reference](configuration.md). On Windows, the example uses `C:/docker-secrets/knowledge-memory` for the secrets, outside the repository. Keep the embeddings model and the Ollama target if you already have them ready. The default embeddings model of this distribution is `nomic-embed-text`; `MEMORY_LLM_MODEL` has no default and is only needed if you enable extraction or generated answers. A new installation must check that its provider allows it to use them.
 

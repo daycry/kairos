@@ -519,15 +519,13 @@ Whoever has `admin` on a project manages it in **Proyecto** (Project): **Captura
 
 ## Client configuration
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents and has its own documentation. What follows is about the [earlier client](../client/README.md) (`client/`), the one that connects to the server with a key.
+The options of a client are in the client. This server only decides what its credential can do, the capture policy of the project and [the limits](#limits-of-requests-quota-and-streams).
 
-- The installer needs the base URL, the project, the local root and the path of a private key. It does not copy the key into the files of the project.
-- The MCP connection, the capture and the injection of context are separate options. The [local code analysis](code-analysis.md) is off unless you use `--code-analysis on`.
-- The capture admits up to 64 entries and 8 MiB in memory. Above that it answers `ipc_busy` and counts the discard, which `kairos status` and `kairos doctor` show (`capture_discarded`).
-- A capture that the server refuses with 422 `invalid_capture_text` is counted and removed without a retry.
-- `kairos doctor` warns (`capture_queue_stale`) if the queue on disk has gone more than 900 seconds without a delivery. `KAIROS_QUEUE_STALE_SECONDS` changes that threshold.
+- [`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents. Its variables and files are in [its configuration](https://github.com/daycry/kairos-mem/blob/main/docs/configuration.md).
+- Without the plugin, [connect the agent](install.md) by signing in or with a key.
+- The earlier client, `@daycry/kairos`, still connects with its key. Its options are in the [configuration of version 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/docs/configuration.md#client-configuration), and [here is how to leave it](install.md#leave-the-earlier-client).
 
-[Installation](install.md) explains the files of each agent, the upgrade and the recovery. [Integration](integration.md) defines tools, identities, receipts and retries.
+[Integration](integration.md) defines tools, identities, receipts and retries.
 
 ## Redaction of secrets
 

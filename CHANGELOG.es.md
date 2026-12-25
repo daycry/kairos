@@ -2,7 +2,7 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.8.0.
+El servidor y kairos-mcp están en la versión 0.8.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.8.0.
 
 ## [Sin publicar]
 
@@ -20,6 +20,13 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 - **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
 - **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
 
+### Retirado — El cliente anterior (identity-oauth, T-97)
+
+- **`client/`, el cliente `@daycry/kairos`, ya no está en este repositorio.** Lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones. [Cómo cambiar y qué no tiene sustituto](client/README.es.md).
+- **Sus guías se van con él**: análisis local de código, entrega CLI y decisión del parser. [Conectar un cliente](docs/install.es.md) explica ahora el inicio de sesión, `kairos-mem` y la conexión con una clave.
+- **En el servidor no cambia nada.** La API, las 34 herramientas y las claves son las mismas.
+- **El ensayo `--roundtrip` del despliegue ya no necesita la orden `kairos`.** Habla con kairos-mcp por HTTP, y su clave temporal nunca se escribe en disco.
+
 ### Cambiado — Portal
 
 - **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
@@ -32,6 +39,7 @@ El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` si
 - **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
 - **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
 - **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
+- **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
 - **Las guías de restauración dicen los pasos que faltaban.** Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
 - **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
 

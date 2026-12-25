@@ -133,7 +133,7 @@ Después de instalar, actualizar o volver atrás:
 2. Entra al portal con Google y mira que están tus proyectos.
 3. Busca algo que sabes que existe y abre su detalle.
 4. En un proyecto de prueba con captura activa, guarda una memoria. Espera a que **Diagnóstico → Operaciones** la muestre como «Verificado» y búscala con otras palabras.
-5. Desde un equipo con un agente, ejecuta `kairos doctor --online`.
+5. Desde un equipo con un agente, ejecuta `kairos-mem doctor --online`. Sin el plugin, pide al agente que busque en Kairos.
 6. Revisa en **Diagnóstico → Operaciones** si hay trabajos fallidos.
 
 `admin probe` hace automáticamente el [recorrido del paso 4](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola). Que `/health/ready` responda no basta: no comprueba el trabajador ni el modelo.

@@ -59,7 +59,7 @@ The successor is a CI token: it keeps the owner, name, projects, permissions and
 
 1. In **Proyecto → Claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
 2. Write the new one in the private file of the client.
-3. Check the client with `kairos doctor --online`.
+3. Check that the client still connects: ask it for its projects.
 4. Revoke the old one, or let the grace period end.
 
 Its owner or the global administrator can rotate it, from a session and with `admin` on its projects. A key that was already rotated, revoked or expired answers 409. So do the ones that are not rotated:

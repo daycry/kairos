@@ -273,7 +273,7 @@ As the general administrator, revoke them in **Proyecto → Claves** (Project �
 docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
 ```
 
-If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([client installation](install.md)).
+If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([connect with a key](install.md#connect-with-a-key)).
 
 ### Go back to a version with passwords
 
@@ -378,7 +378,7 @@ python scripts/deploy-memory.py --apply --fresh --project-name kairos-rehearsal 
 | `--embed-stub` | Replaces Ollama with a simulator, and fails if anything calls a language model |
 | `--roundtrip` | Needs `--embed-stub`. Writes an observation with `remember` through kairos-mcp and finds it with `search` |
 
-`--roundtrip` uses the `kairos` command of your `PATH`, which must be a client with `kairos mcp --url --key-file`. Install it first ([client](install.md)). The script revokes the temporary key and deletes its file at the end, also when it fails.
+`--roundtrip` needs nothing installed: the script talks to kairos-mcp over HTTP. It uses a temporary key, which it never writes to disk, and revokes it at the end, also when it fails.
 
 When it ends well you see `PASS no language model: chat calls 0; …` and `PASS roundtrip: …`.
 

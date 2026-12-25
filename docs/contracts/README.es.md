@@ -14,6 +14,7 @@ El stack de Docker del paquete rápido expone los mismos contratos MCP y REST a 
 | `fixtures/extracted-memory.json` | Qué cambios de una memoria conservan lo que Kairos extrajo de ella y cuáles lo retiran: casos que comparten el servidor y el portal |
 | `fixtures/mcp-refusals.json` | La respuesta de una herramienta rechazada con `forbidden` y con `capture_disabled`, con el código en `_meta` y sin él, como la da la 0.7.0. Una prueba los compara con los dos servidores MCP |
 | `redaction-cases.json` | Entradas de privacidad compartidas y la salida saneada que se espera |
+| `privacy-budget-cases.json` | Textos anidados en capas de JSON, y si la redacción los acepta o los rechaza porque leerlos cuesta demasiado |
 | `observation.v1.schema.json` | JSON Schema 2020-12 de una observación estructurada |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 de un resumen de sesión estructurado |
 | `examples/<schema>/valid/`, `examples/<schema>/invalid/` | Ejemplos que el esquema correspondiente debe aceptar / rechazar |
@@ -72,9 +73,7 @@ for name, expected in json.loads((folder / "index.json").read_bytes())["sha256"]
 
 Desde `server/`, con el paquete MCP disponible, ejecuta `python -m unittest memory_platform.tests.test_capture_fixtures`. Las pruebas comprueban que el MCP reenvía los eventos sin cambios y que la ingesta los valida. Con un `MEMORY_TEST_DSN` aislado reasignan el proyecto y los UUID, recalculan la huella de la sesión y reproducen el resumen, la actualización, el hito y el borrado en PostgreSQL. Para los resúmenes estructurados `agent-session` en `SessionEnd`, el cliente v1 calcula el hash de `{projectId, runtime, session, payload}` y envía un journal con un conjunto cerrado de campos. Los demás hooks conservan la huella original y las reglas del resumen plano.
 
-Las entradas sintéticas del servidor cubren los reintentos por ritmo y cuota, los siete casos de redacción S01, la captura completa y los acuses perdidos. La sonda del ciclo de vida comprueba que el bloque privado en bruto se rechaza, lo quita antes de calcular la huella, envía dos veces el mismo evento y comprueba que queda una sola versión guardada. `kairos-mem` cubre la cola persistente del cliente, lo que se guarda en disco, el reinicio y la garantía de no reintentar antes del plazo, además de los hooks nativos, stdio y `doctor`. La opción `--roundtrip` del despliegue comprueba que el `kairos --help` instalado anuncia `mcp --url` y `--key-file` antes de pasar la ruta de la clave.
-
-A la espera del traslado de la fase 25, `scripts/accept-native-clients.py`, `scripts/measure-request-profile.py` y `scripts/rehearse-access-capture.mjs` siguen leyendo `client/` y se moverán con él.
+Las entradas sintéticas del servidor cubren los reintentos por ritmo y cuota, los siete casos de redacción S01, la captura completa y los acuses perdidos. La sonda del ciclo de vida comprueba que el bloque privado en bruto se rechaza, lo quita antes de calcular la huella, envía dos veces el mismo evento y comprueba que queda una sola versión guardada. `kairos-mem` cubre la cola persistente del cliente, lo que se guarda en disco, el reinicio, los hooks nativos y `doctor`. Su sincronización en segundo plano no reintenta antes del plazo; un `kairos-mem sync` lanzado a mano no lo espera. La opción `--roundtrip` del despliegue escribe y encuentra una observación a través de kairos-mcp.
 
 ## Observaciones estructuradas
 

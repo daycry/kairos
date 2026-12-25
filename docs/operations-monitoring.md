@@ -242,9 +242,9 @@ The probe reads the same at the end. If it goes above `MEMORY_QUEUE_STUCK_SECOND
 
 ### The queue of each client
 
-Each machine keeps its captures on disk until the server accepts them. **The server does not see that queue.** Check it on the machine with `kairos doctor`, which only reads it:
+Each machine with `kairos-mem` keeps its entries on disk until the server accepts them. **The server does not see that queue.** Check it on the machine, inside the repository:
 
-- `capture_queue_stale` means that there are captures waiting for more than 900 s. `KAIROS_QUEUE_STALE_SECONDS` changes that threshold. The state becomes `degraded` and the command exits with 1.
-- `capture_queue: {"status": "unreadable"}` means that it could not read the file.
+- `kairos-mem doctor --online` says how many entries are waiting, and whether the project accepts them.
+- `kairos-mem sync` sends them, and says how many Kairos refused and why.
 
-The causes and solutions are in the [client guide](../client/README.md).
+The causes and solutions are in its [troubleshooting page](https://github.com/daycry/kairos-mem/blob/main/docs/troubleshooting.md). A machine that still has the earlier client uses `kairos doctor`: see [its guide in version 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/client/README.md).

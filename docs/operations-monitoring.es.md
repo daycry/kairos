@@ -242,9 +242,9 @@ La sonda lee lo mismo al acabar. Si pasa de `MEMORY_QUEUE_STUCK_SECONDS`, regist
 
 ### La cola de cada cliente
 
-Cada equipo guarda en disco sus capturas hasta que el servidor las acepta. **El servidor no ve esa cola.** Compruébala en el equipo con `kairos doctor`, que solo la lee:
+Cada equipo con `kairos-mem` guarda en disco sus entradas hasta que el servidor las acepta. **El servidor no ve esa cola.** Compruébala en el equipo, dentro del repositorio:
 
-- `capture_queue_stale` significa que hay capturas esperando más de 900 s. `KAIROS_QUEUE_STALE_SECONDS` cambia ese umbral. El estado pasa a `degraded` y la orden sale con 1.
-- `capture_queue: {"status": "unreadable"}` significa que no pudo leer el fichero.
+- `kairos-mem doctor --online` dice cuántas entradas esperan y si el proyecto las admite.
+- `kairos-mem sync` las envía, y dice cuántas rechazó Kairos y por qué.
 
-Las causas y soluciones están en la [guía del cliente](../client/README.es.md).
+Las causas y soluciones están en su página de [resolver problemas](https://github.com/daycry/kairos-mem/blob/main/docs/troubleshooting.es.md). Un equipo que aún tenga el cliente anterior usa `kairos doctor`: consulta [su guía en la versión 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/client/README.es.md).

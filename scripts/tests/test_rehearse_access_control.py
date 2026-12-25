@@ -7,7 +7,6 @@ import os
 import json
 from pathlib import Path
 import runpy
-import shutil
 import signal
 import socket
 import subprocess
@@ -565,7 +564,7 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as conn:
 
 class MilestoneBTests(unittest.TestCase):
     project = 'kairos-acc-b'
-    marks = ('secrets_dir_rejected', 'limits_isolated', 'capture_kept_under_429', 'secrets_not_stored')
+    marks = ('secrets_dir_rejected', 'limits_isolated', 'capture_accepted_after_429', 'secrets_not_stored')
     actions = ('check_secrets_directory', 'deploy', 'setup_b', 'verify_request_profile', 'verify_key_limits',
                'verify_quota', 'verify_redaction', 'verify_portal_tabs')
 
@@ -673,7 +672,7 @@ class MilestoneBTests(unittest.TestCase):
                         runner.verify_key_limits()
 
     def test_profile_requires_all_four_workloads_and_zero_real_429s(self):
-        profile = {name: {'routes': {'GET /v1/projects 200': 1}} for name in ('hooks', 'reindex', 'memory_probe', 'publication')}
+        profile = {name: {'routes': {'GET /v1/projects 200': 1}} for name in ('capture', 'reindex', 'memory_probe', 'publication')}
         for missing in profile:
             with self.subTest(missing=missing), self.assertRaisesRegex(self.access.RehearsalError, 'profile'):
                 self.access.require_clean_profile({k: v for k, v in profile.items() if k != missing})
@@ -693,9 +692,9 @@ class MilestoneBTests(unittest.TestCase):
                 runner.verify_request_profile()
             module.measure_deployed.assert_not_called()
             module.measure_deployed.side_effect = lambda active: active.report.update(scenarios={
-                name: {'routes': {'POST /v1/events 202': 1}} for name in ('hooks', 'reindex', 'memory_probe', 'publication')})
+                name: {'routes': {'POST /v1/events 202': 1}} for name in ('capture', 'reindex', 'memory_probe', 'publication')})
             for failure, message in ((dict(side_effect=module.RehearsalError('no fixture')), 'T-35 profile: no fixture'),
-                                     (dict(side_effect=None, return_value={'reindex': 'x', 'hooks': 'y'}), 'failed: hooks, reindex')):
+                                     (dict(side_effect=None, return_value={'reindex': 'x', 'capture': 'y'}), 'failed: capture, reindex')):
                 runner.compose_run.side_effect = [json.dumps(limits)]
                 with patch.object(module, 'measure_deployed', **failure), \
                         self.assertRaisesRegex(self.access.RehearsalError, message):
@@ -728,99 +727,79 @@ class MilestoneBTests(unittest.TestCase):
                          active.steps is runner.steps, active.run_command is runner.run_command))
             return failures
 
-        for failures in ({'hooks': 'fixture failure'}, {}):
+        for failures in ({'capture': 'fixture failure'}, {}):
             with self.subTest(failures=failures), patch.object(profile.Profile, 'measure_scenarios', scenarios):
                 self.assertEqual(profile.measure_deployed(runner), failures)
         self.assertEqual(seen, [(self.project, runner.work, runner.web_origin, True, True, True)] * 2)
         runner.portal_factory.assert_called_with(runner.web_origin)
 
-    def test_tree_client_failures_never_echo_its_output(self):
-        runner = self.runner()
-        runner.work, runner.web_origin = self.root, 'http://127.0.0.1:54322'
-        canary = 'synthetic-canary-' + os.urandom(8).hex()
-        failures = (subprocess.TimeoutExpired('node', 60), OSError('no node'),
-                    SimpleNamespace(returncode=1, stdout=canary, stderr=''),
-                    SimpleNamespace(returncode=0, stdout='{}', stderr=canary))
-        for outcome in failures:
-            effect = {'side_effect': outcome} if isinstance(outcome, BaseException) else {'return_value': outcome}
-            with self.subTest(outcome=type(outcome).__name__), patch.object(subprocess, 'run', **effect), \
-                    self.assertRaisesRegex(self.access.RehearsalError, 'tree client') as raised:
-                runner.capture_client('privacy-deliver', {'token': 'synthetic'})
-            self.assertNotIn(canary, str(raised.exception))
-        with patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=canary, stderr='')), \
-                self.assertRaisesRegex(self.access.RehearsalError, 'leaked in client') as raised:
-            runner.capture_client('privacy-deliver', {'token': 'synthetic'}, needles=[canary])
-        self.assertNotIn(canary, str(raised.exception))
+    def test_quota_requires_that_a_refused_capture_leaves_no_row_and_is_accepted_once_after_release(self):
+        def refusal(seconds=60, code='quota_exceeded'):
+            return 429, json.dumps({'error': {'code': code, 'retry_after': seconds}}).encode(), {'Retry-After': str(seconds)}
 
-    def test_quota_requires_written_pending_row_and_matching_delivery_after_release(self):
-        event_id = '00000000-0000-4000-8000-000000000001'
-        held = dict(event_id=event_id, phase='unknown', code='quota_exceeded', limited=6, attempts=0, failures=0,
-                    wait_ms=60000, deferred=True)
-        delivered = dict(event_id=event_id, phase='accepted', attempts=1, status='accepted')
-        for changed_hold, changed_delivery, count in (({'code': 'rate_limited'}, {}, '1'), ({'attempts': 1}, {}, '1'), ({'limited': 5}, {}, '1'),
-                ({'failures': 1}, {}, '1'), ({'phase': 'failed'}, {}, '1'), ({'wait_ms': 0}, {}, '1'),
-                ({'deferred': False}, {}, '1'), ({}, {'event_id': 'other'}, '1'), ({}, {'status': 'duplicate'}, '1'),
-                ({}, {'phase': 'unknown'}, '1'), ({}, {}, '0'), ({}, {}, '1')):
-            with self.subTest(hold=changed_hold, delivery=changed_delivery, count=count):
+        for fault, counts in ((None, ['0', '1']), ('other_limit', ['0', '1']), ('longer_wait', ['0', '1']), ('accepted_early', ['0', '1']), ('refused_after', ['0', '1']),
+                              ('other_event', ['0', '1']), (None, ['1', '1']), (None, ['0', '0']), (None, ['0', '2'])):
+            with self.subTest(fault=fault, counts=counts):
                 runner = self.runner()
                 runner.b_key = Mock(return_value={'id': 'quota-key', 'token': 'synthetic'})
                 runner.key_limits, runner.web = Mock(), Mock()
-                runner.web.exchange_response.side_effect = [(202, b'{}', {}),
-                    (429, b'{"error":{"code":"quota_exceeded","retry_after":60}}', {'Retry-After': '60'})]
-                runner.capture_client = Mock(side_effect=[held | changed_hold, delivered | changed_delivery])
-                runner.psql = Mock(side_effect=['0', count])
-                if changed_hold or changed_delivery or count != '1':
+                runner.psql = Mock(side_effect=counts)
+                sent = []
+
+                def answer(path, event, bearer):
+                    self.assertEqual((path, bearer), ('/v1/events', 'synthetic'))
+                    sent.append(event['event_id'])
+                    accepted = 202, json.dumps({'event_id': 'other' if fault == 'other_event' else event['event_id']}).encode(), {}
+                    if len(sent) == 1:
+                        return accepted
+                    if runner.key_limits.call_count == 2:
+                        return refusal() if fault == 'refused_after' else accepted
+                    if len(sent) == 5 and fault in ('other_limit', 'longer_wait', 'accepted_early'):
+                        return {'other_limit': refusal(code='rate_limited'), 'longer_wait': refusal(61), 'accepted_early': accepted}[fault]
+                    return refusal()
+
+                runner.web.exchange_response.side_effect = answer
+                if fault or counts != ['0', '1']:
                     with self.assertRaises(self.access.RehearsalError):
                         runner.verify_quota()
-                else:
-                    runner.verify_quota()
-                    self.assertEqual([entry.args[1:] for entry in runner.key_limits.call_args_list], [('--write-quota-per-day', '1'), ('--clear',)])
-                    self.assertEqual([entry.args[0] for entry in runner.capture_client.call_args_list], ['quota-hold', 'quota-deliver'])
-                    self.assertEqual(runner.capture_client.call_args_list[0].kwargs, {'limited': 6})
+                    continue
+                runner.verify_quota()
+                self.assertEqual([entry.args[1:] for entry in runner.key_limits.call_args_list], [('--write-quota-per-day', '1'), ('--clear',)])
+                self.assertEqual((len(sent), len(set(sent))), (9, 3))  # the seed, the witness, and one capture sent seven times
+                self.assertEqual(runner.report['quota_capture'], {'retry_after': 60, 'refusals': 6, 'deliveries': 1})
 
     def test_every_secret_is_checked_in_each_output(self):
         runner = self.runner()
         cases = self.access.redaction_cases()
         self.assertEqual(len(cases), 7)
-        for output in ('client', 'queue', 'server', 'database', 'logs'):
+        for output in ('server', 'database', 'logs'):
             for name, (_, needles) in cases.items():
                 with self.subTest(output=output, case=name), self.assertRaisesRegex(self.access.RehearsalError, output) as error:
                     runner.require_redacted(cases, {output: needles[-1]})
                 self.assertNotIn(needles[-1], str(error.exception))
-        runner.require_redacted(cases, {'client': '[REDACTED]', 'database': 'public fixture'})
+        runner.require_redacted(cases, {'server': '[REDACTED]', 'database': 'public fixture'})
 
-    def test_redaction_requires_persisted_evidence_for_both_paths_and_clean_container_logs(self):
-        for fault in ('missing_row', 'misbound_rows', 'queue_leak', 'client_missing', 'bad_receipt', 'database_leak', 'logs_leak', None):
+    def test_redaction_requires_persisted_evidence_and_clean_container_logs(self):
+        for fault in ('missing_row', 'misbound_rows', 'answer_leak', 'bad_receipt', 'database_leak', 'logs_leak', None):
             with self.subTest(fault=fault):
                 runner = self.runner()
-                runner.work = self.root / str(fault)
-                outbox = runner.work / 'privacy' / 'outbox'
-                outbox.mkdir(parents=True)
                 runner.web, runner.b_key = Mock(), Mock(return_value={'token': 'synthetic'})
                 cases = {f'case-{i}': (f'secret body {i}', (f'body {i}',)) for i in range(7)}
-                ids = [f'00000000-0000-4000-8000-{i:012d}' for i in range(7)]
                 stored = {}
-
-                def capture(mode, key, **data):
-                    if mode == 'privacy-hold':
-                        for event_id, capture_text in zip(ids, data['captures']):
-                            stored[event_id] = {'payload': {'content': capture_text.split(' ', 1)[0] + ' [REDACTED]'}}
-                        queue = json.dumps(stored)
-                        (outbox / 'queued.json').write_text(queue + ('body 2' if fault == 'queue_leak' else ''), encoding='utf-8')
-                    return {'event_ids': ids[:-1] if fault == 'client_missing' and mode == 'privacy-deliver' else ids}
 
                 def accept(path, event, bearer):
                     event_id = event['event_id']
-                    if fault != 'missing_row' or len(stored) != 7:
+                    if fault != 'missing_row' or len(stored) != 6:
                         stored[event_id] = {'payload': {'content': event['payload']['content'].split(' ', 1)[0] + ' [REDACTED]'}}
-                    return 202, json.dumps({'event_id': event_id, 'redacted': fault != 'bad_receipt'}).encode(), {}
+                    echo = 'body 2' if fault == 'answer_leak' else ''
+                    return 202, json.dumps({'event_id': event_id, 'redacted': fault != 'bad_receipt', 'echo': echo}).encode(), {}
 
                 def database(_):
                     if fault == 'misbound_rows':
-                        stored[ids[0]], stored[ids[1]] = stored[ids[1]], stored[ids[0]]
+                        first, second = list(stored)[:2]
+                        stored[first], stored[second] = stored[second], stored[first]
                     return json.dumps(stored)
 
-                runner.capture_client = Mock(side_effect=capture)
                 runner.web.exchange_response.side_effect = accept
                 runner.psql = Mock(side_effect=database)
                 runner.compose_run = Mock(side_effect=['database body 3' if fault == 'database_leak' else 'isolated dump',
@@ -828,7 +807,7 @@ class MilestoneBTests(unittest.TestCase):
                 with patch.dict(runner.verify_redaction.__globals__, {'redaction_cases': lambda: cases}):
                     if fault is None:
                         runner.verify_redaction()
-                        self.assertEqual(runner.report['redaction'], dict(cases=7, client_captures=7, raw_captures=7))
+                        self.assertEqual(runner.report['redaction'], dict(cases=7, raw_captures=7))
                     else:
                         with self.assertRaises(self.access.RehearsalError):
                             runner.verify_redaction()
@@ -885,77 +864,6 @@ class MilestoneBTests(unittest.TestCase):
             with self.subTest(response=response), self.assertRaises(self.access.RehearsalError):
                 runner.tab_result('12/12', response)
 
-    @unittest.skipUnless(shutil.which('node'), 'Node.js for the tree dispatcher and outbox')
-    def test_tree_capture_driver_reopens_and_delivers_with_fake_mcp(self):
-        # Replace fetch before importing the tree's MCP client. The fixture never opens a socket.
-        shim = self.root / 'fake-mcp.mjs'
-        shim.write_text('''
-import fs from 'node:fs';
-const receipts = new Map();
-globalThis.fetch = async (url, options) => {
-  if (url !== 'http://127.0.0.1:55321/mcp/') throw new Error('unexpected URL');
-  const { id, method, params } = JSON.parse(options.body);
-  if (id === undefined) return new Response(null, {status: 202});
-  const args = params?.arguments;
-  let result;
-  if (method === 'initialize') result = {protocolVersion: '2025-03-26'};
-  else if (params.name === 'capture_policy') result = {structuredContent: {
-    capture_allowed: true, capture_mode: 'summary', project_id: 'access-rehearsal',
-  }};
-  else if (params.name === 'event_status') {
-    const receipt = receipts.get(args.event_id);
-    result = {structuredContent: receipt ? {found: true, receipt, jobs: [], complete: true} : {
-      found: false, project_id: args.project_id, event_id: args.event_id,
-    }};
-  } else if (params.name === 'remember') {
-    fs.appendFileSync(process.env.ACCESS_CAPTURE_TEST_LOG, process.env.ACCESS_CAPTURE_TEST_MODE + '\\n');
-    if (process.env.ACCESS_CAPTURE_TEST_MODE === 'quota-hold') {
-      result = {isError: true, content: [{type: 'text',
-        text: 'Error executing tool remember: Daily write quota exceeded [code=quota_exceeded retry_after=60]'}]};
-    } else {
-      const { event_id, item_id, capture } = args.event;
-      const receipt = {event_id, item_id, version: 1, status: 'accepted', jobs: [], capture_hash: capture.fingerprint};
-      receipts.set(event_id, receipt);
-      result = {structuredContent: receipt};
-    }
-  } else throw new Error('unexpected MCP call');
-  return Response.json({jsonrpc: '2.0', id, result});
-};
-''', encoding='utf-8')
-        work = self.root / 'kairos-access-fixture'
-        cases = self.access.redaction_cases()
-        captures = [f'public-case-{i} {value}' for i, (value, _) in enumerate(cases.values())]
-        driver = ROOT / 'scripts/rehearse-access-capture.mjs'
-        remembered = self.root / 'remembered.log'
-        for scenario in ('quota', 'privacy'):
-            folder = work / scenario
-            folder.mkdir(parents=True)
-            key = folder / 'client.key'
-            key.write_text('synthetic-fixture-key-material', encoding='utf-8')
-            key.chmod(0o600)
-            observations = []
-            for action in ('hold', 'deliver'):
-                mode = f'{scenario}-{action}'
-                result = subprocess.run(['node', '--import', shim.as_uri(), str(driver)],
-                                        input=json.dumps(dict(mode=mode, root=str(folder), url='http://127.0.0.1:55321',
-                                                              project='access-rehearsal', captures=captures, limited=6)),
-                                        env=dict(os.environ, ACCESS_CAPTURE_TEST_MODE=mode, ACCESS_CAPTURE_TEST_LOG=str(remembered)),
-                                        capture_output=True, encoding='utf-8', timeout=20)
-                self.assertEqual(result.returncode, 0, mode)
-                observations.append(json.loads(result.stdout))
-                if mode == 'privacy-hold':
-                    disk = '\n'.join(p.read_text(encoding='utf-8') for p in (folder / 'outbox' / 'sources').glob('*.json'))
-                    self.assertTrue(all(f'public-case-{i}' in disk for i in range(7)))
-                    self.assertTrue(all(value not in disk for _, needles in cases.values() for value in needles))
-            held, delivered = observations
-            if scenario == 'quota':
-                self.assertTrue(held['deferred'])
-                self.assertEqual((held['limited'], held['attempts'], held['failures'], held['wait_ms']), (6, 0, 0, 60000))
-                self.assertEqual(remembered.read_text(encoding='utf-8').count('quota-hold'), 6)
-                self.assertEqual(delivered, dict(event_id=held['event_id'], phase='accepted', attempts=1, status='accepted'))
-            else:
-                self.assertEqual(len(set(held['event_ids'])), 7)
-                self.assertEqual(delivered, held)
 
 
 if __name__ == '__main__':

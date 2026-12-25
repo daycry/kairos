@@ -345,9 +345,9 @@ The facts that clients send use a closed, versioned list of structural predicate
 The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-mem` copies these files from this repository into `vendor/kairos/`. Its `SOURCE.json` records the source commit, the sha256 of each file and the digest of the GHCR images its tests run against:
 
 - `docs/contracts/kairos-mcp.json`;
-- `docs/contracts/mcp-write-tools.json` (today `client/lib/`; moves in K8, DC-17);
+- `docs/contracts/mcp-write-tools.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents does not receive it through `kairos-mem`: see below);
-- `docs/contracts/privacy-budget-cases.json` (today in `server/memory_platform/tests/` and `client/tests/`; moves to `docs/contracts/` in K8);
+- `docs/contracts/privacy-budget-cases.json` (published here so that it can be copied; `kairos-mem` 1.6.0 does not copy it yet);
 - `mcp/tests/limit-messages.json` (moves to `docs/contracts/` in K8);
 - this contract, `docs/contracts/kairos-oauth-clients.md`, and its `docs/contracts/kairos-oauth-clients.examples.json`;
 - the schemas `docs/contracts/observation.v1.schema.json` and `docs/contracts/session-summary.v1.schema.json`;

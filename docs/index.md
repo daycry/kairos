@@ -16,36 +16,34 @@ Last updated: 2026-12-24.
 | Install and prepare a new server | [Server from scratch](server-install.md) |
 | Install the server on a VPS with HestiaCP | [VPS with HestiaCP](server-install-hestia.md) |
 | Look up variables, models, ports and policies | [Configuration](configuration.md) |
-| Connect Claude Code, Codex or OpenCode | [Client installation](install.md) |
+| Connect Claude Code, Codex or OpenCode, or leave the earlier client | [Connect a client](install.md) |
 | Add or remove people and teams, rotate keys or recover access | [Identity and keys](identity.md) |
 | Integrate custom-agents with a single MCP connection | [Integration contract](integration.md) |
 | Manage observations and shared work | [Observations and teamwork](extended-workflows.md) |
 | Generate cited answers about memories | [Corpus queries](corpus-generated-answers.md) |
-| Explore local code explicitly | [Local analysis](code-analysis.md) |
 | Validate a client against the schemas and the tools | [Contracts](contracts/README.md) · [OAuth for clients](contracts/kairos-oauth-clients.md) |
-| Verify the client package and its publication | [CLI release](release-cli.md) |
 | Deploy, check jobs or recover a copy | [Operations](operations.md) |
 | Know the components, permissions and implemented limits | [Architecture](architecture.md) |
 | Know why E5 Small is the local model | [Choice of the model](../packaging/standalone/EMBEDDINGS.md) |
 | Find sources, for maintenance or for agents | [Knowledge index](RAG-INDEX.md) |
 | See what changed in each version | [Changelog](../CHANGELOG.md) |
 
-The manual explains the panel. The server guide covers the first deployment, and the configuration reference describes its parameters. Client installation explains how agents connect. Identity covers users, permissions and keys. Integration defines delivery and reconciliation. Operations gathers maintenance and recovery. Architecture explains how the components fit together.
+The manual explains the panel. The server guide covers the first deployment, and the configuration reference describes its parameters. Connect a client explains how agents connect. Identity covers users, permissions and keys. Integration defines delivery and reconciliation. Operations gathers maintenance and recovery. Architecture explains how the components fit together.
 
-The component READMEs go into the detail of each one: [client](../client/README.md), [MCP server](../mcp/README.md) and [quick install package](../packaging/standalone/README.md).
+The component READMEs go into the detail of each one: [MCP server](../mcp/README.md) and [quick install package](../packaging/standalone/README.md).
 
 ## Status of this documentation
 
-It describes the implementation in this repository: 34 server MCP tools, central storage, asynchronous processing and the portal. The local code tools are a separate option of the client.
+It describes the implementation in this repository: 34 server MCP tools, central storage, asynchronous processing and the portal.
 
 | Component | Version | How it is distributed |
 |---|---|---|
 | Server, portal and `kairos-mcp` | 0.8.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose file with the images on `ghcr.io/daycry/kairos`, and offline ZIP |
-| `@daycry/kairos` client | 0.4.2 | Package that you build from a clone. It is not on npm |
+| `kairos-mem` plugin | Its own | [Its own repository](https://github.com/daycry/kairos-mem) |
 
 The `main` branch and the development branches can be ahead of the published version; the [changelog](../CHANGELOG.md) says what belongs to each one. Check the real list of tools of your server: a prepared build does not change a container that is already running. A receipt, a unit test or a health check do not prove, each on its own, a full integration with a real client.
 
-The [acceptance of the three clients](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md) dates from 2026-11-06 and covers the versions it names. Check each client in your own environment.
+`kairos-mem` is tested in its repository, also inside the real clients. Check each client in your own environment.
 
 There is no section of approved decisions, because this repository has no approved knowledge to index. The plans and their evidence are in the [roadmap](roadmap/README.md).
 
@@ -57,4 +55,4 @@ The roadmap keeps the language in which each plan was written.
 
 ## Retired
 
-No document of this structure has been retired.
+- **2026-12-24, with the earlier client `@daycry/kairos`:** its package guide, *Local code analysis*, *CLI release* and *Local parser decision*. Version 0.8.0 keeps them: [package guide](https://github.com/daycry/kairos/blob/v0.8.0/client/README.md), [local code analysis](https://github.com/daycry/kairos/blob/v0.8.0/docs/code-analysis.md), [CLI release](https://github.com/daycry/kairos/blob/v0.8.0/docs/release-cli.md) and [parser decision](https://github.com/daycry/kairos/blob/v0.8.0/docs/cli-parser-research.md). [Why, and what to use now](../client/README.md).

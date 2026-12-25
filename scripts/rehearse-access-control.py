@@ -43,11 +43,11 @@ MCP_PROJECTS = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                 'params': {'name': 'projects', 'arguments': {}}}
 A_MARKS = ('revoked_everywhere', 'retired_login_never_blocks', 'stream_closed_on_revoke',
            'expired_everywhere', 'disabled_everywhere')
-B_MARKS = ('limits_isolated', 'capture_kept_under_429', 'secrets_not_stored', 'secrets_dir_rejected')
+B_MARKS = ('limits_isolated', 'capture_accepted_after_429', 'secrets_not_stored', 'secrets_dir_rejected')
 B_LIMITS = dict(rate_limit_per_minute=160, rate_limit_burst=60, rate_limit_identity_per_minute=12,
                 rate_limit_identity_burst=12, write_quota_per_day=9000, write_quota_batch=32,
                 streams_per_credential=4, streams_max=50)
-QUOTA_LIMITED_TICKS = 6  # one more than the client's five delivery attempts
+QUOTA_REFUSALS = 6  # the same capture is refused this many times before the quota is lifted
 
 spec = importlib.util.spec_from_file_location('kairos_access_ops', ROOT / 'scripts/rehearse-reliable-operations.py')
 ops = importlib.util.module_from_spec(spec)
@@ -171,7 +171,7 @@ def require_limit(label, response, code):
 
 
 def require_clean_profile(scenarios):
-    for name in ('hooks', 'reindex', 'memory_probe', 'publication'):
+    for name in ('capture', 'reindex', 'memory_probe', 'publication'):
         routes = scenarios.get(name, {}).get('routes')
         if not routes or sum(routes.values()) <= 0:
             raise RehearsalError(f'T-35 profile has no access records for {name}')
@@ -462,8 +462,6 @@ class AccessRehearsal(ops.OperationsRehearsal):
             raise RehearsalError('The deployment did not reject the in-repository path with secrets_dir_unsafe')
 
     def setup_b(self):
-        if not shutil.which('node'):
-            raise RehearsalError('Node.js is required for the tree client')
         self.web = self.portal_factory(self.web_origin)
         self.sign_in(self.web)
         if self.stage == 'b':  # In the combined run revoke_access already created this project.
@@ -511,7 +509,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
         api = self.portal_factory(self.api_origin)
         for path in ('/health/live', '/health/ready'):
             expect(path, api.exchange_response(path)[0], 200)
-        expect('Portal session while K1 is limited', self.web.exchange_response('/v1/auth/me')[0], 200)
+        expect('Portal session while K1 is limited', self.web.exchange_response('/v1/auth/sessions')[0], 200)  # `/v1/auth/me` would change the CSRF token of the next steps
         self.report['key_limits'] = {'k1': 429, 'k2': 200, 'retry_after': retry}
 
     @staticmethod
@@ -521,51 +519,28 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 'occurred_at': datetime.now(timezone.utc).isoformat(), 'generate': False,
                 'payload': {'title': 'Synthetic rehearsal note', 'content': content, 'source': {'uri': 'fixture://milestone-b'}}}
 
-    def capture_client(self, mode, key, **data):
-        folder = self.work / ('quota' if mode.startswith('quota-') else 'privacy')
-        folder.mkdir(exist_ok=True)
-        key_file = folder / 'client.key'
-        if mode.endswith('-hold'):
-            with os.fdopen(os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as stream:
-                stream.write(key['token'] + '\n')
-        try:
-            child = subprocess.run(['node', str(self.root / 'scripts/rehearse-access-capture.mjs')], cwd=self.root,
-                                   input=json.dumps(dict(mode=mode, root=str(folder), url=self.web_origin, project=DATA_PROJECT, **data)),
-                                   capture_output=True, encoding='utf-8', timeout=60)
-        except (OSError, subprocess.TimeoutExpired):
-            raise RehearsalError(f'The tree client could not run or timed out during {mode}') from None
-        if child.returncode or child.stderr:
-            raise RehearsalError(f'The tree client failed during {mode} (exit {child.returncode})')
-        if 'needles' in data:
-            self.require_redacted({'S-01': ('', data['needles'])}, {'client': child.stdout})
-        return self.json(child.stdout)
-
     def verify_quota(self):
         key = self.b_key('quota', READ_WRITE)
         self.key_limits(key, '--write-quota-per-day', '1')
         expect('First quota write', self.web.exchange_response('/v1/events', self.raw_event('Quota seed'), bearer=key['token'])[0], 202)
-        started = self.clock()
         retry = require_limit('Exhausted quota', self.web.exchange_response('/v1/events', self.raw_event('Quota witness'),
                                                               bearer=key['token']), 'quota_exceeded')
-        held = self.capture_client('quota-hold', key, limited=QUOTA_LIMITED_TICKS)
-        wait_ms = held.get('wait_ms', 0)
-        # Both the direct request and the tree client get the remaining seconds to the same UTC boundary.
-        elapsed = self.clock() - started
-        # CA-20: more than five consecutive 429s must neither spend attempts nor fail the capture.
-        if (held.get('phase') != 'unknown' or held.get('code') != 'quota_exceeded'
-                or held.get('limited') != QUOTA_LIMITED_TICKS or held.get('attempts') != 0 or held.get('failures') != 0 or held.get('deferred') is not True
-                or not max(1000, (retry - elapsed - 1) * 1000) <= wait_ms <= (retry + 1) * 1000):
-            raise RehearsalError('The client did not persist the quota wait without spending a delivery attempt')
-        event_id = str(UUID(held['event_id']))
-        count = f"SELECT count(*) FROM memory.events WHERE id='{event_id}'"
+        # CA-20: a capture refused by the quota, however many times it is sent, leaves nothing behind and is accepted once when the quota allows it.
+        # That the client keeps it meanwhile and waits for `Retry-After` is tested in daycry/kairos-mem, which owns the queue.
+        capture = self.raw_event('Capture sent while the synthetic quota is exhausted.')
+        send = lambda: self.web.exchange_response('/v1/events', capture, bearer=key['token'])  # noqa: E731
+        for attempt in range(QUOTA_REFUSALS):
+            if require_limit(f'Refused capture {attempt + 1}', send(), 'quota_exceeded') > retry:
+                raise RehearsalError('A repeated refusal moved the end of the quota wait')
+        count = f"SELECT count(*) FROM memory.events WHERE id='{UUID(capture['event_id'])}'"
         if self.psql(count).strip() != '0':
-            raise RehearsalError('The queued capture was written during the quota wait')
+            raise RehearsalError('The refused capture was written during the quota wait')
         self.key_limits(key, '--clear')
-        delivered = self.capture_client('quota-deliver', key)
-        if (delivered != dict(event_id=event_id, phase='accepted', attempts=1, status='accepted')
-                or self.psql(count).strip() != '1'):
-            raise RehearsalError('The queued capture was not delivered exactly once after the quota limit was lifted')
-        self.report['quota_capture'] = {'retry_after': retry, 'queued_wait_ms': wait_ms, 'deliveries': 1}
+        status, body, _ = send()
+        expect('Capture after the quota limit was lifted', status, 202)
+        if self.json(body).get('event_id') != capture['event_id'] or self.psql(count).strip() != '1':
+            raise RehearsalError('The refused capture was not accepted exactly once after the quota limit was lifted')
+        self.report['quota_capture'] = {'retry_after': retry, 'refusals': QUOTA_REFUSALS, 'deliveries': 1}
 
     @staticmethod
     def require_redacted(cases, outputs):
@@ -579,16 +554,6 @@ class AccessRehearsal(ops.OperationsRehearsal):
         key = self.b_key('privacy', READ_WRITE)
         markers = {name: f'public-{name}-{uuid4().hex}' for name in cases}
         captures = [f'{markers[name]} {value}' for name, (value, _) in cases.items()]
-        needles = [needle for _, values in cases.values() for needle in values]
-        held = self.capture_client('privacy-hold', key, captures=captures, needles=needles)
-        outbox = self.work / 'privacy' / 'outbox'
-        queue = '\n'.join(path.read_text(encoding='utf-8') for path in outbox.rglob('*') if path.is_file())
-        self.require_redacted(cases, {'queue': queue})
-        client_ids = held.get('event_ids', [])
-        if len(set(client_ids)) != len(cases) or not all(marker in queue for marker in markers.values()):
-            raise RehearsalError('The client queue did not contain all seven redacted captures')
-        if self.capture_client('privacy-deliver', key, needles=needles).get('event_ids') != client_ids:
-            raise RehearsalError('The tree client did not deliver all seven redacted captures')
         raw_ids = []
         for content in captures:
             raw = self.raw_event(content)
@@ -599,19 +564,19 @@ class AccessRehearsal(ops.OperationsRehearsal):
             if receipt.get('event_id') != raw['event_id'] or receipt.get('redacted') is not True:
                 raise RehearsalError('The server did not acknowledge redaction of the raw S-01 capture')
             raw_ids.append(raw['event_id'])
-        ids = ','.join("'" + str(UUID(event_id)) + "'" for event_id in client_ids + raw_ids)
+        ids = ','.join("'" + str(UUID(event_id)) + "'" for event_id in raw_ids)
         bodies = self.psql(f"SELECT COALESCE(json_object_agg(id, body), '{{}}'::json) FROM memory.events WHERE id IN ({ids})")
         self.require_redacted(cases, {'database': bodies})
         rows = self.json(bodies)
-        for marker, client_id, raw_id in zip(markers.values(), client_ids, raw_ids):
-            if any(marker not in rows.get(event_id, {}).get('payload', {}).get('content', '') for event_id in (client_id, raw_id)):
-                raise RehearsalError('The database did not preserve the public part of both S-01 capture paths')
+        for marker, event_id in zip(markers.values(), raw_ids):
+            if marker not in rows.get(event_id, {}).get('payload', {}).get('content', ''):
+                raise RehearsalError('The database did not preserve the public part of the S-01 captures')
         dump = self.compose_run('exec', '-T', 'memory-postgres', 'pg_dump', '-U', 'memory', '-d', 'agent_memory', '--data-only')
         logs = self.compose_run('logs', '--no-color')
         if not dump.strip() or not logs.strip():
             raise RehearsalError('The isolated database dump and container logs must be available')
         self.require_redacted(cases, {'database': dump, 'logs': logs})
-        self.report['redaction'] = {'cases': len(cases), 'client_captures': len(client_ids), 'raw_captures': len(raw_ids)}
+        self.report['redaction'] = {'cases': len(cases), 'raw_captures': len(raw_ids)}
 
     @staticmethod
     def tab_result(bucket, response):
@@ -714,7 +679,7 @@ class AccessRehearsal(ops.OperationsRehearsal):
                 steps.extend([('fixtures', self.setup_b, (), None),
                               ('request_profile', self.verify_request_profile, (), None),
                               ('key_limits', self.verify_key_limits, (), 'limits_isolated'),
-                              ('quota', self.verify_quota, (), 'capture_kept_under_429'),
+                              ('quota', self.verify_quota, (), 'capture_accepted_after_429'),
                               ('redaction', self.verify_redaction, (), 'secrets_not_stored'),
                               ('portal_tabs', self.verify_portal_tabs, (), None)])
             for name, action, arguments, mark in steps:

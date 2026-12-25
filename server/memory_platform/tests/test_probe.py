@@ -1408,7 +1408,7 @@ class DocumentationTests(unittest.TestCase):
     def test_t78_the_manuals_name_the_queue_metric_the_threshold_the_service_the_rules_and_the_doctor_warning_with_the_defaults_of_the_code(self):
         for name in ('kairos_jobs_oldest_pending_seconds', 'MEMORY_QUEUE_STUCK_SECONDS', 'queue_stuck', 'probe_setting_ignored', 'memory-probe', '--profile probe', 'admin probe --loop', 'MEMORY_PROBE_INTERVAL',
                      'interval_invalid', 'probe_interrupted', 'stop_grace_period: 15s', 'docs/examples/prometheus-rules.yml', 'KairosQueueStuck', 'KairosProbeFailing', 'KairosJobsFailed',
-                     'capture_queue_stale', 'KAIROS_QUEUE_STALE_SECONDS', 'MEMORY_PROBE_MEM_LIMIT', 'MEMORY_PROBE_CPUS'):
+                     'kairos-mem doctor --online', 'MEMORY_PROBE_MEM_LIMIT', 'MEMORY_PROBE_CPUS'):
             with self.subTest(name):
                 self.assertIn(name, self.section)
         self.assertIn('%d s por defecto' % probe.DEFAULT_QUEUE_STUCK_SECONDS, self.section)
@@ -1416,7 +1416,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn('de %d a %d' % probe.INTERVAL_RANGE, self.section)
         for name, default in (('MEMORY_QUEUE_STUCK_SECONDS', '`%d`' % probe.DEFAULT_QUEUE_STUCK_SECONDS), ('MEMORY_PROBE_INTERVAL', '`%d`' % probe.DEFAULT_INTERVAL)):
             for page, text in self.configurations.items():
-                row = next((line for line in text.splitlines() if line.startswith('| `%s`' % name)), None)
+                row = next((line for line in text.splitlines() if line.startswith('| `%s` |' % name)), None)
                 with self.subTest(row=name, page=page):
                     self.assertIsNotNone(row, name)
                     self.assertIn(default, row)

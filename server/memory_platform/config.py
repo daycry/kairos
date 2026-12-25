@@ -298,6 +298,7 @@ def login_failure_settings(environ=None):
 
 # The limits of milestone B (CA-17 to CA-19; `limits.py`), with the values measured in T-35 (improvement-plan.md, «Valores medidos»): setting -> (variable, default, lowest,
 # highest). 0 switches a limit off. A key may have its own values (`api_keys.limits`, `admin set-key-limits`); these are the global ones.
+# T-35 measured the hooks of the earlier client. A full pass of `kairos-mem sync` 1.6.0 (50 entries) makes 51 requests, and 2 of identity: it fits in both bursts (`scripts/measure-request-profile.py`).
 LIMIT_SETTINGS = {
     'rate_limit_per_minute': ('MEMORY_RATE_LIMIT_PER_MINUTE', 160, 0, 1_000_000),  # tokens a credential gets back each minute (the bucket of the work)
     'rate_limit_burst': ('MEMORY_RATE_LIMIT_BURST', 60, 0, 1_000_000),  # size of that bucket
