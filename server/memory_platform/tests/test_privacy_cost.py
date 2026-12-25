@@ -2012,5 +2012,16 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(error.code, 'redaction_budget_exceeded')
         self.assertLess(time.perf_counter() - started, 5)
 
+    def test_the_names_of_one_line_share_the_block_after_it(self):
+        for unit in ('pwd: > #; ', 'pwd: | #; ', 'key: > #; ', 'key: |2 #; '):
+            with self.subTest(unit=unit):
+                started = time.perf_counter()
+                _sanitize_text(unit * 6000)
+                self.assertLess(time.perf_counter() - started, 10)
+
+    def test_two_names_with_the_same_block_keep_the_indentation_of_their_own_line(self):
+        self.assertEqual(self.redacted('  pwd:\n> # pwd: > # x\n Hunter2\nnext', 'Hunter2'),
+                         '  pwd:\n[REDACTADO] # pwd: > # x\n [REDACTADO]\nnext')
+
     def test_the_window_is_4096(self):
         self.assertEqual(privacy._WINDOW, 4096)

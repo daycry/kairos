@@ -482,7 +482,7 @@ _AWS_WORD = re.compile(r'[A-Z0-9]')
 _SK_WORD = re.compile(r'[A-Za-z0-9_-]')
 _YAML_INDENT = re.compile(r'[ ]*')
 _YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
-_YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
+_YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#|\r?\n)')
 _LINE_END = re.compile(r'\r?\n')
 _YAML_BREAK = re.compile(r'[\r\n]')
 _YAML_LINE_INDENT = re.compile(r'[ \t]*')
@@ -1849,6 +1849,7 @@ def _assignments(text):
     cdata_missing = False
     plain = (0, 0)  # the span of the last unquoted value this scan redacted
     lines = _YamlLines(text)
+    blocks = _YamlBlocks(text, scan.eols)
     names = _assignment_names(text)
     if '-' in text:
         names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
@@ -2010,7 +2011,7 @@ def _assignments(text):
             begin = property_prefix.end()
             if _clean_placeholder(text, begin, scan, unclosed):
                 continue
-        block = _yaml_secret_block(text, match_start, begin) if yaml else None
+        block = blocks(match_start, begin) if yaml else None
         if block:
             body, end = block
             if not _SAFE_VALUE.fullmatch(text[body:end]):
@@ -2315,15 +2316,39 @@ def _pattern_spans(text, pattern, word):
             yield match.span()
 
 
-def _yaml_secret_block(text, name, start):
-    block = _YAML_BLOCK.match(text, start)
-    if not block:
-        return None
-    line = text.rfind('\n', 0, name) + 1
-    parent_indent = _YAML_INDENT.match(text, line).end() - line
-    explicit = block[1] or block[2]
-    required = parent_indent + int(explicit) if explicit else None
-    return _yaml_indented_lines(text, block.end(), parent_indent, required)
+class _YamlBlocks:
+    """The block scalars (`name: |`) of a text. The names of one line share its start, its end and the lines of the block."""
+
+    def __init__(self, text, eols):
+        self.text, self.eols = text, eols
+        self.name = self.line = 0  # the last name asked for, and where its line starts
+        self.header, self.found = None, {}
+
+    def __call__(self, name, start):
+        """The span of the block that opens at start for the name at name, or None."""
+        text = self.text
+        block = _YAML_BLOCK.match(text, start)
+        if not block:
+            return None
+        header = block.end()
+        if text[header - 1] == '#':  # a comment up to the end of the line
+            line = self.eols(header)
+            if not line or not text.startswith(('\n', '\r\n'), line.start()):
+                return None
+            header = line.start() + (2 if text[line.start()] == '\r' else 1)
+        if name < self.name:
+            self.name = self.line = 0
+        self.line = max(self.line, text.rfind('\n', self.name, name) + 1)
+        self.name = name
+        if header != self.header:
+            self.header, self.found = header, {}
+        parent_indent = _YAML_INDENT.match(text, self.line).end() - self.line
+        explicit = block[1] or block[2]
+        required = parent_indent + int(explicit) if explicit else None
+        key = parent_indent, required
+        if key not in self.found:
+            self.found[key] = _yaml_indented_lines(text, header, parent_indent, required)
+        return self.found[key]
 
 
 def _yaml_indented_lines(text, position, parent_indent, required):
@@ -2482,13 +2507,14 @@ def _entropy_score(value):
 def _entropy_candidates(text):
     # Consume rejected candidates as well, so key=key=... is scanned once.
     position = 0
+    blocks = _YamlBlocks(text, _Finder(_LINE_END_CHARS, text))
     while match := _ENTROPY_ASSIGNMENT.search(text, position):
         if not _left_boundary(text, match.start(), extra='./\\', word=_SK_WORD):
             position = match.end()
             continue
         position = match.end()
         if match['colon'] and not match['fold']:
-            block = _yaml_secret_block(text, match.start(), position)
+            block = blocks(match.start(), position)
             if block:
                 start, end = block
                 scores = (_entropy_score(line.strip(' \t')) for line in _LINE_END.split(text[start:end]))
