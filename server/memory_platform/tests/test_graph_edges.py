@@ -400,6 +400,19 @@ class GraphPermissionTests(GraphFixture):
                     with self.subTest(q=q, limit=limit, **extra):
                         self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'], **extra)['nodes']], expected)
 
+    def test_a_project_asked_for_twice_does_not_take_the_place_of_another(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(3):
+                self.store.publish_document(self.actor, project, document(f'Text with asterion {number}'))
+        for q in ('', 'asterion'):
+            for limit in (2, 4, 5, 100):
+                with self.subTest(q=q, limit=limit):
+                    once, twice = (self.graph(project_ids=asked, q=q, limit=limit, layers=['documental'])['nodes'] for asked in ([other, self.project], [other, other, self.project, other]))
+                    self.assertEqual(twice, once)
+                    self.assertEqual(len(once), min(limit, 6))
+
     def test_the_map_does_not_ask_per_memory(self):
         original, counted = self.store.transaction, []
 

@@ -51,7 +51,7 @@ def _anchor_node(project_id,kind,name):
 def _documents(store,actor,projects,limit,q,categories,tags):
     """`(project, document without its text)` for what the search finds among what `list_documents` gives for each project, in that order: `limit` at most, which is all that fits in the map.
     One query, read row by row: only one text is held at a time. Without a search the texts stay in the database. The comparison is of Python: `casefold` is not the `lower` of the database."""
-    wanted,found=q.casefold(),[]
+    wanted,found,projects=q.casefold(),[],list(dict.fromkeys(projects))  # one asked for twice is drawn once, and must not take the place of another
     with store.transaction() as c:
         require_each(store,c,actor,projects,'read')
         # A savepoint: to leave before the last row cancels the query, and that would end the transaction.
