@@ -1,5 +1,6 @@
 import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
 import { mountList } from './list-panel.ts';
+import { eventName } from './server-names.ts';
 import type { Project, Row, SessionSummary } from './memory-types.ts';
 import { badge, button, date, dialog, el, empty, formatError, isolated, list, paragraph, rows, text } from './portal-ui.ts';
 
@@ -26,7 +27,7 @@ export function mountSessions(options: SessionsPanel): (manual?: boolean) => Pro
 /** A delivery: its metadata, never its content. */
 export function deliveryCard(row: Row): HTMLElement {
   const card = el('article', 'result-card activity-card');
-  const meta = el('div', 'card-meta'); meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type, 'event')), el('span', '', date(row.created_at)));
+  const meta = el('div', 'card-meta'); meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
   card.append(meta, el('h3', '', `Entrega ${text(row.event_id)}`), el('p', 'hint', `Referencia: ${text(row.ref)}`),
     el('p', 'hint', 'Registro de entrega; no implica extracción terminada ni validación del contenido.'));
   return card;

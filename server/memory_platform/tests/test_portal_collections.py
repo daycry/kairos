@@ -72,7 +72,7 @@ class PortalCollectionsTests(unittest.TestCase):
         self.assertEqual(service.page(actor, project, 'notes', query='zzzunrelated')['items'], [])
 
     def test_notes_filter_reads_the_stored_language_vectors(self):
-        """The notes filter uses the indexed `search_vector_es`/`_en` (nothing recomputed per row for those two)."""
+        """The notes filter uses the three stored vectors, which are indexed: nothing is computed for each row."""
         from contextlib import contextmanager
         from unittest.mock import patch
         store, actor, project = create_core()
@@ -96,7 +96,8 @@ class PortalCollectionsTests(unittest.TestCase):
         notes = next(s for s in statements if 'FROM memory.memory_items i' in s)
         self.assertIn('i.search_vector_es @@', notes)
         self.assertIn('i.search_vector_en @@', notes)
-        self.assertNotIn("to_tsvector('spanish'", notes)
+        self.assertIn('i.search_vector @@', notes)
+        self.assertNotIn('to_tsvector(', notes)
         self.assertNotIn('i.*', notes)
 
     def test_filters_precede_paging_cursor_is_bound_and_withdrawal_hides_rule(self):
@@ -339,6 +340,39 @@ class RecentOrderTests(unittest.TestCase):
         self.assertNotIn('Sort', plans[0])
         self.assertEqual(len(client.get('/v1/jobs', params={'project_id': self.project, 'limit': 100, 'state': 'failed', 'retryable': 'false'}).json()['items']), 100)
 
+    def test_the_stored_vector_finds_every_word_of_the_title_and_the_content(self):
+        content = 'Uno-dos 3.14 src/app/main.py v0.9.0 user@example.invalid https://example.invalid/a?b=c <b>negrita</b> niño L\'été 10:30 snake_case CamelCase'
+        value = event(self.project, generate=False, payload={'title': 'Título de prueba (1/2)', 'content': content, 'tags': ['kairos:rule']})
+        self.store.ingest_event(self.actor, value)
+        with self.store.transaction() as c:
+            missing = c.execute("""SELECT w.lexeme FROM memory.memory_items i, unnest(to_tsvector('simple',concat_ws(' ',i.payload->>'title',i.payload->>'content'))) w
+                WHERE i.project_id=%s AND NOT w.lexeme=ANY(tsvector_to_array(i.search_vector))""", (self.project,)).fetchall()
+        self.assertEqual(missing, [])
+        for kind in ('notes', 'rules'):
+            for word in content.split():
+                with self.subTest(kind=kind, word=word):
+                    self.assertEqual([item['item_id'] for item in self.service.page(self.actor, self.project, kind, query=word)['items']], [value['item_id']])
+
+    def test_a_page_by_text_examines_a_bounded_stretch_and_its_cursor_goes_on_from_there(self):
+        """No index covers the text of these four: a page stops after `PAGE_SCAN` rows, says so, and the walk still finds everything."""
+        expected = seed_recent(self.store, self.project, 40)
+        rare = {kind: {expected[kind][index] for index in (3, 4, 30)} for kind in ('sessions', 'jobs', 'history')}
+        rare['activity-log'] = rare['history']
+        with self.store.transaction() as c:
+            c.execute("UPDATE memory.sessions SET agent_id='zzzrare' WHERE project_id=%s AND id=ANY(%s)", (self.project, list(rare['sessions'])))
+            c.execute("UPDATE memory.jobs SET destination='extract',operation='zzzrare' WHERE project_id=%s AND id=ANY(%s)", (self.project, list(rare['jobs'])))
+            c.execute("""UPDATE memory.events SET body=jsonb_set(jsonb_set(body,'{event_type}','"zzzrare"'),'{payload,title}','"zzzrare"') WHERE project_id=%s AND id=ANY(%s)""", (self.project, list(rare['history'])))
+        client = self.client()
+        for kind, wanted in rare.items():
+            with self.subTest(kind=kind), patch.object(portal_store, 'PAGE_SCAN', 7):
+                self.assertEqual(self.walk(client, kind, q='zzzrare', order='recent'), [identity for identity in expected[kind] if identity in wanted])
+                self.assertEqual(self.walk(client, kind, q='zzzrare'), sorted(wanted))
+                page = client.get('/v1/'+kind, params={'project_id': self.project, 'q': 'zzzrare', 'order': 'recent'}).json()
+                self.assertEqual((len(page['items']), page['has_more'], page['scan_limited']), (2, True, True))
+                self.assertNotIn('scan_limited', client.get('/v1/'+kind, params={'project_id': self.project}).json(), 'without a text nothing is bounded')
+            with self.subTest(kind=kind), patch.object(portal_store, 'PAGE_SCAN', 40):  # exactly the project: there is nothing beyond
+                self.assertFalse(client.get('/v1/'+kind, params={'project_id': self.project, 'q': 'zzzrare'}).json()['has_more'])
+
     def test_validation_status_filters_notes_and_rules_by_the_status_they_show(self):
         statuses = {'validated': {'validation_status': 'validated', 'evidence': ['fixture://review']}, 'unverified': {'validation_status': 'unverified'}, 'observed': {'validation_status': 'observed'}, 'unset': {}}
         ids = {}
@@ -377,7 +411,7 @@ class RecentOrderTests(unittest.TestCase):
         self.assertEqual((response.status_code, response.json()['error']['code']), (503, 'service_unavailable'))
 
     def test_a_page_by_validation_status_examines_a_bounded_stretch_and_its_cursor_goes_on_from_there(self):
-        """No index covers the status: a rare one would read the whole project (4.5 s with 400,000 memories). A page stops after `VALIDATION_SCAN` of them, says so and the walk still finds them all."""
+        """No index covers the status: a rare one would read the whole project (4.5 s with 400,000 memories). A page stops after `PAGE_SCAN` of them, says so and the walk still finds them all."""
         expected = seed_recent(self.store, self.project, 40)['notes']
         rare = {expected[index] for index in (3, 4, 30)}
         with self.store.transaction() as c:
@@ -385,14 +419,14 @@ class RecentOrderTests(unittest.TestCase):
         client = self.client()
         for order, wanted in (({'order': 'recent'}, [identity for identity in expected if identity in rare]), ({}, sorted(rare))):
             for path in ('notes', 'rules') if not order else ('notes',):
-                with self.subTest(order=order, path=path), patch.object(portal_store, 'VALIDATION_SCAN', 7):
+                with self.subTest(order=order, path=path), patch.object(portal_store, 'PAGE_SCAN', 7):
                     self.assertEqual(self.walk(client, path, validation_status='unverified', **order), wanted if path == 'notes' else [])
-        with patch.object(portal_store, 'VALIDATION_SCAN', 7):
+        with patch.object(portal_store, 'PAGE_SCAN', 7):
             page = client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified', 'order': 'recent'}).json()
             self.assertEqual(([item['item_id'] for item in page['items']], page['has_more'], page['scan_limited']), (expected[3:5], True, True))
             full = client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified', 'order': 'recent', 'limit': 1}).json()
             self.assertEqual(([item['item_id'] for item in full['items']], 'scan_limited' in full), ([expected[3]], False))
-        with patch.object(portal_store, 'VALIDATION_SCAN', 40):  # exactly the project: there is nothing beyond
+        with patch.object(portal_store, 'PAGE_SCAN', 40):  # exactly the project: there is nothing beyond
             self.assertFalse(client.get('/v1/notes', params={'project_id': self.project, 'validation_status': 'unverified'}).json()['has_more'])
 
     def test_the_new_order_keeps_the_filters_of_before_and_the_permissions_of_the_project(self):

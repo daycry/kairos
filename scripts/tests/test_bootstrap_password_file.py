@@ -1,4 +1,4 @@
-"""The host scripts that may still log in to a release with passwords (up to 0.5.0) read `secrets/bootstrap_password` with the rule that created the account: the text minus ONE final line
+"""The deployment, the host script that may still log in to a release with passwords (up to 0.5.0), reads `secrets/bootstrap_password` with the rule that created the account: the text minus ONE final line
 break. A file that is not UTF-8 or that starts with a UTF-8 byte order mark is `password_file_invalid` with no byte of it. The server has no reader of its own since T-43.
 """
 import ast
@@ -11,7 +11,7 @@ import unittest
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ('deploy-memory.py', 'accept-native-clients.py')
+SCRIPTS = ('deploy-memory.py',)
 
 
 def load(filename):
@@ -38,7 +38,7 @@ class BootstrapPasswordFileTests(unittest.TestCase):
         cls.readers = {filename: load(filename).bootstrap_password for filename in SCRIPTS}
 
     def setUp(self):
-        # Synthetic, non-secret fixtures under the repository's ignored cache (as test_accept_native_clients.py does: the Windows owner-only DACL of tempfile is not readable here).
+        # Synthetic, non-secret fixtures under the repository's ignored cache (the Windows owner-only DACL of tempfile is not readable here).
         parent = ROOT / '.cache' / 'bootstrap-password-tests'
         parent.mkdir(parents=True, exist_ok=True)
         self.directory = parent / ('kairos-bootstrap-password-' + uuid.uuid4().hex)
@@ -68,13 +68,11 @@ class BootstrapPasswordFileTests(unittest.TestCase):
                     for leaked in LEAKS:
                         self.assertNotIn(leaked, str(caught.exception))
 
-    def test_the_scripts_raise_their_own_error_type(self):
-        """The callers catch the error class of their script (DeploymentError, AcceptanceError, RehearsalError), not SystemExit."""
-        for filename, error in (('deploy-memory.py', 'DeploymentError'), ('accept-native-clients.py', 'AcceptanceError')):
-            with self.subTest(script=filename):
-                module = load(filename)
-                with self.assertRaises(getattr(module, error)):
-                    module.bootstrap_password(self.secret(b'\xef\xbb\xbfx\n'))
+    def test_the_deployment_raises_its_own_error_type(self):
+        """The callers catch DeploymentError, not SystemExit."""
+        module = load('deploy-memory.py')
+        with self.assertRaises(module.DeploymentError):
+            module.bootstrap_password(self.secret(b'\xef\xbb\xbfx\n'))
 
     def test_no_script_reads_the_bootstrap_password_file_by_hand(self):
         """Every reader of `bootstrap_password` under scripts/ goes through `bootstrap_password(...)`: a `.read_text()` (with or without `.strip()`) on that file is red."""
@@ -88,7 +86,7 @@ class BootstrapPasswordFileTests(unittest.TestCase):
             with self.subTest(script=filename):
                 calls = [n for n in ast.walk(ast.parse((ROOT / 'scripts' / filename).read_text(encoding='utf-8')))
                          if isinstance(n, ast.Call) and getattr(n.func, 'id', getattr(n.func, 'attr', '')) == 'bootstrap_password']
-                self.assertEqual(len(calls), {'deploy-memory.py': 2}.get(filename, 1), 'the round trip and the runtime check in deploy-memory.py; one login in each of the others')
+                self.assertEqual(len(calls), 2, 'the round trip and the runtime check')
 
 
 if __name__ == '__main__':

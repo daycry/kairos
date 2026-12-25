@@ -2,9 +2,75 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.8.0. El CLI `@daycry/kairos` sigue en la 0.4.2; este registro no recoge ninguna publicación suya en npm. El MCP interno, en desuso, sigue disponible en la 0.8.0.
+El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.9.0.
 
 ## [Sin publicar]
+
+## [0.9.0] - 2026-12-25
+
+**Un mapa que se lee, avisos más claros cuando falla la conexión y una parte justa del servidor para cada usuario.** El cliente anterior sale del repositorio. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-080).
+
+**Con HTTPS, todos vuelven a entrar en el portal, una vez.** Las claves, los tokens y los agentes no lo notan.
+
+**Si tu `.env` tiene una variable que empieza por `MEMORY_RETENTION_`, borrará datos.** Es solo para el despliegue avanzado: el paquete rápido no las lee. Hasta la 0.8.0 no hacía nada. Desde esta versión, el siguiente `prune-tables`, o `backup-cycle --prune-tables`, borra las filas más antiguas que tu valor, y **no se puede deshacer**. Quítala de `.env`, o ejecuta antes esto, que solo cuenta: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [Qué mirar antes de actualizar](docs/operations-upgrade.es.md#desde-la-080-las-variables-de-env-cuentan).
+
+**Revisa también el resto de tu `.env`.** Muchas variables que nombraban las guías no hacían nada ahí. Desde esta versión cuentan: un valor que escribiste y olvidaste empieza a aplicarse, y uno fuera de rango detiene el arranque. [Cuáles son y quién lee cada una](docs/configuration.es.md#qué-variables-llegan-a-los-contenedores).
+
+### Cambiado — Despliegue y operación (identity-oauth, T-96)
+
+- **Las variables de `.env` llegan a los servicios.** Sesiones, plazos, conexiones con la base, reintentos del worker, antigüedades de `prune-tables` y sonda. Los ajustes de la copia programada siguen contando solo para ella: una copia hecha a mano no cambia. Sin un valor tuyo, todo sigue igual. El paquete rápido admite las que tienen sentido en él: [la lista](packaging/standalone/README.es.md#variables-opcionales).
+- **`deploy-memory.py` comprueba tu configuración antes de migrar.** Un valor que un servicio rechaza aparecía al final, con la base migrada y los servicios parados. Ahora se detiene antes de la copia y nombra la variable. También nombra las `MEMORY_RETENTION_*` que tienes, en el plan y en el informe.
+- **Seis ajustes tienen un rango**: la duración de una sesión, cuatro plazos y el cuerpo más grande. Un 0, un número negativo o uno desmesurado impide arrancar. [Los rangos](docs/configuration.es.md#base-sesiones-y-proveedores).
+- **`deploy-memory.py` dice que no usa `docker-compose.override.yml`.** Sigue desplegando solo lo que dice el repositorio, pero avisa en el plan, al empezar y al terminar. [Qué hacer con tus cambios](docs/operations-tuning.es.md#cambios-que-no-son-una-variable).
+- **Crear un proyecto dice lo que no aplicó.** `POST /v1/projects` aceptaba `capture_mode` y `temporal_projection` y los ignoraba en silencio. Un proyecto sigue naciendo con la captura desactivada, para que ningún programa empiece a guardar lo que escriben las personas sin que alguien lo decida. La respuesta nombra ahora esos campos en `ignored`: fíjalos con `PUT /v1/projects/{project_id}/policy`.
+- **Los trabajos de configuración del paquete rápido usan un fichero de cerrojo propio**, `change.lock`, en el volumen de configuración. No hay que hacer nada y se puede volver a la 0.8.0.
+- **Para custom-agents.** `ignored` es un campo opcional de la respuesta, y no cambia nada más del contrato.
+
+### Cambiado — Límites, sesión y versiones (identity-oauth, T-101)
+
+- **Con HTTPS, todos vuelven a entrar en el portal, una vez.** La cookie de sesión se llama ahora `__Host-memory_session`, un nombre que los navegadores solo aceptan del propio servidor. Si vuelves a la 0.8.0, quien haya entrado o salido entretanto vuelve a entrar. Las claves, los tokens y los agentes no lo notan, y sin HTTPS no cambia nada. Un script tuyo que envíe la cookie necesita el nombre nuevo.
+- **Cada usuario tiene su parte del servidor.** Como mucho 3 lecturas a la vez, sumando todas sus sesiones y claves (`MEMORY_READS_PER_USER`): otra espera su turno y, a los 12 segundos, recibe 429 `rate_limited`. Una búsqueda nunca usa más de 3 conexiones con la base. Como mucho 12 flujos de actividad abiertos (`MEMORY_STREAMS_PER_USER`): por encima, 429 `too_many_streams`. Un 0 desactiva cada límite. [Los límites](docs/configuration.es.md#límites-de-peticiones-cuota-y-flujos).
+- **Filtrar las listas por texto (`q`) cuesta menos.** Las notas, las observaciones y las reglas usan el índice, y encuentran también el texto del problema y de la corrección. Las sesiones, los trabajos, el historial y la actividad revisan hasta 10.000 filas por página: si hay más, la respuesta lleva `scan_limited` y un cursor para seguir.
+- **Buscar hechos lee una parte acotada.** Toma las 10.000 memorias más recientes y, entre ellas, primero las validadas, hasta 2 millones de caracteres de hechos. Si había más, el mapa y la búsqueda lo dicen. [Los topes](docs/operations-tuning.es.md#topes-de-las-lecturas-del-portal).
+- **La API ya no sirve `/openapi.json`.** El contrato sigue en [`docs/contracts`](docs/contracts/README.es.md).
+- **Versiones más recientes** de nginx (1.31.11), la biblioteca de MCP (1.30.0) y Starlette en kairos-mcp (1.11.2).
+- **La guía dice que el identificador de un proyecto es único en todo el servidor**, así que no debe contener nada confidencial.
+
+### Retirado — El cliente anterior (identity-oauth, T-97)
+
+- **`client/`, el cliente `@daycry/kairos`, ya no está en este repositorio.** Lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). Una instalación que ya tengas sigue funcionando con su clave `mp_`, pero no recibe más correcciones. [Cómo cambiar y qué no tiene sustituto](client/README.es.md).
+- **Sus guías se van con él**: análisis local de código, entrega CLI y decisión del parser. [Conectar un cliente](docs/install.es.md) explica ahora el inicio de sesión, `kairos-mem` y la conexión con una clave.
+- **En el servidor no cambia nada.** La API, las 34 herramientas y las claves son las mismas.
+- **El ensayo `--roundtrip` del despliegue ya no necesita la orden `kairos`.** Habla con kairos-mcp por HTTP, y su clave temporal nunca se escribe en disco.
+
+### Cambiado — Portal
+
+- **Al crear un proyecto eliges qué se guarda.** El portal explica la captura y te deja activarla ahí. Sigue empezando desactivada, y el contenido completo pide la misma confirmación que en Captura.
+- **Conectar agente avisa de que marques todos tus proyectos al entrar con kairos-mem.** Cada entrada sustituye a la anterior, y el que falte deja de sincronizar.
+- **El mapa se entiende mejor.** Se abre encuadrado, y **Centrar mapa** vuelve a ese encuadre. Las líneas son más gruesas y sus colores se distinguen mejor. Al señalar un elemento se resaltan sus relaciones, y la ayuda para moverlo está en español.
+
+### Corregido
+
+- **Atrás y Adelante cierran la ventana abierta.** Antes la ficha de una memoria se quedaba encima de la página siguiente. Si has escrito o elegido algo sin guardar, no te mueves, el portal te avisa y el historial del navegador queda como estaba.
+- **«Hay actividad nueva» ya no sale por lo que acabas de guardar tú.** Lo de los demás se sigue avisando, también lo que llega mientras se conecta.
+- **Si se pierde la respuesta de un envío que sí se guardó, el portal lo da por recibido** en cuanto le llega por la actividad en vivo, y pone la lista al día.
+- **Si la conexión falla al crear un proyecto, el portal comprueba cómo ha quedado** y te lo dice, aunque ya estés en otra página. El proyecto aparece entonces en el menú, y si no se pudo comprobar, el formulario conserva el mismo identificador para que no crees dos. Antes podía decir que la captura seguía desactivada cuando no era así.
+- **El navegador pregunta si sales con algo enviado y sin confirmar**, también desde los formularios de la página, como **Crear proyecto** o **Guardar una tarea**, y el enlace de una invitación, que se enseña una sola vez, ya no se cierra con Atrás.
+- **El portal ya no mezcla inglés.** Los tipos, los destinos, los errores, los avisos del contexto y los campos del trabajo se leen en español. La API responde igual que antes.
+- **El mapa y la búsqueda de muchos proyectos cargan antes.** El servidor ya no pregunta a la base de datos proyecto por proyecto.
+- **En la ficha, «Sesión» queda alineada con las demás filas de Origen.**
+- **El ensayo `--roundtrip` vuelve a funcionar.** Fallaba con un 403 al crear su clave temporal. Si se pierde la respuesta de esa creación, o pulsas Ctrl-C mientras se revoca la clave, se revoca igualmente. La comprobación posterior a un despliegue también lo hace.
+- **Las guías de restauración dicen los pasos que faltaban.** La copia del paquete rápido se compara ahora con sus volúmenes, y al actualizar las imágenes se descargan antes de parar. Después de poner una copia en servicio hay que volver a arrancar la copia programada y la sonda. Una copia que sigue en el volumen se puede usar desde ahí. El paquete rápido se puede recuperar al lado de sus volúmenes dañados y sin conexión. [Copias y restauración](docs/operations-backup.es.md).
+- **Los mensajes y comentarios que nombraban un apartado antiguo de las guías** nombran ahora la página y el apartado que tienen el detalle.
+
+### Documentación
+
+- [Cómo está hecho Kairos](docs/architecture.es.md#quién-es-quién-identidades) explica las identidades y el servidor de autorización.
+
+### Pruebas
+
+- Una base escrita por la propia 0.4.2 migra a esta versión con todas sus filas intactas. Sus claves y sus sesiones abiertas siguen entrando, y el worker continúa los trabajos que esperaban.
+- Los proxies del repositorio y del paquete rápido solo dejan salir los tres documentos públicos de `/.well-known/`, también detrás de `/mcp/` y `/memory-api/`.
 
 ## [0.8.0] - 2026-12-24
 

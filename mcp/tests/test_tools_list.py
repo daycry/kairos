@@ -1,6 +1,6 @@
 """T-38 (CA-10): `tools/list` of kairos-mcp is generated from the contract, so the 34 tools are the ones of the internal MCP.
 
-Spike of the hypothesis of P-05 (spec, Supuestos): the low-level server of `mcp==1.27.1` serves an arbitrary `inputSchema` (the `$defs`,
+Spike of the hypothesis of P-05 (spec, Supuestos): the low-level server of `mcp==1.30.0` serves an arbitrary `inputSchema` (the `$defs`,
 `pattern` and `anyOf` of the Pydantic models) through `Tool(...)`, validates a call against it and does not rewrite it.
 """
 import copy

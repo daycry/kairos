@@ -16,8 +16,7 @@ The references to the Ollama proxy and the general fragment values in this guide
 
 ```mermaid
 flowchart LR
-  A[Claude Code / Codex / OpenCode] --> B[Local MCP bridge, Node]
-  B --> C[Authenticated web entry]
+  A[Claude Code / Codex / OpenCode] --> C[Authenticated web entry]
   D[Web portal] --> C
   C -->|/mcp/| M[memory-mcp]
   M -->|/v1| E[Kairos API]
@@ -29,7 +28,7 @@ flowchart LR
   G --> F
 ```
 
-The MCP bridge turns stdio messages into authenticated HTTP requests. The server checks the permissions per project and stores the operation together with its jobs. The worker produces the derived representations. Searches and entries read the central memory; the client needs no access to folders of the server.
+The agent sends authenticated MCP requests over HTTP. The server checks the permissions per project and stores the operation together with its jobs. The worker produces the derived representations. Searches and entries read the central memory; the client needs no access to folders of the server.
 
 | Unit | Responsibility | Source |
 |---|---|---|
@@ -44,9 +43,9 @@ The MCP bridge turns stdio messages into authenticated HTTP requests. The server
 | `scripts/deploy-memory.py` | Deployment with a lock per project, image tags, check of the copy before migrating and `--rollback` | [deployment](../scripts/deploy-memory.py) |
 | `server/memory_platform/limits.py` | Request rate, daily write quota and limit of streams per credential | [limits](../server/memory_platform/limits.py) |
 | `server/memory_platform/routes_identity.py`, `oidc.py` and `egress_proxy.py` | Sign-in with Google, and the outgoing proxy that lets through only the necessary destinations | [routes](../server/memory_platform/routes_identity.py) |
+| `server/memory_platform/oauth_routes.py`, `oauth_clients.py` and `store_oauth.py` | [Authorization server](#the-authorization-server) for the programs that sign in with OAuth | [routes](../server/memory_platform/oauth_routes.py) |
 | `packaging/standalone` | Quick package: setup assistant, E5 engine and generation of the Compose file | [stack](../packaging/standalone/stack.py) |
 | `web` | Public site, access and private panel, filters, lists and map | [portal](../web/src/memory-portal.ts) |
-| `client` | Installation of the configuration and local MCP bridge | [manifest](../client/package.json) |
 | `docker-compose.yml` | Services, networks and persistent storage | [Compose](../docker-compose.yml) |
 
 ## Three components: server, kairos-mcp and client
@@ -56,14 +55,13 @@ flowchart LR
   A[MCP agent] -- "Bearer key" --> M[kairos-mcp :8791]
   M -- "/v1, same header" --> S[memory-api :8790]
   P[Web portal] --> S
-  K[CLI: stdio bridge] -- "Bearer key" --> S
   S --> D[(PostgreSQL)]
   W[Worker] --> D
 ```
 
-- **Server** (`memory-api` and `memory-worker`): the only one with access to PostgreSQL. It authenticates, applies the permissions per project and exposes the `/v1` REST API. It also keeps the internal MCP (`memory-api:8790/mcp/`), with its session and CSRF headers, deprecated since 0.4.0. Version 0.8.0 keeps it: the `/mcp/` of the web proxy no longer reaches it, but it is still available at `/memory-api/mcp/`; it answers with `Deprecation` and `Sunset`, and `MEMORY_MOUNT_MCP=0` unmounts it. The quick package always unmounts it.
+- **Server** (`memory-api` and `memory-worker`): the only one with access to PostgreSQL. It authenticates, applies the permissions per project and exposes the `/v1` REST API. It also keeps the internal MCP (`memory-api:8790/mcp/`), with its session and CSRF headers, deprecated since 0.4.0. Version 0.9.0 keeps it: the `/mcp/` of the web proxy no longer reaches it, but it is still available at `/memory-api/mcp/`; it answers with `Deprecation` and `Sunset`, and `MEMORY_MOUNT_MCP=0` unmounts it. The quick package always unmounts it.
 - **kairos-mcp** (`memory-mcp`, port `8791`): it publishes `/mcp/` with the 34 tools of the contract `docs/contracts/kairos-mcp.json` and turns each call into a `/v1` request with the same `Authorization: Bearer` header. It has no access to the database and no credential of its own, it decides no permissions and it imports no server code. It lives in an internal network that it shares only with `memory-api`. It adds the fields `untrusted` and `warning` (untrusted data) to read answers and applies the byte limits of the tools. Details in [mcp/README.md](../mcp/README.md).
-- **Client** (`client` and the portal): the CLI installs the configuration and keeps the stdio bridge; it talks to the `/mcp/` of the web entry, which the proxy routes to kairos-mcp (`memory-web` is in the internal network `mcp` and waits for `memory-mcp`). The bridge does not change; both servers give the same results except for the differences in [integration](integration.md#connect-with-kairos-mcp) (the MCP behaviour tests run against both while the internal one exists).
+- **Client** (the agent and the portal): the agent, with [`kairos-mem`](https://github.com/daycry/kairos-mem) or without it, talks to the `/mcp/` of the web entry, which the proxy routes to kairos-mcp (`memory-web` is in the internal network `mcp` and waits for `memory-mcp`). Both servers give the same results except for the differences in [integration](integration.md#connect-with-kairos-mcp) (the MCP behaviour tests run against both while the internal one exists).
 
 Who talks to whom: the agent talks only to an MCP; kairos-mcp talks only to `/v1`; only the server talks to the database and to the embeddings server. In the advanced deployment, the API reaches Google through `memory-egress`, which accepts only `CONNECT` to port 443 of a closed list of names. A key without permission gets the same error from either MCP, and a 401 of `/v1` is the 401 of the MCP request.
 
@@ -71,7 +69,7 @@ For an OAuth client, `/v1` and `/mcp/` are two names of the same resource, with 
 
 ## Stack and configuration
 
-The backend uses Python, FastAPI, Pydantic and PostgreSQL through psycopg. MCP uses FastMCP. The web uses TypeScript and Vite; the map loads its renderer when you use it. The installer uses Node `>=20.12.0`, ECMAScript modules and no npm dependency at run time. The exact versions are the ones declared in the manifests of the code, not in this document.
+The backend uses Python, FastAPI, Pydantic and PostgreSQL through psycopg. MCP uses FastMCP. The web uses TypeScript and Vite; the map loads its renderer when you use it. The exact versions are the ones declared in the manifests of the code, not in this document.
 
 The configured embeddings model is `nomic-embed-text`; `MEMORY_LLM_MODEL` has no default, and a language model is needed only if you enable extraction or generated answers. The model engine is still necessary for the embeddings. Storage and authentication are responsibilities of the central service. Changing the model needs an operational decision and compatibility checks; installing a client does not change it.
 
@@ -116,7 +114,7 @@ Reciprocal rank fusion (RRF) does not measure absolute relevance: the first resu
 - **When it abstains.** Only if `abstain` is active (parameter of the request or `MEMORY_ABSTAIN_DEFAULT=on`; `off` by default), the semantic layer finished with `status: ok`, there is a threshold for the model, the best similarity is **below** the threshold, **no lexical layer returned results** and **every requested lexical layer finished completely** (see the rule below). Then it answers `items: []` and `abstained: true`; `backends` and `partial` are kept.
 - **Lexical match.** Any result of a lexical layer (episodic, documental or temporal) counts as a lexical match: the full-text ones, which carry no `lexical_match`, and the trigram ones, which do. It is the most conservative reading (it abstains less); a question whose words match never abstains, even if its similarity is low. So a question close to the topic of a memory, and which shares its words, gets an answer.
 - **Without a signal, it does not abstain.** With the semantic layer absent (`semantic: false`, `off`, `unavailable`), `degraded` or `partial` (truncated candidates: the best similarity could be among the ones not scored), or without any semantic result, the answer is the normal one; `degraded` and `backends` already say why.
-- **Without a complete lexical signal, it does not abstain.** "No lexical match" proves something only if every requested non-semantic layer (episodic, documental, temporal) answered completely: state `ok` and, in the layer and in each of its providers, no `fuzzy_timeout` (the trigram fallback ran out of time). A layer that is `unavailable`, `partial`, `off` or out of time leaves the normal answer with `abstained: false`, the same as without `abstain`: abstaining just when the lexical protection is missing would return nothing for a question that has results without the parameter. One layer in that state is enough, even if another answered well and empty.
+- **Without a complete lexical signal, it does not abstain.** "No lexical match" proves something only if every requested non-semantic layer (episodic, documental, temporal) answered completely: state `ok` and, in the layer and in each of its providers, no `fuzzy_timeout` (the trigram fallback ran out of time) nor `scan_limited` (the search of facts stopped before the last memory). A layer that is `unavailable`, `partial`, `off` or out of time leaves the normal answer with `abstained: false`, the same as without `abstain`: abstaining just when the lexical protection is missing would return nothing for a question that has results without the parameter. One layer in that state is enough, even if another answered well and empty.
 - **Without a threshold for the model.** The search answers normally and adds `abstention: "uncalibrated"` whenever `abstain` is active and the semantic layer finished well (`ok`), also with 0 semantic results and with any state of the lexical layers: it never abstains blindly. With the semantic layer off, `degraded` or `partial` there is no signal to calibrate: the answer carries only `abstained: false` and no `abstention` (the reason is already in `degraded`/`backends`). The threshold is looked up by the name of the model without the suffix `:latest` on both sides (`nomic-embed-text` and `nomic-embed-text:latest` are the same model; another tag is another model). The names in `MEMORY_ABSTAIN_THRESHOLDS` accept only letters, digits and `. _ : / @ + -`: a mistyped separator (`a=0.5;b=0.2`) prevents the start instead of creating an invented model. There are no thresholds by default: the [calibration with the real model](configuration.md#calibration-of-nomic-embed-text-t-89-2026-11-18) found none that met both goals, and `nomic-embed-text` is still `uncalibrated`.
 - **Fields.** With `abstain` active, the answer always carries `abstained` (`true`/`false`) and, if applicable, `abstention`. Without `abstain` and with the default `off`, the answer is identical to the earlier one, field by field.
 - **What the gate measures.** The gate measures the **correct abstention** (fraction of the questions without an answer in the set that get `abstained: true`) and the **false abstention** (fraction of the questions with an answer that abstain), without lowering the recall@5 or the MRR of the current gate.
@@ -139,11 +137,11 @@ Operation rests on four pieces. The detail of each command is in [operations](op
 - **Copies you can check.** `admin backup` writes the dump with a SHA-256 manifest and fingerprints per table. With a file of recipients, it encrypts with `age` and the clear dump never touches the disk; the private key is never on the server. `verify-backup` restores into an ephemeral PostgreSQL and compares the fingerprints. The `memory-backup` service (`backup-cycle --loop`) makes the periodic copy, uploads only encrypted copies to the external destination and applies the local and the remote retention. `kairos_backup_offsite_success` is 0 after any failure.
 - **The worker survives the database.** It tells a database error from a provider error. With the database down it waits with backoff and jitter, without spending attempts of the job and without restarting. It writes a heartbeat that the healthcheck uses. A job that uses up its leases goes to `failed` with `attempts_exhausted`.
 - **Reversible deployment.** `scripts/deploy-memory.py` takes an operating system lock per project. It tags the images in use before it builds and, with `--verify-backup`, checks the copy before `migrate`. `--rollback` returns to the previous images without migrating. At the end, it recreates `memory-probe` and `memory-backup` with the Compose files they were created with. Compose sets memory and CPU limits per service, healthchecks, log rotation and `extra_hosts`.
-- **Detection.** `memory-probe` runs the probe every `MEMORY_PROBE_INTERVAL` seconds and publishes `kairos_probe_success` and the stage that fails (`write`, `index`, `search` or `retire`). `/metrics` publishes the age of the oldest pending job. `kairos doctor` in the client reports a stuck local queue and exits with 1 when there are problems.
+- **Detection.** `memory-probe` runs the probe every `MEMORY_PROBE_INTERVAL` seconds and publishes `kairos_probe_success` and the stage that fails (`write`, `index`, `search` or `retire`). `/metrics` publishes the age of the oldest pending job. The queue of each machine is not seen from here: `kairos-mem doctor` reads it there.
 
 ## Security and boundaries
 
-The permissions are `read`, `write`, `publish`, `validate` and `admin`. The authorized projects are checked too; knowing a UUID gives no access. The browser uses a session, and CSRF protection for changes. The agent bridge uses a key read from a private file outside the consumer project.
+The permissions are `read`, `write`, `publish`, `validate` and `admin`. The authorized projects are checked too; knowing a UUID gives no access. The browser uses a session, and CSRF protection for changes. An agent uses the token of its [sign-in](install.md#connect-by-signing-in-without-a-key), or a key.
 
 Titles, tags and contents are shown as text. A retrieved source can contain malicious instructions or wrong information: the agent must treat it as data and keep its origin.
 
@@ -157,6 +155,33 @@ Three points of the code allow this model to grow.
 - `GET /v1/auth/me` returns `capabilities`. In `store_auth.py`, `_capabilities` asks the same functions as the routes to publish the instance and account actions (`actions`) and the possible grants per project for users (`delegate`) and keys (`delegate_keys`). The portal shows the matching controls. The server checks each request again.
 - [limits.py](../server/memory_platform/limits.py) classifies operations with `route_class` and `mcp_class`. `Limits.admit` applies the rate and the quota, and `StreamLeases` limits the streams. The design assumes **a single replica and one API process**. The buckets and the stream leases live in the process, and the daily quota is saved in batches in PostgreSQL. The three are counted per credential, and for a key the credential is its quota family (`quota_root_id`), so the keys it issues and its rotation successors do not multiply the rate. Scaling out would need coordination of consumption and leases between processes before promising global limits.
 
+### Who is who: identities
+
+- **A user** is a row of `memory.actors`. Its username is only a name: it gives no permission.
+- **A Google account** is a row of `actor_identities`, with the issuer and the subject (`sub`) that Google signs. Each login looks for that pair, never for the e-mail, which can change hands. `oidc.py` checks the token of Google before.
+- **The first login of an account** needs somebody to have prepared it: an invitation (`invitations`) creates the user, and a pending link (`pending_links`), left by the console, joins the Google account to a user that already exists. Only here does the address count, and Google must have verified it. The rest is refused.
+- **Whoever accepts an invitation** also receives a personal project and is its owner.
+- **Nobody signs in with a password.** The column `password_hash` stays because the migrations only add, and no login reads it. A new user has a marker there. A user who comes from 0.5.0 or earlier keeps the hash of their old password, and so do the copies of the database: protect them for that too.
+
+The steps for each case are in the [identity guide](identity.md).
+
+### The authorization server
+
+Kairos is its own authorization server for the programs that sign in with OAuth. Google only says who the person is: a Google token never enters `/v1`, and a Kairos token is never sent to Google. The code is in [oauth_routes.py](../server/memory_platform/oauth_routes.py), [oauth_clients.py](../server/memory_platform/oauth_clients.py) and [store_oauth.py](../server/memory_platform/store_oauth.py).
+
+| Step | Route | What it does |
+|---|---|---|
+| Find out | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` | Public documents. The proxy lets no other path of `/.well-known/` through, not even behind `/mcp/` or `/memory-api/` |
+| Register | `/oauth/register` | A program gives its name and its return addresses (`oauth_clients`). It can also use a document that it publishes, if its host is allowed. It gives no access |
+| Ask | `/oauth/authorize`, or `/oauth/device_authorization` without a browser | It leaves a request of 10 minutes (`oauth_grants`). PKCE with S256 is required in the first one |
+| Decide | `/app/connect` or `/app/device`, in the portal | The person, with their session, chooses projects, level and duration, or refuses |
+| Collect | `/oauth/token` | It changes the code, which is good once, for an `mpo_` token |
+| End | `/oauth/revoke` | The program ends its own token. The person can do it from the portal |
+
+The token is a row of `api_keys`, with only its hash. That is why permissions, limits, audit and revocation are the same as for a key, and the resolver of the previous section decides on every request. It is only valid at the address it was issued for. There is no refresh token.
+
+`kairos-mcp` takes no part in this. It forwards the token of the request to `/v1`, which checks it, as [explained above](#three-components-server-kairos-mcp-and-client).
+
 ### Possible extensions
 
 These proposals keep the meaning of the current columns. Without rows in the new tables, existing users and keys would keep their permissions.
@@ -164,7 +189,7 @@ These proposals keep the meaning of the current columns. Without rows in the new
 | Extension | Tables to add | Changes in the code |
 |---|---|---|
 | Roles and groups | Groups, members, roles, role permissions and assignments per project | Unify the reading of direct and inherited grants in the resolver for `_describe`, `_visible_projects`, `_require` and `_admin_somewhere`. Keep the limit of the key and the check of `_delegate`. Publish in `capabilities` the management actions and the resulting delegable permissions. `replace_grants` would keep editing only the direct grants. The `FOR SHARE` fences of `ExtendedStore._require` (`extended_store.py`) and of `_authorized` (`corpus_answers.py`), and the foreign-project check of `probe_state` (`probe.py`), today read only `project_grants`. They would have to read the inherited grants too, like `list_users`; otherwise a revocation by group is not ordered with the write in progress, and the probe would adopt a project shared by group. |
-| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. If the provider manages the password, check that condition in the local change and omit `account.password` in `_capabilities`. Accounts without a local password would need a marker of their own in `password_hash`. `!service-account` (`SERVICE_PASSWORD_HASH`) identifies the service account of the probe, which `probe.py` checks and adopts, and `store_access.py` excludes it from the warning about incompatible hashes. |
+| Single sign-on with another provider | None for the link: `memory.actor_identities` already stores the issuer and subject pair of Google | Today `oidc.py` validates only Google, and `routes_identity.py` publishes only its routes. Another provider would need its discovery, its validation and its destinations in `memory-egress`, plus resolving the unique issuer and subject pair, checking the state of the actor and opening a local session. Keep `_active` and the project permissions. In `password_hash`, a new account has a marker: `!external` for a person and `!service-account` for the account of the probe, which `probe.py` checks and adopts. The accounts from 0.5.0 or earlier keep their old hash. |
 | Bulk operations | Batches and items with requester, reference, state and result per operation | Add the processing of items to `store_access.py`. Check the credential and the permission of the requester again for each item when it runs, and reuse the writes and their audit. Expose the batch action in `capabilities`, bound each target with the resolver and account for its cost in `limits.py`. |
 
 The actions of `capabilities.actions` are a closed set. Adding role or batch actions would mean updating the server model in `models.py`, the OpenAPI contract, the portal types in `memory-types.ts` and the mapping table in `test_capabilities.py`.
@@ -175,8 +200,6 @@ The portal opens **Mi cuenta** (My account) with `account.sessions`, and lets yo
 
 The MCP interface implements 34 tools; the list is in [integration](integration.md). The private work state, the shared work and the corpora use separate tables under the same transactional migration. The corpora keep generation references without duplicating the body of the sources; they check changes and withdrawals before they return evidence or use a cache. `query_corpus` offers lexical retrieval. `corpus_answer` adds explicit synthesis with bounded continuity, a stored admission budget and a check of the citations. The call to the provider happens outside the transaction; permissions and sources are checked again before the result is saved or recovered. A timeout keeps its uncertain state without sending again.
 
-The installer configures the three families of clients, checks the local state and offers a remote read-only check. With explicit options it merges hooks or a native adapter. A separate Node dispatcher receives authenticated IPC on loopback and keeps a private outbox outside the project. It checks permissions and policy before it accepts and before it sends; receipts and bodies are stored separately. It does not use the MCP session of the agent for internal tasks, and it does not read transcripts. Local consent is read again in a dispatcher that is already active. The context requires a current authorized read and has no local cache to fall back on. Reading, context and technical capture of summaries were accepted in the three real clients on 6 November 2026, in the versions stated in the [native closure](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md). That result does not automatically cover functions added later. Their activation on the local server was verified on 9 November 2026 with the `verify` phase of the deployment.
-
-The optional local analysis runs in the proxy and has an explicit client root, exclusions before reading, and budgets. It does not let the server open paths of the client, and it does not publish code automatically. See [local analysis](code-analysis.md).
+The automatic capture and the context of each session are the work of [`kairos-mem`](https://github.com/daycry/kairos-mem), which is developed and tested in its own repository. The earlier client, `@daycry/kairos`, did it before and is [no longer here](../client/README.md). It was accepted in the three real clients on 6 November 2026, in the versions stated in the [native closure](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md): that result does not cover `kairos-mem`.
 
 The suite of each component and the isolated tests do not replace the acceptance of the deployed product: publish and find a document, save a memory, wait for the jobs, open the entry and check its origin from the real client. This does not claim that every function of any other tool is implemented.

@@ -347,10 +347,10 @@ Los hechos que envían los clientes usan una lista cerrada y versionada de predi
 La cadena de copia es **Kairos → `kairos-mem` → custom-agents**. `kairos-mem` copia estos ficheros de este repositorio en `vendor/kairos/`. Su `SOURCE.json` guarda el commit de origen, el sha256 de cada fichero y el digest de las imágenes de GHCR contra las que corren sus pruebas:
 
 - `docs/contracts/kairos-mcp.json`;
-- `docs/contracts/mcp-write-tools.json` (hoy `client/lib/`; se traslada en K8, DC-17);
+- `docs/contracts/mcp-write-tools.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents no lo recibe a través de `kairos-mem`: véase más abajo);
-- `docs/contracts/privacy-budget-cases.json` (hoy en `server/memory_platform/tests/` y `client/tests/`; se traslada a `docs/contracts/` en K8);
-- `mcp/tests/limit-messages.json` (se traslada a `docs/contracts/` en K8);
+- `docs/contracts/privacy-budget-cases.json` (publicado aquí para que se pueda copiar; `kairos-mem` 1.9.0 todavía no lo copia);
+- `mcp/tests/limit-messages.json` (se puede copiar de ahí; `kairos-mem` 1.9.0 no lo copia);
 - este contrato, `docs/contracts/kairos-oauth-clients.md`, y su `docs/contracts/kairos-oauth-clients.examples.json`;
 - los esquemas `docs/contracts/observation.v1.schema.json` y `docs/contracts/session-summary.v1.schema.json`;
 - los eventos de referencia de `docs/contracts/fixtures/` (su primera versión sale de este repositorio; desde K8-b, la CI de `kairos-mem` los regenera y este repositorio los copia de vuelta, D-P5);

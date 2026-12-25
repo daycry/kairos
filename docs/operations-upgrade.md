@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -16,11 +16,12 @@ Run the commands from the root of the repository. On Linux the interpreter is us
 ## Before you update
 
 1. Read the new entries of the [CHANGELOG](../CHANGELOG.md).
-2. Check that `MEMORY_SECRETS_DIR` points to your private directory, outside the repository and any synchronized folder. An unsafe path ends with `secrets_dir_unsafe`.
-3. Check the [free space](#space-and-memory-to-migrate) and whether a pending migration [needs a window](#what-each-migration-blocks).
-4. Look at when the scheduled copy (`memory-backup`) runs. A copy in progress can make the migration fail; see [if the migration fails](#if-the-migration-fails).
-5. Prepare an API key that can read every project if you want the deployment to check `/mcp/` and the documents.
-6. If the change is large, [rehearse it](#rehearse-a-deployment) first.
+2. **From 0.8.0 or earlier, look for `MEMORY_RETENTION_` in your `.env`.** It did nothing there. After the update, the next `prune-tables` deletes the rows older than that value, and it cannot be undone: see [before you prune](#from-080-the-variables-of-env-count).
+3. Check that `MEMORY_SECRETS_DIR` points to your private directory, outside the repository and any synchronized folder. An unsafe path ends with `secrets_dir_unsafe`.
+4. Check the [free space](#space-and-memory-to-migrate) and whether a pending migration [needs a window](#what-each-migration-blocks).
+5. Look at when the scheduled copy (`memory-backup`) runs. A copy in progress can make the migration fail; see [if the migration fails](#if-the-migration-fails).
+6. Prepare an API key that can read every project if you want the deployment to check `/mcp/` and the documents.
+7. If the change is large, [rehearse it](#rehearse-a-deployment) first.
 
 Migrations only add: they keep memories, documents, identities and hashes, and they do not make you send sources again. **Never use `down -v`, volume clean-ups or a restore over the database in use as part of an update.** The volumes hold all your data.
 
@@ -28,13 +29,31 @@ The Compose file keeps the name `knowledge-graphs` for the project and its volum
 
 Update the server first and the clients afterwards. The local queues of the clients are kept, but they are tied to the server address and to the project: do not copy a queue to another connection.
 
+### From 0.8.0: the variables of `.env` count
+
+Many variables that the guides named did nothing in `.env`. Now they reach [the services](configuration.md#which-variables-reach-the-containers), with whatever you wrote and forgot there.
+
+**The ones that begin with `MEMORY_RETENTION_` delete data.** The update itself deletes nothing, but the next `prune-tables` does, and so does the scheduled copy if you run it with `--prune-tables`: there, stop it or take the variable away before you update. The script names in the plan and in the report the ones you have. Take them out of `.env`, or see how much they would delete before you prune:
+
+```sh
+docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
+```
+
+If a service refuses a value, the script stops in the `settings` phase, before the copy and the migration. Correct `.env` and run it again.
+
+### From 0.8.0: with HTTPS, everybody signs in again
+
+With `MEMORY_COOKIE_SECURE=1` the session cookie has a new name, so the open sessions of the portal stop working once. Each person signs in again with Google. Keys, tokens and agents do not notice. The first time that a person signs in or out, the old cookie is deleted and its session is closed. If you go back to 0.8.0, whoever did so signs in again. Without HTTPS nothing changes.
+
 ### From 0.6.0: `KAIROS_PUBLIC_URL`
 
 kairos-mcp now needs the variable `KAIROS_PUBLIC_URL`. The Compose file of the repository and the one of the quick package already set it from `MEMORY_PUBLIC_URL`, so with them there is nothing to do, even if you have no public URL. **If you keep a Compose file of your own, or change only the image, add it to `memory-mcp` before you update**, with the value of `MEMORY_PUBLIC_URL` or empty. Without it the container does not start, its log names the variable and agents lose `/mcp/`.
 
-**If a program of yours creates or rotates keys with `POST /v1/keys`, change it before you update**: it needs `ttl_days` and a level, and only works with a session of the portal. What to change is in the [CHANGELOG](../CHANGELOG.md#unreleased). The keys you already have still work until you [retire them](operations-access.md#retire-the-earlier-keys).
+**If a program of yours creates or rotates keys with `POST /v1/keys`, change it before you update**: it needs `ttl_days` and a level, and only works with a session of the portal. What to change is in the [CHANGELOG](../CHANGELOG.md#070---2026-12-24). The keys you already have still work until you [retire them](operations-access.md#retire-the-earlier-keys).
 
 ### From 0.5.0: sign-in with Google
+
+From 0.4.x the steps are the same, and you go straight to this version. Update with `--stop-services-before-migrate`, because more [migrations](#what-each-migration-blocks) are pending.
 
 From 0.6.0 people sign in only with Google. Data and keys are kept and agents keep working, but **nobody can enter the portal until you finish these steps**:
 
@@ -88,6 +107,7 @@ Then run the [functional check](operations.md#check-an-installation).
 | `engine` | Checks Docker and the original volumes. It refuses to start an empty database in place of yours | 120 s per command |
 | `configuration` | Reads the configuration and the secrets. It never replaces an existing secret | 120 s |
 | `build` | Tags the images of the last good version and builds the new ones | 1,800 s |
+| `settings` | Checks with the new images that each service accepts your configuration. If one refuses it, it names the variable, never its value | 120 s per service |
 | `database` | Starts PostgreSQL with the new image | 120 s |
 | `inspect` | Reads the state and the content manifest | `--backup-timeout` (3,600 s) for the manifest |
 | `backup` | Makes the copy `/backups/kairos-before-<date>.dump` and checks its hash | `--backup-timeout` |
@@ -257,7 +277,7 @@ As the general administrator, revoke them in **Proyecto → Claves** (Project �
 docker compose --profile memory-admin run --rm --no-deps memory-admin revoke-keys --username lucia@example.com
 ```
 
-If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([client installation](install.md)).
+If you have already gone back, do it anyway: 0.6.0 has the same command. Applications cannot connect with OAuth in 0.6.0, so give each agent an API key ([connect with a key](install.md#connect-with-a-key)).
 
 ### Go back to a version with passwords
 
@@ -362,7 +382,7 @@ python scripts/deploy-memory.py --apply --fresh --project-name kairos-rehearsal 
 | `--embed-stub` | Replaces Ollama with a simulator, and fails if anything calls a language model |
 | `--roundtrip` | Needs `--embed-stub`. Writes an observation with `remember` through kairos-mcp and finds it with `search` |
 
-`--roundtrip` uses the `kairos` command of your `PATH`, which must be a client with `kairos mcp --url --key-file`. Install it first ([client](install.md)). The script revokes the temporary key and deletes its file at the end, also when it fails.
+`--roundtrip` needs nothing installed: the script talks to kairos-mcp over HTTP. It uses a temporary key, which it never writes to disk, and revokes it at the end, also when it fails.
 
 When it ends well you see `PASS no language model: chat calls 0; …` and `PASS roundtrip: …`.
 

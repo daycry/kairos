@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.7.0](#actualizar-desde-la-070), [desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.8.0](#actualizar-desde-la-080), [desde la 0.7.0](#actualizar-desde-la-070), [desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.9.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión si quieres verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.9.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.9.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva. Elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional.
 
@@ -92,6 +92,18 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 
 Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
+## Actualizar desde la 0.8.0
+
+Revisa antes tu `.env`: algunas variables no hacían nada en la 0.8.0 y ahora cuentan. Si usas HTTPS, todos vuelven a entrar una vez en el portal. Después sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`.
+
+Para volver, desde la misma carpeta y con el mismo `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
+```
+
+No pierdes datos. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-080) tiene los detalles, también para el ZIP y Portainer.
+
 ## Actualizar desde la 0.7.0
 
 Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`.
@@ -111,8 +123,13 @@ La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-070) tie
 Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
 
 1. Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes](../CHANGELOG.es.md).
-2. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
-3. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+3. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
 4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
 
    ```sh
@@ -121,7 +138,7 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
-Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack con el Compose nuevo.
+Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejecuta en ella `docker image load -i images.tar`, y en el paso 4 omite `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás. Con Portainer, actualiza el stack con el Compose nuevo.
 
 **Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 
@@ -167,7 +184,7 @@ Para generarlos a mano, guarda en `digests.txt` las cinco líneas `imagen@sha256
 
 ### Cambiar la versión recomendada de kairos-mem
 
-El portal da la orden que instala `kairos-mem` con una versión fija. Después de **cada** versión de `kairos-mem`, cambia `recommendedKairosMem` en `web/src/agent-panel.ts`: es el único sitio. Comprueba antes que el paquete de esa versión ya está adjunto a su release, porque la orden lo descarga. El cambio llega a la gente con la siguiente versión de Kairos.
+El portal da la orden que instala `kairos-mem` con una versión fija. Después de **cada** versión de `kairos-mem`, cambia `recommendedKairosMem` en `web/src/agent-panel.ts` y la misma orden en `docs/install.md`, en `client/README.md` y en sus versiones en español. Una prueba los compara. Comprueba antes que el paquete de esa versión ya está adjunto a su release, porque la orden lo descarga. El cambio llega a la gente con la siguiente versión de Kairos.
 
 ## Despliegue avanzado desde el repositorio
 
@@ -196,7 +213,7 @@ Copy-Item -LiteralPath .env.example -Destination .env
 
 La tercera orden te sitúa en la última versión publicada: `main` puede ir por delante. En Linux y macOS, usa `cp .env.example .env` en lugar de `Copy-Item …`.
 
-En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `client`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
+En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las carpetas `server`, `mcp`, `web`, `ollama-proxy`, `packaging`, `scripts` y `docs`.
 
 Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
 
@@ -280,7 +297,7 @@ En una instalación existente, trae el código de la versión nueva como en [Act
 python scripts/deploy-memory.py --apply
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.8.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.9.0 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py

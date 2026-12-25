@@ -21,7 +21,7 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 | Una persona no puede entrar | No tiene usuario, está deshabilitada o su cuenta no está vinculada | `list-identities`, y después `link-identity` o una invitación ([identidad](identity.es.md)) |
 | Lo guardado no aparece en la búsqueda | El trabajador no avanza | [Cola atascada](operations-monitoring.es.md#cola-atascada) |
 | La búsqueda encuentra palabras pero no significados | Ollama no responde o falta el modelo | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
-| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Proyecto → Captura**, y `kairos doctor --online` en el equipo |
+| Un agente no guarda nada | Captura desactivada en el proyecto, o cola en el equipo | Política del proyecto en **Proyecto → Captura**, y `kairos-mem doctor --online` en el equipo |
 | `memory-worker` en `unhealthy` | No llega a la base o el bucle se paró | [Healthchecks](operations-monitoring.es.md#healthchecks-de-los-servicios) |
 | Todos reciben 429 | La API ve la IP del proxy | [IP del cliente](operations-access.es.md#si-todos-reciben-429-a-la-vez) |
 | `migrate` falla a los 5 s | Otra sesión o una copia usa las tablas | [Si la migración falla](operations-upgrade.es.md#si-la-migración-falla) |
@@ -46,11 +46,11 @@ La última orden es solo para el despliegue avanzado. Reúne el estado y los úl
 
 ## Respuestas 429
 
-Todas llevan `Retry-After` con los segundos de espera. El cliente de Kairos espera solo y conserva las capturas; `kairos status` enseña el motivo (`error_code`) y cuándo lo intentará (`next_attempt_at`).
+Todas llevan `Retry-After` con los segundos de espera. `kairos-mem` conserva las entradas, y su sincronización en segundo plano espera sola. Un `kairos-mem sync` lanzado a mano no espera; `kairos-mem doctor` enseña cuántas esperan.
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
-| `rate_limited` | Demasiadas peticiones, demasiados accesos o una escritura grande cuando ya hay otra (`Retry-After: 2`) | Reduce el ritmo. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
+| `rate_limited` | Demasiadas peticiones, demasiados accesos, una escritura grande cuando ya hay otra o demasiadas lecturas lentas de un usuario a la vez (las dos últimas, `Retry-After: 2`) | Reduce el ritmo. Un programa que no termina de leer una respuesta conserva uno de los turnos de su usuario hasta que cierra la conexión. Si el registro tiene `quota_save_deferred`, mira PostgreSQL |
 | `quota_exceeded` | La clave gastó sus escrituras del día. Las lecturas siguen | Espera a las 00:00 UTC o da a la clave [límites propios](operations-access.es.md#dar-límites-propios-a-una-clave) |
 | `too_many_codes` | Cinco códigos erróneos de un equipo sin navegador en 15 minutos | Espera lo que dice la página, 15 minutos como mucho. No se detiene nada más |
 | `too_many_streams` | Demasiadas pestañas o flujos de actividad abiertos | Cierra los que sobren. Cada uno libera su sitio en 30 s |

@@ -1,5 +1,6 @@
 import { MemoryApi, MemoryApiError } from './memory-api.ts';
-import { anchorColors, categoryColors, groupKey, linkStyles } from './map-colors.ts';
+import { anchorColors, categoryColors, groupKey, linkOpacity, linkStyles } from './map-colors.ts';
+import { relationName } from './server-names.ts';
 import type { SearchInput, Source } from './memory-types.ts';
 
 export interface MemoryMapNode {
@@ -12,6 +13,10 @@ export interface MemoryMapData {
   stats: { nodes: number; links: number; memories: number; documents: number; entities: number; truncated?: { links: boolean; anchors: boolean } };
   partial: boolean;
 }
+interface Point { x: number; y: number; z: number }
+/** What the renderer draws for a relation. All the ones of a colour have the same material. */
+interface Line { scale: Point; material: Material }
+interface Material { clone(): Material; dispose(): void; emissive?: { set(color: string): unknown } }
 interface GraphInstance {
   graphData(data: { nodes: MemoryMapNode[]; links: MemoryMapLink[] }): GraphInstance;
   backgroundColor(value: string): GraphInstance;
@@ -21,12 +26,18 @@ interface GraphInstance {
   nodeOpacity(value: number): GraphInstance;
   linkColor(value: (link: MemoryMapLink) => string): GraphInstance;
   linkWidth(value: (link: MemoryMapLink) => number): GraphInstance;
+  linkOpacity(value: number): GraphInstance;
+  showNavInfo(value: boolean): GraphInstance;
   linkLabel(value: (link: MemoryMapLink) => HTMLElement): GraphInstance;
   onNodeClick(value: (node: MemoryMapNode) => void): GraphInstance;
   width(value: number): GraphInstance; height(value: number): GraphInstance;
   cooldownTicks(value: number): GraphInstance;
   enableNodeDrag(value: boolean): GraphInstance;
-  zoomToFit(duration?: number, padding?: number): GraphInstance;
+  camera(): { fov: number }; controls(): { addEventListener(type: 'start', listener: () => void): void };
+  cameraPosition(): Point & { lookAt: Point }; cameraPosition(position: Point, lookAt: Point, duration: number): GraphInstance;
+  onEngineStop(value: () => void): GraphInstance;
+  onNodeHover(value: (node: MemoryMapNode | null) => void): GraphInstance;
+  linkPositionUpdate(value: (line: Line, ends: unknown, link: MemoryMapLink) => boolean): GraphInstance;
   pauseAnimation(): GraphInstance; resumeAnimation(): GraphInstance;
   _destructor?: () => void;
   renderer?: () => { dispose(): void; forceContextLoss?: () => void };
@@ -77,7 +88,7 @@ export function graphSnapshot(data: MemoryMapData): MemoryMapData {
   if (byId.size !== nodes.length) throw new MemoryApiError(502, 'duplicate_graph_id');
   const links = data.links.filter(edge => typeof edge.source === 'string' && typeof edge.target === 'string' && typeof edge.label === 'string' &&
     byId.has(edge.source) && byId.has(edge.target) && byId.get(edge.source)!.project_id === edge.project_id && byId.get(edge.target)!.project_id === edge.project_id)
-    .map(edge => ({ ...edge, evidence_refs: [...(edge.evidence_refs ?? [])] }));
+    .map(edge => ({ ...edge, label: relationName(edge.label), evidence_refs: [...(edge.evidence_refs ?? [])] }));
   // Counters describe exactly this bounded snapshot, including omitted bad edges.
   return { nodes, links, stats: { nodes: nodes.length, links: links.length, memories: nodes.filter(n => n.type === 'memory').length,
     documents: nodes.filter(n => n.type === 'document').length, entities: nodes.filter(n => n.type === 'entity').length,
@@ -93,6 +104,19 @@ export function graphNodeLabel(node: MemoryMapNode): HTMLElement {
   const label = el('div', 'map-tooltip'); label.append(el('strong', '', node.name), el('span', '', describe(node))); return label;
 }
 
+const BALL = 6; // the radius of the ball of a memory, in the units of the renderer
+/** Where the camera goes to see the map whole, from the side it already looks from: the 95 % of the elements, so that a loose one does not make the rest tiny. `unit`: how much of the map is one pixel there. */
+export function framing(nodes: Partial<Point>[], camera: { fov: number; width: number; height: number; from: Point; to: Point }): { position: Point; center: Point; unit: number } | undefined {
+  const placed = nodes.filter((node): node is Point => Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z)); if (!placed.length) return undefined;
+  const middle = (some: Point[]): Point => { const mean = (axis: keyof Point) => some.reduce((sum, node) => sum + node[axis], 0) / some.length; return { x: mean('x'), y: mean('y'), z: mean('z') }; };
+  const away = (node: Point, point: Point) => Math.hypot(node.x - point.x, node.y - point.y, node.z - point.z); const about = middle(placed);
+  const most = [...placed].sort((a, b) => away(a, about) - away(b, about)).slice(0, Math.ceil(placed.length * .95)); const center = middle(most);
+  const radius = Math.max(...most.map(node => away(node, center) + BALL), 7 * BALL); // one or two balls alone do not fill the view
+  const half = Math.tan(camera.fov * Math.PI / 360); const distance = radius / Math.sin(Math.atan(Math.min(1, camera.width / camera.height) * half));
+  const { from, to } = camera; const length = Math.hypot(from.x - to.x, from.y - to.y, from.z - to.z); const side = length ? { x: (from.x - to.x) / length, y: (from.y - to.y) / length, z: (from.z - to.z) / length } : { x: 0, y: 0, z: 1 };
+  return { center, position: { x: center.x + side.x * distance, y: center.y + side.y * distance, z: center.z + side.z * distance }, unit: 2 * distance * half / camera.height };
+}
+
 /** Owns all renderer state and subscriptions. Calling dispose never leaves a GPU loop alive. */
 export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; refresh(): Promise<void> } {
   const { target, signal, api } = options;
@@ -103,15 +127,15 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
   const hidden = new Set<string>(); // the kinds of relation the reader turned off: kept across refreshes, never sent to the server
   const controls = el('div', 'map-toolbar');
   const retry = button('Actualizar mapa', () => void refresh());
-  const fit = button('Centrar mapa', () => graph?.zoomToFit(0, 45)); fit.disabled = true;
+  const fit = button('Centrar mapa', () => frameGraph?.()); fit.disabled = true;
   const switchView = button('Usar vista de lista', () => { mode = mode === 'graph' ? 'list' : 'graph'; switchView.textContent = mode === 'graph' ? 'Usar vista de lista' : 'Mostrar mapa 3D'; if (data) render(data); });
   controls.append(retry, fit, switchView);
   const state = el('div', 'map-status'); state.setAttribute('role', 'status');
   const body = el('div', 'map-body'); target.replaceChildren(controls, state, body);
-  let redrawGraph: (() => void) | undefined;
+  let redrawGraph: (() => void) | undefined; let frameGraph: (() => void) | undefined;
   function disposeGraph(): void {
     graphToken++; observer?.disconnect(); observer = undefined; fit.disabled = true;
-    redrawGraph = undefined;
+    redrawGraph = frameGraph = undefined;
     if (graph) { const old = graph; graph = undefined; old.pauseAnimation();
       if (old._destructor) old._destructor(); else { old.renderer?.().dispose(); old.renderer?.().forceContextLoss?.(); }
     }
@@ -144,7 +168,7 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
         label.append(input, swatch, el('span', '', `${style.label} (${totals.get(kind)!.toLocaleString('es')})`)); kinds.append(label);
       } body.append(kinds);
     }
-    if (mode === 'graph') { const canvas = el('div', 'memory-map-canvas'); canvas.setAttribute('aria-hidden', 'true'); body.append(canvas); void renderGraph(snapshot, colors, canvas); }
+    if (mode === 'graph') { const canvas = el('div', 'memory-map-canvas'); canvas.setAttribute('aria-hidden', 'true'); body.append(canvas); const help = el('div'); body.append(help); void renderGraph(snapshot, colors, canvas, help); }
     const accessible = el('section', 'map-accessible panel'); accessible.setAttribute('aria-label', 'Elementos y relaciones del mapa'); accessible.append(el('h2', '', 'Elementos y relaciones'), el('p', 'hint', 'Esta lista permite recorrer todo el mapa con teclado. Abre un elemento o la evidencia de una relación para consultar su fuente.'));
     const filterId = `map-filter-${crypto.randomUUID()}`; const filterLabel = el('label', '', 'Filtrar elementos del mapa'); filterLabel.htmlFor = filterId;
     const filter = el('input'); filter.id = filterId; filter.type = 'search'; filter.name = 'map-node-filter';
@@ -170,7 +194,8 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
     };
     filter.addEventListener('input', drawList); accessible.append(filterLabel, filter, list, links); body.append(accessible); drawList();
   }
-  async function renderGraph(snapshot: MemoryMapData, colors: Map<string, string>, canvas: HTMLElement): Promise<void> {
+  /** `help`: where the map says how it is used, while there is one. The renderer writes its own in English, inside what a screen reader skips. */
+  async function renderGraph(snapshot: MemoryMapData, colors: Map<string, string>, canvas: HTMLElement, help: HTMLElement): Promise<void> {
     const current = graphToken; state.textContent = 'Preparando el mapa. La lista ya está disponible.';
     let instance: GraphInstance | undefined;
     try {
@@ -180,18 +205,41 @@ export function mountMemoryMap(options: MemoryMapOptions): { dispose(): void; re
       instance = new Constructor(canvas); graph = instance;
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       instance.backgroundColor('#080c14').nodeLabel(graphNodeLabel).nodeColor(node => colors.get(node.id) ?? '#a4b3c5')
-        .nodeVal(node => node.type === 'entity' ? 1.5 : 3).nodeOpacity(.95).linkColor(edge => linkStyles[linkGroup(edge)].color).linkWidth(edge => linkStyles[linkGroup(edge)].width)
+        .nodeVal(node => node.type === 'entity' ? 1.5 : 3).nodeOpacity(.95).linkColor(edge => linkStyles[linkGroup(edge)].color).linkWidth(edge => linkStyles[linkGroup(edge)].width).linkOpacity(linkOpacity).showNavInfo(false)
         .linkLabel(edge => el('span', 'map-tooltip', edge.label)).onNodeClick(open).cooldownTicks(reduced ? 0 : 100).enableNodeDrag(!reduced)
         .width(canvas.clientWidth || 600).height(canvas.clientHeight || 440);
       // The renderer keeps the position of a node on its object: the same objects go back in, so turning a kind off does not shuffle the map. The links it rewrites are new each time.
       const drawnNodes = new Map(snapshot.nodes.map(node => [node.id, { ...node }]));
-      redrawGraph = () => { const shown = visibleGraph(snapshot, hidden); instance!.graphData({ nodes: shown.nodes.map(node => drawnNodes.get(node.id)!), links: shown.links.map(edge => ({ ...edge })) }); };
+      let shownNodes: MemoryMapNode[] = []; let lines = new Map<MemoryMapLink, Line>(); let unit = 1;
+      // The lines are changed one by one, where they are: to give the renderer another width or colour makes it build all of them again and move the map.
+      const bright = new Map<Material, Material>(); let pointed: [Line, Material][] = [];
+      const widen = (line: Line, by = 1) => { line.scale.x = line.scale.y = unit * by; };
+      const point = (node: MemoryMapNode | null) => {
+        for (const [line, material] of pointed) { line.material = material; widen(line); } pointed = []; if (!node) return;
+        for (const [link, line] of lines) if ([link.source, link.target].some(end => (end as unknown) === node)) {
+          const plain = line.material; let lit = bright.get(plain); if (!lit) { lit = plain.clone(); lit.emissive?.set(linkStyles[linkGroup(link)].color); bright.set(plain, lit); }
+          pointed.push([line, plain]); line.material = lit; widen(line, 2);
+        }
+      };
+      instance.linkPositionUpdate((line, _ends, link) => { if (lines.get(link) !== line) { lines.set(link, line); widen(line); } return false; }).onNodeHover(point);
+      redrawGraph = () => {
+        point(null); lines = new Map(); const shown = visibleGraph(snapshot, hidden); shownNodes = shown.nodes.map(node => drawnNodes.get(node.id)!);
+        instance!.graphData({ nodes: shownNodes, links: shown.links.map(edge => ({ ...edge })) });
+      };
       redrawGraph();
+      frameGraph = () => {
+        const { lookAt, ...from } = instance!.cameraPosition(); const place = framing(shownNodes as Partial<Point>[], { fov: instance!.camera().fov, width: canvas.clientWidth || 600, height: canvas.clientHeight || 440, from, to: lookAt }); if (!place) return;
+        instance!.cameraPosition(place.position, place.center, 0); point(null); unit = Math.min(2.5, Math.max(.4, place.unit)); for (const line of lines.values()) widen(line);
+      };
+      // Once, when the elements have their place, and never against what the person has already moved.
+      let settled = false; instance.controls().addEventListener('start', () => { settled = true; });
+      instance.onEngineStop(() => { if (settled || disposed || graph !== instance) return; settled = true; frameGraph?.(); });
       observer = new ResizeObserver(() => { if (!disposed && graph === instance) instance!.width(canvas.clientWidth).height(canvas.clientHeight); }); observer.observe(canvas);
       fit.disabled = false; if (document.hidden) instance.pauseAnimation();
       canvas.addEventListener('webglcontextlost', () => {
-        if (disposed || current !== graphToken) return; disposeGraph(); canvas.replaceChildren(el('p', 'map-fallback', 'La vista 3D no está disponible. Puedes seguir usando la lista de elementos y relaciones.')); state.textContent = 'Se ha perdido la vista 3D. La lista conserva el mismo mapa.';
+        if (disposed || current !== graphToken) return; disposeGraph(); help.replaceChildren(); canvas.replaceChildren(el('p', 'map-fallback', 'La vista 3D no está disponible. Puedes seguir usando la lista de elementos y relaciones.')); state.textContent = 'Se ha perdido la vista 3D. La lista conserva el mismo mapa.';
       }, { once: true });
+      help.replaceChildren(el('p', 'hint map-help', 'Arrastra el fondo para girar el mapa, usa la rueda para acercarte y el botón derecho para moverlo. Señala un elemento para resaltar sus relaciones. En una pantalla táctil, gira con un dedo y acércate con dos. Pulsa un elemento para abrirlo. Con teclado, usa la lista de abajo.'));
       state.textContent = selectedId ? 'Mapa actualizado. La selección conserva su referencia de origen.' : 'Mapa listo. Selecciona un elemento o recorre la lista para abrir su fuente.';
     } catch {
       if (disposed || signal.aborted || current !== graphToken) return;

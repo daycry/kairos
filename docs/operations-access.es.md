@@ -59,7 +59,7 @@ La sustituta es un token de CI: conserva dueño, nombre, proyectos, permisos y l
 
 1. En **Proyecto → Claves**, ajusta **Segundos que sigue valiendo la actual** y **Caducidad del token nuevo**, y pulsa **Cambiar por un token nuevo**.
 2. Escribe el nuevo en el fichero privado del cliente.
-3. Comprueba el cliente con `kairos doctor --online`.
+3. Comprueba que el cliente sigue conectando: pídele sus proyectos.
 4. Revoca la antigua, o deja que venza la gracia.
 
 Pueden rotarla, desde una sesión, su dueño o el administrador general, con `admin` en sus proyectos. Una clave ya rotada, revocada o caducada responde 409. También responden 409 las que no se rotan:
@@ -123,7 +123,7 @@ Ten siempre dos administradores generales. Kairos no deja deshabilitar al últim
 
 ## Límites de peticiones y cuota
 
-Los límites se aplican por credencial: una sesión del portal o una clave. Solo la cuota diaria es exclusiva de las claves.
+Los límites se aplican por credencial: una sesión del portal o una clave. Dos se aplican por usuario, sumando todas sus credenciales. Solo la cuota diaria es exclusiva de las claves.
 
 | Límite | Por defecto | Variable |
 |---|---|---|
@@ -133,7 +133,9 @@ Los límites se aplican por credencial: una sesión del portal o una clave. Solo
 | Escrituras de 32 KiB o más a la vez, en todo el servidor | 1 | `MEMORY_LARGE_BODY_CONCURRENCY` |
 | Escrituras por clave y día, hasta las 00:00 UTC | 9.000 | `MEMORY_WRITE_QUOTA_PER_DAY` |
 | Flujos de actividad abiertos por credencial | 4 | `MEMORY_STREAMS_PER_CREDENTIAL` |
+| Flujos de actividad abiertos por usuario | 12 | `MEMORY_STREAMS_PER_USER` |
 | Flujos de actividad en total | 50 | `MEMORY_STREAMS_MAX` |
+| Lecturas de un usuario a la vez | 3 | `MEMORY_READS_PER_USER` |
 
 Compose los toma de `.env`. Un 0 desactiva el límite. Qué hacer ante cada 429 está en [problemas](operations-troubleshooting.es.md#respuestas-429).
 

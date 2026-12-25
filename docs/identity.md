@@ -48,9 +48,11 @@ origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
 proyecto = "equipo-datos"
 
+cookie = "__Host-memory_session" if origen.startswith("https:") else "memory_session"
+
 def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
-    cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
+    cliente.cookies.set(cookie, getpass("Cookie " + cookie + " de " + titular + ": "))
     acceso = cliente.get("/v1/auth/me").raise_for_status().json()
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
@@ -68,7 +70,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-To use the API as a person, first enter the portal with Google and copy the value of the `memory_session` cookie from the browser tools. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, and the portal renews it too when it needs it. If the console then answers 403, read `GET /v1/auth/me` again.
+To use the API as a person, first enter the portal with Google and copy the value of the session cookie from the browser tools: `__Host-memory_session` with HTTPS, `memory_session` without it. It is a credential: type it only in your private console, and close the session when you finish. When the console reads it, it receives a new `X-CSRF-Token`, and the portal renews it too when it needs it. If the console then answers 403, read `GET /v1/auth/me` again.
 
 Each client keeps its own cookie and CSRF header. If you call `GET /v1/auth/me` again with a session, update `X-CSRF-Token` with the new `csrf_token`. Keys and invitation links are shown only when you create them. If you lose the answer, or the file cannot be written, check the inventory and revoke the unsaved one before you repeat. Do not print the answers of the creation calls.
 
@@ -124,6 +126,8 @@ From here on, each person uses their own session in their own terminal. If you u
 
 **API.** Whoever creates a project owns it and has every permission. Capture starts off; the example opens it to summaries so that the machine can save a note. Marta must have accepted her invitation.
 
+The policy is set in its own call. If you send `capture_mode` or `temporal_projection` when you create the project, they are not applied: the answer names them in `ignored`. So a script never starts to save what people write without somebody choosing it.
+
 ```python
 titular = entrar("lucia")
 _ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()
@@ -136,7 +140,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 **Portal.** As Lucía, open **Proyecto → Claves** (Project → Keys), type `lucia-portatil`, choose `equipo-datos`, the permissions **Lectura y escritura** (Read and write) and the expiry **90 días** (90 days). Press **Crear token** (Create token), save the value on the machine and press **Cerrar** (Close). Write down the name and the prefix shown under **Tokens y claves emitidos** (Issued tokens and keys). If you need the identifier for the API, look for that pair in `GET /v1/keys`.
 
-**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md) with the file in `equipo_ruta`. The file name is the identifier of the key.
+**API.** `ttl_days` is required, and it is 90, 180 or 365. The permissions must be exactly those of a level, in any order. Configure the [client](install.md#connect-with-a-key) with the file in `equipo_ruta`. The file name is the identifier of the key.
 
 ```python
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
@@ -180,7 +184,7 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses, so that it keeps its local queue. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
+The last line replaces the file of step 4 in the same private directory. Keep the path that the client uses. If the replacement fails, keep the new file and finish the change before you go on. Check the connection from the installed client. If you gave a grace period, revoke the old identifier when the change is done. Keep both identifiers while both are active.
 
 ## 7. Lost laptop
 

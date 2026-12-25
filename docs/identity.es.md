@@ -44,9 +44,11 @@ origen = "http://127.0.0.1:5173"
 directorio = Path(input("Directorio privado existente: ")).expanduser().resolve(strict=True)
 proyecto = "equipo-datos"
 
+cookie = "__Host-memory_session" if origen.startswith("https:") else "memory_session"
+
 def entrar(titular):
     cliente = Client(base_url=origen, headers={"Origin": origen})
-    cliente.cookies.set("memory_session", getpass("Cookie memory_session de " + titular + ": "))
+    cliente.cookies.set(cookie, getpass("Cookie " + cookie + " de " + titular + ": "))
     acceso = cliente.get("/v1/auth/me").raise_for_status().json()
     cliente.headers["X-CSRF-Token"] = acceso["csrf_token"]
     return cliente
@@ -64,7 +66,7 @@ def emitir(cliente, nombre, permisos, dias=90):
     return guardar(cliente.post("/v1/keys", json=datos))
 ```
 
-Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie `memory_session` desde las herramientas del navegador. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, y el portal también lo renueva cuando lo necesita. Si la consola contesta entonces 403, vuelve a consultar `GET /v1/auth/me`.
+Para usar la API como persona, entra antes en el portal con Google y copia el valor de la cookie de sesión desde las herramientas del navegador: `__Host-memory_session` con HTTPS, `memory_session` sin él. Es una credencial: escríbela solo en tu consola privada y cierra la sesión al terminar. Al leerla, la consola recibe un `X-CSRF-Token` nuevo, y el portal también lo renueva cuando lo necesita. Si la consola contesta entonces 403, vuelve a consultar `GET /v1/auth/me`.
 
 Cada cliente conserva su propia cookie y cabecera CSRF. Si vuelves a consultar `GET /v1/auth/me` con una sesión, actualiza `X-CSRF-Token` con el nuevo `csrf_token`. Las claves y los enlaces de invitación se muestran solo al crearlos. Si se pierde la respuesta o falla la escritura del fichero, revisa el inventario y revoca la emisión sin guardar antes de repetir. No imprimas las respuestas de creación.
 
@@ -120,6 +122,8 @@ A partir de aquí, cada titular usa su propia sesión en su terminal. Si usáis 
 
 **API.** Quien crea un proyecto es su propietario y tiene todos los permisos. La captura nace desactivada; el ejemplo la abre a resúmenes para que la máquina pueda guardar una nota. Marta debe haber aceptado su invitación.
 
+La política se fija en su propia llamada. Si envías `capture_mode` o `temporal_projection` al crear el proyecto, no se aplican: la respuesta los nombra en `ignored`. Así, un script nunca empieza a guardar lo que escriben las personas sin que alguien lo decida.
+
 ```python
 titular = entrar("lucia")
 _ = titular.post("/v1/projects", json={"id": proyecto, "title": "Equipo de datos"}).raise_for_status()
@@ -132,7 +136,7 @@ _ = titular.put(f"/v1/projects/{proyecto}/members/{marta}", json={"level": "read
 
 **Portal.** Como Lucía, abre **Proyecto → Claves**, pon `lucia-portatil`, elige `equipo-datos`, los permisos **Lectura y escritura** y la caducidad **90 días**. Pulsa **Crear token**, guarda el valor en el equipo y pulsa **Cerrar**. Anota el nombre y el prefijo que aparecen bajo **Tokens y claves emitidos**. Si necesitas el identificador para operar por API, busca esa combinación en `GET /v1/keys`.
 
-**API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
+**API.** `ttl_days` es obligatorio y vale 90, 180 o 365. Los permisos tienen que ser exactamente los de un nivel, en cualquier orden. Configura el [cliente](install.es.md#conectar-con-una-clave) con el fichero indicado por `equipo_ruta`. El nombre del fichero corresponde al identificador de la clave.
 
 ```python
 equipo_id, equipo_ruta = emitir(titular, "lucia-portatil", ["publish", "read", "validate", "write"])
@@ -176,7 +180,7 @@ equipo_id, nueva_ruta = guardar(titular.post(f"/v1/keys/{anterior_id}/rotate",
 equipo_ruta = nueva_ruta.replace(equipo_ruta)
 ```
 
-La última línea sustituye el fichero del paso 4 en el mismo directorio privado. Conserva la ruta configurada en el cliente para mantener su cola local. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
+La última línea sustituye el fichero del paso 4 en el mismo directorio privado. Conserva la ruta configurada en el cliente. Si la sustitución falla, conserva el fichero nuevo y completa el cambio antes de continuar. Comprueba la conexión desde el cliente instalado. Si concediste gracia, revoca el identificador anterior cuando termine el cambio. Conserva los dos identificadores mientras ambos estén activos.
 
 ## 7. Portátil perdido
 

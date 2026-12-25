@@ -1,12 +1,20 @@
 """Store mixin: timeline, native facts and graph data."""
 from collections import Counter
+from contextlib import closing
 import hashlib
 import re
 
+from psycopg import Rollback
+
+from .auth_scope import require_each,savepoint
 from .errors import NotFound
-from .store_common import as_dict, clean, fts_inline
+from .store_common import LexicalResults, as_dict, clean, fts_inline
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
+
+# What one search of facts examines (no index covers their text): of the newest live memories, the validated ones first, as many as fit in these characters of facts.
+# Measured on a busy machine: 1 s for 10,000 memories of 20,000 characters, 3 to 4 s when the facts reach the cap.
+FACTS_SEARCH_MEMORIES,FACTS_SEARCH_CHARS=10_000,2_000_000
 
 DOCUMENT_REF=re.compile(r'\bdocumental:([a-z0-9][a-z0-9_-]{0,63}):([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}):[0-9]+\b')
 
@@ -42,6 +50,30 @@ def _entity_node(project_id,name,ref,validation_status):
 
 def _anchor_node(project_id,kind,name):
     return {'id':kind+':'+project_id+':'+hashlib.sha256(name.encode()).hexdigest()[:24],'name':name,'type':kind,'project_id':project_id,'category':'','tags':[]}
+
+
+def _documents(store,actor,projects,limit,q,categories,tags):
+    """`(project, document without its text)` for what the search finds among what `list_documents` gives for each project, in that order: `limit` at most, which is all that fits in the map.
+    One query, read row by row: only one text is held at a time. Without a search the texts stay in the database. The comparison is of Python: `casefold` is not the `lower` of the database."""
+    wanted,found,projects=q.casefold(),[],list(dict.fromkeys(projects))  # one asked for twice is drawn once, and must not take the place of another
+    with store.transaction() as c:
+        require_each(store,c,actor,projects,'read')
+        # A savepoint: to leave before the last row cancels the query, and that would end the transaction.
+        with savepoint(c),closing(c.cursor().stream("""SELECT p.id AS asked,d.id,CASE WHEN %s THEN d.body ELSE d.body-'content' END AS body FROM unnest(%s::text[]) WITH ORDINALITY AS p(id,place)
+            CROSS JOIN LATERAL (SELECT * FROM memory.documents WHERE project_id=p.id AND NOT deleted ORDER BY id LIMIT %s) d ORDER BY p.place,d.id""",(bool(q),projects,min(limit,100)))) as rows:
+            for row in rows:
+                doc=row['body']
+                text=doc.pop('content','')
+                if q and wanted not in (doc.get('title','')+' '+text).casefold():
+                    continue
+                if categories and doc.get('category') not in categories:
+                    continue
+                if tags and not set(doc.get('tags',[])).intersection(tags):
+                    continue
+                found.append((row['asked'],doc))
+                if len(found)>=limit:
+                    raise Rollback()
+    return found
 
 
 def _related(store,actor,projects,memories,documents,cited_too):
@@ -186,19 +218,31 @@ class GraphMixin:
         categories,tags=categories or None,tags or None
         if isinstance(project_ids,str):
             project_ids=[project_ids]
+        source="""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
+                AND EXISTS(SELECT 1 FROM memory.projects p WHERE p.id=i.project_id AND COALESCE((p.policy->>'temporal_projection')::boolean,false))
+                AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
+                AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)"""
+        wanted,text,search=(project_ids,categories,categories,tags,tags),'',()
+        found=LexicalResults()
         with self.transaction() as c:
-            for pid in project_ids:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,project_ids,'read')
+            if q:
+                newest=c.execute(f"""SELECT project_id,id,size,sum(size) OVER (ORDER BY validated DESC,occurred_at DESC,project_id,id) AS seen FROM (
+                    SELECT i.project_id,i.id,i.occurred_at,COALESCE(r.validation_status='validated',false) AS validated,COALESCE(length(NULLIF(r.facts,'[]')::text),0) AS size
+                    FROM memory.memory_items i CROSS JOIN LATERAL jsonb_to_record(i.payload) AS r(validation_status text,facts jsonb) WHERE {source} ORDER BY i.occurred_at DESC,i.project_id,i.id LIMIT %s) n ORDER BY seen""",(*wanted,FACTS_SEARCH_MEMORIES+1)).fetchall()
+                examined=[row for row in newest[:FACTS_SEARCH_MEMORIES] if row['seen']<=FACTS_SEARCH_CHARS]
+                found.scan_limited=len(examined)<len(newest)
+                examined=[row for row in examined if row['size']]  # the others have no facts: their payloads are not read again
+                if not examined:
+                    return found
+                text=f'AND (i.project_id,i.id) IN (SELECT * FROM unnest(%s::text[],%s::text[])) AND {fts_inline(FACT_TEXT)}'
+                search=([row['project_id'] for row in examined],[row['id'] for row in examined],q,q,q)
             rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,f.fact,f.ordinality FROM memory.memory_items i
                 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.payload->'facts','[]'::jsonb)) WITH ORDINALITY AS f(fact,ordinality)
-                JOIN memory.projects p ON p.id=i.project_id
-                WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
-                AND COALESCE((p.policy->>'temporal_projection')::boolean,false)
-                AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
-                AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)
-                AND (%s='' OR {fts_inline(FACT_TEXT)})
-                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(project_ids,categories,categories,tags,tags,q,q,q,q,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
-            return [self._native_fact(row) for row in rows]
+                WHERE {source} {text}
+                ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(*wanted,*search,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
+            found.extend(self._native_fact(row) for row in rows)
+            return found
 
     def _native_fact(self,row):
         fact=row['fact']
@@ -225,8 +269,7 @@ class GraphMixin:
         layers=request.get('layers',['episodic','documental','temporal'])
         view=_Map(limit)
         with self.transaction() as c:
-            for pid in projects:
-                self._require(c,actor,pid,'read')
+            require_each(self,c,actor,projects,'read')
             projected={row['id'] for row in c.execute("SELECT id FROM memory.projects WHERE id=ANY(%s) AND COALESCE((policy->>'temporal_projection')::boolean,false)",(projects,))} if 'temporal' in layers else set()
         memories,documents,facts=[],{},[]
         if 'episodic' in layers:
@@ -236,20 +279,13 @@ class GraphMixin:
                 if view.node({'id':item['ref'],'name':item.get('title',''),'type':'memory','project_id':item['project_id'],'category':item.get('category',''),'tags':item.get('tags',[]),'ref':item['ref'],'validation_status':item['validation_status']}):
                     memories.append(item)
         if 'documental' in layers:
-            for pid in projects:
-                for doc in self.list_documents(actor,pid,limit):
-                    if q and q.casefold() not in (doc.get('title','')+' '+doc.get('content','')).casefold():
-                        continue
-                    if request.get('categories') and doc.get('category') not in request['categories']:
-                        continue
-                    if request.get('tags') and not set(doc.get('tags',[])).intersection(request['tags']):
-                        continue
-                    found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
-                    if view.node(found):
-                        documents[pid,doc['document_id']]=found
+            for pid,doc in _documents(self,actor,projects,limit,q,request.get('categories'),request.get('tags')):
+                found=_document_node(pid,doc['document_id'],doc['version'],doc['title'],doc.get('category',''),doc.get('tags',[]))
+                if view.node(found):
+                    documents[pid,doc['document_id']]=found
         if 'temporal' in layers:
             found=self.search_native_facts(actor,projects,q,MAX_FACT_LINKS+1,request.get('categories'),request.get('tags'))
-            view.truncated['links']=len(found)>MAX_FACT_LINKS
+            view.truncated['links']=len(found)>MAX_FACT_LINKS or getattr(found,'scan_limited',False)
             for fact in found[:MAX_FACT_LINKS]:
                 ends=[_entity_node(fact['project_id'],value,f"episodic:{fact['project_id']}:{fact['item_id']}:{fact['version']}",fact['validation_status']) for value in (fact['subject'],fact['object'])]
                 for end in ends:

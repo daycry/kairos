@@ -53,17 +53,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.9.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión para verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.8.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.9.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.8.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.9.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva y elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional. La búsqueda y los agentes funcionan sin conexión; para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
@@ -85,6 +85,21 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
+
+## Actualizar desde la 0.8.0
+
+1. **Revisa antes tu `.env`.** Algunas de las [variables opcionales](#variables-opcionales) no hacían nada en la 0.8.0 y ahora cuentan. Si nunca escribiste ninguna, no hay nada que hacer.
+2. Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`. Los programas que conectaste con OAuth siguen conectados.
+
+### Volver a la 0.8.0
+
+Arranca el Compose de la 0.8.0, con el mismo `.env`. Usa el que renombraste, o guarda con ese nombre [el publicado](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-compose.yaml):
+
+```sh
+docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
+```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.8.0 sin `-f kairos-compose-0.8.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.8.0. No pierdes nada: las dos versiones guardan los datos igual.
 
 ## Actualizar desde la 0.7.0
 
@@ -113,8 +128,13 @@ Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el 
 
 Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de actualizar](https://github.com/daycry/kairos/blob/main/CHANGELOG.es.md).
 
-1. Para el stack y haz una [copia de sus seis volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el paso 3: lo que tarden la copia y la descarga de las imágenes.
-2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva.
+1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+
+   ```sh
+   docker compose -p kairos -f kairos-compose.yaml pull
+   ```
+
+2. Para el stack y haz una [copia de sus seis volúmenes](#copias-de-seguridad). Los agentes y el portal se paran desde ahí hasta que termina el paso 3.
 3. Desde la misma carpeta y con el mismo `.env`, actualiza:
 
    ```sh
@@ -123,7 +143,7 @@ Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de 
 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
-- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta, copia tu `.env`, ejecuta primero `docker image load -i images.tar` y usa el mismo comando sin `-f kairos-compose.yaml`.
+- **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta y copia allí tu `.env`. En el paso 1 ejecuta en ella `docker image load -i images.tar`, y en el paso 3 el mismo comando sin `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás.
 - **Con Portainer**, actualiza el stack con el Compose nuevo.
 
 ### Volver a la 0.6.0
@@ -234,6 +254,16 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_OAUTH_DCR` | `1` | `0` impide que se registren solas nuevas aplicaciones OAuth. Las ya registradas se quedan |
 | `MEMORY_OAUTH_REDIRECT_HOSTS` | Vacía | Hosts, además del equipo del usuario, a los que una aplicación puede devolver el navegador. Nombres exactos, separados por comas |
 | `MEMORY_OAUTH_CIMD_HOSTS` | Vacía | Hosts cuyos documentos de aplicación (CIMD) puede descargar el servidor. Nombres exactos, separados por comas |
+| `MEMORY_SESSION_TTL` | `43200` | Segundos que dura una sesión del portal |
+| `MEMORY_LOGIN_IPV6_PREFIX` | `64` | Las direcciones IPv6 que comparten estos bits comparten el bloqueo por accesos fallidos |
+| `MEMORY_REQUEST_TIMEOUT`, `MEMORY_EMBED_QUERY_TIMEOUT` | `30`, `10` | Segundos de una búsqueda y de su parte por significado. Con una CPU lenta, sube la segunda |
+| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` | Segundos para indexar un texto corto |
+| `MEMORY_PROVIDER_TIMEOUT` | `180` | Segundos de un texto generado. El motor del paquete espera 165 como mucho |
+| `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, la de `MEMORY_LEASE_SECONDS` | Intentos y esperas de los trabajos |
+| `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` en la API y `30000` en el trabajador | Conexiones con la base y sus plazos |
+| `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | Cuándo se descarta una conexión que dejó de responder |
+
+Los valores de las ocho últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
 
 Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
 

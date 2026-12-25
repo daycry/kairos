@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 import base64
+import contextvars
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,7 @@ from functools import partial
 from . import models as m
 from .config import threshold_for
 from .errors import MemoryError, NotFound, StoreUnavailable
+from .limits import SEARCH_CONNECTIONS
 from .observability import count_provider_error, log_failure, record_layer
 from .providers import Embeddings, canonical, sha
 
@@ -56,8 +58,8 @@ def fuzzy_status(status, values):
 
 def lexical_complete(status):
     """A lexical layer gave its whole signal: `ok` (not `unavailable`, `partial`, `off` or degraded) and, in it and in every provider, without the trigram
-    fallback running out of time (`fuzzy_timeout`). Only then does the absence of a match mean something (abstention, docs/architecture.md)."""
-    if status.get('status') != 'ok' or status.get('fuzzy_timeout'):
+    fallback running out of time (`fuzzy_timeout`) or a search of facts that stopped before the last memory (`scan_limited`). Only then does the absence of a match mean something (docs/architecture.md, "Abstention: the signal")."""
+    if status.get('status') != 'ok' or status.get('fuzzy_timeout') or status.get('scan_limited'):
         return False
     return all(lexical_complete(provider) for provider in status.get('providers', {}).values())
 
@@ -77,37 +79,46 @@ class Retrieval:
         self.store, self.settings = store, settings
         self.embeddings = embeddings or Embeddings(settings)
         self._vector_slots=asyncio.BoundedSemaphore(2)
+        # The reads of the database have threads of their own, as many as the pool has connections: the default executor of asyncio has the CPUs of the machine + 4, and authenticates.
+        self._executor = ThreadPoolExecutor(max_workers=getattr(settings, 'pool_max', 10), thread_name_prefix='kairos-retrieval')
 
-    async def _scan_vectors(self,actor,request,embedded,deadline):
-        # A timed-out running thread retains its slot until it really finishes.
-        # Vector CPU/DB work never occupies the default authentication executor.
-        await self._vector_slots.acquire()
-        loop=asyncio.get_running_loop()
+    def close(self):
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    async def _thread(self, slots, executor, call, *args, **kwargs):
+        """`call` in a thread of `executor`, with one of each of the `slots`. A thread that runs cannot be stopped, so one whose request timed out keeps its slots until it really finishes."""
+        loop, taken = asyncio.get_running_loop(), []
+
+        def release():
+            for slot in taken:
+                slot.release()
         try:
-            future=_VECTOR_EXECUTOR.submit(partial(self.store.search_vectors,actor,request.project_ids,
-                embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline))
-        except Exception:
-            self._vector_slots.release()
+            for slot in slots:
+                await slot.acquire()
+                taken.append(slot)
+            future = executor.submit(contextvars.copy_context().run, partial(call, *args, **kwargs))
+        except BaseException:
+            release()
             raise
-        def release(_):
-            if not loop.is_closed():
-                loop.call_soon_threadsafe(self._vector_slots.release)
-        future.add_done_callback(release)
+        future.add_done_callback(lambda _: loop.is_closed() or loop.call_soon_threadsafe(release))
         return await asyncio.wrap_future(future)
+
+    def _read(self, call, *args, **kwargs):
+        return self._thread((), self._executor, call, *args, **kwargs)
 
     async def _scope(self, actor, ids):
         # Complete all authorization before scheduling even one provider.
         for pid in ids:
-            await asyncio.to_thread(self.store.require_permission, actor, pid, 'read')
+            await self._read(self.store.require_permission, actor, pid, 'read')
 
-    async def _documental(self, actor, request):
-        values = await asyncio.to_thread(self.store.search_documents, actor, request.project_ids, request.q,
-                                        request.limit, request.categories, request.tags,
-                                        match_mode=request.match_mode,exclude_categories=request.exclude_categories)
+    async def _documental(self, actor, request, read):
+        values = await read(self.store.search_documents, actor, request.project_ids, request.q,
+                            request.limit, request.categories, request.tags,
+                            match_mode=request.match_mode,exclude_categories=request.exclude_categories)
         return [hit(value) for value in values], {'native': fuzzy_status({'status': 'ok'}, values)}
 
-    async def _temporal(self, actor, request):
-        values = await asyncio.to_thread(self.store.search_native_facts, actor, request.project_ids, request.q, request.limit, request.categories, request.tags)
+    async def _temporal(self, actor, request, read):
+        values = await read(self.store.search_native_facts, actor, request.project_ids, request.q, request.limit, request.categories, request.tags)
         results = []
         for value in values:
             reference = external_ref({'layer': 'temporal', 'project_id': value['project_id'], 'item_id': value['item_id'],
@@ -115,24 +126,27 @@ class Retrieval:
                                       'ordinal': int(value['ref'].rsplit(':', 1)[-1])})
             results.append(hit({**value, 'ref': reference, 'layer': 'temporal',
                                 'excerpt': value.get('evidence', value.get('evidence_quote', ''))[:500]}))
-        return results, {'native': {'status': 'ok'}}
+        return results, {'native': {'status': 'ok', **({'scan_limited': True} if getattr(values, 'scan_limited', False) else {})}}
 
     async def search(self, actor, request):
         request = request if isinstance(request, m.Search) else m.Search.model_validate(request)
         await self._scope(actor, request.project_ids)
         layers = request.layers if request.layers is not None else ['episodic', 'documental']
+        # A search never holds more than SEARCH_CONNECTIONS connections, the semantic layer included: the turns of a user (`limits.UserReads`) count on it.
+        connections = asyncio.Semaphore(SEARCH_CONNECTIONS)
+        read = partial(self._thread, (connections,), self._executor)
         async def run(layer):
             started, outcome = time.monotonic(), 'unavailable'
             try:
                 async with asyncio.timeout(self.settings.request_timeout):
                     if layer == 'episodic':
-                        values = await asyncio.to_thread(self.store.search_items, actor, request.project_ids, request.q,
-                                                         request.limit, request.categories, request.tags,
-                                                         match_mode=request.match_mode,exclude_categories=request.exclude_categories)
+                        values = await read(self.store.search_items, actor, request.project_ids, request.q,
+                                            request.limit, request.categories, request.tags,
+                                            match_mode=request.match_mode,exclude_categories=request.exclude_categories)
                         status = fuzzy_status({'status': 'ok', 'count': len(values)}, values)
                         values = [hit(v) for v in values]
                     else:
-                        values, branches = await getattr(self, '_'+layer)(actor, request)
+                        values, branches = await getattr(self, '_'+layer)(actor, request, read)
                         failed = sum(v['status'] != 'ok' for v in branches.values())
                         status = {'status': ('partial' if values else 'unavailable') if failed else ('ok' if branches else 'off'), 'count': len(values), 'providers': branches}
                     outcome = status['status']
@@ -162,13 +176,14 @@ class Retrieval:
                 # The budget covers the whole semantic layer, the existence check included.
                 async with asyncio.timeout(budget):
                     deadline=time.monotonic()+budget
-                    if not await asyncio.to_thread(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model):
+                    if not await read(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model):
                         record_layer('semantic', time.monotonic()-started, 'off')
                         return 'semantic', [], {'status': 'off', 'count': 0, 'reason': 'no_vectors'}
                     phase = 'provider'
                     embedded = await self.embeddings.embed(request.q, query=True)
                     phase = 'store'
-                    values = await self._scan_vectors(actor,request,embedded,deadline)
+                    values = await self._thread((connections,self._vector_slots),_VECTOR_EXECUTOR,self.store.search_vectors,actor,request.project_ids,
+                        embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline)
                 # An empty answer can still be truncated, and the hits' own fields are dropped by hit(): read both first.
                 truncated = bool(getattr(values, 'candidates_truncated', False)) or any(value.get('candidates_truncated', False) for value in values)
                 candidate_limit = max((value.get('candidate_limit', 0) for value in values), default=0) or getattr(values, 'candidate_limit', 10000)
@@ -193,7 +208,9 @@ class Retrieval:
                 log_failure('layer_failed', exc, 'warning', layer='semantic', reason=reason)
                 record_layer('semantic', time.monotonic()-started, 'unavailable')
                 return 'semantic', [], {'status': 'unavailable', 'count': 0, 'reason': reason}
-        results = await asyncio.gather(*(run(layer) for layer in dict.fromkeys(layers)), vectors())
+        # The semantic layer starts first: its check is short, and the provider answers while the others read.
+        semantic, *results = await asyncio.gather(vectors(), *(run(layer) for layer in dict.fromkeys(layers)))
+        results.append(semantic)
         ranked, backends = {}, {}
         for layer, values, status in results:
             backends[layer] = status
@@ -236,7 +253,7 @@ class Retrieval:
         answer['confidence'] = confidence
 
     def _abstain(self, answer, signal, backends, lexical):
-        """Abstention (docs/architecture.md, "Abstención: la señal"): `abstained: true` and no items only with a complete semantic answer whose best
+        """Abstention (docs/architecture.md, "Abstention: the signal"): `abstained: true` and no items only with a complete semantic answer whose best
         cosine is below the threshold of its model, no lexical layer hit and every lexical layer complete (`lexical_complete`); no signal (semantic layer
         off, degraded, truncated), a lexical layer that failed or ran out of time, or no threshold never abstains. `abstention: uncalibrated` = asked, the
         semantic layer is complete and its model has no threshold."""
@@ -257,7 +274,7 @@ class Retrieval:
         for ref, value in zip(request.refs, refs):
             pid, iid = value['project_id'], value['item_id']
             if value['layer'] == 'episodic' or (value['layer'] == 'documental' and ref.startswith('documental:')):
-                current = await asyncio.to_thread(self.store.get_document if value['layer'] == 'documental' else self.store.get_item, actor, pid, iid)
+                current = await self._read(self.store.get_document if value['layer'] == 'documental' else self.store.get_item, actor, pid, iid)
                 if current['version'] != value['version']:
                     raise MemoryError('stale_reference', 'Memory version changed; search again', 409)
                 detail = dict(current)
@@ -267,7 +284,7 @@ class Retrieval:
                 ordinal = value.get('ordinal')
                 if not isinstance(ordinal, int) or ordinal < 1 or not isinstance(value.get('version'), int):
                     raise MemoryError('invalid_reference', 'Invalid native fact reference', 422)
-                found = await asyncio.to_thread(self.store.get_native_fact, actor, pid, iid, value['version'], ordinal)
+                found = await self._read(self.store.get_native_fact, actor, pid, iid, value['version'], ordinal)
                 if not ref.startswith('native:') and sha(canonical(found)) != value['hash']:
                     raise NotFound()
                 detail = dict(found, ref=ref, layer='temporal', content=canonical(found))
@@ -323,9 +340,9 @@ class Retrieval:
                 raise NotFound()
             if anchor['layer'] != 'episodic':
                 raise MemoryError('invalid_anchor', 'Timeline anchor must reference episodic memory', 422)
-            current = await asyncio.to_thread(self.store.get_item,
-                                             actor, anchor['project_id'], anchor['item_id'])
+            current = await self._read(self.store.get_item,
+                                       actor, anchor['project_id'], anchor['item_id'])
             if current['version'] != anchor['version']:
                 raise MemoryError('stale_reference', 'Memory version changed; search again', 409)
             data['anchor'] = {key: anchor[key] for key in ('project_id', 'item_id', 'version')}
-        return await asyncio.to_thread(self.store.timeline, actor, data)
+        return await self._read(self.store.timeline, actor, data)

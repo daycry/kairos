@@ -128,7 +128,8 @@ export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;
 }
-export interface Receipt { event_id: string; item_id: string; version: number; status: 'accepted' | 'duplicate' | 'superseded'; jobs: string[]; redacted?: boolean }
+export interface Receipt { event_id: string; item_id: string; version: number; status: 'accepted' | 'duplicate' | 'superseded'; jobs: string[]; redacted?: boolean;
+  /** Its answer was lost: that it was stored is known from the live activity. */ unread?: true }
 export type GenerationProvider = 'off' | 'local' | 'openai' | 'anthropic' | 'opencode';
 export interface GenerationInput { provider: GenerationProvider; model: string; endpoint: string; extraction: boolean; answers: boolean }
 /** A change of the text generation that waits for the job of the server. `requested_by` is null when the console asked for it. */

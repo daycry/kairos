@@ -68,14 +68,6 @@ class SecretDirectoryTests(unittest.TestCase):
         self.refuses(['--dry-run', '--secret-dir', str(requested)],
                      message='--secret-dir differs from existing configuration')
 
-    def test_roundtrip_rejects_checkout_directory_before_portal_login(self):
-        unsafe = self.root / 'roundtrip-secret'
-        with patch.object(deploy, 'Portal', side_effect=deploy.DeploymentError('fixture reached portal')) as portal:
-            with self.assertRaisesRegex(deploy.DeploymentError, 'secrets_dir_unsafe'):
-                deploy.roundtrip('http://127.0.0.1:25175', lambda portal: None, unsafe, self.root)
-        portal.assert_not_called()
-        self.assertFalse(unsafe.exists())
-
     def test_detects_sync_roots_in_windows_macos_and_linux_forms(self):
         for path in (r'X:\Users\alice\ONEDRIVE - Example\secret', r'\\server\Dropbox\secret',
                      r'\\server\share\GOOGLEDRIVE\secret', 'C:/Users/alice/My Drive/secrets',
@@ -266,11 +258,11 @@ class PrivateSurfaceTests(unittest.TestCase):
                                secret_dir=str(self.secrets), fresh=True, verify_key_file=None, embed_stub=True)
         self.instance = deploy.Deployment(args, self.root)
 
-    def check_private(self, extra=()):
+    def check_private(self):
         self.assertTrue(self.instance.private.is_dir())
         for path in self.instance.private.rglob('*'):
             if path.is_file():
-                for secret in (*self.sentinels.values(), *extra):
+                for secret in self.sentinels.values():
                     self.assertNotIn(secret.encode(), path.read_bytes(), path.name)
 
     def test_only_a_google_secret_that_is_there_requires_a_private_directory(self):
@@ -389,40 +381,66 @@ class PrivateSurfaceTests(unittest.TestCase):
         finally:
             lock.release()
 
-    def _check_roundtrip_key(self, check_mode=False):
-        token = 'mp_synthetic-roundtrip-sentinel'
+    ROUNDTRIP_TOKEN = 'mp_synthetic-roundtrip-sentinel'
+
+    def _roundtrip(self, during=lambda: None, tools=34, indexed=True):
+        """The round trip against portals that answer as the web entry does. Returns the result, the portal of the session and the one that carries the key."""
         self.instance.private.mkdir(parents=True)
-        portal = Mock()
-        portal.request.side_effect = lambda path, *args, **kwargs: (
-            {'projects': [{'id': deploy.REHEARSAL_PROJECT_ID}]} if path == '/v1/projects' else {'id': 'fixture', 'token': token})
-        portal.exchange.side_effect = lambda _path, _request, **kwargs: (
+        written = {}
+        session, agent = Mock(headers={}), Mock()
+        session.request.side_effect = lambda path, *args, **kwargs: (
+            {'projects': [{'id': deploy.REHEARSAL_PROJECT_ID}]} if path == '/v1/projects' else {'id': 'fixture', 'token': self.ROUNDTRIP_TOKEN, 'csrf_token': 'fixture'})
+        session.exchange.side_effect = lambda _path, _request, **kwargs: (
             (421, b'{}') if str(kwargs.get('host', '')).startswith('evil.') else (200, b'{}'))
 
-        def client_start(_root, _origin, key_file):
-            self.assertEqual(key_file.read_text(encoding='utf-8').strip(), token)
-            self.assertFalse(key_file.is_relative_to(self.root))
-            self.check_private((token,))
-            if check_mode:
-                self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
-            raise deploy.DeploymentError('fixture reached CLI')
+        def answer(path, message, bearer):
+            self.assertEqual((path, bearer), ('/mcp/', self.ROUNDTRIP_TOKEN))
+            during()
+            if message['method'] == 'initialize':
+                return {'result': {'serverInfo': {'name': 'fixture-mcp'}}}
+            if message['method'] == 'tools/list':
+                return {'result': {'tools': [{'name': name} for name in ['remember', 'search', 'event_status', *map(str, range(tools - 3))]]}}
+            name, arguments = message['params']['name'], message['params']['arguments']
+            if name == 'remember':
+                written.update(arguments['event'])
+                return {'result': {'structuredContent': {'event_id': written['event_id']}}}
+            self.assertEqual(name, 'search')
+            self.assertIn(arguments['q'], written['payload']['title'])
+            return {'result': {'structuredContent': {'items': [{'item_id': written['item_id'], 'ref': 'fixture-ref', 'layer': 'fixture'}] if indexed else []}}}
 
-        with patch.object(deploy, 'Portal', return_value=portal), patch.object(deploy, 'CliBridge', side_effect=client_start), \
-             patch.object(self.instance, 'spy_report', return_value={'chat_calls': 0, 'embed_calls': 0}):
-            with self.assertRaisesRegex(deploy.DeploymentError, 'fixture reached CLI'):
-                self.instance.run_roundtrip()
-        self.check_private((token,))
+        agent.request.side_effect = answer
+        spy = [{'chat_calls': 0, 'embed_calls': 0}, {'chat_calls': 0, 'embed_calls': 1}]
+        with patch.object(deploy, 'Portal', side_effect=[session, agent]), patch.object(self.instance, 'enter_isolated') as enter, \
+             patch.object(self.instance, 'spy_report', side_effect=spy), patch.object(deploy.time, 'sleep'), \
+             patch.object(deploy.time, 'monotonic', side_effect=range(0, 1000, 50)), contextlib.redirect_stdout(io.StringIO()) as output:
+            try:
+                return self.instance.run_roundtrip(), session, agent
+            finally:
+                enter.assert_called_once_with(session)  # the portal with the session is not the one that carries the key
+                session.request.assert_any_call('/v1/keys/fixture', method='DELETE')
+                session.logout.assert_called_once_with()
+                self.assertNotIn(self.ROUNDTRIP_TOKEN, output.getvalue())
 
-    def test_roundtrip_key_is_outside_private_even_while_the_client_holds_it(self):
-        self._check_roundtrip_key()
+    def test_roundtrip_writes_and_finds_an_observation_with_its_key_and_without_the_session(self):
+        result, _, agent = self._roundtrip()
+        self.assertEqual((result['server'], result['tools'], result['found_ref'], result['embed_calls']), ('fixture-mcp', 34, 'fixture-ref', 1))
+        self.assertNotIn(self.ROUNDTRIP_TOKEN, json.dumps(result))
+        agent.login.assert_not_called()
+        agent.enter.assert_not_called()
 
-    @unittest.skipUnless(os.name == 'posix', 'temporary key mode requires POSIX file permissions')
-    def test_roundtrip_key_has_private_mode_while_the_client_holds_it(self):
-        previous_umask = os.umask(0o022)
-        try:
-            self._check_roundtrip_key(check_mode=True)
-        finally:
-            os.umask(previous_umask)
+    def test_roundtrip_key_is_never_written_to_disk(self):
+        def on_disk():
+            return [path for path in self.root.parent.rglob('*') if path.is_file() and self.ROUNDTRIP_TOKEN.encode() in path.read_bytes()]
+        seen = []
+        self._roundtrip(during=lambda: seen.append(on_disk()))
+        self.assertGreaterEqual(len(seen), 4)
+        self.assertEqual([found for found in seen if found] + on_disk(), [])
 
+    def test_roundtrip_fails_without_the_34_tools_or_without_the_observation(self):
+        for changes, message in (({'tools': 33}, 'listed 33 tools'), ({'indexed': False}, 'was not found by search')):
+            with self.subTest(changes=changes), self.assertRaisesRegex(deploy.DeploymentError, message):
+                self._roundtrip(**changes)
+            self.instance.private.rmdir()
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,7 +1,7 @@
 # kairos-mcp talks to the Kairos REST API over HTTP only: no database driver, no server code.
 # Direct dependencies, then the transitive closure pinned to the versions the server test image resolves,
 # so the in-process chain tests (server/memory_platform/tests/chain_harness.py) run on the same libraries.
-mcp==1.27.1
+mcp==1.30.0
 httpx==0.28.1
 uvicorn==0.46.0
 jsonschema==4.26.0
@@ -28,6 +28,6 @@ python-multipart==0.0.33
 referencing==0.37.0
 rpds-py==2026.9.1
 sse-starlette==3.7.0
-starlette==1.10.0
+starlette==1.11.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0

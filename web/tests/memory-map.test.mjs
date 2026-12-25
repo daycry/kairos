@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphSnapshot, linkGroup, mapColors, graphNodeLabel, mountMemoryMap } from '../src/memory-map.ts';
+import { framing, graphSnapshot, linkGroup, mapColors, graphNodeLabel, mountMemoryMap } from '../src/memory-map.ts';
 import { linkStyles } from '../src/map-colors.ts';
 import { readFile } from 'node:fs/promises';
 
@@ -33,9 +33,11 @@ function dom(t) {
 function renderer() {
   const states = [];
   function Constructor() {
-    const state = { destroyed: 0, paused: 0, calls: {} }; states.push(state);
+    const state = { destroyed: 0, paused: 0, calls: {}, moves: [], controls: new EventTarget() }; states.push(state);
     return new Proxy({}, { get(_target, name) {
       if (name === '_destructor') return () => state.destroyed++;
+      if (name === 'camera') return () => ({ fov: 50 }); if (name === 'controls') return () => state.controls;
+      if (name === 'cameraPosition') return (...args) => { if (args.length) { state.moves.push(args); return state.instance; } return { x: 0, y: 0, z: 900, lookAt: { x: 0, y: 0, z: -100 } }; };
       return (...args) => { if (name === 'pauseAnimation') state.paused++; state.calls[name] = args; return state.instance; };
     }, set() { return true; } });
   }
@@ -138,6 +140,77 @@ test('every kind of relation keeps its nodes, its own style and its count; an ol
   assert.equal(call('linkColor')({ kind: 'supersedes' }), linkStyles.supersedes.color); assert.equal(call('linkColor')({ kind: 'fact', structural: true }), linkStyles.structural.color);
   assert.ok(call('linkWidth')({ kind: 'supersedes' }) > call('linkWidth')({ kind: 'session' })); assert.notEqual(call('nodeColor')({ id: 's' }), call('nodeColor')({ id: 'm1' }));
   for (const name of KINDS) assert.equal(box(name).checked, true, name);
+});
+
+test('the names that the server gives to the relations of the work are read as a sentence', () => {
+  const data = related(); data.links[0].label = 'pertenece_a'; data.links[1].label = 'usa_cola'; assert.deepEqual(graphSnapshot(data).links.slice(0, 2).map(link => link.label), ['pertenece a', 'usa_cola']);
+});
+test('every relation is seen on the background of the map', async t => {
+  const { runtime } = await mounted(t, related()); const call = name => runtime.states[0].calls[name]?.[0]; const opacity = call('linkOpacity');
+  const parts = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)); const light = rgb => { const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const back = parts(call('backgroundColor')); assert.ok(opacity > 0 && opacity <= 1, 'the renderer draws them at 20 % if nobody says otherwise');
+  for (const [kind, { color }] of Object.entries(linkStyles)) { const contrast = (light(parts(color).map((v, i) => v * opacity + back[i] * (1 - opacity))) + .05) / (light(back) + .05); assert.ok(contrast >= 3, `${kind}: ${contrast.toFixed(2)}`); }
+});
+test('the help of the map is ours, in Spanish and outside what a screen reader skips', async t => {
+  const { target, runtime } = await mounted(t, related()); assert.deepEqual(runtime.states[0].calls.showNavInfo, [false]);
+  const help = all(target).find(n => n.className === 'hint map-help'); assert.match(help.textContent, /Arrastra el fondo para girar el mapa.*rueda.*botón derecho.*teclado.*lista/); assert.equal(all(target).some(n => n.attributes['aria-hidden'] === 'true' && all(n).includes(help)), false);
+  const list = all(target).find(n => n.tagName === 'button' && n.textContent === 'Usar vista de lista'); list.dispatchEvent(new Event('click')); assert.equal(all(target).some(n => n.className === 'hint map-help'), false, 'the list needs no mouse');
+});
+test('the help goes with the 3D view when it is lost, and comes back with it', async t => {
+  const { target, runtime, map } = await mounted(t, related()); const help = () => all(target).some(n => n.className === 'hint map-help'); assert.equal(help(), true);
+  all(target).find(n => n.className === 'memory-map-canvas').dispatchEvent(new Event('webglcontextlost')); assert.equal(help(), false); assert.match(target.textContent, /Se ha perdido la vista 3D/); assert.equal(runtime.states[0].destroyed, 1);
+  await map.refresh(); await tick(); assert.equal(help(), true);
+});
+/** The colours as the eye tells them apart (OKLab), by a hundred. */
+const lab = hex => {
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  const [l, m, s] = [.4122214708 * r + .5363325363 * g + .0514459929 * b, .2119034982 * r + .6806995451 * g + .1073969566 * b, .0883024619 * r + .2817188376 * g + .6299787005 * b].map(Math.cbrt);
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+};
+test('no two kinds of relation are mistaken by their colour', () => {
+  const kinds = Object.entries(linkStyles); for (const [index, [name, { color }]] of kinds.entries()) for (const [other, { color: another }] of kinds.slice(index + 1)) {
+    const apart = 100 * Math.hypot(...lab(color).map((v, i) => v - lab(another)[i])); assert.ok(apart >= 11.5, `${name} and ${other}: ${apart.toFixed(1)}`);
+  }
+});
+test('the camera goes where the map is seen whole, from the side it looked from', () => {
+  const camera = { fov: 50, width: 900, height: 450, from: { x: 0, y: 0, z: 900 }, to: { x: 0, y: 0, z: 0 } }; const half = Math.PI * 25 / 180;
+  const ring = Array.from({ length: 95 }, (_, i) => ({ x: 40 + 200 * Math.cos(i * 2 * Math.PI / 95), y: 200 * Math.sin(i * 2 * Math.PI / 95), z: 0 }));
+  const { position, center, unit } = framing([...ring, ...Array.from({ length: 5 }, () => ({ x: 9000, y: 0, z: 0 }))], camera); assert.ok(Math.abs(center.x - 40) < 1e-6 && Math.abs(position.x - 40) < 1e-6, 'a few loose ones, very far, do not make the rest tiny');
+  assert.ok(Math.abs(position.z - 206 / Math.sin(half)) < 1e-6);
+  assert.ok(Math.abs(unit - 2 * position.z * Math.tan(half) / 450) < 1e-9, 'how much one pixel is there');
+  // A phone, taller than wide, needs more distance.
+  assert.ok(framing(ring, { ...camera, width: 300, height: 450 }).position.z > 1.3 * position.z);
+  const side = framing(ring, { ...camera, from: { x: 500, y: 0, z: 0 } }); assert.ok(side.position.x > side.center.x + 100 && Math.abs(side.position.z - side.center.z) < 1e-6);
+  // Without elements there is nothing to look at; one or two are not a wall.
+  assert.equal(framing([], camera), undefined); assert.equal(framing([{}], camera), undefined);
+  for (const few of [[{ x: 5, y: 5, z: 5 }], [{ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }]]) { const { position: at, center: of } = framing(few, camera); const distance = Math.hypot(at.x - of.x, at.y - of.y, at.z - of.z); assert.ok(distance > 90 && distance < 130, String(distance)); }
+  assert.ok(Number.isFinite(framing(ring, { ...camera, from: camera.to }).position.z), 'a camera on its own target');
+});
+/** What the renderer would do: gives each element its place and each relation its line. */
+const material = name => ({ name, clone: () => ({ ...material(name + ' lit'), emissive: { set(color) { this.color = color; } } }), dispose() {} });
+const settle = state => { const { nodes, links } = state.calls.graphData[0]; const byId = new Map(nodes.map(node => [node.id, node])); nodes.forEach((node, i) => Object.assign(node, { x: 40 * i, y: 10 * i, z: 0 })); const colours = new Map();
+  return links.map(link => { Object.assign(link, { source: byId.get(link.source), target: byId.get(link.target) }); const colour = state.calls.linkColor[0](link); if (!colours.has(colour)) colours.set(colour, material(colour)); const line = { scale: { x: 1, y: 1, z: 7 }, material: colours.get(colour) }; assert.equal(state.calls.linkPositionUpdate[0](line, {}, link), false, 'the renderer still places it'); return { link, line }; }); };
+test('the map is framed once, when it has settled, and not over what the person moved', async t => {
+  const { runtime, target, toggle } = await mounted(t, related()); const [state] = runtime.states; const lines = settle(state); assert.equal(state.moves.length, 0); const stop = state.calls.onEngineStop[0];
+  stop(); assert.equal(state.moves.length, 1); const [position, center, duration] = state.moves[0]; assert.equal(duration, 0, 'without a flight'); assert.equal(center.x, 140); assert.ok(position.z > 100);
+  assert.ok(lines.every(({ line }) => line.scale.x === line.scale.y && line.scale.x !== 1 && line.scale.z === 7), 'as thick as it has to be from there, and as long as it was');
+  stop(); assert.equal(state.moves.length, 1); toggle('Sesión', false); stop(); assert.equal(state.moves.length, 1, 'nor when a kind is turned off');
+  settle(state); all(target).find(n => n.textContent === 'Centrar mapa' && n.tagName === 'button').dispatchEvent(new Event('click')); assert.equal(state.moves.length, 2); assert.equal(state.moves[1][2], 0);
+});
+test('the first framing leaves alone what the person has already moved', async t => {
+  const { runtime } = await mounted(t, related()); const [other] = runtime.states; settle(other); other.controls.dispatchEvent(new Event('start')); other.calls.onEngineStop[0](); assert.equal(other.moves.length, 0);
+});
+test('the relations of the element that is pointed at stand out, and only them', async t => {
+  const { runtime, toggle } = await mounted(t, related()); const [state] = runtime.states; const lines = settle(state); state.calls.onEngineStop[0](); const plain = lines[0].line.scale.x; const node = state.calls.graphData[0].nodes.find(n => n.id === 'e1'); const hover = state.calls.onNodeHover[0]; const draws = state.calls.linkWidth;
+  const lit = () => lines.filter(({ line }) => line.scale.x > plain).map(({ link }) => link.label); hover(node); assert.deepEqual(lit(), ['toca', 'depende de', 'menciona']);
+  for (const { link, line } of lines) assert.equal(line.material.name.endsWith(' lit'), link.source === node || link.target === node); assert.equal(lines[0].line.material.emissive.color, linkStyles.structural.color);
+  hover(state.calls.graphData[0].nodes.find(n => n.id === 's')); assert.deepEqual(lit(), ['de la sesión', 'de la sesión']); hover(null); assert.deepEqual(lit(), []); assert.equal(lines.some(({ line }) => line.material.name.endsWith(' lit')), false);
+  assert.equal(state.calls.linkWidth, draws, 'the renderer does not build the lines again'); hover(node); toggle('Sesión', false); assert.deepEqual(lit(), [], 'another drawing starts clean');
+});
+test('without the 3D view its help goes too', async t => {
+  let map; t.after(() => map?.dispose()); const { target } = dom(t);
+  map = mountMemoryMap({ target, signal: new AbortController().signal, input: scope, api: { request: async () => related() }, openSource() {}, announce() {}, loadRenderer: async () => { throw new Error('no WebGL'); } }); await tick();
+  assert.match(target.textContent, /no está disponible/); assert.equal(all(target).some(n => n.className === 'hint map-help'), false);
 });
 
 test('a kind is hidden and shown again without asking the server, in the map and in the list, and its lonely anchors go with it', async t => {

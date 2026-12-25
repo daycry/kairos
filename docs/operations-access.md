@@ -59,7 +59,7 @@ The successor is a CI token: it keeps the owner, name, projects, permissions and
 
 1. In **Proyecto → Claves**, set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and **Caducidad del token nuevo** (Expiry of the new token), and press **Cambiar por un token nuevo** (Change it for a new token).
 2. Write the new one in the private file of the client.
-3. Check the client with `kairos doctor --online`.
+3. Check that the client still connects: ask it for its projects.
 4. Revoke the old one, or let the grace period end.
 
 Its owner or the global administrator can rotate it, from a session and with `admin` on its projects. A key that was already rotated, revoked or expired answers 409. So do the ones that are not rotated:
@@ -123,7 +123,7 @@ Always have two global administrators. Kairos does not let you disable the last 
 
 ## Request limits and quota
 
-The limits apply per credential: a portal session or a key. Only the daily quota is exclusive to keys.
+The limits apply per credential: a portal session or a key. Two of them apply per user, adding up all their credentials. Only the daily quota is exclusive to keys.
 
 | Limit | Default | Variable |
 |---|---|---|
@@ -133,7 +133,9 @@ The limits apply per credential: a portal session or a key. Only the daily quota
 | Writes of 32 KiB or more at the same time, in the whole server | 1 | `MEMORY_LARGE_BODY_CONCURRENCY` |
 | Writes per key and day, until 00:00 UTC | 9,000 | `MEMORY_WRITE_QUOTA_PER_DAY` |
 | Open activity streams per credential | 4 | `MEMORY_STREAMS_PER_CREDENTIAL` |
+| Open activity streams per user | 12 | `MEMORY_STREAMS_PER_USER` |
 | Activity streams in total | 50 | `MEMORY_STREAMS_MAX` |
+| Reads of a user at the same time | 3 | `MEMORY_READS_PER_USER` |
 
 Compose takes them from `.env`. A 0 turns the limit off. What to do about each 429 is in [troubleshooting](operations-troubleshooting.md#429-answers).
 

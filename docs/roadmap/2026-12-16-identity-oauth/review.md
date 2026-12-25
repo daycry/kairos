@@ -198,3 +198,29 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **Aguanta**: permisos de los tokens `oauth` y `ci` en todo el OpenAPI, dos instancias sobre la misma base, 25 rondas de canje, desactivación, revocación y purga a la vez, y ningún código ni token en registros, tablas o métricas. Sin datos privados en el diff ni en los commits.
 - **Ensayo `h3`** en Docker, por nginx: `code_flow`, `device_flow`, `ci_tokens`, `revoked_everywhere` y `foreign_resource_rejected` en verde, y todo retirado. Ver T-73.
 - **Sin comprobar**: actualización y vuelta entre la 0.6.0 y la 0.7.0 con imágenes publicadas, Google tras un dominio HTTPS, CIMD contra los hosts reales y la carga sobre las rutas sin cuenta.
+
+## Fases 23 y 24 — El portal (T-88 a T-95 y T-106)
+
+- **Fecha**: 2026-12-24
+- **Revisiones**, cada una con un revisor de contexto propio (Opus) que no implementó lo que revisa. Los hallazgos de la fase 23, uno a uno, en las notas de T-90; los de la 24, corregidos en `6196be3` a `8d1393a`.
+
+| Alcance | Critical | Important | Minor | Abiertos |
+|---|---|---|---|---|
+| Fase 23, primera vuelta (`b96627b`) | 1 | 4 | 13 | 0 |
+| Fase 23, segunda vuelta (`dc024a9`) | 0 | 2 | 4 | 0 |
+| T-91 y T-92 | 0 | 3 | 9 | 0 |
+| Seguridad del diff entero desde `v0.7.0` (`94629d7`) | 0 | 0 | 4 | 0 |
+
+**Seguridad** (`1f9919d`; ningún alto ni medio):
+
+| # | Hallazgo | Arreglo | Test que falla sin él |
+|---|---|---|---|
+| B1 | Quien lee un proyecto veía el nombre de la clave o la aplicación de otra persona (R32) | Solo lo ven su dueño y quien administra; los demás, la clase | `test_the_name_of_a_credential_is_for_its_owner_and_for_whoever_administers_the_project` |
+| B2 | Dos rutas personales en los ledgers | Quitadas. Siguen en el historial y en la etiqueta `v0.7.0`: reescribirlos lo decide el usuario | `test_no_personal_paths.py` |
+| B3 | Un servicio ya comprometido puede retener el cerrojo de `reconfigure` | Aceptado: solo impide cambiar la configuración. El aviso dice que se paren los servicios | — |
+| B4 | «Compartir» seguía como la cuenta anterior si entraba otra en otra pestaña | La página se dibuja de nuevo para la cuenta que ha entrado | «another account that signs in from another tab gets its own page» |
+
+- **Navegador real** (Chromium 156, T-93): 42 de 42 sobre el árbol unido. Encontró cinco defectos del portal, corregidos en `e02c3e4`.
+- **CI**: `f3ab61f`, run 51642696781, seis de seis en verde; servidor, 3.051 pruebas, 0 omitidas. El mínimo sube a 3.050.
+- **Menores que quedan**: «Atrás» deja abierta la ficha; textos en inglés en Entregas, Eventos y Contexto; «Sesión» unos píxeles desalineada en Origen; archivar una lista propia avisa de actividad nueva.
+- **Sin comprobar**: Google tras un dominio HTTPS, un Cursor real, Firefox, Safari, lectores de pantalla y Portainer.

@@ -1,9 +1,10 @@
 import './memory-portal.css';
-import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, submitButton, dialog, isolated, list, offering, paragraph, payload, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
+import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { mountMemory } from './memory-panel.ts';
-import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, typeName, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
+import { answerName, contextWarning, layerName, tagName, typeName } from './server-names.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
@@ -11,7 +12,7 @@ import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entr
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
 import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
-const layerNames: Record<Layer, string> = { episodic: 'Memoria', documental: 'Documentos', temporal: 'Hechos y relaciones' };
+const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
 let invitation = takeInvitation(); // first of all: the token leaves the address before any request
 const api = new MemoryApi();
@@ -24,6 +25,8 @@ let view: View = 'home';
 let tab = '';
 let controller = new AbortController();
 let issuingKey = false;
+/** The place of this page in the history of the browser, written in each of its steps: to put back a step that is held, it has to be known how many they were. */
+let step = 0;
 
 function warnOnLeave(event: BeforeUnloadEvent): void {
   event.preventDefault();
@@ -106,7 +109,7 @@ async function boot(): Promise<void> {
   if (location.pathname === devicePage) { showDevice(); mount.setAttribute('aria-busy', 'false'); return; }
   mount.replaceChildren(el('p', 'boot-status', 'Comprobando tu sesión…'));
   try {
-    await loadIdentity(); await loadProjects(); const redirected = openAddress(); shell();
+    await loadIdentity(); await loadProjects(); const here = placeNow(); if (here === undefined) history.replaceState({ step }, ''); else step = here; const redirected = openAddress(); shell();
     const refused = takeLoginError() || redirected; if (refused) announce(refused); // a login or an invitation refused in a browser that already has a session
   }
   catch (error) {
@@ -168,7 +171,15 @@ function shell(): void {
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
   };
-  projectSearch.addEventListener('input', renderProjects); renderProjects(); scopeBox.append(projectList); sidebar.append(scopeBox);
+  projectSearch.addEventListener('input', renderProjects); renderProjects();
+  drawProjects = () => {
+    const trees = () => [...projectList.querySelectorAll<HTMLDetailsElement>('details')]; const name = (tree: Element) => tree.querySelector<HTMLElement>('summary')!.title;
+    const opened = trees().filter(tree => tree.open).map(name); const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.project-list') ? focused : undefined;
+    const tree = inside?.closest('details'); const said = inside?.textContent; const of = tree ? name(tree) : ''; renderProjects();
+    for (const each of trees()) each.open ||= opened.includes(name(each));
+    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? projectSearch).focus(); }
+  };
+  scopeBox.append(projectList); sidebar.append(scopeBox);
   const foot = el('div', 'sidebar-footer'); foot.append(el('p', 'hint', 'Memoria, fuentes y mapa en un único espacio.')); sidebar.append(foot);
   const area = el('div', 'workspace'); const top = el('header', 'topbar');
   const toggle = button('Menú', () => { const open = layout.classList.toggle('sidebar-open'); toggle.setAttribute('aria-expanded', String(open)); }, 'button secondary menu-button'); toggle.setAttribute('aria-controls', 'sidebar'); toggle.setAttribute('aria-expanded', 'false');
@@ -185,6 +196,8 @@ function shell(): void {
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
 }
+/** Draws the list of projects again, as the person had it: what was open, and the button that had the focus. */
+let drawProjects = () => {};
 function selectProject(id: string, cat = ''): void {
   if (issuingKey) return;
   keepDraft?.(); if (draft) draft.category = cat; keepDraft = undefined;
@@ -195,7 +208,7 @@ function openAddress(): string {
   const route = routeOf(location.search, capabilities); const params = new URLSearchParams(location.search);
   view = route.view; tab = route.tab; category = params.get('category') ?? ''; filter = params.get('filter') ?? '';
   projectId = projects.find(p => p.id === params.get('project'))?.id ?? '';
-  if (route.address !== undefined) history.replaceState(null, '', `${location.pathname}?${route.address}${location.hash}`);
+  if (route.address !== undefined) history.replaceState({ step }, '', `${location.pathname}?${route.address}${location.hash}`);
   return route.refused ? 'Diagnóstico es solo para quien administra Kairos.' : '';
 }
 /** The person chose another state in a list: the address follows, without a step back. */
@@ -203,7 +216,9 @@ function filtered(value: string): void { filter = value; writeUrl(true); }
 function writeUrl(replace = false): void {
   const p = new URLSearchParams(); p.set('view', view); if (tab && tab !== entries[view].tabs[0].id) p.set('tab', tab);
   if (projectId) p.set('project', projectId); if (category) p.set('category', category); if (filter) p.set('filter', filter);
-  if (location.search !== `?${p}`) history[replace ? 'replaceState' : 'pushState'](null, '', `${location.pathname}?${p}`);
+  if (location.search === `?${p}`) return;
+  if (!replace) step++;
+  history[replace ? 'replaceState' : 'pushState']({ step }, '', `${location.pathname}?${p}`);
 }
 /** Opens a view, in the project and with the filter of `place`. From one of its tabs the focus stays on the tab that was pressed. */
 function navigate(next: View, section?: string, fromTab = false, place: Place = {}): void {
@@ -284,11 +299,18 @@ function renderView(focus = true): void {
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
-/** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. */
-async function projectsChanged(id: string, message: Sentence): Promise<void> {
-  const { signal } = controller; await loadIdentity(); if (signal.aborted) return; await loadProjects(); if (signal.aborted) return;
+const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página es ahora la suya.';
+/** The projects of this person have changed while something else is on the page: reads them and draws only their list. The view and what is written in it stay. `undefined`: they are of another account. */
+async function projectsRead(): Promise<Project[] | undefined> {
+  const before = actor?.id; await loadIdentity(); await loadProjects();
+  if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
+  drawProjects(); return projects;
+}
+/** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
+async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
+  const { signal } = controller; await loadIdentity(); if (signal.aborted) return false; await loadProjects(); if (signal.aborted) return false;
   projectId = projects.find(p => p.id === id)?.id ?? ''; category = ''; const tabs = tabsOf(view, capabilities); tab = (tabs.find(item => item.id === tab) ?? tabs[0])?.id ?? '';
-  writeUrl(true); shell(); announce(message); main.focus();
+  writeUrl(true); shell(); announce(message); main.focus(); return true;
 }
 function projectView(): void {
   if (tab === 'keys') { accessView('keys'); return; }
@@ -297,14 +319,14 @@ function projectView(): void {
       reload: async () => {
         const before = actor!.id; await loadIdentity(); await loadProjects();
         // Another account signed in from another tab: what this page says is of the one before, «Tú» included.
-        if (!signal.aborted && actor!.id !== before) await projectsChanged(projectId, 'En este navegador ha entrado otra cuenta. Esta página es ahora la suya.');
+        if (!signal.aborted && actor!.id !== before) await projectsChanged(projectId, anotherAccount);
         return { capabilities, projects };
       } }));
     return;
   }
   if (tab === 'connect') { open(import('./agent-panel.ts'), ({ mountConnect }) => mountConnect({ target: content, capabilities, projects, projectId, go: navigate })); return; }
   open(import('./project-panel.ts'), ({ mountCapture }, signal) => {
-    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged });
+    mountCapture({ target: content, api, signal, capabilities, projects, projectId, failure, go: navigate, actorId: actor!.id, moved: projectsChanged, read: projectsRead, announce });
   });
 }
 function accessView(section: 'keys' | 'users'): void {
@@ -336,6 +358,7 @@ function activityView(): void {
         : 'La actividad está desconectada. Puedes reconectarla.';
       reconnect.hidden = value !== 'stopped';
     },
+    own: () => { if (!signal.aborted) memoryTools().changed(); },
     receive: () => { if (signal.aborted) return; news.textContent = 'Hay actividad nueva'; update.hidden = false;
       if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
         if (signal.aborted) return; news.textContent = 'Hay actividad nueva. Actualizando memoria…';
@@ -412,7 +435,10 @@ function searchView(contextMode: boolean): void {
       if (contextMode) {
         const responseContext = response as ContextResult;
         const advice = el('div', 'callout'); advice.append(el('strong', '', 'Comprueba la evidencia antes de aplicar un aprendizaje'), el('p', '', 'Observado y sin validar describen experiencias, no reglas aprobadas. Una corrección puede sustituir información anterior.'));
-        for (const warning of responseContext.warnings ?? []) advice.append(el('p', '', warning)); result.append(advice);
+        for (const warning of responseContext.warnings ?? []) {
+          const { said, about } = contextWarning(warning); const line = el('p', '', said); if (about) line.append(isolated(response.items.find(hit => hit.ref === about)?.title || about)); advice.append(line);
+        }
+        result.append(advice);
         if (responseContext.context) { const contextBox = el('section', 'context-text panel'); contextBox.append(el('h3', '', 'Contexto recuperado'), el('pre', 'prose', responseContext.context)); result.append(contextBox); }
       }
       if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
@@ -426,7 +452,7 @@ function searchView(contextMode: boolean): void {
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');
-  for (const [name, value] of Object.entries(backends ?? {})) row.append(badge(text(value.status, 'unknown'), `${layerNames[name as Layer] ?? name}: `));
+  for (const [name, value] of Object.entries(backends ?? {})) row.append(badge(text(value.status, 'unknown'), `${layerName(name)}: `, answerName));
   if (partial) row.append(el('span', 'partial-label', 'Resultados parciales · alguna capa no ha respondido')); if (row.childNodes.length) parent.append(row);
 }
 function source(parent: HTMLElement, sourceValue: unknown): void {
@@ -441,7 +467,7 @@ function hitCard(hit: Hit): HTMLElement {
   meta.append(el('span', '', projects.find(p => p.id === hit.project_id)?.title ?? hit.project_id), badge(hit.validation_status), el('span', '', `Versión ${hit.version}`)); if (hit.superseded) meta.append(badge('superseded')); card.append(meta);
   const memory = memoryOf(hit.ref, hit.title) ?? (hit.layer === 'episodic' ? { project_id: hit.project_id, item_id: hit.item_id, title: hit.title } : undefined);
   const title = el('h3'); title.append(button(hit.title || 'Sin título', () => memory ? openMemory(memoryTools(), memory) : detailsDialog(hit), 'title-button')); card.append(title, el('p', 'excerpt', hit.excerpt));
-  if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tag)); card.append(tags); }
+  if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tagName(tag))); card.append(tags); }
   source(card, hit.source); return card;
 }
 function detailsDialog(hit: Hit): void {
@@ -477,7 +503,7 @@ function publishDialog(): void {
   const evidence = field(fields, 'Evidencia de validación', { name: 'document_evidence', required: true, multiline: true, hint: 'Una referencia por línea. La validación conserva la identidad de quien publica.' });
   form.append(fields); const send = submitButton(form, 'Publicar documento'); body.append(form);
   let snapshot: { project: string; document: Row } | undefined; let busy = false; let completed = false;
-  d.addEventListener('cancel', e => { if (busy || (snapshot && !completed && !confirm('La publicación aún no está confirmada. Comprueba sus operaciones antes de crear otra. ¿Cerrar el formulario?'))) e.preventDefault(); });
+  pendingWhile(d, () => busy || !!snapshot && !completed); d.addEventListener('cancel', e => { if (busy || (snapshot && !completed && !confirm('La publicación aún no está confirmada. Comprueba sus operaciones antes de crear otra. ¿Cerrar el formulario?'))) e.preventDefault(); });
   form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; busy = true;
     try {
       if (!snapshot) {
@@ -501,12 +527,13 @@ function operationsButton(d: HTMLDialogElement, body: HTMLElement): void {
   if (canOpenDiagnostics(capabilities)) body.append(button('Ver operaciones', () => { d.close(); navigate('diagnostics', 'operations'); }, 'button secondary'));
 }
 function removeDocumentDialog(hit: Hit): void {
-  const { body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados.');
+  const { dialog: d, body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados.');
   body.append(el('p', '', hit.title), el('p', 'hint', `Proyecto ${hit.project_id} · Nueva versión ${hit.version + 1}`));
-  const remove = button('Confirmar retirada', async () => { remove.disabled = true;
+  let asked = false; pendingWhile(d, () => asked && !remove.hidden);
+  const remove = button('Confirmar retirada', async () => { remove.disabled = asked = true;
     try { await api.request(`/v1/projects/${encodeURIComponent(hit.project_id)}/documents/${encodeURIComponent(hit.item_id)}?version=${hit.version + 1}`, 'DELETE');
       remove.hidden = true; status.textContent = 'Retirada recibida.' + whereToCheck(); memoryTools().changed();
-    } catch (error) { status.textContent = formatError(error); remove.textContent = 'Reintentar la misma retirada'; remove.disabled = false; }
+    } catch (error) { asked = unanswered(error); status.textContent = formatError(error); remove.textContent = 'Reintentar la misma retirada'; remove.disabled = false; }
   }, 'button danger'); body.append(remove);
 }
 
@@ -534,7 +561,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     validation.replaceChildren(...states.map(state => { const option = el('option', '', statusName(state)); option.value = state; return option; }));
     validation.value = states.includes(chosen) ? chosen : 'unverified';
   };
-  project.addEventListener('change', offerStates); offerStates();
+  project.addEventListener('change', offerStates); offerStates(); givenNow(validation);
   const cat = field(fields, 'Categoría', { name: 'category', max: 200, value: editing ? text(opened?.category) : category });
   const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(opened?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
   const sourceOf = (memory?: Row) => memory?.source && typeof memory.source === 'object' ? memory.source as Row : {};
@@ -574,7 +601,9 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   };
   form.append(fields, theirs, change); const send = submitButton(form, ''); label(); for (const { input } of shown) input.addEventListener('input', label);
   const abandon = button('Descartar intento y cerrar', () => { if (confirm('Se descartará este formulario. Si se perdió una respuesta, comprueba la memoria antes de crear otro registro.')) d.close(); }, 'button quiet'); abandon.hidden = true; form.append(abandon); body.append(form);
-  let submission = new EventSubmission(); let busy = false;
+  // Without an answer, the live activity may say that it was stored: the form ends as if it had been answered.
+  const start = () => new EventSubmission(() => { if (!d.open) return false; form.requestSubmit(); return true; });
+  let submission = start(); let busy = false; d.addEventListener('close', () => submission.forget(), { once: true });
   /** Somebody wrote the next version first: read it, and leave this form ready to be the one after. What the person did not touch takes the value of the new version, so that saving does not undo
    * what somebody else did; what both changed stays as the person wrote it, and is named with its new value. */
   async function overtaken(): Promise<string> {
@@ -591,11 +620,11 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     const taken: string[] = []; const values = el('dl', 'key-dates their-values');
     for (const item of shown) {
       const value = item.of(base); const moved = plain(value, item.input) !== plain(item.of(before), item.input); const said = item.say?.(value) ?? value;
-      if (!touched.has(item)) { if (moved) { item.input.value = value; taken.push(item.say ? `${item.name} (${said})` : item.name); } continue; }
+      if (!touched.has(item)) { if (moved) { item.input.value = value; givenNow(item.input); taken.push(item.say ? `${item.name} (${said})` : item.name); } continue; }
       item.clash = !untouched(item.input) && (moved || item.clash);
       if (item.clash) values.append(el('dt', '', item.name), el('dd', '', said || 'Sin valor'));
     }
-    offerStates(); label();
+    offerStates(); if (!touched.has(shown.find(item => item.input === validation)!)) givenNow(validation); label();
     const box = el('div', 'memory-text memory-theirs'); box.hidden = true; box.append(el('h3', '', text(now.title, 'Sin título')));
     for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now[key]); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
     const see = button('Ver la versión nueva', () => { box.hidden = !box.hidden; see.textContent = box.hidden ? 'Ver la versión nueva' : 'Ocultar la versión nueva'; see.setAttribute('aria-expanded', String(!box.hidden)); }, 'button secondary'); see.setAttribute('aria-expanded', 'false');
@@ -603,7 +632,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     return [`Se guardó la versión ${number} mientras escribías. Lo tuyo sigue aquí: si guardas, será la ${number + 1}.`, taken.length ? `Lo que no habías tocado se ha puesto al día: ${taken.join(', ')}.` : '',
       values.childNodes.length ? 'Antes de guardar, mira los campos que cambiasteis los dos.' : ''].filter(Boolean).join(' ');
   }
-  d.addEventListener('cancel', e => { if (busy || (submission.pending && !send.hidden && !confirm('El envío aún no está confirmado. Cerrar descarta el intento conservado en esta página. Comprueba la memoria antes de crear otro registro.'))) e.preventDefault(); });
+  pendingWhile(d, () => busy || !!submission.pending && !send.hidden); d.addEventListener('cancel', e => { if (busy || (submission.pending && !send.hidden && !confirm('El envío aún no está confirmado. Cerrar descarta el intento conservado en esta página. Comprueba la memoria antes de crear otro registro.'))) e.preventDefault(); });
   form.addEventListener('submit', async e => { e.preventDefault(); send.disabled = true; busy = true; status.textContent = 'Enviando memoria…';
     try {
       const receipt = await submission.submit(api, () => {
@@ -617,12 +646,12 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
       if (saved && !receipt.redacted) { announce('Memoria recibida. Las proyecciones se verifican por separado.'); d.close(); saved(); return; }
       fields.disabled = true; send.hidden = true; abandon.hidden = true; change.textContent = ''; theirs.replaceChildren();
       if (receipt.redacted) for (const input of [title, contentField, session, agent, problem, correction, evidence, cat, tags, uri, supersedes]) input.value = '';
-      status.textContent = `${receipt.redacted ? 'Memoria guardada con datos privados ocultos. ' : ''}${statusName(receipt.status)} · Versión ${receipt.version}. ${receipt.jobs.length} trabajos asociados.${whereToCheck()}`;
+      status.textContent = `${receipt.redacted ? 'Memoria guardada con datos privados ocultos. ' : ''}${receipt.unread ? 'Memoria guardada, aunque su respuesta no llegó' : statusName(receipt.status)} · Versión ${receipt.version}.${receipt.unread ? '' : ` ${receipt.jobs.length} trabajos asociados.`}${whereToCheck()}`;
       operationsButton(d, body); announce('Memoria recibida. Las proyecciones se verifican por separado.'); if (saved) saved(); else memoryTools().changed();
     } catch (err) {
       status.textContent = formatError(err); send.disabled = false;
       if (submission.pending && err instanceof MemoryApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
-        submission = new EventSubmission(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
+        submission.forget(); submission = start(); fields.disabled = false; abandon.hidden = true; label(); // nothing was written: it can be changed and sent again
         if (err.status === 409 && editing) { send.disabled = true; status.textContent = await overtaken() || status.textContent; send.disabled = false; }
         (theirs.querySelector('button') ?? send).focus(); // it was disabled while it was sent, and lost the focus
       } else if (submission.pending) { fields.disabled = true; send.textContent = 'Reintentar el mismo envío'; abandon.hidden = false; status.textContent += ` Se conserva el envío ${submission.pending.event_id} y su contenido para evitar duplicados.`; }
@@ -630,13 +659,27 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   });
 }
 
+function placeNow(): number | undefined { const place = (history.state as { step?: unknown } | null)?.step; return typeof place === 'number' ? place : undefined; }
+/** Undoes a step of the browser that cannot be followed: goes back to the place of this page, with what comes before and after as it was. Several steps in a row are undone at once. */
+let undo: ReturnType<typeof setTimeout> | undefined;
+function stay(): void { clearTimeout(undo); undo = setTimeout(() => { const steps = step - (placeNow() ?? step); if (steps) history.go(steps); }, 50); }
+
 window.addEventListener('popstate', () => {
-  if (issuingKey) { writeUrl(); return; }
+  const was = step; const to = placeNow();
+  // Without a place it is a new step, of a link inside the page.
+  if (to === undefined) history.replaceState({ step: ++step }, ''); else step = to;
+  if (issuingKey) { step = was; stay(); return; }
   if (!actor) return;
-  const shown = () => [view, tab, projectId, category, filter].join('\n'); const before = shown(); const redirected = openAddress();
-  if (shown() !== before) { shell(); main.focus(); } // a step that only changes the fragment redraws nothing
+  const before = { view, tab, projectId, category, filter }; const redirected = openAddress();
+  // A step that only changes the fragment redraws nothing.
+  if (view !== before.view || tab !== before.tab || projectId !== before.projectId || category !== before.category || filter !== before.filter) {
+    if (!leaveDialogs()) { ({ view, tab, projectId, category, filter } = before); step = was; stay(); return; }
+    shell(); main.focus();
+  }
   if (redirected) announce(redirected);
 });
+// Going back can also leave the portal, and the page cannot stop that step: the browser asks.
+window.addEventListener('beforeunload', event => { if (api.sending || losesOnLeave()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.
 window.addEventListener('hashchange', () => { const next = takeInvitation(); if (next?.token) { invitation = next; void boot(); } });
 void boot();

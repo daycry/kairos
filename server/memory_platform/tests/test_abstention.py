@@ -1,5 +1,5 @@
 """Abstention (C-05, M-01, CA-27, CA-29): the search answers `abstained: true` and no items only when the best semantic cosine is below the
-threshold of the model AND no lexical layer returned anything. The decision is in `docs/architecture.md` («Abstención: la señal»)."""
+threshold of the model AND no lexical layer returned anything. The decision is in `docs/architecture.md`, "Abstention: the signal"."""
 import asyncio
 import itertools
 import unittest
@@ -15,6 +15,7 @@ from memory_platform.app import create_app
 from memory_platform.errors import Unauthorized
 from memory_platform.config import Settings, abstain_from_env, threshold_for
 from memory_platform.retrieval import Retrieval, lexical_complete
+from memory_platform.store_common import LexicalResults
 
 MODEL = 'nomic-embed-text'
 ROW = {'ref': 'episodic:a:lex:1', 'project_id': 'a', 'item_id': 'lex', 'version': 1, 'layer': 'episodic', 'title': 'Lexical', 'excerpt': 'x', 'validation_status': 'validated'}
@@ -193,9 +194,9 @@ THRESHOLD = 0.5
 MODELS = {'threshold': {MODEL: THRESHOLD}, 'no-threshold': {'another-model': THRESHOLD}}
 SEMANTIC = {'low': {}, 'high': {'scores': (0.9,)}, 'empty': {'scores': ()}, 'no_vectors': {'vectors': False}, 'truncated': {'truncated': True}, 'store_error': {'error': True}, 'not_asked': {'semantic': False}}
 LEXICAL = (False, True)
-# What the lexical layers did: `ok` (the layers asked for all answered in time) or one of them failed (`_down`) or ran out of its trigram time (`_slow`).
+# What the lexical layers did: `ok` (the layers asked for all answered in time) or one of them failed (`_down`) or ran out of its trigram time (`_slow`) or stopped before the last memory (`_limited`).
 LEXSTATE = {'ok': ['episodic'], 'episodic_down': ['episodic'], 'episodic_slow': ['episodic'], 'documental_down': ['episodic', 'documental'],
-            'documental_slow': ['episodic', 'documental'], 'temporal_down': ['episodic', 'temporal'], 'two_down': ['episodic', 'documental', 'temporal']}
+            'documental_slow': ['episodic', 'documental'], 'temporal_down': ['episodic', 'temporal'], 'temporal_limited': ['episodic', 'temporal'], 'two_down': ['episodic', 'documental', 'temporal']}
 ASKED = {'explicit-true': (True, False), 'explicit-false': (False, True), 'default-on': (None, True), 'default-off': (None, False)}
 
 
@@ -229,6 +230,9 @@ def build(thresholds, semantic, lexical, asked, lexstate='ok'):
         store.search_documents.return_value = TimedOut()
     elif lexstate == 'temporal_down':
         store.search_native_facts.side_effect = RuntimeError('temporal down')
+    elif lexstate == 'temporal_limited':
+        store.search_native_facts.return_value = LexicalResults()
+        store.search_native_facts.return_value.scan_limited = True
     elif lexstate == 'two_down':
         store.search_documents.side_effect = RuntimeError('documental down')
         store.search_native_facts.side_effect = RuntimeError('temporal down')
@@ -277,7 +281,7 @@ class AbstentionClassTests(unittest.TestCase):
                 answer = asyncio.run(build(thresholds, semantic, lexical, asked, lexstate).search({}, m.Search(project_ids=['a'], q='question', **request(semantic, asked, lexstate))))
                 check(self, answer, thresholds, semantic, lexical, asked, lexstate)
             count += 1
-        self.assertEqual(count, 2 * 7 * 4 * (2 * 7 - 1))
+        self.assertEqual(count, 2 * 7 * 4 * (2 * 8 - 1))
 
     def test_every_combination_end_to_end_over_the_api_search_and_context(self):
         shared = build('threshold', 'low', False, 'default-off')  # one app: each combination only swaps what the retrieval reads

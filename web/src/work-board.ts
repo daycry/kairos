@@ -1,6 +1,7 @@
-import { MemoryApi, MemoryApiError } from './memory-api.ts';
-import { date, el as element, isolated, searchText } from './portal-ui.ts';
+import { MemoryApi, MemoryApiError, unanswered } from './memory-api.ts';
+import { date, el as element, isolated, pendingHere, searchText } from './portal-ui.ts';
 import type { Project } from './memory-types.ts';
+import { workFieldName } from './server-names.ts';
 
 type Scalar = string | number | boolean | null;
 interface WorkState { fields: Record<string, Scalar>; tasks: Record<string, Record<string, Scalar>> }
@@ -38,6 +39,9 @@ function status(list: WorkList): string {
 const inState = (list: WorkList, state: string) => status(list) === state || state === 'doing' && status(list) === 'needs_input' && doing(list);
 const labels: Record<string, string> = { todo: 'Por empezar', doing: 'En curso', needs_input: 'Necesita tu atención', done: 'Finalizado' };
 
+/** The value of a field, as a person reads it. */
+const said = (key: string, value: Scalar): string => typeof value === 'boolean' ? value ? 'Sí' : 'No' : key !== 'status' ? text(value) : value === 'dropped' ? 'Descartada' : labels[text(value)] ?? text(value);
+
 /** The board displays persisted work, never inferred presence or invented progress. */
 export function mountWorkBoard(options: {
   target: HTMLElement; api: MemoryApi; projects: Project[]; signal: AbortSignal;
@@ -73,6 +77,8 @@ export function mountWorkBoard(options: {
   const confirmations = new Map<string, {
     button: HTMLButtonElement; projectId: string; list: string; version: number;
   }>();
+  /** The ones of `confirmations` that were sent and not answered. */
+  const doubts = new Set<string>(); pendingHere(() => doubts.size > 0, signal);
   function completionButton(project: Project, list: string, version: number, task: string): HTMLButtonElement {
     const path = `/v1/projects/${encodeURIComponent(project.id)}/${team ? 'team-work' : 'work-state'}`;
     const key = JSON.stringify([path, list, version, task]);
@@ -89,8 +95,10 @@ export function mountWorkBoard(options: {
         await api.request(path, 'POST', {
           list, fields: { task, status: 'done' }, request_id: requestId, expected_version: version,
         }, signal);
+        doubts.delete(key);
       } catch (error) {
         if (signal.aborted) return;
+        if (unanswered(error)) doubts.add(key); else doubts.delete(key);
         done.disabled = false;
         done.textContent = 'Reintentar confirmación';
         announce(error instanceof MemoryApiError ? error.message : 'No se pudo confirmar la actualización. Reintenta la misma operación.');
@@ -135,7 +143,7 @@ export function mountWorkBoard(options: {
     summary.textContent = `${shown.length} de ${present.length} listas${old ? ' archivadas' : ''} · ${tasks} tareas guardadas. El estado no indica agentes conectados.${options.category ? ' Sólo listas con esa categoría explícita.' : ''}`;
     if (!shown.length) {
       const empty = element('div', 'state empty'); empty.append(element('h2', '', present.length ? 'Sin coincidencias' : old ? 'No hay listas archivadas' : 'Tu siguiente paso, con contexto'),
-        element('p', '', present.length ? 'Prueba otra búsqueda o estado.' : old ? 'Al archivar una lista deja de verse con las demás y se guarda aquí, entera.' : 'Los agentes pueden guardar tareas con work_state_write por MCP. Aquí verás el trabajo pendiente y podrás revisar lo que ya terminaron.'));
+        element('p', '', present.length ? 'Prueba otra búsqueda o estado.' : old ? 'Al archivar una lista deja de verse con las demás y se guarda aquí, entera.' : 'Los agentes conectados guardan aquí sus tareas. Verás el trabajo pendiente y podrás revisar lo que ya terminaron.'));
       cards.append(empty); return;
     }
     for (const entry of shown) {
@@ -156,7 +164,7 @@ export function mountWorkBoard(options: {
         title.append(element('strong', '', name), element('span', 'hint', task.status === 'dropped' ? 'Descartada' : labels[text(task.status)] ?? 'Por empezar'));
         row.append(title);
         for (const [key, value] of Object.entries(task)) {
-          if (key !== 'status' && value != null) title.append(element('p', 'hint', `${key}: ${text(value)}`));
+          if (key !== 'status' && value != null) title.append(element('p', 'hint', `${workFieldName(key)}: ${said(key, value)}`));
         }
         if (writable(project.id) && project.capture_mode !== 'off' && !old && !closed(task)) {
           row.append(completionButton(project, list.list, list.version, name));
@@ -166,7 +174,7 @@ export function mountWorkBoard(options: {
       const fields = element('dl', 'work-fields');
       for (const [key, value] of Object.entries(list.state.fields)) {
         if (value == null || key === 'description' || key === 'summary') continue;
-        fields.append(element('dt', '', key), element('dd', '', text(value)));
+        fields.append(element('dt', '', workFieldName(key)), element('dd', '', said(key, value)));
       }
       if (fields.childNodes.length) detail.append(fields);
       if (!items.length && !fields.childNodes.length) detail.append(element('p', 'hint', 'Esta lista todavía no contiene tareas.'));
@@ -206,7 +214,7 @@ export function mountWorkBoard(options: {
     for (const [key, pending] of confirmations) {
       const projectRows = results[projects.findIndex(p => p.id === pending.projectId)];
       if (projectRows && !projectRows.some(({ list }) => list.list === pending.list && list.version === pending.version)) {
-        confirmations.delete(key);
+        confirmations.delete(key); doubts.delete(key);
       }
     }
     unread = false; render(); refresh.disabled = false; cards.setAttribute('aria-busy', 'false');
@@ -228,7 +236,7 @@ export function mountWorkBoard(options: {
     const owner = input('Responsable (referencia de texto, opcional)', 'work-owner');
     const state = element('p', 'form-status'); state.setAttribute('role', 'status');
     const send = element('button', 'button primary', 'Guardar tarea'); send.type = 'submit';
-    let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false;
+    let pending: {path: string; body: {list: string; fields: Record<string, Scalar>; expected_version: number; request_id: string}} | undefined; let busy = false; let doubt = false; pendingHere(() => busy || doubt, signal);
     form.append(fields, element('p', 'hint', (team ? 'La verá el equipo del proyecto.' : 'Solo la verás tú.') + ' Si la lista no existe, se crea.'), send, state);
     form.addEventListener('submit', async event => {
       event.preventDefault(); if (busy || signal.aborted || (!pending && (!name.value.trim() || !task.value.trim()))) return;
@@ -244,10 +252,10 @@ export function mountWorkBoard(options: {
             expected_version: known?.version ?? 0, request_id: crypto.randomUUID()}};
         }
         await api.request(pending.path, 'POST', pending.body, signal); if (signal.aborted) return;
-        pending = undefined; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
+        pending = undefined; doubt = false; fields.disabled = false; options.hold?.(false); send.textContent = 'Guardar tarea'; state.textContent = 'Tarea guardada.'; task.value = ''; await reload();
       } catch (error) {
         if (!signal.aborted && !pending) { fields.disabled = false; options.hold?.(false); state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo leer la lista.'} No se ha guardado nada.`; }
-        else if (!signal.aborted) { send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
+        else if (!signal.aborted) { doubt = unanswered(error); send.textContent = 'Reintentar la misma tarea'; state.textContent = `${error instanceof MemoryApiError ? error.message : 'No se pudo confirmar.'} Se conserva la operación. Actualiza y revisa la lista antes de iniciar otro intento distinto.`; } }
       finally { busy = false; send.disabled = false; }
     });
     details.append(form); target.append(details);

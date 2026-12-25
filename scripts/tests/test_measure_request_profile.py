@@ -172,35 +172,76 @@ class RequestProfileTests(unittest.TestCase):
                                            {'capture_mode': 'full', 'temporal_projection': False}, method='PUT')
         self.assertIn('synthetic-probe-id', runner.key_ids)
 
-    def test_hooks_wait_for_dispatcher_receipts_without_portal_streams_or_manual_sync(self):
+    def agent_runner(self, tool):
+        """A profile whose agent answers with `tool(name, arguments)`, and the calls it receives."""
         profile = self.profile_module()
         runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
-        runner.web = Mock()
-        runner.web_origin = 'http://127.0.0.1:12345'
-        runner.sleep = Mock()
-        runner.key_files = {'hooks': 'synthetic.key'}
-        hooks = []
-        initial_status = True
+        runner.web, runner.web_origin, runner.sleep = Mock(), 'http://127.0.0.1:12345', Mock()
+        runner.keys = {'capture': 'synthetic-capture', 'publication': 'synthetic-publication'}
+        agent = Mock()
+        agent.tool.side_effect = tool
+        self.enterContext(patch.object(profile.deployment, 'McpClient', return_value=agent))
+        return profile, runner, agent
 
-        def client(command, *args, data=None, check=True):
-            nonlocal initial_status
-            if command == 'status':
-                if initial_status:
-                    initial_status = False
-                    return SimpleNamespace(returncode=1, stderr='kairos: dispatcher_unavailable')
-                status = {'records': len(hooks), 'phases': {'complete': len(hooks)}}
-                return SimpleNamespace(returncode=0, stdout=json.dumps(status))
-            if command == 'hook':
-                hooks.append(args[-1])
-                return SimpleNamespace(stderr='')
-            self.assertEqual(command, 'install')
+    def test_capture_is_a_full_pass_of_kairos_mem_and_checks_what_kairos_has(self):
+        for state in ('live', 'unknown'):
+            calls, sent = [], []
 
-        runner.client = Mock(side_effect=client)
-        with tempfile.TemporaryDirectory() as work, patch.object(profile.subprocess, 'Popen') as popen:
-            runner.work = Path(work)
-            popen.return_value.poll.return_value = None
-            self.assertEqual(runner.hooks(), {'hooks': 10})
+            def tool(name, arguments):
+                calls.append(name)
+                if name == 'remember':
+                    sent.append(arguments['event'])
+                    return {}
+                self.assertEqual(arguments, {'project_id': 'profile', 'ids': [event['item_id'] for event in sent], 'include_state': True, 'include_content': False})
+                return {'states': [{'id': item_id, 'state': 'live'} for item_id in arguments['ids'][:-1]] + [{'id': arguments['ids'][-1], 'state': state}]}
 
-        self.assertEqual(hooks, ['SessionStart', 'UserPromptSubmit', *['PostToolUse'] * 6, 'Stop', 'SessionEnd'])
-        self.assertEqual(runner.report['hook_diagnostics'], {'dispatcher_unavailable': 1})
-        runner.web.activity.assert_not_called()
+            with self.subTest(state=state):
+                profile, runner, agent = self.agent_runner(tool)
+                if state == 'live':
+                    self.assertEqual(runner.capture(), {'captures': 50})
+                else:
+                    with self.assertRaisesRegex(profile.RehearsalError, 'every entry'):
+                        runner.capture()
+                portal, key = profile.deployment.McpClient.call_args.args
+                self.assertEqual((portal.origin, key), ('http://127.0.0.1:12345', 'synthetic-capture'))
+                self.assertIsNot(portal, runner.web)
+                agent.initialize.assert_called_once_with('request-profile')
+                agent.portal.exchange.assert_called_once_with('/mcp/', {'jsonrpc': '2.0', 'method': 'notifications/initialized'}, bearer=agent.bearer)
+                self.assertEqual(calls, ['remember'] * 50 + ['get_observations'])  # one after another, and no wait for the jobs
+                self.assertEqual((len({event['event_id'] for event in sent}), len({event['item_id'] for event in sent})), (50, 50))
+                runner.web.request.assert_not_called()
+
+    def test_the_daily_writes_of_a_pass_follow_the_pace_of_the_quota(self):
+        """Ten entries every five minutes, 2,880 a day: the daily quota of 9,000 was chosen with that."""
+        profile = self.profile_module()
+        runner = profile.Profile(SimpleNamespace(project_name=profile.PROJECT, embed_stub=True))
+        runner.step = runner.fixtures = Mock()
+        with patch.object(profile, 'measure', return_value={}) as measure:
+            runner.measure_scenarios()
+        period = next(entry.args[2] for entry in measure.call_args_list if entry.args[0] == runner.capture)
+        self.assertEqual(profile.SYNC_PASS * 86400 / period, 2880)
+
+    def test_publication_waits_for_the_index_and_checks_the_manifest(self):
+        for listed in (10, 9):
+            documents = {}
+
+            def tool(name, arguments):
+                if name == 'publish_document':
+                    documents[arguments['document']['document_id']] = arguments['document']
+                if name == 'document_status':
+                    return {'source_sha256': documents[arguments['document_id']]['source']['sha256'], 'version': 1, 'jobs': [{'state': 'succeeded'}]}
+                return {'items': [{}] * listed}
+
+            with self.subTest(listed=listed):
+                profile, runner, _ = self.agent_runner(tool)
+                if listed == 10:
+                    self.assertEqual(runner.publish(), {'documents': 10})
+                else:
+                    with self.assertRaisesRegex(profile.RehearsalError, 'ten published documents'):
+                        runner.publish()
+                self.assertEqual(profile.deployment.McpClient.call_args.args[1], 'synthetic-publication')
+                self.assertEqual(len(documents), 10)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -101,7 +101,7 @@ class PrivacyUnitTests(unittest.TestCase):
         self.assertEqual((caught.exception.status, caught.exception.code), (422, 'invalid_capture_text'))
 
     def test_shared_budget_cases_agree_for_ingest_and_detection(self):
-        cases = json.loads(Path(__file__).with_name('privacy-budget-cases.json').read_text(encoding='utf-8'))
+        cases = json.loads((Path(__file__).resolve().parents[3] / 'docs/contracts/privacy-budget-cases.json').read_text(encoding='utf-8'))
         for case in cases:
             text = budget_text(case)
             payload = {'content': text, 'title': 'unrelated' * 10000}

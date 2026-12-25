@@ -1,6 +1,7 @@
 """The Map draws relations from the data it already has (identity-oauth T-86, DC-12, CA-69 and CA-70): one test per kind of edge, the two passes and their bounds."""
 from contextlib import contextmanager
 import json
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import uuid
@@ -14,6 +15,18 @@ from memory_platform.tests.test_store import create_core, event
 
 KINDS = ('fact', 'supersedes', 'evidence', 'mentions', 'session', 'initiative', 'artifact')
 FACT = {'subject': 'T-30', 'predicate': 'toca', 'object': 'lib/cli.mjs', 'evidence_quote': 'T-30 toca lib/cli.mjs'}
+
+
+@contextmanager
+def statements():
+    """The queries sent while it is open, also the ones read row by row."""
+    import psycopg
+    sent = []
+
+    def counted(run):
+        return lambda cursor, query, *args, **kw: sent.append(query) or run(cursor, query, *args, **kw)
+    with patch.object(psycopg.Cursor, 'execute', counted(psycopg.Cursor.execute)), patch.object(psycopg.Cursor, 'stream', counted(psycopg.Cursor.stream)):
+        yield sent
 
 
 class GraphFixture(unittest.TestCase):
@@ -153,6 +166,43 @@ class BoundsAndPassesTests(GraphFixture):
         graph = self.graph()
         self.assertEqual((graph['stats']['links_by_kind']['fact'], graph['stats']['truncated']['links']), (store_graph.MAX_FACT_LINKS, True))
 
+    def test_a_search_of_facts_examines_a_bounded_text_and_says_so(self):
+        """No index covers the text of the facts: the validated memories first, then the newest, as many as fit; nothing is computed for the rest."""
+        self.seed(6, payload=lambda index: {'validation_status': 'validated' if index == 5 else 'observed', 'facts': [{'subject': f's{index}', 'predicate': 'toca', 'object': 'zzzhub', 'evidence_quote': 'x'}]})
+        with self.store.transaction() as c:
+            size = c.execute("SELECT max(length((payload->'facts')::text)) AS size FROM memory.memory_items WHERE project_id=%s", (self.project,)).fetchone()['size']
+
+        def found(q='zzzhub'):
+            facts = self.store.search_native_facts(self.actor, [self.project], q)
+            return [fact['subject'] for fact in facts], facts.scan_limited
+        self.assertEqual(found(), (['s5', 's0', 's1', 's2', 's3', 's4'], False))
+        with patch.object(store_graph, 'FACTS_SEARCH_CHARS', size*3):
+            self.assertEqual(found(), (['s5', 's0', 's1'], True))
+            self.assertEqual(found('s4'), ([], True))
+            self.assertEqual(found(''), (['s5', 's0', 's1', 's2', 's3', 's4'], False), 'without a text nothing is computed, so nothing is bounded')
+            self.assertTrue(self.graph(q='zzzhub', layers=['temporal'])['stats']['truncated']['links'])
+        with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 2):
+            self.assertEqual(found(), (['s0', 's1'], True))
+        with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 6):
+            self.assertEqual(found()[1], False)
+
+    def test_a_search_of_facts_reads_again_only_the_memories_that_have_some(self):
+        self.seed(6, payload=lambda index: {'facts': [{'subject': f's{index}', 'predicate': 'toca', 'object': 'zzzhub', 'evidence_quote': 'x'}]} if index == 4 else {'facts': []} if index % 2 else {})
+        import psycopg
+        run, examined = psycopg.Cursor.execute, []
+
+        def execute(cursor, query, params=None, **kw):
+            if 'unnest' in str(query):
+                examined.append(params[5:7])
+            return run(cursor, query, params, **kw)
+        with patch.object(psycopg.Cursor, 'execute', execute):
+            facts = self.store.search_native_facts(self.actor, [self.project], 'zzzhub')
+            self.assertEqual(([fact['subject'] for fact in facts], facts.scan_limited), (['s4'], False))
+            self.assertEqual(examined, [([self.project], [facts[0]['item_id']])])
+            with patch.object(store_graph, 'FACTS_SEARCH_MEMORIES', 4):
+                facts = self.store.search_native_facts(self.actor, [self.project], 'zzzhub')
+            self.assertEqual((list(facts), facts.scan_limited, len(examined)), ([], True, 1), 'without facts there is nothing to read again')
+
     def test_a_fact_whose_entities_did_not_fit_is_said(self):
         self.seed(1, payload=lambda index: {'facts': [{'subject': 'a', 'predicate': 'toca', 'object': 'b', 'evidence_quote': 'x'}]})
         graph = self.graph(limit=1)
@@ -291,6 +341,114 @@ class GraphPermissionTests(GraphFixture):
         for actor, ids, refusal in ((self.actor, [self.project, 'nowhere'], NotFound), (issue('read', projects[:1]), projects, NotFound), (issue('write', projects), projects, Forbidden)):
             with self.subTest(refusal=refusal.__name__, projects=len(ids)), self.assertRaises(refusal):
                 store_graph._related(self.store, actor, ids, [], {}, False)
+
+    def test_the_whole_map_does_not_ask_per_project(self):
+        """The reads of a map with 20 projects are the ones of a map with two, for whoever asks and with or without a search; a project that may not be read refuses it all."""
+        projects = [self.project, *(f'{self.project}-{n:02d}' for n in range(19))]
+        for project in projects[1:]:
+            self.store.create_project(self.actor, {'id': project, 'title': 'P'})
+            self.store.set_policy(self.actor, project, {'capture_mode': 'summary', 'temporal_projection': True})
+        for project in projects:
+            self.store.publish_document(self.actor, project, document(title='Doc of ' + project))
+            self.ingest('Memory of ' + project, project=project, facts=[FACT])
+
+        def key(scope, ids):
+            return Auth(self.store).authenticate_bearer(self.store.create_key(self.actor, {'name': scope, 'project_ids': ids, 'scopes': [scope]})['token'])
+        person = {**self.store.create_user(self.actor, {'username': self.project + '-reader', 'project_ids': projects, 'scopes': ['read']}), 'credential_type': 'bootstrap'}
+        for name, actor in (('administrator', self.actor), ('person', person), ('key', key('read', projects))):
+            for q in ('', 'of'):
+                counted = []
+                for ids in (projects[:2], projects):
+                    with statements() as executed:
+                        graph = self.graph(actor, project_ids=ids, q=q)
+                    counted.append(len(executed))
+                    self.assertEqual([node['project_id'] for node in graph['nodes'] if node['type'] == 'document'], ids, 'the documents come project by project, in the order asked for')
+                with self.subTest(actor=name, q=q):
+                    self.assertEqual(counted[0], counted[1])
+                    self.assertLessEqual(counted[1], 30)
+        for actor, ids, refusal in ((self.actor, [*projects, 'nowhere'], NotFound), (person, [*projects, 'nowhere'], NotFound), (key('read', projects[:-1]), projects, NotFound), (key('write', projects), projects, Forbidden)):
+            for layers in (['episodic'], ['documental'], ['temporal'], ['episodic', 'documental', 'temporal']):
+                with self.subTest(refusal=refusal.__name__, layers=layers), self.assertRaises(refusal):
+                    self.graph(actor, project_ids=ids, layers=layers)
+
+    def test_each_project_gives_up_to_the_limit_of_its_documents_and_the_search_reads_their_text(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(3):
+                self.store.publish_document(self.actor, project, document(f'Text with asterion {number}', title=f'{project} {number}'))
+        gone = document(title='Gone')
+        self.store.publish_document(self.actor, other, gone)
+        self.store.delete_document(self.actor, other, gone['document_id'], 2)
+        for q in ('', 'ASTERION'):
+            for limit in (1, 2, 4, 100):
+                expected = [f"documental:{project}:{doc['document_id']}:1" for project in (other, self.project) for doc in self.store.list_documents(self.actor, project, limit)][:limit]
+                with self.subTest(q=q, limit=limit):
+                    self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'])['nodes']], expected)
+        self.assertEqual(self.graph(q='nothing like this', layers=['documental'])['nodes'], [])
+
+    def test_the_search_of_the_map_holds_one_text_at_a_time(self):
+        """The texts of the documents are only compared: what the map keeps in memory does not grow with them, nor with the projects."""
+        size, projects = 180_000, [self.project + suffix for suffix in ('', '-b', '-c', '-d')]
+        for project in projects[1:]:
+            self.store.create_project(self.actor, {'id': project, 'title': 'P'})
+        for project in projects:
+            for number in range(12):
+                self.store.publish_document(self.actor, project, document(('asterion %s %d ' % (project, number)).ljust(size, 'x')))
+        self.graph(project_ids=projects, q='asterion', layers=['documental'])  # what is loaded only once
+        for q, limit, drawn in (('asterion', 100, 48), ('asterion', 5, 5), ('nothing like this', 100, 0)):
+            tracemalloc.start()
+            try:
+                graph = self.graph(project_ids=projects, q=q, limit=limit, layers=['documental'])
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            with self.subTest(q=q, limit=limit):
+                self.assertEqual(len(graph['nodes']), drawn)
+                self.assertLess(peak, 10 * size, 'a few copies of one text, and not the 48')
+
+    def test_the_search_of_the_map_stops_reading_when_the_map_is_full(self):
+        import psycopg
+        for number in range(12):
+            self.store.publish_document(self.actor, self.project, document('asterion %d' % number))
+        read, original = [], psycopg.Cursor.stream
+
+        def counted(cursor, *args, **kw):
+            for row in original(cursor, *args, **kw):
+                read.append(row)
+                yield row
+        for q, limit, rows in (('asterion', 5, 5), ('', 3, 3), ('asterion 1', 100, 12)):
+            read.clear()
+            with self.subTest(q=q, limit=limit), patch.object(psycopg.Cursor, 'stream', counted):
+                self.graph(q=q, limit=limit, layers=['documental', 'temporal'])  # what comes after still works
+                self.assertEqual(len(read), rows)
+
+    def test_the_search_of_the_map_compares_as_python_does_and_filters_after_the_bound_of_each_project(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(6):
+                self.store.publish_document(self.actor, project, document('Die Straße %d' % number if number % 2 else 'none', title='T%d' % number, category='AB'[number % 2], tags=[['x'], ['y', 'z'], []][number % 3]))
+        for q in ('', 'STRASSE', 'T1'):
+            for limit in (2, 3, 100):
+                for extra in ({}, {'categories': ['B']}, {'tags': ['x', 'z']}, {'categories': ['B'], 'tags': ['z']}):
+                    expected = [f"documental:{project}:{doc['document_id']}:1" for project in (other, self.project) for doc in self.store.list_documents(self.actor, project, limit)
+                                if q.casefold() in (doc['title'] + ' ' + doc['content']).casefold() and doc['category'] in extra.get('categories', 'AB') and (not extra.get('tags') or set(doc['tags']) & set(extra['tags']))][:limit]
+                    with self.subTest(q=q, limit=limit, **extra):
+                        self.assertEqual([node['ref'] for node in self.graph(project_ids=[other, self.project], q=q, limit=limit, layers=['documental'], **extra)['nodes']], expected)
+
+    def test_a_project_asked_for_twice_does_not_take_the_place_of_another(self):
+        other = self.project + '-z'
+        self.store.create_project(self.actor, {'id': other, 'title': 'Other'})
+        for project in (self.project, other):
+            for number in range(3):
+                self.store.publish_document(self.actor, project, document(f'Text with asterion {number}'))
+        for q in ('', 'asterion'):
+            for limit in (2, 4, 5, 100):
+                with self.subTest(q=q, limit=limit):
+                    once, twice = (self.graph(project_ids=asked, q=q, limit=limit, layers=['documental'])['nodes'] for asked in ([other, self.project], [other, other, self.project, other]))
+                    self.assertEqual(twice, once)
+                    self.assertEqual(len(once), min(limit, 6))
 
     def test_the_map_does_not_ask_per_memory(self):
         original, counted = self.store.transaction, []

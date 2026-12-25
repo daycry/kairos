@@ -91,10 +91,10 @@ class CountingTests(Fixture):
             call()
         return {name: sum(marker in sql for sql in seen) for name, marker in (('actor', ACTORS), ('key', KEYS), ('grants', GRANTS))}
 
-    def test_a_search_over_n_projects_reads_the_actor_and_the_key_once_and_each_projects_grants_once(self):
+    def test_a_search_over_n_projects_reads_the_actor_the_key_and_the_grants_once(self):
         _, actor = self.key()
         counts = self.counted(lambda: self.store.search_items(actor, self.projects, 'x'))
-        self.assertEqual(counts, {'actor': 1, 'key': 1, 'grants': len(self.projects)})
+        self.assertEqual(counts, {'actor': 1, 'key': 1, 'grants': 1})  # not one of them grows with the projects (`auth_scope.require_each`)
 
     def test_the_grants_of_a_project_are_read_once_even_when_two_permissions_are_asked(self):
         _, actor = self.key(scopes=('read', 'write'))
@@ -559,7 +559,7 @@ class NewWriterMutantTests(unittest.TestCase):
 class EveryTransactionTests(unittest.TestCase):
     """The walk over the transactions of the package: each function that opens one (`.transaction()`) resolves permissions through the cached helpers, or is one of the reviewed few that
     do not and why. A new transaction that skips the permission check, or that resolves it with its own query, fails here."""
-    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_receiver_session', '_visible_projects', '_admin_somewhere', 'require_permission', '_authorized', '_generation'}
+    RESOLVERS = {'_require', '_active', '_global_admin', '_delegate', '_share_authorize', '_transfer_authorize', '_receiver_session', '_visible_projects', '_admin_somewhere', 'require_permission', 'require_each', '_authorized', '_generation'}
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',

@@ -2,6 +2,7 @@
 from pathlib import Path
 import importlib.util
 import json
+import re
 import sys
 import unittest
 import tempfile
@@ -20,6 +21,20 @@ def module(name):
     target = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(target)
     return target
+
+
+def location(config, path):
+    """The body of the location that nginx chooses for a path: the exact one, else the first regular expression, else the longest prefix. This file has no `^~`."""
+    found = [(match[1] or '', match[2], config[match.end():]) for match in re.finditer(r'\blocation (?:(=|~\*|~|\^~) )?(\S+) \{', config)]
+    assert not any(kind == '^~' for kind, _, _ in found)
+    bodies = ([body for kind, name, body in found if kind == '=' and name == path]
+              or [body for kind, name, body in found if kind in ('~', '~*') and re.search(name, path, re.I if kind == '~*' else 0)]
+              or [max((name, body) for kind, name, body in found if not kind and path.startswith(name))[1]])
+    end = depth = 0
+    while depth >= 0:
+        depth += {'{': 1, '}': -1}.get(bodies[0][end], 0)
+        end += 1
+    return bodies[0][:end - 1].strip()
 
 
 class StandaloneTest(unittest.TestCase):
@@ -103,6 +118,39 @@ class StandaloneTest(unittest.TestCase):
             with self.subTest(path=path):  # as in the repository: neither the assistant nor its redirection to /setup/ touches what the OAuth clients read
                 [line] = [line for line in source.splitlines() if line.strip().startswith('location %s {' % path)]
                 self.assertIn(line, config.splitlines())
+
+    def test_only_the_three_oauth_documents_of_well_known_leave_the_server(self):
+        documents = ('/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server')
+        for name, config in (('repository', (ROOT/'web/nginx.conf').read_text(encoding='utf-8')), ('package', self.stack.nginx())):
+            for path in documents:
+                with self.subTest(nginx=name, path=path):
+                    self.assertIn('proxy_pass http://memory-api:8790;', location(config, path))
+            for path in ('/.well-known', '/.well-known/', '/.well-known/openid-configuration', '/.well-known/jwks.json', '/.well-known/security.txt', '/.well-known/mcp',
+                         '/.well-known/acme-challenge/token', *(path + rest for path in documents for rest in ('/', '/other', '.json')),
+                         *(prefix + path for prefix in ('/memory-api', '/mcp', '/memory-api/', '/mcp/') for path in (*documents, '/.well-known', '/.well-known/', '/.well-known/openid-configuration'))):
+                with self.subTest(nginx=name, path=path):
+                    self.assertEqual(location(config, path), 'return 404;')
+            for path, service in (('/mcp', 'memory_mcp'), ('/mcp/', 'memory_mcp'), ('/memory-api/mcp/', 'memory_api$uri'), ('/memory-api/v1/projects', 'memory_api$uri'), ('/oauth/token', 'memory-api:8790')):
+                with self.subTest(nginx=name, path=path):
+                    self.assertIn(f'proxy_pass http://{service};', location(config, path))
+
+    def test_the_options_of_the_service_come_from_env_with_the_names_and_defaults_of_the_advanced_deployment(self):
+        """T-96: they are written in `.env`, so the package cannot carry the value already decided. Every other `MEMORY_*` of `.env` is in the README, and only those."""
+        source = self.stack.yaml.safe_load((ROOT/'docker-compose.yml').read_text(encoding='utf-8'))['services']
+        services = self.stack.stack('multilingual-e5-small', 384)['services']
+        seen = set()
+        for name in ('memory-api', 'memory-worker'):
+            for variable in self.stack.OPTIONS:
+                with self.subTest(service=name, variable=variable):
+                    self.assertEqual(services[name]['environment'].get(variable), source[name]['environment'].get(variable))
+                    seen |= {variable} & set(services[name]['environment'])
+        self.assertEqual(seen, set(self.stack.OPTIONS), 'each one reaches the service that reads it')
+        self.assertEqual(services['memory-worker']['environment']['MEMORY_LEASE_SECONDS'], '${MEMORY_LEASE_SECONDS:-240}')
+        for file in ('README.md', 'README.es.md'):
+            with self.subTest(file=file):
+                text = (ROOT/'packaging/standalone'/file).read_text(encoding='utf-8')
+                table = {variable for line in text.splitlines() if line.startswith('| `MEMORY_') for variable in re.findall('`(MEMORY_[A-Z0-9_]+)`', line.split('|')[1])}
+                self.assertEqual(table, set(re.findall(r'\$\{(MEMORY_[A-Z0-9_]+):', json.dumps(services))))
 
     def test_local_default(self):
         visible, private = self.setup.configuration({'provider':'off','key':'ignored','model':'unused','answers':'on'},

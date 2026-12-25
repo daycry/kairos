@@ -293,6 +293,59 @@ class LargeBodyGateTests(Bounded):
         asyncio.run(asyncio.wait_for(run(), WAIT))
 
 
+class UserReadsTests(Bounded):
+    """The reads of a user, with all its credentials, that run at once (MEMORY_READS_PER_USER)."""
+
+    def app(self, wait=0.2, **settings):
+        """One read at once for each user; `k1` and the session `s1` are of the same one, `k2` of another. The first list of projects waits until `release` is set."""
+        app, _, store = limited_app(reads_per_user=1, **settings)
+        app.state.limits.reads.wait = wait
+        app.state.auth.authenticate_session.side_effect = lambda token: {**session(token), 'id': 'actor-k1'}
+        entered, release = threading.Event(), threading.Event()
+        store.list_projects.side_effect = blocking(entered, release, list)
+        return app, store, entered, release
+
+    def test_a_read_above_the_cap_waits_and_is_then_429_while_the_others_go_on(self):
+        app, _, entered, release = self.app()
+        counted = observability.LIMIT_REJECTIONS.labels('read', 'rate_limited')
+        before = counted._value.get()
+        with TestClient(app, base_url=BASE) as client:
+            with running(lambda: client.get('/v1/projects', headers=headers('k1')), entered, release) as results:
+                for name, call in (('v1', lambda: client.get('/v1/projects', headers={'Cookie': 'memory_session=s1'})),
+                                   ('mcp', lambda: client.post('/mcp/', headers={**headers('k1'), **JSON}, json=CALL))):
+                    with self.subTest(name):
+                        refused = call()
+                        self.assertEqual((refused.status_code, refused.json()['error']['code']), (429, 'rate_limited'), refused.text)
+                        self.assertEqual(refused.headers['Retry-After'], str(limits.READ_RETRY))
+                self.assertEqual(counted._value.get(), before + 2)
+                self.assertEqual(client.get('/v1/projects', headers=headers('k2')).status_code, 200, 'another user')
+                self.assertEqual(client.post('/v1/events', headers={**headers('k1'), **JSON}, content=body(1000)).status_code, 202, 'a write of the same user')
+                self.assertEqual(client.get('/v1/auth/me', headers=headers('k1')).status_code, 200)
+            self.assertEqual(results[0].status_code, 200)
+            self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 200, 'the slot came back')
+        self.assertEqual(app.state.limits.reads._users, {}, 'nothing is kept of a user without reads')
+
+    def test_a_read_that_gets_its_turn_in_time_is_answered(self):
+        app, _, entered, release = self.app(wait=WAIT)
+        with TestClient(app, base_url=BASE) as client:
+            with running(lambda: client.get('/v1/projects', headers=headers('k1')), entered, release):
+                threading.Timer(0.3, release.set).start()
+                self.assertEqual(client.get('/v1/projects', headers=headers('k1')).status_code, 200)
+
+    def test_the_slot_comes_back_when_the_route_fails(self):
+        app, store, _, _ = self.app()
+        store.list_projects.side_effect = [RuntimeError('store down'), []]
+        with TestClient(app, base_url=BASE, raise_server_exceptions=False) as client:
+            self.assertEqual([client.get('/v1/projects', headers=headers('k1')).status_code for _ in range(2)], [503, 200])
+
+    def test_the_cap_leaves_a_connection_free_and_zero_switches_it_off(self):
+        for pool, asked, slots in ((10, 3, 3), (10, 50, 3), (4, 3, 1), (1, 3, 1), (31, 8, 8), (10, 0, 0)):
+            with self.subTest(pool=pool, asked=asked):
+                self.assertEqual(process(pool_max=pool, reads_per_user=asked)[0].reads.slots, slots)
+        self.assertEqual((limits.READ_WAIT, limits.READ_RETRY, limits.SEARCH_CONNECTIONS), (12.0, 2, 3))
+        self.assertGreater(limits.READ_WAIT, Settings('unused').embedding_query_timeout, 'a search keeps its turn while the provider answers')
+
+
 class HealthUnderLoadTests(Bounded):
     def test_the_health_probes_answer_while_every_thread_of_the_pool_is_busy(self):
         import anyio

@@ -64,13 +64,20 @@ const PROJECT_READ_POST = /^\/v1\/projects\/[^/]+\/(?:observations\/get|corpora\
 /** These routes wait on their own: neither a refused login nor too many searches of a person (a limit of 15 minutes) block the work of the portal. */
 const OWN_WAIT_ROUTES = new Set(['/v1/auth/me', '/v1/auth/google/start', '/v1/users/lookup']);
 
+const changes = (route: string, method: string): boolean => method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
+/** The server did not say what happened with a change: it may have been made. */
+export const unanswered = (error: unknown): boolean => !(error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429);
+
 /** Session cookie is owned by the browser; the anti-CSRF token exists only in memory. */
 export class MemoryApi {
   private csrf = '';
   private actor = '';
   private renewing?: Promise<void>;
   private sessions = 0;
+  private changing = 0;
   private readonly waits = new Map<string, MemoryApiError>();
+  /** The events this page sent, by their id: the live activity does not tell a person what they did themselves. */
+  readonly sent = new Map<string, SentEvent>();
   private readonly fetcher: typeof fetch;
   private readonly base: string;
   constructor(fetcher: typeof fetch = globalThis.fetch.bind(globalThis), base = '/memory-api') { this.fetcher = fetcher; this.base = base; }
@@ -79,7 +86,7 @@ export class MemoryApi {
     if (!path.startsWith('/v1/')) throw new Error('Unsupported API route');
     const route = path.split('?')[0];
     const bucket = OWN_WAIT_ROUTES.has(route) ? route : 'work';
-    const writes = method !== 'GET' && !(method === 'POST' && (QUOTA_EXEMPT_POSTS.has(route) || PROJECT_READ_POST.test(route)));
+    const writes = changes(route, method);
     const wait = route === '/v1/auth/logout' ? undefined : [
       this.waits.get(bucket),
       route === '/v1/activity' ? this.waits.get('streams') : undefined,
@@ -120,7 +127,14 @@ export class MemoryApi {
     if (code === 'use_public_url') error.publicUrl = publicOrigin(detail.public_url);
     return error;
   }
+  /** A change is on its way: whoever leaves now does not know how it ends. */
+  get sending(): boolean { return this.changing > 0; }
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!changes(path.split('?')[0], method)) return this.exchange<T>(path, method, body, signal);
+    this.changing++;
+    try { return await this.exchange<T>(path, method, body, signal); } finally { this.changing--; }
+  }
+  private async exchange<T>(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const used = this.csrf;
     let response = await this.send(path, method, 'application/json', body, signal);
     // Every page that opens renews the only CSRF token of the session, and leaves this one with the old. A 403 has changed nothing: it is sent once more.
@@ -240,22 +254,35 @@ export function createEvent(input: { projectId: string; sessionId: string; agent
     event_type: input.type, occurred_at: now(), payload: input.payload })) as MemoryEvent;
 }
 
+/** `doubt`: its answer was lost, and it may be stored. `stored`: the server said so, in its answer or in the live activity. It holds nothing of what was written. */
+interface SentEvent { state: 'sending' | 'doubt' | 'stored'; arrived?: () => boolean }
 export class EventSubmission {
   private event?: MemoryEvent;
   private receipt?: Receipt;
   private running = false;
+  private sent?: SentEvent;
+  private readonly arrived?: () => boolean;
+  /** `arrived`: the live activity says that a submission without an answer was stored. `false`, if the form is no longer there to finish it. */
+  constructor(arrived?: () => boolean) { this.arrived = arrived; }
   get pending(): MemoryEvent | undefined { return this.event; }
+  /** The form has closed: what was sent may still arrive, but there is nothing here to finish. */
+  forget(): void { if (this.sent) this.sent.arrived = undefined; }
   async submit(api: MemoryApi, build: () => MemoryEvent): Promise<Receipt> {
     if (this.running) throw new Error('El envío sigue en curso.');
     if (this.receipt) return this.receipt;
-    this.event ??= createSnapshot(build());
-    this.running = true;
+    this.event ??= createSnapshot(build()); const event = this.event;
+    const stored = (): Receipt => this.receipt = { event_id: event.event_id, item_id: event.item_id, version: event.version, status: 'accepted', jobs: [], unread: true };
+    const sent: SentEvent = this.sent ??= { state: 'sending', arrived: this.arrived }; if (sent.state === 'stored') return stored();
+    this.running = true; sent.state = 'sending'; api.sent.set(event.event_id, sent);
     try {
       const receipt = await api.request<Receipt>('/v1/events', 'POST', this.event);
       if (receipt.event_id !== this.event.event_id || receipt.item_id !== this.event.item_id || receipt.version !== this.event.version ||
         !['accepted', 'duplicate', 'superseded'].includes(receipt.status) || !Array.isArray(receipt.jobs)) throw new MemoryApiError(502, 'invalid_receipt');
-      this.receipt = receipt;
+      this.receipt = receipt; sent.state = 'stored';
       return receipt;
+    } catch (error) {
+      if (this.sent!.state === 'stored') return stored(); // it arrived in the live activity while its answer was waited for
+      sent.state = 'doubt'; throw error;
     } finally { this.running = false; }
   }
 }
@@ -264,6 +291,8 @@ function createSnapshot(event: MemoryEvent): MemoryEvent { return JSON.parse(JSO
 export interface Activity { event_id: string; project_id: string; event_type?: string; ref?: string; created_at?: string }
 export interface ActivityOptions {
   api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
+  /** Something of this page was stored without an answer, and its form is gone: the view is behind, but nobody else did anything. */
+  own?: () => void;
   state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
   initialCursor?: string; saveCursor?: (cursor: string) => void;
@@ -312,6 +341,7 @@ export class ActivitySubscription {
   private seen = new Set<string>();
   /** Without a cursor the server sends the whole history of the project: what was written before this moment is already in the view. */
   private before?: number;
+  private readonly opened = Date.now();
   private readonly options: ActivityOptions;
   constructor(options: ActivityOptions) { this.options = options; this.cursor = options.initialCursor ?? ''; options.signal.addEventListener('abort', () => this.dispose(), { once: true }); }
   connect(): void {
@@ -327,8 +357,8 @@ export class ActivitySubscription {
     try {
       const { body, at } = await this.options.api.openActivity(this.options.projectId, this.cursor, signal);
       if (signal.aborted) { await body.cancel(); return; }
-      // The first connection only. The view was read at about the same time: ten seconds say again, rather than hide, what was written between the two.
-      this.before ??= this.cursor ? NaN : at - 10_000;
+      // The first connection only, and it may come minutes after the view was read: what counts is when the view opened. Three seconds more say again, rather than hide, what was written between the two.
+      this.before ??= this.cursor ? NaN : at - (Date.now() - this.opened) - 3000;
       this.options.state('live');
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
@@ -364,6 +394,8 @@ export class ActivitySubscription {
     if (this.seen.has(value.event_id)) return;
     this.seen.add(value.event_id);
     if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value!);
+    const own = this.options.api.sent.get(value.event_id);
+    if (own) { const doubt = own.state === 'doubt'; own.state = 'stored'; if (doubt && !own.arrived?.()) this.options.own?.(); return; }
     if (Date.parse(String(value.created_at)) < this.before!) return;
     this.options.receive({ event_id: value.event_id, project_id: value.project_id,
       event_type: typeof value.event_type === 'string' ? value.event_type : undefined,

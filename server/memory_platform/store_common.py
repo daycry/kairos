@@ -53,19 +53,13 @@ def fts_rank(function, vector='search_vector'):
     return 'GREATEST('+','.join(parts)+')'
 
 
-def fts_inline(expression, function='plainto_tsquery', stored=None):
-    """Predicate for text matched by the three configurations; takes three `%s`.
+def fts_inline(expression, function='plainto_tsquery'):
+    """Predicate for text matched by the three configurations; takes three `%s`, like :func:`fts_match`.
 
-    `simple` is always computed in line over `expression` (as before). The Spanish and English vectors are computed
-    in line too, unless `stored` names a table alias whose `search_vector_es`/`search_vector_en` columns exist
-    (``stored='i.search_vector'`` reads `i.search_vector_es`/`_en`: indexed, nothing recomputed per row; those vectors
-    also cover the problem/correction text of the item, not only title and content).
+    The vectors are computed for each row (about 1 s per million characters), so the caller bounds the rows or the text it examines.
     """
     parts=[f"to_tsvector('simple',{expression}) @@ {function}('simple',%s)"]
-    if stored:
-        parts+=[f"{stored}_{suffix} @@ {function}('{config}',memory.kairos_unaccent(%s))" for config,suffix in _LANGUAGES]
-    else:
-        parts+=[f"to_tsvector('{config}',memory.kairos_unaccent({expression})) @@ {function}('{config}',memory.kairos_unaccent(%s))" for config,_suffix in _LANGUAGES]
+    parts+=[f"to_tsvector('{config}',memory.kairos_unaccent({expression})) @@ {function}('{config}',memory.kairos_unaccent(%s))" for config,_suffix in _LANGUAGES]
     return '('+' OR '.join(parts)+')'
 
 
@@ -81,8 +75,9 @@ TRIGRAM_MIN_WORD = 3
 
 
 class LexicalResults(list):
-    """A list of search hits that also carries whether the trigram fallback ran out of time."""
+    """A list of search hits that also carries whether the trigram fallback ran out of time and whether the search stopped before the last memory."""
     fuzzy_timed_out = False
+    scan_limited = False
 
 
 def trigram_wanted(q, found, limit):

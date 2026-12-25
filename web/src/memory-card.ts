@@ -1,6 +1,7 @@
 import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
+import { tagName, typeName, typeNames } from './server-names.ts';
 import type { NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, statusName, text } from './portal-ui.ts';
+import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, pendingWhile, statusName, text } from './portal-ui.ts';
 
 /** What the card needs of the portal, the same from every view. */
 export interface MemoryTools {
@@ -19,8 +20,6 @@ export interface Step extends MemoryRef { left: number; more: boolean }
 /** The next one, or nothing at the end. */
 export type NextMemory = () => Promise<Step | undefined>;
 
-const typeNames: Record<string, string> = { note: 'Nota', learning: 'Aprendizaje', correction: 'Corrección', summary: 'Resumen', session_start: 'Inicio de sesión', session_end: 'Fin de sesión' };
-export function typeName(type: string): string { return typeNames[type] ?? type; }
 
 /** The memory a reference names (`episodic:<project>:<memory>:<version>`), or nothing when it is of another layer. */
 export function memoryOf(ref: string | undefined, title = ''): MemoryRef | undefined {
@@ -78,6 +77,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
   const area = el('div'); const queue = el('div', 'memory-queue'); queue.hidden = !next; const place = el('p', 'hint'); let step = next ? first as Step : undefined; let passed = 0; let handled = false; let looking = false;
   const pass = button('Siguiente', () => void advance(''), 'button secondary'); queue.append(place, pass); body.append(area, queue);
   d.addEventListener('cancel', event => { if (unsaved && !confirm('El envío aún no está confirmado. Si cierras, comprueba la memoria antes de repetirlo. ¿Cerrar?')) event.preventDefault(); });
+  let sending = false; pendingWhile(d, () => sending || unsaved);
   void read(first);
 
   async function read(ref: MemoryRef, said = ''): Promise<void> {
@@ -124,7 +124,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     const card = el('article', 'memory-card'); const meta = el('div', 'card-meta');
     meta.append(badge(state), el('span', '', typeName(text(memory?.type ?? latest?.event_type, 'note'))), el('span', '', `Versión ${number}`), isolated(project?.title ?? ref.project_id));
     const category = text(memory?.category ?? latest?.category); if (category) { const label = el('span', 'category-label'); label.append(isolated(category)); meta.append(label); }
-    for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tag));
+    for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tagName(tag)));
     card.append(meta);
     const replaced = versions?.superseded_by;
     if (replaced) card.append(el('p', 'callout', 'Otra memoria la sustituye. Usa la nueva.'));
@@ -225,27 +225,30 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
 
     /** Asks in the card itself. Somebody else's newer version is shown before trying again: the same press would be refused for ever. A lost answer keeps the event, to send the same one; a refusal wrote nothing, and starts again. */
     function ask(note: string, label: string, kind: string, build: () => ReturnType<typeof createEvent>, done: (version: number) => void): void {
-      let submission = new EventSubmission(); const inputs = [...asked.childNodes]; const said = el('p', '', note); said.tabIndex = -1; status.textContent = '';
+      const start = () => new EventSubmission(() => { if (closed.signal.aborted || !unsaved) return false; void give(); return true; });
+      let submission = start(); closed.signal.addEventListener('abort', () => submission.forget(), { once: true }); const inputs = [...asked.childNodes]; const said = el('p', '', note); said.tabIndex = -1; status.textContent = '';
       const close = () => { asked.hidden = true; asked.replaceChildren(); bar.hidden = false; queue.hidden = !step; unsaved = false; status.textContent = ''; };
       const cancel = button('Cancelar', () => { close(); bar.querySelector('button')?.focus(); }, 'button secondary');
-      const send = button(label, async () => {
-        send.disabled = cancel.disabled = true; status.textContent = 'Guardando…';
+      const give = async () => {
+        send.disabled = cancel.disabled = sending = true; status.textContent = 'Guardando…';
         try {
           const receipt = await submission.submit(api, build); if (closed.signal.aborted) { tools.changed(); return; }
           typed = { id: '', evidence: '' }; close(); status.tabIndex = -1; status.focus(); done(receipt.version); tools.changed();
         } catch (error) {
           if (closed.signal.aborted) { announce(`«${heading.textContent}»: ${formatError(error)}`); return; }
           if (error instanceof MemoryApiError && error.status === 409) {
+            unsaved = false;
             typed = { id: ref.item_id, evidence: asked.querySelector('textarea')?.value ?? '' }; status.textContent = ''; const see = button('Ver la versión nueva', () => void read(ref), 'button primary');
             asked.replaceChildren(el('p', '', 'Alguien cambió esta memoria mientras la tenías abierta. No se ha guardado nada.'), see); see.focus(); return;
           }
           const refused = !submission.pending || error instanceof MemoryApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
           status.textContent = formatError(error); send.disabled = false; cancel.disabled = unsaved = !refused;
-          if (refused) submission = new EventSubmission(); else send.textContent = 'Reintentar el mismo envío';
+          if (refused) { submission.forget(); submission = start(); } else send.textContent = 'Reintentar el mismo envío';
           for (const input of asked.querySelectorAll('textarea')) input.disabled = !refused;
           if (document.activeElement === document.body) send.focus(); // it was disabled while it was sent: the keyboard would start again from the top
-        }
-      }, kind);
+        } finally { sending = false; }
+      };
+      const send = button(label, () => void give(), kind);
       asked.replaceChildren(said, ...inputs, send, cancel); asked.hidden = false; bar.hidden = true; queue.hidden = true; (asked.querySelector('textarea') ?? said).focus(); asked.scrollIntoView({ block: 'nearest' });
     }
   }

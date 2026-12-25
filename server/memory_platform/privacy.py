@@ -481,14 +481,14 @@ _UNICODE_WORD = re.compile(r'\w')
 _AWS_WORD = re.compile(r'[A-Z0-9]')
 _SK_WORD = re.compile(r'[A-Za-z0-9_-]')
 _YAML_INDENT = re.compile(r'[ ]*')
-_YAML_PROPERTY = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
-_YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#[^\r\n]*)?\r?\n')
+_YAML_PROPERTIES = re.compile(r'(?:[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]+)+')
+_YAML_BLOCK = re.compile(r'[|>](?:([1-9])[+-]?|[+-]([1-9])?)?[ \t]*(?:#|\r?\n)')
 _LINE_END = re.compile(r'\r?\n')
 _YAML_BREAK = re.compile(r'[\r\n]')
 _YAML_LINE_INDENT = re.compile(r'[ \t]*')
 _YAML_ITEM = re.compile(r'-(?=[ \t\r\n]|\Z)')
 _YAML_SAME_LINE_ITEM = re.compile(r'-[ \t]+(?=[^ \t\r\n])')
-_YAML_TAIL_PROPERTY = re.compile(r'[&!][^ \t\r\n\f\v,\[\]{}]+[ \t]*')
+_YAML_WORD_END = re.compile(r'[ \t\r\n\f\v,\[\]{}]')  # what ends an anchor or a tag
 _YAML_EMPHASIS = re.compile(r'\*+[ \t]*')
 _YAML_FIELD_QUOTE = re.compile(r'''(?<!\\)\\*["']''')
 _YAML_VALUE_OPENERS = re.compile(r'(?:-[ \t]+)*[\[{ \t]*')
@@ -1533,7 +1533,19 @@ class _YamlLines:
         self.start = (0, 0)
         self.content = (-1, -1, None)
         self.column = (-1, 0)
+        self.words = _Finder(_YAML_WORD_END, text)
+        self.word = (-1, 0)
         self.quotes = None
+
+    def property_end(self, position):
+        """Where the anchor or tag at position ends, with the blanks after it, or None if it is only its sign."""
+        word = self.words(position + 1)
+        stop = word.start() if word else len(self.text)
+        if stop <= position + 1:
+            return None
+        if self.word[0] != stop:
+            self.word = stop, _YAML_LINE_INDENT.match(self.text, stop).end()
+        return self.word[1]
 
     def line_end(self, position):
         start, end = self.end
@@ -1654,8 +1666,8 @@ def _yaml_value_quote(text, lines, field, value, stop):
     return stop
 
 
-def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
-    """A block sequence after a secret name with no value on its line.
+def _yaml_sequence(text, lines, match_start, name_start, name_end, begin, broken):
+    """A block sequence after a secret name with no value on its line. broken: a line ends between the name and begin.
 
     Returns the first item line, the item spans and the end of the last
     content line. The block ends at the first content line that is less
@@ -1664,7 +1676,7 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
     a quoted field starts at column 0 and its block ends at the closing quote,
     which the walk looks for only on the lines of the block.
     """
-    if _YAML_BREAK.search(text, name_end, begin):
+    if broken:
         # The separator crossed the line break, so begin starts a later line.
         line = max(text.rfind('\n', name_end, begin), text.rfind('\r', name_end, begin)) + 1
         if _YAML_LINE_INDENT.match(text, line).end() != begin:
@@ -1678,10 +1690,9 @@ def _yaml_sequence(text, lines, match_start, name_start, name_end, begin):
         # Only a property, a Markdown emphasis closer or a comment may follow the name on its line.
         position = begin
         if text[position] in '&!':
-            prop = _YAML_TAIL_PROPERTY.match(text, position)
-            if not prop:
+            position = lines.property_end(position)
+            if position is None:
                 return None
-            position = prop.end()
         elif text[position] == '*':
             position = _YAML_EMPHASIS.match(text, position).end()
         if position < len(text) and text[position] == '#' and text[position - 1] in ' \t':
@@ -1827,11 +1838,27 @@ class _Scan:
         self.eols = _Finder(_LINE_END_CHARS, text)
         self.fields = _Finder(_FIELD_END, text)
         self._heredocs = None
+        self._words = _Finder(_YAML_WORD_END, text)
+        self._properties = (0, 0)
 
     def line_limit(self, position):
         """Where the line that holds position ends, or the window after it if that is first."""
         line = self.eols(position)
         return min(line.start() if line else len(self.text), position + _WINDOW)
+
+    def yaml_properties(self, position):
+        """Where the anchors and tags that start at position end, or None. The names inside a run of them share its end."""
+        if self.text[position:position + 1] not in ('&', '!'):
+            return None
+        word = self._words(position + 1)
+        if not word or word.start() == position + 1 or word[0] not in ' \t':
+            return None
+        start, end = self._properties
+        if not start <= position < end:
+            end = _YAML_PROPERTIES.match(self.text, position).end()
+            self._properties = position, end
+            _spend(end - position)
+        return end
 
     def in_heredoc(self, position):
         if self._heredocs is None:
@@ -1849,6 +1876,7 @@ def _assignments(text):
     cdata_missing = False
     plain = (0, 0)  # the span of the last unquoted value this scan redacted
     lines = _YamlLines(text)
+    blocks = _YamlBlocks(text, scan.eols)
     names = _assignment_names(text)
     if '-' in text:
         names = merge(names, _flag_names(text, _FLAG_ASSIGNMENT), _flag_names(text, _DEFAULT_ASSIGNMENT))
@@ -2006,11 +2034,11 @@ def _assignments(text):
                 # The scheme and its credential are a single value even with an invalid Basic boundary.
                 basic_password = scheme.end()
         yaml = separator == ':'
-        if yaml and (property_prefix := _YAML_PROPERTY.match(text, begin)):
-            begin = property_prefix.end()
+        if yaml and (properties_end := scan.yaml_properties(begin)):
+            begin = properties_end
             if _clean_placeholder(text, begin, scan, unclosed):
                 continue
-        block = _yaml_secret_block(text, match_start, begin) if yaml else None
+        block = blocks(match_start, begin) if yaml else None
         if block:
             body, end = block
             if not _SAFE_VALUE.fullmatch(text[body:end]):
@@ -2018,7 +2046,8 @@ def _assignments(text):
                 position = end
                 changed = True
             continue
-        sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin)
+        broken = yaml and (line := scan.eols(name_end)) is not None and line.start() < begin
+        sequence = (_yaml_sequence(text, lines, match_start, name_start, name_end, begin, broken)
                     if yaml and begin < len(text) and text[begin] in '-#&!*\r\n' else None)
         if sequence:
             # Each item of a block sequence after a secret name is a value with
@@ -2047,7 +2076,7 @@ def _assignments(text):
             parts.append(text[position:block_end])
             position = block_end
             continue
-        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not _YAML_BREAK.search(text, name_end, begin):
+        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not broken:
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
             if _clean_placeholder(text, begin, scan, unclosed):
@@ -2315,15 +2344,40 @@ def _pattern_spans(text, pattern, word):
             yield match.span()
 
 
-def _yaml_secret_block(text, name, start):
-    block = _YAML_BLOCK.match(text, start)
-    if not block:
-        return None
-    line = text.rfind('\n', 0, name) + 1
-    parent_indent = _YAML_INDENT.match(text, line).end() - line
-    explicit = block[1] or block[2]
-    required = parent_indent + int(explicit) if explicit else None
-    return _yaml_indented_lines(text, block.end(), parent_indent, required)
+class _YamlBlocks:
+    """The block scalars (`name: |`) of a text. The names of one line share its start, its end and the lines of the block."""
+
+    def __init__(self, text, eols):
+        self.text, self.eols = text, eols
+        self.name = self.line = 0  # the last name asked for, and where its line starts
+        self.indent = _YAML_INDENT.match(text).end()  # of that line
+        self.header, self.found = None, {}
+
+    def __call__(self, name, start):
+        """The span of the block that opens at start for the name at name, or None."""
+        text = self.text
+        block = _YAML_BLOCK.match(text, start)
+        if not block:
+            return None
+        header = block.end()
+        if text[header - 1] == '#':  # a comment up to the end of the line
+            line = self.eols(header)
+            if not line or not text.startswith(('\n', '\r\n'), line.start()):
+                return None
+            header = line.start() + (2 if text[line.start()] == '\r' else 1)
+        line = text.rfind('\n', self.name if self.name <= name else 0, name) + 1
+        if line > self.line or name < self.name:
+            self.line, self.indent = line, _YAML_INDENT.match(text, line).end() - line
+        self.name = name
+        if header != self.header:
+            self.header, self.found = header, {}
+        parent_indent = self.indent
+        explicit = block[1] or block[2]
+        required = parent_indent + int(explicit) if explicit else None
+        key = parent_indent, required
+        if key not in self.found:
+            self.found[key] = _yaml_indented_lines(text, header, parent_indent, required)
+        return self.found[key]
 
 
 def _yaml_indented_lines(text, position, parent_indent, required):
@@ -2482,13 +2536,14 @@ def _entropy_score(value):
 def _entropy_candidates(text):
     # Consume rejected candidates as well, so key=key=... is scanned once.
     position = 0
+    blocks = _YamlBlocks(text, _Finder(_LINE_END_CHARS, text))
     while match := _ENTROPY_ASSIGNMENT.search(text, position):
         if not _left_boundary(text, match.start(), extra='./\\', word=_SK_WORD):
             position = match.end()
             continue
         position = match.end()
         if match['colon'] and not match['fold']:
-            block = _yaml_secret_block(text, match.start(), position)
+            block = blocks(match.start(), position)
             if block:
                 start, end = block
                 scores = (_entropy_score(line.strip(' \t')) for line in _LINE_END.split(text[start:end]))

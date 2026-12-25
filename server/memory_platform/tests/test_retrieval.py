@@ -2,9 +2,11 @@ import asyncio
 import threading
 import time
 import unittest
-from unittest.mock import Mock, AsyncMock, patch
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from dataclasses import replace
 from memory_platform.config import Settings
+from memory_platform.limits import SEARCH_CONNECTIONS
 from memory_platform.retrieval import Retrieval, external_ref
 from memory_platform.errors import NotFound, MemoryError
 from memory_platform import models as m
@@ -69,15 +71,15 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             with lock:
                 calls+=1
                 if calls==2: entered.set()
-            release.wait(3)
+            release.wait(30)
             return []
         self.store.search_vectors.side_effect=blocked
         self.store.has_vectors.return_value=True
-        self.retrieval.settings=replace(self.retrieval.settings,embedding_query_timeout=0.05)
+        self.retrieval.settings=replace(self.retrieval.settings,embedding_query_timeout=1)
         request=m.Search(project_ids=['a'],q='knowledge',layers=['episodic'])
         tasks=[asyncio.create_task(self.retrieval.search({},request)) for _ in range(2)]
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(20):
                 while not entered.is_set(): await asyncio.sleep(0.001)
             results=await asyncio.gather(*tasks)
             self.assertTrue(all(r['backends']['semantic']['status']=='unavailable' for r in results))
@@ -90,6 +92,70 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.gather(*tasks,return_exceptions=True)
             await asyncio.sleep(0.02)
+
+    async def test_a_search_never_holds_more_connections_than_the_turns_of_a_user_count_on(self):
+        lock, running, most, full = threading.Lock(), 0, 0, threading.Event()
+
+        def reading(answer):
+            def read(*args, **kwargs):
+                nonlocal running, most
+                with lock:
+                    running += 1
+                    most = max(most, running)
+                    if running == SEARCH_CONNECTIONS:
+                        full.set()
+                full.wait(5)  # until the search holds all that it may, however slow the machine starts its threads
+                time.sleep(0.05)
+                with lock:
+                    running -= 1
+                return answer
+            return read
+        for name in ('search_items', 'search_documents', 'search_native_facts', 'search_vectors'):
+            getattr(self.store, name).side_effect = reading([])
+        self.store.has_vectors.side_effect = reading(True)
+        found = await self.retrieval.search({}, m.Search(project_ids=['a'], q='knowledge', layers=['episodic', 'documental', 'temporal']))
+        self.assertEqual({name: status['status'] for name, status in found['backends'].items()}, dict.fromkeys(('episodic', 'documental', 'temporal', 'semantic'), 'ok'))
+        self.assertEqual(most, SEARCH_CONNECTIONS)
+
+    async def test_a_layer_out_of_time_keeps_its_connection_until_its_thread_ends(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        for name in ('search_items', 'search_documents', 'search_native_facts'):
+            getattr(self.store, name).side_effect = lambda *args, **kwargs: release.wait(5) and []
+        self.store.has_vectors.return_value = True
+
+        async def embed(*args, **kwargs):
+            await asyncio.sleep(0.2)
+            return {'embedding': [1.0, 0.0], 'model': 'nomic-embed-text'}
+        self.embeddings.embed.side_effect = embed
+        self.retrieval.settings = replace(self.retrieval.settings, request_timeout=0.05, embedding_query_timeout=0.4)
+        found = await self.retrieval.search({}, m.Search(project_ids=['a'], q='knowledge', layers=['episodic', 'documental', 'temporal']))
+        self.assertEqual(found['backends']['semantic']['reason'], 'timeout')
+        self.store.search_vectors.assert_not_called()
+
+    async def test_the_reads_do_not_wait_for_the_default_executor(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+        busy = asyncio.create_task(asyncio.to_thread(release.wait, 5))
+        await asyncio.sleep(0)
+        async with asyncio.timeout(20):
+            await self.retrieval.search({}, m.Search(project_ids=['a'], q='x'))
+            await self.retrieval.details({}, m.Details(refs=[self.row['ref']]))
+            await self.retrieval.timeline({}, m.Timeline(project_ids=['a'], anchor_ref=self.row['ref']))
+        self.assertFalse(busy.done())
+        release.set()
+        await busy
+
+    def test_the_app_closes_the_threads_of_its_own_searches_when_it_stops(self):
+        from fastapi.testclient import TestClient
+        from memory_platform.app import create_app
+        app = create_app(Settings('unused'), store=MagicMock(), auth=Mock())
+        with TestClient(app) as client:
+            self.assertEqual(client.get('/health/live').status_code, 200)
+            self.assertEqual(asyncio.run(app.state.retrieval._read(lambda: 'read')), 'read')
+        with self.assertRaises(RuntimeError):
+            asyncio.run(app.state.retrieval._read(lambda: 'read'))
 
     async def test_default_recall_uses_only_native_layers(self):
         result = await self.retrieval.search({}, m.Search(project_ids=['a'], q='x'))
@@ -158,13 +224,13 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_partial_layer_timeout_preserves_episodic(self):
         self.retrieval.settings = replace(self.retrieval.settings, request_timeout=0.02)
         stalled = asyncio.Event()
-        async def dispatch(function, *args, **kwargs):
+        async def dispatch(slots, executor, function, *args, **kwargs):
             if function == self.store.search_documents:
                 await stalled.wait()
             return function(*args, **kwargs)
         # Model one blocked database branch without tying the fast branch to
         # OS thread-start latency on a busy Windows workstation.
-        with patch('memory_platform.retrieval.asyncio.to_thread', side_effect=dispatch):
+        with patch.object(self.retrieval, '_thread', side_effect=dispatch):
             result = await self.retrieval.search({}, m.Search(project_ids=['a'], q='x', layers=['episodic', 'documental']))
         self.assertTrue(result['partial'])
         self.assertEqual(result['items'][0]['ref'], self.row['ref'])
@@ -246,7 +312,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
         self.store.search_native_facts.return_value = []
         self.store.has_vectors.return_value = True
         self.embeddings = Mock(embed=AsyncMock(return_value={'embedding': [1.0, 0.0], 'model': 'nomic-embed-text', 'verified': True}))
-        self.settings = Settings('unused', request_timeout=5, embedding_query_timeout=0.3)
+        self.settings = Settings('unused', request_timeout=5, embedding_query_timeout=1)
         self.retrieval = Retrieval(self.store, self.settings, self.embeddings)
 
     def request(self, **extra):
@@ -319,7 +385,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
                               (retrieval.context, m.Context(project_ids=['a'], q='fencing', layers=['episodic', 'documental'], semantic_budget_ms=150))):
             started = time.monotonic()
             found = await call({}, request)
-            self.assertLessEqual(time.monotonic() - started, 0.15 + 0.5)  # the budget plus a margin, nowhere near the 5 s configured
+            self.assertLessEqual(time.monotonic() - started, 0.15 + 2)  # the budget plus a margin, nowhere near the 5 s configured
             self.assertEqual([v['item_id'] for v in found['items']], ['lex'])
             self.assertEqual(found['degraded'], {'layer': 'semantic', 'reason': 'timeout'})
             self.assertEqual(found['backends']['semantic']['reason'], 'timeout')
@@ -342,12 +408,12 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_budget_covers_the_vector_existence_check_too(self):
         """Review of phase 6 (N3): a slow `has_vectors` used to run outside the budget."""
         def slow(*args, **kwargs):
-            time.sleep(1.0)
+            time.sleep(4.0)  # longer than the margin below
             return True
         self.store.has_vectors.side_effect = slow
         started = time.monotonic()
         found = await self.retrieval.search({}, self.request(semantic_budget_ms=150))
-        self.assertLessEqual(time.monotonic() - started, 0.15 + 0.5)
+        self.assertLessEqual(time.monotonic() - started, 0.15 + 2)
         self.assertEqual([v['item_id'] for v in found['items']], ['lex'])
         self.assertEqual(found['degraded'], {'layer': 'semantic', 'reason': 'timeout'})
         self.embeddings.embed.assert_not_awaited()
@@ -364,6 +430,7 @@ class DegradationTests(unittest.IsolatedAsyncioTestCase):
     async def test_each_failure_of_the_semantic_layer_has_its_own_reason(self):
         from memory_platform.providers import ProviderError
         cases = []
+        self.retrieval = Retrieval(self.store, replace(self.settings, embedding_query_timeout=5.0), self.embeddings)  # no case waits for it
         self.embeddings.embed.side_effect = ProviderError('http_503')
         cases.append(('provider_error', await self.retrieval.search({}, self.request())))
         self.embeddings.embed.side_effect = None

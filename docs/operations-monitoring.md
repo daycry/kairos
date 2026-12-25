@@ -191,7 +191,7 @@ In the report, `retired` says whether the note was retired: `false` if it could 
 | `MEMORY_PROBE_HEARTBEAT_FILE` | `--heartbeat-file` | `kairos-probe.heartbeat`, next to the metrics |
 | `MEMORY_PROBE_MEM_LIMIT`, `MEMORY_PROBE_CPUS` | | `256m` and `0` (no limit) |
 
-The service `memory-probe` takes the first four and the limits from `.env`. `memory-admin` does not receive them: for a run by hand, pass them with `-e`.
+The service `memory-probe` takes the first four and the limits from `.env`. `memory-admin` takes the first four too, so a run by hand checks the same as the service. For another value in one run, use the option or `-e`.
 
 ### How long it can take
 
@@ -242,9 +242,9 @@ The probe reads the same at the end. If it goes above `MEMORY_QUEUE_STUCK_SECOND
 
 ### The queue of each client
 
-Each machine keeps its captures on disk until the server accepts them. **The server does not see that queue.** Check it on the machine with `kairos doctor`, which only reads it:
+Each machine with `kairos-mem` keeps its entries on disk until the server accepts them. **The server does not see that queue.** Check it on the machine, inside the repository:
 
-- `capture_queue_stale` means that there are captures waiting for more than 900 s. `KAIROS_QUEUE_STALE_SECONDS` changes that threshold. The state becomes `degraded` and the command exits with 1.
-- `capture_queue: {"status": "unreadable"}` means that it could not read the file.
+- `kairos-mem doctor --online` says how many entries are waiting, and whether the project accepts them.
+- `kairos-mem sync` sends them, and says how many Kairos refused and why.
 
-The causes and solutions are in the [client guide](../client/README.md).
+The causes and solutions are in its [troubleshooting page](https://github.com/daycry/kairos-mem/blob/main/docs/troubleshooting.md). A machine that still has the earlier client uses `kairos doctor`: see [its guide in version 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/client/README.md).

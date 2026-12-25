@@ -4,7 +4,7 @@
 
 Última actualización: 2026-12-24.
 
-[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.8.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-0.8.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.9.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 **¿Primera instalación?** Sigue la [ruta rápida para Docker o Portainer](server-install.es.md). Si ya tienes un servidor, ve directamente a [conectar tu agente](install.es.md).
 
@@ -16,36 +16,34 @@
 | Instalar y preparar un servidor nuevo | [Servidor desde cero](server-install.es.md) |
 | Instalar el servidor en un VPS con HestiaCP | [VPS con HestiaCP](server-install-hestia.es.md) |
 | Consultar variables, modelos, puertos y políticas | [Configuración](configuration.es.md) |
-| Conectar Claude Code, Codex u OpenCode | [Instalación de clientes](install.es.md) |
+| Conectar Claude Code, Codex u OpenCode, o dejar el cliente anterior | [Conectar un cliente](install.es.md) |
 | Dar de alta o baja personas y equipos, rotar claves o recuperar el acceso | [Identidad y claves](identity.es.md) |
 | Integrar custom-agents con una única conexión MCP | [Contrato de integración](integration.es.md) |
 | Gestionar observaciones y trabajo compartido | [Observaciones y equipo](extended-workflows.es.md) |
 | Generar respuestas citadas sobre memorias | [Consultas de corpus](corpus-generated-answers.es.md) |
-| Explorar código local de forma explícita | [Análisis local](code-analysis.es.md) |
 | Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes](contracts/kairos-oauth-clients.es.md) |
-| Verificar el paquete del cliente y su publicación | [Entrega CLI](release-cli.es.md) |
 | Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |
 | Saber por qué E5 Small es el modelo local | [Elección del modelo](../packaging/standalone/EMBEDDINGS.es.md) |
 | Localizar fuentes para mantenimiento o agentes | [Índice de conocimiento](RAG-INDEX.es.md) |
 | Ver qué cambió en cada versión | [Registro de cambios](../CHANGELOG.es.md) |
 
-El manual explica el panel. La guía del servidor cubre el primer despliegue y la referencia de configuración describe sus parámetros. Instalación de clientes explica la conexión de agentes. Identidad cubre usuarios, permisos y claves. Integración define entrega y conciliación. Operación reúne mantenimiento y recuperación. Arquitectura explica cómo encajan los componentes.
+El manual explica el panel. La guía del servidor cubre el primer despliegue y la referencia de configuración describe sus parámetros. Conectar un cliente explica la conexión de agentes. Identidad cubre usuarios, permisos y claves. Integración define entrega y conciliación. Operación reúne mantenimiento y recuperación. Arquitectura explica cómo encajan los componentes.
 
-Los README de los componentes entran en el detalle de cada uno: [cliente](../client/README.es.md), [servidor MCP](../mcp/README.es.md) y [paquete de instalación rápida](../packaging/standalone/README.es.md).
+Los README de los componentes entran en el detalle de cada uno: [servidor MCP](../mcp/README.es.md) y [paquete de instalación rápida](../packaging/standalone/README.es.md).
 
 ## Estado de esta documentación
 
-Describe la implementación de este repositorio: 34 herramientas MCP de servidor, almacenamiento central, procesamiento asíncrono y el portal. Las herramientas locales de código son una opción independiente del cliente.
+Describe la implementación de este repositorio: 34 herramientas MCP de servidor, almacenamiento central, procesamiento asíncrono y el portal.
 
 | Componente | Versión | Cómo se distribuye |
 |---|---|---|
-| Servidor, portal y `kairos-mcp` | 0.8.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
-| Cliente `@daycry/kairos` | 0.4.2 | Paquete que generas desde un clon. No está en npm |
+| Servidor, portal y `kairos-mcp` | 0.9.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
+| Plugin `kairos-mem` | La suya | [Su propio repositorio](https://github.com/daycry/kairos-mem) |
 
 La rama `main` y las ramas de desarrollo pueden ir por delante de la versión publicada; el [registro de cambios](../CHANGELOG.es.md) dice qué pertenece a cada una. Comprueba la lista real de herramientas de tu servidor: una compilación preparada no cambia un contenedor que ya está en marcha. Un recibo, una prueba unitaria o un estado de salud no acreditan por separado una integración completa con un cliente real.
 
-La [aceptación de los tres clientes](roadmap/2026-11-05-automatic-memory/testing/native-acceptance-closure.md) es del 2026-11-06 y cubre las versiones que indica. Comprueba cada cliente en tu entorno.
+`kairos-mem` se prueba en su repositorio, también dentro de los clientes reales. Comprueba cada cliente en tu entorno.
 
 No hay una sección de decisiones aprobadas, porque este repositorio no tiene conocimiento aprobado que indexar. Los planes y sus evidencias están en el [roadmap](roadmap/README.md).
 
@@ -57,4 +55,4 @@ El roadmap conserva el idioma en que se escribió cada plan.
 
 ## Retirados
 
-No se ha retirado ningún documento de esta estructura.
+- **2026-12-24, con el cliente anterior `@daycry/kairos`:** la guía de su paquete, *Análisis local de código*, *Entrega CLI* y *Decisión del parser local*. La versión 0.8.0 los conserva: [guía del paquete](https://github.com/daycry/kairos/blob/v0.8.0/client/README.es.md), [análisis local de código](https://github.com/daycry/kairos/blob/v0.8.0/docs/code-analysis.es.md), [entrega CLI](https://github.com/daycry/kairos/blob/v0.8.0/docs/release-cli.es.md) y [decisión del parser](https://github.com/daycry/kairos/blob/v0.8.0/docs/cli-parser-research.es.md). [Por qué, y qué usar ahora](../client/README.es.md).

@@ -50,6 +50,11 @@ class BodyLimitTests(unittest.TestCase):
             self.assertEqual(self.post(harness, 100).status_code, 200)
             self.assertEqual(len(harness.stub.requests), 1)
 
+    def test_a_limit_above_the_one_of_the_mcp_library_is_the_one_that_counts(self):
+        from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
+        with Harness({}, max_body_bytes=2 * DEFAULT_MAX_REQUEST_BODY_SIZE) as harness:
+            self.assertEqual(self.post(harness, DEFAULT_MAX_REQUEST_BODY_SIZE).status_code, 200)
+
     def test_a_chunked_body_is_counted_while_it_arrives_not_trusted_from_its_header(self):
         def chunks():
             for _ in range(10):

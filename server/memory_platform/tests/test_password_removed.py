@@ -36,7 +36,7 @@ class RemovedTests(GoogleFixture):
 
     def session(self, username='root-user'):
         session = sign_in(self.auth, username)
-        self.carry(self.browser, 'memory_session', session['session_token'], '/')
+        self.carry(self.browser, '__Host-memory_session', session['session_token'], '/')
         return {'Origin': ORIGIN, 'X-CSRF-Token': session['csrf_token']}
 
     def test_the_login_is_gone_for_anyone_and_is_not_a_failure(self):

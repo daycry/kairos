@@ -2,9 +2,75 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.8.0. The `@daycry/kairos` CLI stays at 0.4.2; this changelog does not record an npm publication of it. The deprecated internal MCP is still available in 0.8.0.
+The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.9.0.
 
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-25
+
+**A map that can be read, clearer notices when a connection fails, and a fair share of the server for each user.** The earlier client leaves the repository. [How to update](packaging/standalone/README.md#update-from-080).
+
+**With HTTPS, everybody signs in to the portal again, once.** Keys, tokens and agents do not notice it.
+
+**If your `.env` has a variable that begins with `MEMORY_RETENTION_`, it will delete data.** This is only for the advanced deployment: the quick package does not read them. Up to 0.8.0 it did nothing. From this version on, the next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and **it cannot be undone**. Take it out of `.env`, or run this first, which only counts: `docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run`. [What to look at before you update](docs/operations-upgrade.md#from-080-the-variables-of-env-count).
+
+**Check the rest of your `.env` too.** Many variables that the guides named did nothing there. From this version on they count, so a value you wrote and forgot starts to apply, and one out of range stops the start. [Which ones, and who reads each](docs/configuration.md#which-variables-reach-the-containers).
+
+### Changed — Deployment and operation (identity-oauth, T-96)
+
+- **The variables of `.env` reach the services.** Sessions, time limits, database connections, retries of the worker, ages of `prune-tables` and probe. The settings of the scheduled copy still count only for it: a copy made by hand does not change. Without a value of yours, everything stays as it was. The quick package accepts the ones that make sense there: [the list](packaging/standalone/README.md#optional-variables).
+- **`deploy-memory.py` checks your configuration before it migrates.** A value that a service refuses used to appear at the end, with the database migrated and the services stopped. Now it stops before the copy and names the variable. It also names the `MEMORY_RETENTION_*` you have, in the plan and in the report.
+- **Six settings have a range**: how long a session lasts, four time limits and the largest body. A 0, a negative number or one far too large stops the start. [The ranges](docs/configuration.md#database-sessions-and-providers).
+- **`deploy-memory.py` says that it does not use `docker-compose.override.yml`.** It still deploys only what the repository says, but it warns in the plan, at the start and at the end. [What to do with your changes](docs/operations-tuning.md#changes-that-are-not-a-variable).
+- **Creating a project says what it did not apply.** `POST /v1/projects` accepted `capture_mode` and `temporal_projection` and ignored them in silence. A project is still created with the capture off, so no program starts to save what people write without somebody choosing it. The answer now names those fields in `ignored`: set them with `PUT /v1/projects/{project_id}/policy`.
+- **The setup jobs of the quick package use a lock file of their own**, `change.lock`, in the settings volume. There is nothing to do, and you can go back to 0.8.0.
+- **For custom-agents.** `ignored` is an optional field of the answer, and nothing else of the contract changes.
+
+### Changed — Limits, session and versions (identity-oauth, T-101)
+
+- **With HTTPS, everybody signs in to the portal again, once.** The session cookie is now called `__Host-memory_session`, a name that browsers only accept from the server itself. If you go back to 0.8.0, whoever signed in or out in the meantime signs in again. Keys, tokens and agents do not notice, and without HTTPS nothing changes. A script of yours that sends the cookie needs the new name.
+- **Each user has a share of the server.** At most 3 reads at once, adding up all their sessions and keys (`MEMORY_READS_PER_USER`): another one waits its turn, and after 12 seconds it gets 429 `rate_limited`. A search never uses more than 3 connections with the database. At most 12 open activity streams (`MEMORY_STREAMS_PER_USER`): above it, 429 `too_many_streams`. A 0 turns each limit off. [The limits](docs/configuration.md#limits-of-requests-quota-and-streams).
+- **Filtering the lists by text (`q`) costs less.** Notes, observations and rules use the index, and also find the text of the problem and the correction. Sessions, jobs, history and activity review up to 10,000 rows per page: if there are more, the answer has `scan_limited` and a cursor to go on.
+- **Searching facts reads a bounded part.** It takes the 10,000 newest memories and, among them, the validated ones first, up to 2 million characters of facts. If there were more, the map and the search say so. [The caps](docs/operations-tuning.md#caps-on-what-the-portal-reads).
+- **The API no longer serves `/openapi.json`.** The contract is still in [`docs/contracts`](docs/contracts/README.md).
+- **Newer versions** of nginx (1.31.11), the MCP library (1.30.0) and Starlette in kairos-mcp (1.11.2).
+- **The guide says that the identifier of a project is unique in the whole server**, so it must not contain anything confidential.
+
+### Removed — The earlier client (identity-oauth, T-97)
+
+- **`client/`, the `@daycry/kairos` client, is no longer in this repository.** [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. An installation that you already have goes on working with its `mp_` key, but it gets no more fixes. [How to change, and what has no replacement](client/README.md).
+- **Its guides go with it**: local code analysis, CLI release and parser decision. [Connect a client](docs/install.md) now covers signing in, `kairos-mem` and connecting with a key.
+- **Nothing changes in the server.** The API, the 34 tools and the keys are the same.
+- **The rehearsal `--roundtrip` of the deployment no longer needs the `kairos` command.** It talks to kairos-mcp over HTTP, and its temporary key is never written to disk.
+
+### Changed — Portal
+
+- **You choose what is saved when you create a project.** The portal explains the capture and lets you turn it on there. It still starts off, and full content asks for the same confirmation as in Captura (Capture).
+- **Conectar agente (Connect an agent) tells you to mark all your projects when you sign in with kairos-mem.** Each sign-in replaces the one before, and a project left out stops syncing.
+- **The map is easier to read.** It opens framed, and **Centrar mapa** (Centre the map) goes back to that frame. The lines are thicker and their colours are easier to tell apart. Pointing at an item highlights its relations, and the help to move it is in Spanish, as the rest of the portal.
+
+### Fixed
+
+- **Back and Forward close the open window.** The card of a memory used to stay on top of the next page. If you wrote or chose something and did not save it, you stay, the portal tells you, and the history of the browser is left as it was.
+- **«Hay actividad nueva» (There is new activity) no longer appears for what you have just saved yourself.** What others do is still announced, also what arrives while it connects.
+- **If the answer of something that was saved is lost, the portal takes it as received** when the live activity brings it, and refreshes the list.
+- **If the connection fails while you create a project, the portal checks how it ended** and tells you, even if you are already on another page. The project is then in the menu, and if it could not be checked, the form keeps the same identifier so that you do not make two. It could say that the capture was still off when it was not.
+- **The browser asks if you leave with something sent and not confirmed**, also from the forms of the page, such as **Crear proyecto** (Create a project) or **Guardar una tarea** (Save a task), and the link of an invitation, which is shown only once, no longer closes with Back.
+- **The portal no longer mixes in English.** The kinds, the destinations, the errors, the warnings of the context and the fields of the work are read in Spanish. The API answers as before.
+- **The map and the search over many projects load sooner.** The server no longer asks the database project by project.
+- **In the card, «Sesión» (Session) is aligned with the other rows of Origen (Origin).**
+- **The rehearsal `--roundtrip` works again.** It failed with a 403 when it created its temporary key. If the answer to that creation is lost, or you press Ctrl-C while the key is revoked, the key is revoked all the same. The check after a deployment does it too.
+- **The restore guides say the steps that were missing.** The copy of the quick package is now compared with its volumes, and an update downloads the images before anything stops. After you put a copy into service, the scheduled copy and the probe have to be started again. A copy that is still in the volume can be used from there. The quick package can be restored next to its damaged volumes, and without a connection. [Backups and restore](docs/operations-backup.md).
+- **The messages and comments that named an old section of the guides** now name the page and the section that hold the detail.
+
+### Documentation
+
+- [How Kairos is built](docs/architecture.md#who-is-who-identities) explains the identities and the authorization server.
+
+### Tests
+
+- A database written by 0.4.2 itself migrates to this version with every row intact. Its keys and its open sessions still enter, and the worker goes on with the jobs that were waiting.
+- The proxies of the repository and of the quick package let out only the three public documents of `/.well-known/`, also behind `/mcp/` and `/memory-api/`.
 
 ## [0.8.0] - 2026-12-24
 

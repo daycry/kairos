@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { all, createDom, moduleLoader, tick } from './boundary-dom.mjs';
-import { portal, session } from './portal-fixture.mjs';
+import { leaving, portal, session } from './portal-fixture.mjs';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const facts = [{ subject: 'cola', predicate: 'usa', object: 'leases', evidence_quote: 'usa leases' }];
@@ -104,6 +104,12 @@ test('a memory without evidence asks for it, and for nothing else', async () => 
   assert.deepEqual(server.sent[0].payload.evidence, ['Prueba 7', 'Prueba 8']);
 });
 
+test('a validation stored without an answer ends by itself when the live activity brings it', async () => {
+  const server = memory({ reply: (_, times) => { if (times === 1) throw new TypeError('lost'); } }); const app = await openFrom('?view=memory&project=alpha', server);
+  const leaving = () => { const event = Object.defineProperty(new Event('beforeunload', { cancelable: true }), 'returnValue', { writable: true, value: true }); app.context.window.dispatchEvent(event); return event.defaultPrevented; };
+  await app.confirm('Validar'); await app.confirm('Confirmar validación'); assert.equal(leaving(), true); app.streams.at(-1).emit('activity', { event_id: server.sent[0].event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick();
+  assert.equal(server.sent.length, 1); assert.equal(labels(app.dialog()).includes('Reintentar el mismo envío'), false); assert.equal(leaving(), false); assert.doesNotMatch(app.mount.textContent, /actividad nueva/i);
+});
 test('a lost answer is retried with the same event; a refusal lets the person start again', async () => {
   const lost = memory({ reply: (_, times) => { if (times === 1) throw new TypeError('lost'); } }); let app = await openFrom('?view=memory', lost);
   await app.confirm('Validar'); await app.confirm('Confirmar validación'); await app.confirm('Reintentar el mismo envío');
@@ -116,6 +122,15 @@ test('a lost answer is retried with the same event; a refusal lets the person st
 
 // T-90: somebody else wrote first.
 const conflict = () => Response.json({ error: { code: 'conflict' } }, { status: 409 });
+test('a conflict after a lost answer says that nothing was saved, and leaves nothing to ask about', async () => {
+  const server = memory({ reply: (_, times) => times === 1 ? new Response('{}', { status: 503 }) : conflict() }); const app = await openFrom('?view=memory&project=alpha', server); let asked = 0; app.context.confirm = () => { asked++; return true; };
+  await app.confirm('Retirar'); await app.confirm('Confirmar retirada'); assert.equal(leaving(app), true); await app.confirm('Reintentar el mismo envío'); assert.match(app.dialog().textContent, /No se ha guardado nada/); assert.equal(leaving(app), false); await app.confirm('Cerrar'); assert.equal(asked, 0);
+});
+test('the late news of a first try does not send again the one that came after a refusal', async () => {
+  const server = memory({ reply: (_, times) => new Response('{}', { status: times === 2 ? 422 : 503 }) }); const app = await openFrom('?view=memory&project=alpha', server);
+  await app.confirm('Retirar'); await app.confirm('Confirmar retirada'); await app.confirm('Reintentar el mismo envío'); await app.click(labels(app.dialog()).find(label => /retirada|Reintentar/.test(label))); assert.equal(server.sent.length, 3); assert.notEqual(server.sent[2].event_id, server.sent[0].event_id);
+  app.streams.at(-1).emit('activity', { event_id: server.sent[0].event_id, project_id: 'alpha' }, 'c1'); await tick(); await tick(); assert.equal(server.sent.length, 3);
+});
 test('Validar over a version somebody else replaced leads to the new one, and keeps the evidence that was typed', async () => {
   const server = memory({ reply: (_, times) => times === 1 ? (server.overtake({ content: 'Texto de otra persona' }), conflict()) : undefined }); const app = await openFrom('?view=memory', server);
   await app.confirm('Validar'); await app.fill('evidence', 'Prueba 9'); await app.confirm('Confirmar validación');

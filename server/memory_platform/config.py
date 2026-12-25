@@ -64,6 +64,30 @@ def hosts_from_env(name: str) -> tuple:
     return hosts
 
 
+# Times and sizes of the API and of the worker: (type, default, lowest, highest, unit). Wide on purpose: they stop a 0, a negative number or one with zeros too many, not a slow machine.
+SERVICE_RANGES = {
+    'MEMORY_SESSION_TTL': (int, 43200, 60, 31536000, 'seconds'),
+    'MEMORY_REQUEST_TIMEOUT': (float, 30, 0.1, 3600, 'seconds'),
+    'MEMORY_PROVIDER_TIMEOUT': (float, 180, 0.1, 3600, 'seconds'),
+    'MEMORY_EMBED_QUERY_TIMEOUT': (float, 10, 0.1, 3600, 'seconds'),
+    'MEMORY_EMBED_WORKER_TIMEOUT': (float, 120, 0.1, 3600, 'seconds'),
+    'MEMORY_LEASE_SECONDS': (int, 240, 1, 86400, 'seconds'),
+    'MEMORY_MAX_BODY_BYTES': (int, 262144, 1024, 104857600, 'bytes'),
+}
+
+
+def service_setting(name, environ=None):
+    environ = os.environ if environ is None else environ
+    kind, default, low, high, unit = SERVICE_RANGES[name]
+    try:
+        value = kind(environ.get(name, default))
+        if low <= value <= high:  # NaN is not
+            return value
+    except ValueError:
+        pass
+    raise ValueError(f"{name} must be a {'whole ' if kind is int else ''}number of {unit} between {low} and {high}")
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -274,6 +298,7 @@ def login_failure_settings(environ=None):
 
 # The limits of milestone B (CA-17 to CA-19; `limits.py`), with the values measured in T-35 (improvement-plan.md, «Valores medidos»): setting -> (variable, default, lowest,
 # highest). 0 switches a limit off. A key may have its own values (`api_keys.limits`, `admin set-key-limits`); these are the global ones.
+# T-35 measured the hooks of the earlier client. A full pass of `kairos-mem sync` 1.6.0 (50 entries) makes 51 requests, and 2 of identity: it fits in both bursts (`scripts/measure-request-profile.py`).
 LIMIT_SETTINGS = {
     'rate_limit_per_minute': ('MEMORY_RATE_LIMIT_PER_MINUTE', 160, 0, 1_000_000),  # tokens a credential gets back each minute (the bucket of the work)
     'rate_limit_burst': ('MEMORY_RATE_LIMIT_BURST', 60, 0, 1_000_000),  # size of that bucket
@@ -282,7 +307,9 @@ LIMIT_SETTINGS = {
     'write_quota_per_day': ('MEMORY_WRITE_QUOTA_PER_DAY', 9000, 0, 2_147_483_647),  # writes a key may make in a UTC day (`api_keys.write_quota_used` is an integer)
     'write_quota_batch': ('MEMORY_WRITE_QUOTA_BATCH', 32, 1, 10_000),  # writes counted in memory before they are saved: the most a crash loses per key, minus one
     'streams_per_credential': ('MEMORY_STREAMS_PER_CREDENTIAL', 4, 0, 10_000),  # activity streams a credential may hold open at once
+    'streams_per_user': ('MEMORY_STREAMS_PER_USER', 12, 0, 10_000),  # the same for a user, with all its credentials
     'streams_max': ('MEMORY_STREAMS_MAX', 50, 0, 100_000),  # activity streams open at once in the process
+    'reads_per_user': ('MEMORY_READS_PER_USER', 3, 0, 1_000),  # reads of a user, with all its credentials, that run at once; the others wait (`limits.UserReads`)
     # The cost of a request (fix1 of T-68, H1): a write takes one token plus one per whole block of its body, and at most `large_body_concurrency` requests with a body of 32 KiB or
     # more run at once in the process (`limits.LargeBodyGate`). Measured with the worst redaction family at the body limit: with one slot the reads of another key stay under 1 s
     # (p95) and the event loop under 500 ms; with two the GIL leaves the loop stalled for 1.7 s (docs/configuration.md).
@@ -453,7 +480,7 @@ def pool_settings(environ=None) -> tuple:
 
 
 # Retention of the tables that only grow (decision P-03): the days after which `admin prune-tables` may delete a row, per table. `events` has NO window by default:
-# `event_status`, the activity feed and `get_tool_uses` read it, so deleting from it changes answers clients see (see docs/operations.md).
+# `event_status`, the activity feed and `get_tool_uses` read it, so deleting from it changes answers clients see (docs/operations-tuning.md, "Delete old data").
 RETENTION_DEFAULTS = {'login_attempts': 30, 'web_sessions': 30, 'audit_events': 365, 'jobs': 90, 'events': None}
 RETENTION_VARIABLES = {'login_attempts': 'MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS', 'web_sessions': 'MEMORY_RETENTION_WEB_SESSIONS_DAYS',
                        'audit_events': 'MEMORY_RETENTION_AUDIT_EVENTS_DAYS', 'jobs': 'MEMORY_RETENTION_JOBS_FAILED_DAYS', 'events': 'MEMORY_RETENTION_EVENTS_DAYS'}
@@ -632,7 +659,7 @@ def fusion_from_env(environ=None) -> tuple:
 
 
 # Abstention (C-05, M-01): `abstain` answers "nothing relevant" when the best semantic cosine is below the threshold of the embeddings model and no
-# lexical layer returned anything (docs/architecture.md, "Abstención: la señal"). Off by default; there is no threshold until it is calibrated (P-04).
+# lexical layer returned anything (docs/architecture.md, "Abstention: the signal"). Off by default; there is no threshold until it is calibrated (P-04).
 ABSTAIN_THRESHOLD_RANGE = (-1.0, 1.0)  # a cosine similarity
 ABSTAIN_MODEL_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]*')  # an Ollama or registry name: never `=`, `;`, spaces or the other characters of a mistyped separator
 
@@ -760,7 +787,9 @@ class Settings:
     write_quota_per_day: int = 0  # MEMORY_WRITE_QUOTA_PER_DAY
     write_quota_batch: int = LIMIT_SETTINGS['write_quota_batch'][1]  # MEMORY_WRITE_QUOTA_BATCH (not a limit: how often the count is saved)
     streams_per_credential: int = 0  # MEMORY_STREAMS_PER_CREDENTIAL
+    streams_per_user: int = 0  # MEMORY_STREAMS_PER_USER
     streams_max: int = 0  # MEMORY_STREAMS_MAX
+    reads_per_user: int = 0  # MEMORY_READS_PER_USER: 0 = no gate
     rate_limit_write_block_bytes: int = 0  # MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: 0 = every request costs one token
     large_body_concurrency: int = 0  # MEMORY_LARGE_BODY_CONCURRENCY: 0 = no gate
     projects_per_user: int = DEFAULT_PROJECTS_PER_USER  # MEMORY_PROJECTS_PER_USER: projects a user who is not the global administrator may own; 0 = no quota (DC-04)
@@ -846,21 +875,21 @@ class Settings:
             oauth_redirect_hosts=hosts_from_env('MEMORY_OAUTH_REDIRECT_HOSTS'), oauth_cimd_hosts=hosts_from_env('MEMORY_OAUTH_CIMD_HOSTS'),
             oidc_google_client_secret_file=os.environ.get('MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE', '').strip(),
             dsn=secret('MEMORY_DSN', required=True), allowed_origins=origins,
-            cookie_secure=secure, session_ttl=int(os.environ.get('MEMORY_SESSION_TTL', '43200')),
+            cookie_secure=secure, session_ttl=service_setting('MEMORY_SESSION_TTL'),
             project_maps=maps,
             ollama_url=endpoint('MEMORY_OLLAMA_URL', 'http://ollama:11434'),
             llm_model=llm_model, extract_enabled=extract_enabled, corpus_answer_enabled=corpus_answer_enabled,
             embedding_model=os.environ.get('MEMORY_EMBEDDING_MODEL', 'nomic-embed-text'),
-            request_timeout=float(os.environ.get('MEMORY_REQUEST_TIMEOUT', '30')),
-            provider_timeout=float(os.environ.get('MEMORY_PROVIDER_TIMEOUT', '180')),
-            lease_seconds=int(os.environ.get('MEMORY_LEASE_SECONDS', '240')),
+            request_timeout=service_setting('MEMORY_REQUEST_TIMEOUT'),
+            provider_timeout=service_setting('MEMORY_PROVIDER_TIMEOUT'),
+            lease_seconds=service_setting('MEMORY_LEASE_SECONDS'),
             max_attempts=max_attempts(),
             worker_db_backoff_max=worker_db_backoff_max(),
-            worker_write_retry_seconds=worker_write_retry_seconds(None, int(os.environ.get('MEMORY_LEASE_SECONDS', '240'))),
-            max_body_bytes=int(os.environ.get('MEMORY_MAX_BODY_BYTES', '262144')),
+            worker_write_retry_seconds=worker_write_retry_seconds(None, service_setting('MEMORY_LEASE_SECONDS')),
+            max_body_bytes=service_setting('MEMORY_MAX_BODY_BYTES'),
             embed_enabled=os.environ.get('MEMORY_EMBED_ENABLED', '1') == '1',
-            embedding_query_timeout=float(os.environ.get('MEMORY_EMBED_QUERY_TIMEOUT', '10')),
-            embedding_worker_timeout=float(os.environ.get('MEMORY_EMBED_WORKER_TIMEOUT', '120')),
+            embedding_query_timeout=service_setting('MEMORY_EMBED_QUERY_TIMEOUT'),
+            embedding_worker_timeout=service_setting('MEMORY_EMBED_WORKER_TIMEOUT'),
             chunk_chars=chunk_chars, chunk_overlap=chunk_overlap, chunk_max=chunk_max, embedding_batch_size=batch_size,
             embedding_batch_timeout=batch_timeout, embedding_job_timeout_max=job_timeout_max,
             fusion_k=fusion_k, fusion_validated_bonus=fusion_bonus, fusion_weights=fusion_weights,

@@ -25,6 +25,8 @@ You can start with the defaults. If you need changes, create a `.env` file next 
 
 `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS` and `MEMORY_OAUTH_CIMD_HOSTS` also work here, as in the advanced deployment: see [OAuth applications](#oauth-applications).
 
+So do those of sessions, deadlines, jobs and database connections. The [guide of the package](../packaging/standalone/README.md#optional-variables) lists them, and [Process options](#process-options) explains them.
+
 Decide the final address before the first setup: the wizard saves the origin you open the browser with, and changing the port or the domain later stops people from signing in until you run [`configure-google`](../packaging/standalone/README.md#change-the-client-the-e-mail-or-the-address) with the new address.
 
 ### Choose the provider
@@ -124,7 +126,7 @@ These are the options people change most. Compose reads them from `.env`: after 
 |---|---|---|
 | `MEMORY_SECRETS_DIR` | Required, for example `C:/docker-secrets/knowledge-memory` | External folder of secrets. On Linux, a path of the server |
 | `MEMORY_ALLOWED_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Exact origins separated by commas, without paths or a final slash |
-| `MEMORY_COOKIE_SECURE` | `0` | Set `1` with HTTPS. A remote origin requires HTTPS and this value |
+| `MEMORY_COOKIE_SECURE` | `0` | Set `1` with HTTPS. A remote origin requires HTTPS and this value. The session cookie is then called `__Host-memory_session`; without it, `memory_session` |
 | `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | Embeddings model. Its vectors must be compatible with the existing indexes |
 | `OLLAMA_UPSTREAM` | `host.docker.internal:11434` | The `host:port` that the internal Ollama proxy connects to |
 | `OLLAMA_ALLOW_CHAT` | `0` | With `0`, the proxy only lets `/api/embed` and `/api/version` through; the rest gets 403. With `1`, `/api/chat` too |
@@ -155,17 +157,34 @@ The portal shows these values, read only, in **Diagnóstico → Salud** (Diagnos
 
 ### Which variables reach the containers
 
-Putting a variable in `.env` only works if Compose passes it to the service:
+Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-change-a-value). Compose passes each variable only to the services that read it:
 
-| Variables | How to change them |
+| Variables | Service |
 |---|---|
-| Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | In `.env`. Compose passes them to every service that uses them |
-| Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_LOGIN_MAX_FAILURES`, `MEMORY_LOGIN_WINDOW`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | In `.env`. Compose passes them only to `memory-api` |
-| `MEMORY_OAUTH_CIMD_HOSTS` | In `.env`. Compose passes it to `memory-api` and `memory-egress` |
-| `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_EMBED_WORKER_TIMEOUT`, `MEMORY_LOGIN_IPV6_PREFIX`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | Compose does **not** pass them. Add them to the `environment` of the service in an override file |
-| `MEMORY_RETENTION_*_DAYS` and, in `memory-admin`, `MEMORY_BACKUP_*` | In the command, with `-e` |
+| Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | All those of the server |
+| `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | `memory-api` and `memory-worker` |
+| Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | `memory-api` |
+| `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` and `memory-egress` |
+| `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
+| `MEMORY_RETENTION_*_DAYS` | `memory-admin` and `memory-backup` |
+| `MEMORY_BACKUP_*` | `memory-backup` |
+| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe` |
 
-For example:
+**Until 0.8.0, many of these did nothing in `.env`.** If you wrote one there and forgot it, it counts from the next version on. Check yours before you update:
+
+- **A `MEMORY_RETENTION_*_DAYS` deletes data.** The next `prune-tables`, or `backup-cycle --prune-tables`, deletes the rows older than your value, and it cannot be undone. Take the variable away if you do not want that, or see first how much it would delete:
+
+  ```bash
+  docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
+  ```
+
+- **A value out of range stops the start.** `deploy-memory.py` checks them before it migrates, and names the one that is wrong.
+
+**The `MEMORY_BACKUP_*` of `.env` are only for the scheduled copy.** `memory-admin` does not receive them: with them, a copy made by hand would fail because it has no public keys, or `--prune` would keep another number of copies. To use one in a copy made by hand, give it with `-e`; [encrypt a manual copy](operations-backup.md#encrypt-a-manual-copy) has the whole command.
+
+These do not come from `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` and `MEMORY_EMBED_ENABLED`, which Compose fixes, and the paths of the probe, which are options of its command.
+
+For one command of `memory-admin`, `-e` wins over `.env`:
 
 ```bash
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables --dry-run
@@ -178,10 +197,10 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_DSN_FILE` | `/run/secrets/memory_dsn` in Compose | Mounted file that contains the DSN |
 | `MEMORY_PROJECT_MAP_FILE` | `projects.example.json` in Compose | JSON map of the server. It does not replace the project permissions |
 | `MEMORY_OLLAMA_URL` | `http://ollama:11434` | URL of the provider. In Compose it is the internal proxy, and the value is fixed |
-| `MEMORY_SESSION_TTL` | `43200` seconds | How long a portal session lasts (12 hours) |
-| `MEMORY_REQUEST_TIMEOUT` | `30` seconds | General deadline of a request |
-| `MEMORY_PROVIDER_TIMEOUT` | `180` seconds | Deadline of the language model. Corpus answers cap it at 180 seconds |
-| `MEMORY_MAX_BODY_BYTES` | `262144` bytes | Largest HTTP body |
+| `MEMORY_SESSION_TTL` | `43200` seconds (60 to 31536000) | How long a portal session lasts (12 hours) |
+| `MEMORY_REQUEST_TIMEOUT` | `30` seconds (0.1 to 3600) | Deadline of a search. The web entry cuts any request at 45 seconds, so a higher value changes nothing there |
+| `MEMORY_PROVIDER_TIMEOUT` | `180` seconds (0.1 to 3600) | Deadline of the language model. Corpus answers cap it at 180 seconds |
+| `MEMORY_MAX_BODY_BYTES` | `262144` bytes (1024 to 104857600) | Largest HTTP body. It is also the limit of the web entry, so a higher value changes nothing there |
 
 ### Jobs of the worker
 
@@ -224,7 +243,7 @@ API and worker have one pool each; `admin` connects without a pool. How each fai
 
 They protect the server from a client that insists too much. What the client must do is in [Retry after a 429](integration.md#retry-after-a-429); how to diagnose them, in [operations](operations-troubleshooting.md#429-answers).
 
-- **Who shares a limit.** Each portal session has its own. A key shares it with its successors after a rotation.
+- **Who shares a limit.** Each portal session has its own. A key shares it with its successors after a rotation. The two limits per user add up all the sessions and keys of the person.
 - **Tokens.** Each credential has a bucket of tokens in the memory of `memory-api`. Every request spends one, and tokens come back with time. Without tokens, 429 `rate_limited`.
 - **Exempt.** `/health/*`, `/metrics`, sign-in and sign-out. `GET /v1/auth/me` has a bucket of its own.
 - **Per key.** `admin set-key-limits` gives a key its own values.
@@ -240,7 +259,9 @@ They protect the server from a client that insists too much. What the client mus
 | `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 to 2147483647; `0` turns it off) | Writes of a key per UTC day. It does not apply to portal sessions. When it is spent, 429 `quota_exceeded` until 00:00 UTC; reads go on. See [quota during a rotation](operations-access.md#keys-that-share-a-limit) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 to 10000) | How many writes pass before the count is saved in the database. It is also saved when the quota is spent, every minute and in an orderly stop. After a sudden crash, up to the writes of one batch can be lost |
 | `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 to 10000; `0` turns it off) | Activity streams that a credential has open at once. The portal opens one for each tab with the activity view. Above it, 429 `too_many_streams` |
+| `MEMORY_STREAMS_PER_USER` | `12` (0 to 10000; `0` turns it off) | The same for a user, adding up all their sessions and keys. The limit of a key does not raise it |
 | `MEMORY_STREAMS_MAX` | `50` (0 to 100000; `0` turns it off) | Simultaneous streams in total |
+| `MEMORY_READS_PER_USER` | `3` (0 to 1000; `0` turns it off) | Reads of a user that the API serves at once, adding up all their sessions and keys. Another one waits up to 12 seconds for its turn and then gets 429 `rate_limited` with `Retry-After: 2`. It never exceeds a third of `MEMORY_POOL_MAX` less one, so one user always leaves connections for the others: to raise it, raise both |
 
 Refusals are counted in `/metrics` as `kairos_limit_rejections_total{class, reason}`, without key or user. The log records `limit_rejected` with the id of the key, at most once per minute, credential and reason.
 
@@ -269,8 +290,8 @@ How long texts are split is in [operations](operations-tuning.md#search-and-frag
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
-| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds | Deadline of the embeddings of a search |
-| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds | Deadline of a single-text embedding in the worker |
+| `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search. Keep it below 12 seconds: the search keeps its turn meanwhile (`MEMORY_READS_PER_USER`), and that is what another read of the same user waits |
+| `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds (0.1 to 3600) | Deadline of a single-text embedding in the worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |
 | `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` seconds (1 to 3600; not less than that of a batch) | Cap of the fragment requests of a job. The whole job can last a little longer: up to 1,030 seconds with the defaults |
@@ -294,7 +315,7 @@ See [observability](operations-monitoring.md#logs).
 
 ### Retention of tables
 
-Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations-tuning.md#delete-old-data-prune-tables) before you use them.
+**Up to 0.8.0 they did nothing in `.env`; now they delete.** Nothing is deleted by itself: these variables count when you run `admin prune-tables` or `backup-cycle --prune-tables`. They accept 1 to 36500 days. An invalid value stops the command with code 2 and deletes nothing; the API and the worker still start. Read [operations](operations-tuning.md#delete-old-data-prune-tables) before you use them.
 
 | Variable | Default | What it deletes |
 |---|---|---|
@@ -306,12 +327,12 @@ Nothing is deleted by itself: these variables count when you run `admin prune-ta
 
 ### Backups
 
-`backup`, `verify-backup` and `backup-cycle` read them. The commands and the restore are in [operations](operations-backup.md#make-a-copy-now).
+`backup`, `verify-backup` and `backup-cycle` read them. From `.env` they only reach `memory-backup`; for a command of `memory-admin`, use `-e`. The commands and the restore are in [operations](operations-backup.md#make-a-copy-now).
 
 | Variable | Default | Use |
 |---|---|---|
-| `MEMORY_BACKUP_RECIPIENTS_FILE` | No value: the copy is not encrypted | Path, inside the container, of a file of `age` **public** keys, one per line. With it, the copy is encrypted and published as `<name>.age`. A file that is unreadable, has no keys or has a private key stops the copy. The private key goes neither to the server nor to the repository |
-| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | With `1`, `backup` fails (`backup_encryption_required`) if there are no recipients. `backup-cycle` always requires them |
+| `MEMORY_BACKUP_RECIPIENTS_FILE` | No value: the copy is not encrypted | Path, inside the container, of a file of `age` **public** keys, one per line. In `memory-backup` it is always `/config/recipients.txt`. In `memory-admin`, give it with `-e`, with the file in `/backups` or mounted with `-v`. With it, the copy is encrypted and published as `<name>.age`. A file that is unreadable, has no keys or has a private key stops the copy. The private key goes neither to the server nor to the repository |
+| `MEMORY_BACKUP_REQUIRE_ENCRYPTION` | `0` | With `1`, `backup` fails (`backup_encryption_required`) if there are no recipients. `backup-cycle` always requires them. The copy that `deploy-memory.py` makes before a migration takes neither of these two variables: it is always in the clear, inside the volume |
 | `MEMORY_BACKUP_KEEP` | `7` (1 to 100000) | Local copies that `backup --prune` keeps without `--keep N`. It never deletes other files or the last verified copy |
 | `MEMORY_BACKUP_DESTINATION` | No value: `backup-cycle` does not run | External destination: `dir:<absolute path>` or `rclone:<remote>:<path>`. **For one installation only**, because the retention deletes by the manifests it finds. It only receives encrypted copies |
 | `MEMORY_BACKUP_INTERVAL` | `24h` | Time between two cycles of `backup-cycle --loop`: a whole number with `s`, `m`, `h` or `d`, from 1 second to 30 days |
@@ -352,7 +373,7 @@ The directory is read-only, so a remote that renews its token by rewriting the f
 
 ### Round-trip probe (`admin probe`)
 
-It writes a test note, waits until it is indexed, searches for it and retires it. The `memory-probe` service (profile `probe`) repeats it and gets the first four variables from `.env`. In `memory-admin` pass them with `-e` or with the options of the command. The stages, the codes and the setup of its key are in [operations](operations-monitoring.md#round-trip-probe-and-queue).
+It writes a test note, waits until it is indexed, searches for it and retires it. The `memory-probe` service (profile `probe`) repeats it and gets the first four variables from `.env`, like `memory-admin`. The three paths are options of the command. The stages, the codes and the setup of its key are in [operations](operations-monitoring.md#round-trip-probe-and-queue).
 
 | Variable | Default | Use |
 |---|---|---|
@@ -500,15 +521,13 @@ Whoever has `admin` on a project manages it in **Proyecto** (Project): **Captura
 
 ## Client configuration
 
-[`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents and has its own documentation. What follows is about the [earlier client](../client/README.md) (`client/`), the one that connects to the server with a key.
+The options of a client are in the client. This server only decides what its credential can do, the capture policy of the project and [the limits](#limits-of-requests-quota-and-streams).
 
-- The installer needs the base URL, the project, the local root and the path of a private key. It does not copy the key into the files of the project.
-- The MCP connection, the capture and the injection of context are separate options. The [local code analysis](code-analysis.md) is off unless you use `--code-analysis on`.
-- The capture admits up to 64 entries and 8 MiB in memory. Above that it answers `ipc_busy` and counts the discard, which `kairos status` and `kairos doctor` show (`capture_discarded`).
-- A capture that the server refuses with 422 `invalid_capture_text` is counted and removed without a retry.
-- `kairos doctor` warns (`capture_queue_stale`) if the queue on disk has gone more than 900 seconds without a delivery. `KAIROS_QUEUE_STALE_SECONDS` changes that threshold.
+- [`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for agents. Its variables and files are in [its configuration](https://github.com/daycry/kairos-mem/blob/main/docs/configuration.md).
+- Without the plugin, [connect the agent](install.md) by signing in or with a key.
+- The earlier client, `@daycry/kairos`, still connects with its key. Its options are in the [configuration of version 0.8.0](https://github.com/daycry/kairos/blob/v0.8.0/docs/configuration.md#client-configuration), and [here is how to leave it](install.md#leave-the-earlier-client).
 
-[Installation](install.md) explains the files of each agent, the upgrade and the recovery. [Integration](integration.md) defines tools, identities, receipts and retries.
+[Integration](integration.md) defines tools, identities, receipts and retries.
 
 ## Redaction of secrets
 

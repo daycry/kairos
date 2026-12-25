@@ -2,7 +2,7 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { canOpenDiagnostics, type ApiKey, type Capabilities, type IssuedKey, type ListedUser, type Project, type ProjectGrant, type Scope, type ShareLevel } from './memory-types.ts';
 import { keyKind, keyOrigin, levelNames, levelScopes, permissionNames, scopeNames, tokenDays } from './credentials.ts';
 import { mountInvitations } from './invitations-panel.ts';
-import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, sessionRows, submitButton } from './portal-ui.ts';
+import { button, check, confirmAction, date, el, field, fieldError, formatError, formError, isolated, panel, panelDialog, paragraph, pendingWhile, sessionRows, submitButton } from './portal-ui.ts';
 
 interface AccessPanel {
   target: HTMLElement;
@@ -28,11 +28,11 @@ export function mountUsers(options: AccessPanel): void { mountDirectory(guarded(
 /** While a one-time token is being made nothing may take the page away from it. */
 function guarded(options: AccessPanel): DirectoryOptions {
   const area = el('div'); const progress = formError(options.target); options.target.append(area);
-  return { ...options, target: area, setIssuing(busy) {
+  return { ...options, target: area, setIssuing(busy, said = 'Creando el token. Espera a guardarlo antes de cambiar de vista.') {
     options.protectNavigation(busy);
     area.inert = busy;
     area.setAttribute('aria-busy', String(busy));
-    progress.textContent = busy ? 'Creando el token. Espera a guardarlo antes de cambiar de vista.' : '';
+    progress.textContent = busy ? said : '';
   } };
 }
 
@@ -62,7 +62,7 @@ function projectSelection(form: HTMLFormElement, options: AccessPanel) {
 }
 
 interface DirectoryOptions extends AccessPanel {
-  setIssuing: (busy: boolean) => void;
+  setIssuing: (busy: boolean, said?: string) => void;
 }
 
 function mountDirectory(options: DirectoryOptions, section: 'keys' | 'users') {
@@ -246,7 +246,7 @@ function userRow(view: Directory, user: ListedUser) {
   const badge = el('span', 'badge', user.disabled ? 'Deshabilitado' : 'Activo');
   badge.dataset.status = user.disabled ? 'revoked' : 'active'; row.append(badge);
   if (!user.grants.length) row.append(el('p', 'hint', 'Sin permisos por proyecto.'));
-  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => scopeNames[scope]).join(', ')));
+  for (const grant of user.grants) row.append(el('p', 'hint', grant.project_id + ': ' + grant.permissions.map(scope => scopeNames[scope] ?? scope).join(', ')));
   if (!capabilities.actions.includes('users.manage')) return row;
 
   const self = actorId === user.id;
@@ -314,7 +314,7 @@ function editGrants({ options: { api, signal, capabilities, projects }, refresh,
     report('Hay permisos que no se pueden editar en esta vista. Actualiza la página antes de guardar.');
     save.disabled = true;
   }
-  d.addEventListener('cancel', event => { if (save.disabled && !feedback.textContent) event.preventDefault(); });
+  const saving = () => save.disabled && !feedback.textContent; pendingWhile(d, saving); d.addEventListener('cancel', event => { if (saving()) event.preventDefault(); });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (save.disabled) return;
