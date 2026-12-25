@@ -1835,12 +1835,19 @@ MAX_KEY_PROJECTS = 100  # `KeyInput.project_ids` of the server
 
 
 def revoke_key(portal, key_id, name, warnings):
-    """Revoke a temporary key without hiding the error that is already propagating: a failure is a warning (report and stderr) with the way to revoke it by hand. Never the token."""
+    """Revoke a temporary key without hiding the error that is already propagating: a failure is a warning (report and stderr) with the way to revoke it by hand. Never the token.
+
+    Without `key_id` the answer to its creation was lost, and the server may have created it: it is looked for by its name, which no other key has."""
     try:
+        if key_id is None:
+            key_id = next((row['id'] for row in portal.request('/v1/keys')['items'] if row['name'] == name and not row.get('revoked_at')), None)
+            if key_id is None:
+                return None  # it was never created
         portal.request('/v1/keys/' + key_id, method='DELETE')
     except Exception:
-        warning = {'code': 'temporary_key_not_revoked', 'key_id': key_id, 'key_name': name,
-                   'action': f'The temporary key {name} (id {key_id}) is still active; revoke it by hand: DELETE /v1/keys/{key_id} with an admin session, or the portal key list.'}
+        action = (f'The temporary key {name} (id {key_id}) is still active; revoke it by hand: DELETE /v1/keys/{key_id} with an admin session, or the portal key list.' if key_id else
+                  f'The temporary key {name} may be active: the answer to its creation was lost and the key list cannot be read; look for that name in the portal key list and revoke it by hand.')
+        warning = {'code': 'temporary_key_not_revoked', 'key_id': key_id, 'key_name': name, 'action': action}
         if warnings is not None:
             warnings.append(warning)
         print('WARNING: ' + warning['action'], file=sys.stderr)
@@ -1915,7 +1922,7 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
             key_name = 'deployment-verify-' + uuid.uuid4().hex[:8]
             # Only a server with passwords (0.5.0 or earlier) gets here: it has no `ttl_days` and refuses a field it does not know.
             created = request('/v1/keys', {'name': key_name, 'project_ids': granted, 'scopes': ['read']})
-            temporary_key = created['id']  # before the token: from here on the key has to be revoked
+            temporary_key = created['id']
             bearer = created['token']
         mcp = McpClient(portal, bearer)
         call = mcp.tool
@@ -1971,17 +1978,18 @@ def verify_runtime(manifest, secret_dir, key_file=None, origin='http://127.0.0.1
     finally:
         failing = sys.exc_info()[0] is not None  # an error is propagating: it is the one to keep
         if not key_file:
-            try:
-                if temporary_key:
-                    revocation = revoke_key(portal, temporary_key, key_name, warnings)
-                    if revocation and result is not None:
-                        result['temporary_key_not_revoked'] = revocation
-            finally:
+            with ignoring_signals():  # a Ctrl-C here would leave the key active without a word
                 try:
-                    portal.logout()
-                except Exception:
-                    if not failing:
-                        raise
+                    if key_name:  # it was asked for
+                        revocation = revoke_key(portal, temporary_key, key_name, warnings)
+                        if revocation and result is not None:
+                            result['temporary_key_not_revoked'] = revocation
+                finally:
+                    try:
+                        portal.logout()
+                    except Exception:
+                        if not failing:
+                            raise
 
 
 def roundtrip(origin, enter, wait_seconds=90, warnings=None):
@@ -1993,7 +2001,7 @@ def roundtrip(origin, enter, wait_seconds=90, warnings=None):
     """
     portal = Portal(origin)
     enter(portal)
-    key_id = None
+    key_id = key_name = None
     try:
         if REHEARSAL_PROJECT_ID not in {project['id'] for project in portal.request('/v1/projects')['projects']}:  # a retry of a failed rehearsal finds it
             portal.request('/v1/projects', {'id': REHEARSAL_PROJECT_ID, 'title': 'Three-component rehearsal'})
@@ -2003,7 +2011,8 @@ def roundtrip(origin, enter, wait_seconds=90, warnings=None):
         portal.headers['X-CSRF-Token'] = me['csrf_token']  # each answer brings a new token and ends the previous one
         may = (me.get('capabilities') or {}).get('actions') or []
         validity = {'ttl_days': 90} if 'apps.manage' in may else {}
-        created = portal.request('/v1/keys', {'name': 'rehearsal-roundtrip', 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, **validity})
+        key_name = 'rehearsal-roundtrip-' + uuid.uuid4().hex[:8]
+        created = portal.request('/v1/keys', {'name': key_name, 'project_ids': [REHEARSAL_PROJECT_ID], 'scopes': READ_WRITE, **validity})
         key_id, token = created['id'], created['token']
         host = origin.split('//', 1)[1]
         listing = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
@@ -2037,15 +2046,16 @@ def roundtrip(origin, enter, wait_seconds=90, warnings=None):
                 'found_ref': found.get('ref'), 'found_layer': found.get('layer')}
     finally:
         failing = sys.exc_info()[0] is not None
-        try:
-            if key_id:
-                revoke_key(portal, key_id, 'rehearsal-roundtrip', warnings)
-        finally:
+        with ignoring_signals():  # as in `verify_runtime`
             try:
-                portal.logout()
-            except Exception:
-                if not failing:
-                    raise
+                if key_name:
+                    revoke_key(portal, key_id, key_name, warnings)
+            finally:
+                try:
+                    portal.logout()
+                except Exception:
+                    if not failing:
+                        raise
 
 
 def good_recorded(report):
