@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 3 | 10 | 30.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 4 | 10 | 40.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **3** | **17** | **17.6%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **4** | **17** | **23.5%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -52,7 +52,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-01 — Medir antes de construir (kairos-mem)
 
 - **Descripción**: Dos preguntas deciden parte de la entrega: cuántas veces cita o abre un agente una memoria que se le dio, y cuánto se equivoca `caracteres / 4` al estimar tokens en español. Un script manual, que no va en el paquete, las contesta sobre sesiones reales y textos sintéticos.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 8,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,0h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -62,11 +63,13 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs tests/measure-usage.test.mjs` → todas pasan, incluida la que comprueba que la salida solo lleva números · lectura: los resultados están en «Valores medidos» del plan
 
 **Criterios de aceptación**
-- [ ] Lee en local y solo saca recuentos: sesiones con contexto, memorias inyectadas, citadas en la respuesta y abiertas. Ni un texto, id, ruta ni nombre de proyecto sale del equipo o llega al repositorio.
-- [ ] Mide al menos 30 sesiones con contexto inyectado. Con menos, lo dice y el resultado queda como provisional.
-- [ ] Separa por cliente; el que no guarde transcripciones legibles se declara sin medir.
-- [ ] Compara el estimador con el recuento real del proveedor en textos sintéticos en español y en inglés, y da el error medio y el peor.
-- [ ] La decisión tomada, según la [tabla del plan](./improvement-plan.md#qué-se-hace-según-lo-que-se-mida), queda escrita antes de empezar T-09 y de cerrar el diseño de T-04.
+- [x] Lee en local y solo saca recuentos: sesiones con contexto, memorias inyectadas, citadas en la respuesta y abiertas. Ni un texto, id, ruta ni nombre de proyecto sale del equipo o llega al repositorio.
+- [x] Mide al menos 30 sesiones con contexto inyectado. Con menos, lo dice y el resultado queda como provisional.
+- [x] Separa por cliente; el que no guarde transcripciones legibles se declara sin medir.
+- [x] Compara el estimador con el recuento real del proveedor en textos sintéticos en español y en inglés, y da el error medio y el peor.
+- [x] La decisión tomada, según la [tabla del plan](./improvement-plan.md#qué-se-hace-según-lo-que-se-mida), queda escrita antes de empezar T-09 y de cerrar el diseño de T-04.
+
+**Evidencia**: medido el 2026-12-26 en local, con salida solo de recuentos. **Provisional**: 0 sesiones con contexto de `kairos-mem` y 9 con el de custom-agents, menos de las 30 pedidas. OpenCode, sin medir. Estimador: 16 textos sintéticos y 20 llamadas (17 con Haiku y 3 con Sonnet); error medio de `/ 4`, −42 % en español (peor −54 %) y −27 % en inglés (peor −51 %). Decisión: divisor 2 y mínimo de 800; T-09, tal cual. T-04 y T-09 ya estaban empezadas: se corrigieron después, no antes. Cifras en «Valores medidos» del plan. Guion y prueba, en `daycry/kairos-mem` (`23abf6c`).
 
 ### T-02 — Diseño de lo delicado, revisado antes de programar (Kairos)
 
