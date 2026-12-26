@@ -14,7 +14,7 @@ from psycopg import errors as pg_errors
 
 from .errors import STORE_BUSY_MESSAGE, Forbidden, MemoryError, NotFound
 from .limits import credential_of, utc_day
-from .observability import USAGE_DROPPED, USAGE_FLUSH_FAILURES, log_failure
+from .observability import USAGE_DROPPED, USAGE_FLUSH_FAILURES, log_event, log_failure
 
 PERSON_OPENINGS = 2000  # remembered of one person in a day, with all of their credentials: nobody spends the room of the others
 PROCESS_OPENINGS = 50000  # remembered in the process in a day
@@ -176,6 +176,9 @@ class UsageCounter:
 
     def close(self):
         self.flush(force=True, within=CLOSE_WITHIN)
+        left = self.pending()
+        if left:
+            log_event('usage_not_saved', 'warning', count=left)
 
 
 def count_opened(store, actor, project_id, item_ids):

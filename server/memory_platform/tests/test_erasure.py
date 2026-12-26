@@ -448,6 +448,46 @@ class EraseTests(ErasureFixture):
         self.run_command('--project', 'p1', '--memory', value['item_id'], '--confirm', '--as', 'root-user', '--reason', REASON)
         self.assertEqual(self.dump(), before)
 
+    def finished_by_the_same_order(self, table, target, meanwhile, changed):
+        """The samples of `table` could not be refreshed, and before the order is repeated something else appears in another table (`changed`): it refreshes the pending ones as well."""
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        with patch.object(erasure, 'STATISTICS_TIMEOUT', '200ms'), self.store.transaction() as c:
+            c.execute(f'LOCK TABLE memory.{table} IN SHARE UPDATE EXCLUSIVE MODE')
+            done = erasure.erase(self.store, target, self.admin, REASON)
+        self.assertEqual((done['status'], done['statistics']), ('erased', 'failed'))
+        self.assertIn(table, self.statistics_with(SECRET))
+        meanwhile()
+        done = erasure.erase(self.store, target, self.admin, REASON)
+        self.assertEqual((done['status'], done['statistics']), ('erased', 'refreshed'))
+        self.assertIn(changed, done['rows'])
+        self.assertNotIn(table, done['rows'])
+        self.assertEqual(self.statistics_with(SECRET), [])
+
+    def written(self, kind):
+        """A memory or a document with the text, and another without it."""
+        if kind == 'memory':
+            return [self.ingest(word)[0]['item_id'] for word in (SECRET, OTHER)][0]
+        pages = [document(word) for word in (SECRET, OTHER)]
+        for page in pages:
+            self.store.publish_document(self.admin, 'p1', page)
+        return pages[0]['document_id']
+
+    def test_repeating_it_finishes_the_statistics_also_with_a_new_memory(self):
+        self.written('memory'), self.written('document')
+        self.finished_by_the_same_order('documents', {'kind': 'project', 'project_id': 'p1'}, lambda: self.ingest(OTHER), 'memory_items')
+
+    def test_repeating_it_finishes_the_statistics_also_with_a_new_title(self):
+        self.written('memory'), self.written('document')
+        self.finished_by_the_same_order('item_versions', {'kind': 'project', 'project_id': 'p1'}, lambda: self.sql("UPDATE memory.projects SET title='Another' WHERE id='p1'"), 'projects')
+
+    def test_repeating_it_for_one_memory_or_one_document_finishes_them_too(self):
+        for kind, table in (('memory', 'item_versions'), ('document', 'documents')):
+            with self.subTest(kind):
+                identifier = self.written(kind)
+                self.finished_by_the_same_order(table, {'kind': kind, 'project_id': 'p1', 'id': identifier, 'version': None},
+                                                lambda: self.sql("UPDATE memory.jobs SET state='failed',error_code='store_error' WHERE item_id=%s", identifier), 'jobs')  # as a worker of an earlier release
+
     def test_the_statistics_that_fail_do_not_undo_the_erasure(self):
         value, _ = self.ingest(SECRET)
         self.ingest(OTHER)

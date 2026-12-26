@@ -290,7 +290,7 @@ def _counts(c, plan):
     for step in STEPS[plan['steps']]:
         found[step.table] = found.get(step.table, 0) + c.execute(step.count, plan['values']).fetchone()['n']
     arriving = {step.table for step in STEPS[plan['steps']] if step.may_arrive}
-    # With only those there is nothing to erase: the same command again has to end, and to refresh the samples of every table.
+    # With only those there is nothing to erase: the same command again has to end.
     return found if any(n for table, n in found.items() if table not in arriving) else dict.fromkeys(found, 0)
 
 
@@ -425,15 +425,15 @@ SAMPLES = """SELECT 1 FROM pg_catalog.pg_stats s WHERE s.schemaname='memory' AND
     AND ((s.tablename=%(name)s AND s.attname=ANY(%(columns)s)) OR s.tablename IN (SELECT k.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class k ON k.oid=i.indexrelid WHERE i.indrelid=%(table)s::regclass)) LIMIT 1"""
 
 
-def _refresh_statistics(store, steps):
+def _refresh_statistics(store, kind):
     """The planner of PostgreSQL keeps samples of the columns, whole short texts among them, until the next ANALYZE. After the COMMIT: whatever happens here, the text is erased. It says `failed` when a
-    table could not be done; the same command again, with nothing left to erase, does all of them."""
+    table could not be done, and the same command again finishes it: it always does all the tables of its kind, because what it finds then says nothing of what was pending."""
     failed = []
 
     def warned(notice):
         failed.append(step.table)
         observability.log_event('erase_statistics_failed', 'warning', reason=step.table)
-    for step in {step.table: step for step in steps}.values():
+    for step in {step.table: step for step in STEPS[kind]}.values():
         try:
             with store.transaction() as c:
                 c.execute("SELECT set_config('lock_timeout',%s,true)", (STATISTICS_TIMEOUT,))
@@ -462,8 +462,7 @@ def erase(store, target, actor, reason):
                 raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
         except (errors.LockNotAvailable, errors.QueryCanceled):  # the second: another erasure of the project got tired of this one
             raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
-    steps = [step for step in STEPS[target['kind']] if step.table in report['rows'] or not report['rows']]
-    return {**report, 'statistics': _refresh_statistics(store, steps)}
+    return {**report, 'statistics': _refresh_statistics(store, target['kind'])}
 
 
 def _erase(store, target, actor, reason):

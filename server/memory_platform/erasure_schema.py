@@ -7,7 +7,8 @@ SCHEMA = """
 -- erased-marks (schema version 21)
 -- When the text of an event, a memory or a document was erased for good. NULL: never. Additive: three nullable columns without a default, so no table is rewritten; a previous release ignores them.
 -- `memory_items.erased_at` and `documents.erased_at` also close the resource: no version, extraction or publication writes in it again.
--- LAST of those that touch existing tables, on purpose: the ACCESS EXCLUSIVE locks on three large tables are held to the COMMIT of the whole migration and nothing slow may follow. Skipped once applied: a repeated `admin migrate` takes no lock.
+-- After every earlier version, on purpose: the ACCESS EXCLUSIVE locks on three large tables are held to the COMMIT of the whole migration. When version 22 is pending too, its index of `memory_items`
+-- is built under them, so coming from version 20 or earlier the readings wait as well. Skipped once applied: a repeated `admin migrate` takes no lock.
 SET LOCAL lock_timeout = '5s';
 DO $erasedmarks$
 BEGIN

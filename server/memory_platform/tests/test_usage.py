@@ -438,6 +438,16 @@ class CounterTests(unittest.TestCase):
             counter.close()
         self.assertEqual((self.now, counter.pending()), (6, 3))
 
+    def test_what_could_not_be_saved_at_the_end_is_said_with_a_number_only(self):
+        counter = self.counter()
+        counter.opened(reader(), 'p1', ['m1', 'm2', 'm3'])
+        with patch.object(usage, '_write', return_value=[('p1', 'm1', self.today.date())]), patch.object(usage, 'log_event') as log:
+            counter.close()
+        self.assertEqual(log.mock_calls, [call('usage_not_saved', 'warning', count=2)])
+        with patch.object(usage, '_write', lambda c, rows, wait: [row[:3] for row in rows]), patch.object(usage, 'log_event') as log:
+            counter.close()
+        self.assertEqual((log.mock_calls, counter.pending()), ([], 0))
+
     def test_when_the_process_ends_the_save_in_progress_stops_after_its_batch(self):
         counter, calls = self.counter(BATCH=1), []
         counter.opened(reader(), 'p1', ['m1', 'm2', 'm3'])
