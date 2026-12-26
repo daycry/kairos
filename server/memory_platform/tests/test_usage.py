@@ -302,6 +302,7 @@ class OpeningTests(UsageFixture):
         self.agent.build_corpus(actor, 'p1', 'all')
         self.agent.prime_corpus(actor, 'p1', 'all')
         self.agent.query_corpus(actor, 'p1', 'all', 'content')
+        self.assertEqual((self.counter.pending(), self.count()), (0, 0))  # here, because `client()` brings another counter
         client = self.client()
         asked = {'project_ids': ['p1'], 'q': 'content'}
         for path, body in (('/v1/search', {**asked, 'semantic': False}), ('/v1/context', {**asked, 'semantic': False}), ('/v1/graph', asked), ('/v1/timeline', {'project_ids': ['p1']})):
