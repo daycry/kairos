@@ -2241,5 +2241,19 @@
         "partial": false
       }
     }
-  ]
+  ],
+  "usage": {
+    "no_budget": {
+      "answered_rate": 1.0,
+      "injected": 720,
+      "injected_tokens": 112894,
+      "max_tokens": null,
+      "mrr": 0.971528,
+      "questions": 72,
+      "recall@5": 1.0,
+      "tokens_per_useful": 1567.97,
+      "usage_rate": 0.1,
+      "used": 72
+    }
+  }
 }

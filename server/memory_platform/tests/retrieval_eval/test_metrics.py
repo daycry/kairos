@@ -130,11 +130,11 @@ class MetricTests(unittest.TestCase):
         report.update({'layers': {'fused': {'overall': {'recall@5': 1, 'mrr': 1}, 'subsets': {}}}, 'dataset_sha256': 'x', 'embedding_provider': FAKE_LABEL})
         changed = dict(report, query_backends='different')
         module = 'memory_platform.tests.retrieval_eval.run.'
-        with mock.patch(module + 'build_report', side_effect=[report, changed]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_abstention', return_value=[]):
+        with mock.patch(module + 'build_report', side_effect=[report, changed]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_usage', return_value=[]), mock.patch(module + 'evaluate_abstention', return_value=[]):
             result = run(dataset='unused', dsn='d', test_dsn='d')
         self.assertFalse(result['deterministic'])
         self.assertEqual([f['check'] for f in result['gate']['failures']], ['determinism'])
-        with mock.patch(module + 'build_report', side_effect=[report, dict(report)]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_abstention', return_value=[]):
+        with mock.patch(module + 'build_report', side_effect=[report, dict(report)]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_usage', return_value=[]), mock.patch(module + 'evaluate_abstention', return_value=[]):
             self.assertTrue(run(dataset='unused', dsn='d', test_dsn='d')['deterministic'])
 
     # --- Abstention (C-05, CA-27, CA-28) ---------------------------------------------------------------------------------------------------------------
@@ -210,7 +210,7 @@ class MetricTests(unittest.TestCase):
         report = {key: key for key in STRUCTURAL_KEYS}
         report.update({'layers': {'fused': {'overall': {'recall@5': 1, 'mrr': 1}, 'subsets': {}}}, 'dataset_sha256': 'x', 'embedding_provider': FAKE_LABEL})
         module = 'memory_platform.tests.retrieval_eval.run.'
-        with mock.patch(module + 'build_report', side_effect=[report, dict(report)]), mock.patch(module + 'evaluate_gate', return_value=[]):
+        with mock.patch(module + 'build_report', side_effect=[report, dict(report)]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_usage', return_value=[]):
             result = run(dataset='unused', dsn='d', test_dsn='d')
         self.assertFalse(result['gate']['passed'])
         self.assertEqual([f['check'] for f in result['gate']['failures']], ['abstention_missing'])
@@ -337,7 +337,7 @@ class MetricTests(unittest.TestCase):
         report = {key: key for key in STRUCTURAL_KEYS}
         report.update({'layers': {'fused': {'overall': {'recall@5': 1, 'mrr': 1}, 'subsets': {}}}, 'dataset_sha256': 'x', 'embedding_provider': FAKE_LABEL})
         module = 'memory_platform.tests.retrieval_eval.run.'
-        with mock.patch(module + 'build_report', side_effect=[report, dict(report, abstention='another')]), mock.patch(module + 'evaluate_gate', return_value=[]),                 mock.patch(module + 'evaluate_abstention', return_value=[]):
+        with mock.patch(module + 'build_report', side_effect=[report, dict(report, abstention='another')]), mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_usage', return_value=[]),                 mock.patch(module + 'evaluate_abstention', return_value=[]):
             self.assertFalse(run(dataset='unused', dsn='d', test_dsn='d')['deterministic'])
 
     def test_a_real_model_embeds_each_question_once_per_run(self):
@@ -372,7 +372,7 @@ class MetricTests(unittest.TestCase):
         report = {key: key for key in STRUCTURAL_KEYS}
         report.update({'layers': {'fused': {'overall': {'recall@5': 1, 'mrr': 1}, 'subsets': {}}}, 'dataset_sha256': 'x', 'embedding_provider': 'ollama:nomic-embed-text'})
         module = 'memory_platform.tests.retrieval_eval.run.'
-        with mock.patch(module + 'build_report', side_effect=[report, dict(report, abstention='another')]) as build, mock.patch(module + 'evaluate_gate', return_value=[]),                 mock.patch(module + 'evaluate_abstention', return_value=[]):
+        with mock.patch(module + 'build_report', side_effect=[report, dict(report, abstention='another')]) as build, mock.patch(module + 'evaluate_gate', return_value=[]), mock.patch(module + 'evaluate_usage', return_value=[]),                 mock.patch(module + 'evaluate_abstention', return_value=[]):
             result = run(dataset='unused', dsn='d', test_dsn='d')
         self.assertEqual(build.call_count, 1)
         self.assertIsNone(result['deterministic'])
