@@ -42,9 +42,15 @@ $verifyJob = @'
 set -eu
 cd /copy
 [ -f SHA256SUMS ] || { echo Docker does not see the files of this copy; exit 1; }
-names() { echo compose.yaml .env kairos-copy.txt; for v in $V; do echo $v.tar; done; }
-for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 9; }; done
-sha256sum -c --strict --quiet SHA256SUMS || exit 9
+cat SHA256SUMS >/dev/null || { echo Cannot read: SHA256SUMS; exit 1; }
+bad=0 unread=0
+for f in compose.yaml .env kairos-copy.txt $(for v in $V; do echo $v.tar; done); do
+  [ -e $f ] || { echo Missing: $f; bad=1; continue; }
+  h=$(sha256sum < $f) || { echo Cannot read: $f; unread=1; continue; }
+  cut -c1-64,67- SHA256SUMS | grep -qxF ${h%% *}$f || { echo Not the one of SHA256SUMS: $f; bad=1; }
+done
+[ $bad = 0 ] || exit 9
+[ $unread = 0 ]
 '@
 $restoreJob = @'
 set -eu
@@ -132,8 +138,35 @@ function New-PrivateFolder([string]$Path) {
   Write-Host "WARNING: this disk has no permissions: whoever can read it can read the passwords in $Path." -ForegroundColor Yellow
 }
 
+# The names of the projects of this machine that are a Kairos, running or not.
+function Get-Installed {
+  $names = Get-Answer 'ps', '-a', '--filter', 'label=com.docker.compose.service=memory-api', '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{.Label `com.docker.compose.project`}}'
+  $names | Sort-Object -Unique
+}
+function Test-Running([string]$Name) { [bool]@(Get-Answer 'ps', '-q', '--filter', "label=com.docker.compose.project=$Name") }
+
+# The option for each file of the value of a label, which has commas between them. A comma can also be part of the name of the last one.
+function Get-Option([string]$Option, [string]$Value) {
+  $options = ''
+  while ($Value) {
+    $path = if (Test-Path -LiteralPath $Value -PathType Leaf) { $Value } else { $Value.Split(',')[0] }
+    $Value = $Value.Substring($path.Length) -replace '^,'
+    $options += " $Option $(Get-Quoted $path)"
+    if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { $script:missing += " $(Get-Quoted $path)" }
+  }
+  $options
+}
+
 function Copy-Kairos {
-  if (-not $Project) { $script:Project = 'kairos' }
+  if (-not $Project) {
+    $script:Project = 'kairos'
+    # After a restore, the volumes of the earlier one are still there: a copy of them would be valid, and of old data.
+    if (-not (Test-Running 'kairos')) {
+      foreach ($other in @(Get-Installed)) {
+        if (Test-Running $other) { throw "kairos is not running, and $other is running. Say which one to copy, with -Project $other or -Project kairos." }
+      }
+    }
+  }
   Assert-Name $Project
   $existing = @(Get-Answer 'volume', 'ls', '-q')
   foreach ($v in $volumes) {
@@ -258,33 +291,35 @@ function Restore-Kairos {
   $file = Get-Quoted (Join-Path $target 'compose.yaml')
   Write-Host ''
   Write-Host "Restored next to what you had, as the project $Project. It has not started. Its Compose file and its .env are in $target"
-  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. The one of the copy can hold older data.
-  $back = @()
-  $installed = Get-Answer 'ps', '-a', '--filter', 'label=com.docker.compose.service=memory-api', '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{.Label `com.docker.compose.project`}}'
-  foreach ($other in @($installed | Sort-Object -Unique)) {
-    if (-not @(Get-Answer 'ps', '-q', '--filter', "label=com.docker.compose.project=$other")) {
-      Write-Host "$other is installed too, and stopped. If its network clashes, remove its containers, and never add -v: docker compose -p $other down"
-      continue
-    }
+  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. One that was stopped can hold older data.
+  # A `down` deletes the labels with its files, so the way back is written now.
+  $back = @(); $older = @()
+  foreach ($other in @(Get-Installed)) {
     $api = @(Get-Container $other '-a', '--filter', 'label=com.docker.compose.service=memory-api')[0]
     $itsFile = Get-Label 'config_files' $api
     $itsEnv = Get-Label 'environment_file' $api
-    $files = ''
-    if ($itsFile -and (Test-Path -LiteralPath $itsFile -PathType Leaf)) {
-      if ($itsEnv) { $files = " --env-file $(Get-Quoted $itsEnv)" }
-      $files += " -f $(Get-Quoted $itsFile)"
+    $script:missing = ''
+    $files = (Get-Option '--env-file' $itsEnv) + (Get-Option '-f' $itsFile)
+    $down = $files
+    if (-not $itsFile) { $files += ' -f <its Compose file>' }
+    if ($script:missing) { Write-Host "WARNING: files of $other that are no longer here, and that it needs to start again:$($script:missing)" -ForegroundColor Yellow }
+    if ($script:missing -or -not $itsFile) { $down = '' }
+    if (Test-Running $other) {
+      Write-Host "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
+      $back += "  docker compose -p $other$files up -d"
+    } else {
+      Write-Host "$other is installed too, and stopped. If its network clashes, remove its containers. Never add -v, which deletes the data:"
+      $older += "To go back to $other, which was stopped: its data can be older than the ones you restored:", "  docker compose -p $other$files up -d"
     }
-    Write-Host "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
-    Write-Host "  docker compose -p $other$files down"
-    if (-not $files) { $files = ' -f <its Compose file>' }
-    $back += "  docker compose -p $other$files up -d"
+    Write-Host "  docker compose -p $other$down down"
   }
   Write-Host 'To start what was restored (Compose warns that it did not create the volumes: it is expected):'
   Write-Host "  docker compose -p $Project -f $file up -d"
-  if ($back) {
-    Write-Host 'To go back to what runs now:'
+  if ($back -or $older) {
+    Write-Host 'To go back, first remove the containers of what was restored:'
     Write-Host "  docker compose -p $Project -f $file down"
-    $back | ForEach-Object { Write-Host $_ }
+    if ($back) { Write-Host 'Then start what runs now:' }
+    $back + $older | ForEach-Object { Write-Host $_ }
   }
 }
 

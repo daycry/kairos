@@ -94,6 +94,8 @@ Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes 
 
 ## Actualizar desde la 0.8.0
 
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
+
 Revisa antes tu `.env`: algunas variables no hacían nada en la 0.8.0 y ahora cuentan. Si usas HTTPS, todos vuelven a entrar una vez en el portal. Después sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`.
 
 Para volver, desde la misma carpeta y con el mismo `.env`:
@@ -105,6 +107,8 @@ docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
 No pierdes datos. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-080) tiene los detalles, también para el ZIP y Portainer.
 
 ## Actualizar desde la 0.7.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`.
 
@@ -119,6 +123,8 @@ docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
 La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-070) tiene los detalles, también para el ZIP y Portainer.
 
 ## Actualizar desde la 0.6.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
 
@@ -150,6 +156,8 @@ Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejec
 **Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 
 ## Actualizar desde la 0.5.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
 

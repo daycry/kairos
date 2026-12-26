@@ -90,6 +90,8 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 
 ## Update from 0.8.0
 
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+
 1. **Check your `.env` first.** Some of the [optional variables](#optional-variables) did nothing in 0.8.0 and now count. If you never wrote one, there is nothing to do.
 2. Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`. The programs that you connected with OAuth stay connected.
 
@@ -104,6 +106,8 @@ docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
 With the ZIP, run it in the folder of 0.8.0 without `-f kairos-compose-0.8.0.yaml`. With Portainer, put the 0.8.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
 
 ## Update from 0.7.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.7.0.yaml`. The programs that you connected with OAuth stay connected.
 
@@ -125,6 +129,8 @@ With the ZIP, run it in the folder of 0.7.0 without `-f kairos-compose-0.7.0.yam
 Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived). If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
 
 ## Update from 0.6.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Data, accounts, keys, permissions, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to [change it](#change-the-client-the-e-mail-or-the-address).
 
@@ -174,6 +180,8 @@ With the ZIP, run it in the folder of 0.6.0 without `-f kairos-compose-0.6.0.yam
 The data, the other keys and the sign-in with Google stay. What was written after the update is kept too.
 
 ## Update from 0.5.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google, and an existing installation gets its client with the `configure-google` job. Data, keys, permissions and settings are kept.
 

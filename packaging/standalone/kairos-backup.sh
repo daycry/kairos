@@ -35,9 +35,15 @@ chown --reference=. .env * || true'
 verify_job='set -eu
 cd /copy
 [ -f SHA256SUMS ] || { echo Docker does not see the files of this copy; exit 1; }
-names() { echo compose.yaml .env kairos-copy.txt; for v in $V; do echo $v.tar; done; }
-for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 9; }; done
-sha256sum -c --strict --quiet SHA256SUMS || exit 9'
+cat SHA256SUMS >/dev/null || { echo Cannot read: SHA256SUMS; exit 1; }
+bad=0 unread=0
+for f in compose.yaml .env kairos-copy.txt $(for v in $V; do echo $v.tar; done); do
+  [ -e $f ] || { echo Missing: $f; bad=1; continue; }
+  h=$(sha256sum < $f) || { echo Cannot read: $f; unread=1; continue; }
+  cut -c1-64,67- SHA256SUMS | grep -qxF ${h%% *}$f || { echo Not the one of SHA256SUMS: $f; bad=1; }
+done
+[ $bad = 0 ] || exit 9
+[ $unread = 0 ]'
 restore_job='set -eu
 for v in $V; do [ $(ls -A /volumes/$v | wc -l) = 0 ] || { echo Not empty, left as it was: $v; exit 1; }; done
 for v in $V; do
@@ -121,8 +127,30 @@ private_folder() {
   case $(ls -ld "$1") in drwx------*) ;; *) privacy=''; say "WARNING: this disk has no permissions: whoever can read it can read the passwords in $1." >&2 ;; esac
 }
 
+# The names of the projects of this machine that are a Kairos, running or not.
+installed() { docker ps -a --filter label=com.docker.compose.service=memory-api --filter label=com.docker.compose.oneoff=False --format '{{.Label `com.docker.compose.project`}}' | sort -u; }
+is_running() { [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$1")" ]; }
+
+# <option> <value of a label>: the option for each file of the value, which has commas between them. A comma can also be part of the name of the last one.
+options() {
+  rest=$2
+  while [ -n "$rest" ]; do
+    if [ -f "$rest" ]; then path=$rest; else path=${rest%%,*}; fi
+    rest=${rest#"$path"}
+    rest=${rest#,}
+    files="$files $1 $(quote "$path")"
+    [ -f "$path" ] || missing="$missing $(quote "$path")"
+  done
+}
+
 copy() {
-  project=${project:-kairos}
+  if [ -z "$project" ]; then
+    project=kairos
+    # After a restore, the volumes of the earlier one are still there: a copy of them would be valid, and of old data.
+    is_running kairos || for other in $(installed); do
+      ! is_running "$other" || die "kairos is not running, and $other is running. Say which one to copy, with --project $other or --project kairos."
+    done
+  fi
   valid_name "$project"
   existing=$(docker volume ls -q) || die 'Docker does not answer.'
   for v in $volumes; do
@@ -241,28 +269,39 @@ restore() {
 
   say ''
   say "Restored next to what you had, as the project $project. It has not started. Its Compose file and its .env are in $target"
-  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. The one of the copy can hold older data.
-  back=''
-  for other in $(docker ps -a --filter label=com.docker.compose.service=memory-api --filter label=com.docker.compose.oneoff=False --format '{{.Label `com.docker.compose.project`}}' | sort -u); do
-    if [ -z "$(docker ps -q --filter "label=com.docker.compose.project=$other")" ]; then
-      say "$other is installed too, and stopped. If its network clashes, remove its containers, and never add -v: docker compose -p $other down"
-      continue
-    fi
+  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. One that was stopped can hold older data.
+  # A `down` deletes the labels with its files, so the way back is written now.
+  back='' older=''
+  for other in $(installed); do
     api=$(docker ps -a -q --filter "label=com.docker.compose.project=$other" --filter label=com.docker.compose.service=memory-api | head -1)
     file=$(label config_files "$api")
     env=$(label environment_file "$api")
-    files=''
-    if [ -f "$file" ]; then files=" ${env:+--env-file $(quote "$env") }-f $(quote "$file")"; fi
-    say "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
-    say "  docker compose -p $other$files down"
-    back="$back
-  docker compose -p $other${files:- -f <its Compose file>} up -d"
+    files='' missing=''
+    options --env-file "$env"
+    options -f "$file"
+    [ -n "$file" ] || files="$files -f <its Compose file>"
+    down=$files
+    if [ -n "$missing" ]; then say "WARNING: files of $other that are no longer here, and that it needs to start again:$missing"; fi
+    if [ -n "$missing" ] || [ -z "$file" ]; then down=''; fi
+    if is_running "$other"; then
+      say "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
+      back="$back
+  docker compose -p $other$files up -d"
+    else
+      say "$other is installed too, and stopped. If its network clashes, remove its containers. Never add -v, which deletes the data:"
+      older="$older
+To go back to $other, which was stopped: its data can be older than the ones you restored:
+  docker compose -p $other$files up -d"
+    fi
+    say "  docker compose -p $other$down down"
   done
   say 'To start what was restored (Compose warns that it did not create the volumes: it is expected):'
   say "  docker compose -p $project -f $(quote "$target/compose.yaml") up -d"
-  if [ -n "$back" ]; then
-    say 'To go back to what runs now:'
-    say "  docker compose -p $project -f $(quote "$target/compose.yaml") down$back"
+  if [ -n "$back$older" ]; then
+    say 'To go back, first remove the containers of what was restored:'
+    say "  docker compose -p $project -f $(quote "$target/compose.yaml") down"
+    [ -z "$back" ] || say "Then start what runs now:$back"
+    [ -z "$older" ] || say "${older#?}"
   fi
 }
 

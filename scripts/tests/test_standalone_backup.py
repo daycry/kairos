@@ -318,8 +318,48 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
         orders = self.orders(machine, output)
         installed = ['compose', '-p', 'kairos2', '--env-file', str(newer/'other.env'), '-f', str(newer/'compose.yaml')]
-        self.assertEqual([orders[0], orders[-1]], [installed + ['down'], installed + ['up', '-d']])
-        self.assertNotIn('kairos', [order[2] for order in orders], 'its data are older')
+        self.assertIn(installed + ['down'], orders)
+        self.assertEqual(orders[-2], installed + ['up', '-d'])
+        older = ['compose', '-p', 'kairos', '--env-file', str(machine.home/'.env'), '-f', str(machine.compose)]
+        self.assertIn(older + ['down'], orders)
+        self.assertEqual(orders[-1], older + ['up', '-d'], 'the last one, and it says why')
+        self.assertRegex(output, r'kairos, which was stopped: its data can be older[^\n]*\n  docker compose -p kairos ')
+
+    @each_shell()
+    def test_an_installation_of_several_files_keeps_them_all(self, machine):
+        self.copied(machine)
+        machine.state['containers'] = []
+        folder = machine.install('kairos9', env=True)
+        for name in ('my override.yaml', 'more.env'):
+            (folder/name).write_text('')
+        api = next(c for c in machine.state['containers'] if c['service'] == 'memory-api')
+        api['config_files'] = f'{folder/"compose.yaml"},{folder/"my override.yaml"}'
+        api['environment_file'] = f'{folder/"other.env"},{folder/"more.env"}'
+        machine.save()
+        options = [value for option, names in (('--env-file', ('other.env', 'more.env')), ('-f', ('compose.yaml', 'my override.yaml'))) for name in names for value in (option, str(folder/name))]
+        code, output = machine.run('restore', COPY)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('no longer', output)
+        orders = [[os.path.normpath(value) if '.yaml' in value or '.env' in value else value for value in order] for order in self.orders(machine, output)]
+        self.assertEqual([orders[0], orders[-1]], [['compose', '-p', 'kairos9', *options, 'down'], ['compose', '-p', 'kairos9', *options, 'up', '-d']])
+        (folder/'my override.yaml').unlink()
+        code, output = machine.run('restore', COPY, project='kairos3')
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r'WARNING: [^\n]*no longer[^\n]*my override\.yaml')
+        self.assertEqual(self.orders(machine, output)[0], ['compose', '-p', 'kairos9', 'down'], 'Compose needs no file for it')
+
+    @each_shell()
+    def test_without_a_name_it_does_not_copy_an_older_kairos_while_another_one_runs(self, machine):
+        for c in machine.state['containers']:
+            c['running'] = False
+        machine.install('kairos2')
+        for compose in (None, machine.compose):
+            code, output = machine.run('copy', COPY, compose=compose)
+            self.assertEqual(code, 1, output)
+            self.assertIn('kairos2 is running', output)
+            self.assertFalse((machine.work/COPY).exists())
+        code, output = machine.run('copy', COPY, project='kairos')
+        self.assertEqual(code, 0, output)
 
     @each_shell()
     def test_on_a_machine_without_kairos_there_is_no_way_back(self, machine):
@@ -346,6 +386,22 @@ class BackupTests(unittest.TestCase):
         machine.save()
         code, output = machine.run('restore', COPY)
         self.assertEqual(code, 0, output)
+
+    @unittest.skipIf(os.name == 'posix' and os.geteuid() == 0, 'root reads every file')
+    @each_shell()
+    def test_a_file_that_cannot_be_read_is_not_called_damaged(self, machine):
+        for name in ('identity.tar', 'SHA256SUMS'):
+            with self.subTest(name=name):
+                other = machine.work/('copy ' + name)
+                shutil.copytree(self.copied(machine) if not (machine.work/COPY).exists() else machine.work/COPY, other)
+                if os.name == 'nt':
+                    subprocess.run(['icacls', str(other/name), '/deny', '*S-1-1-0:(RD)'], capture_output=True, check=True)
+                else:
+                    (other/name).chmod(0)
+                code, output = machine.run('restore', other)
+                self.assertEqual((code, machine.data('kairos2_')), (1, {}), output)
+                self.assertNotIn('damaged', output.lower())
+                self.assertIn('was not checked: do not delete it', output)
 
     @each_shell(fault='another machine')
     def test_a_docker_that_does_not_see_this_folder_gets_no_secret(self, machine):
