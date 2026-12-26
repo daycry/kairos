@@ -399,7 +399,7 @@ sh kairos-backup.sh copy
 sh kairos-backup.sh restore kairos-copy-20270115-090000
 ```
 
-`copy` crea la carpeta `kairos-copy-<fecha>`. La copia solo sirve si termina con `The copy is valid`. `restore` nunca toca los volúmenes que tienes: restaura al lado, como el proyecto `kairos2`, no arranca nada y muestra las órdenes para cambiar de uno a otro y volver.
+`copy` crea la carpeta `kairos-copy-<fecha>`. La copia solo sirve si termina con `The copy is valid`. `restore` nunca toca los volúmenes que tienes: restaura al lado, como el proyecto `kairos2`, no arranca nada y muestra las órdenes para cambiar de uno a otro y volver. Un texto que [borraste de verdad](https://github.com/daycry/kairos/blob/main/docs/operations-erase.es.md) después de la copia vuelve con ella: bórralo otra vez.
 
 La copia contiene contraseñas y claves. Solo tu usuario puede abrir la carpeta, pero no está cifrada: guárdala cifrada, en otro equipo, y no la hagas en una carpeta que se sincronice con la nube. La guía [Copiar el paquete rápido](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#copiar-el-paquete-rápido) tiene las demás opciones, Portainer y cómo hacerlo a mano, que es lo que necesita una instalación 0.5.0.
 

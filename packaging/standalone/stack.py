@@ -71,7 +71,8 @@ def stack(model, dimensions):
         env = service['environment']
         for field in ('MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
                       'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
-                      'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'):
+                      'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE',
+                      'MEMORY_STATUS_DIR'):  # no scheduled copies or probe here
             env.pop(field, None)
         env.update(MEMORY_DSN_FILE='/database/dsn', MEMORY_EMBEDDING_MODEL=model,
                    MEMORY_VECTOR_INDEXES=f'{model}:{dimensions}', MEMORY_EMBED_BATCH='4',

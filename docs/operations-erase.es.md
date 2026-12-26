@@ -18,6 +18,8 @@ En el paquete rápido (con el ZIP, omite `-f kairos-compose.yaml`):
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin erase-text <opciones>
 ```
 
+Si tu proyecto no se llama `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe su nombre detrás de `-p` (`docker compose ls` lo enseña). Con otro nombre borrarías en otra instalación.
+
 ## Elige qué borrar
 
 | Opciones | Qué borra |
@@ -85,7 +87,7 @@ Si falla, escribe `erase_text_failed: <código>` y no se ha borrado nada:
 | `erase_busy` | Algo está escribiendo en el proyecto. Repítelo dentro de un rato |
 | `erase_incomplete` | Una tabla aún tenía el texto, así que se deshizo todo. Para la API y el worker y repítelo |
 
-Mientras trabaja, las escrituras de ese proyecto esperan como mucho 2 segundos. Después reciben un 503 `store_timeout`, que el cliente tiene que repetir, para que los demás proyectos sigan. `prune-tables` u otro borrado se pueden cancelar igual: repítelos. No lances mientras una actualización ni un `VACUUM FULL`: esperan a que el borrado termine, y lo que venga después los espera a ellos. **Para `--whole-project`, para antes `memory-api` y `memory-worker`**: en un proyecto grande puede tardar minutos. En el paquete rápido, con la API parada, escribe `run --rm --no-deps --entrypoint python memory-api` en lugar de `exec memory-api python`.
+Mientras trabaja, las escrituras de ese proyecto esperan como mucho 2 segundos. Después reciben un 503 `store_timeout`, que el cliente tiene que repetir, para que los demás proyectos sigan. `prune-tables` u otro borrado se pueden cancelar igual: repítelos. No lances mientras una actualización ni un `VACUUM FULL`: esperan a que el borrado termine, y lo que venga después los espera a ellos. **Para `--whole-project`, para antes `memory-api` y `memory-worker`**: en un proyecto grande puede tardar minutos. Si usas `memory-alerts`, páralo también, o avisará de un fallo. En el paquete rápido, con la API parada, escribe `run --rm --no-deps --entrypoint python memory-api` en lugar de `exec memory-api python`.
 
 ### Con una versión anterior de Kairos
 
@@ -105,6 +107,7 @@ Un worker o una API anteriores a la 0.10.0 no saben que un texto se borró y pue
 Kairos no puede borrar estos sitios. Revísalos uno a uno:
 
 - **Las copias de seguridad anteriores**, incluidas las `kairos-before-*`, las externas y las copias de volúmenes. Bórralas o deja que caduquen. Una copia que se estuviera haciendo durante el borrado también lo tiene. **Si restauras una, el texto vuelve**: repite el borrado. Guarda la respuesta de la orden fuera de Kairos, porque la auditoría restaurada no la tendrá.
+- **Lo que dejó una restauración**: los volúmenes del proyecto anterior del paquete rápido y, en el despliegue avanzado, las bases `agent_memory_before` y `memory_restore_*`. [Descártalos](operations-backup.es.md#descartar-una-restauración) cuando ya no te hagan falta.
 - **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí.
 - **Lo que un agente ya leyó**: su conversación, sus ficheros y los registros de su proveedor.
 - **Los ficheros hechos a partir de Kairos**, como el resultado de `content-manifest` o lo que alguien copió.
@@ -122,7 +125,7 @@ Pero PostgreSQL no limpia el disco en el momento: las filas antiguas siguen en l
 El campo `vacuum` de la respuesta tiene la orden exacta. `VACUUM (FULL, ANALYZE)` reescribe las tablas y sus índices: **bloquea cada tabla mientras trabaja** y necesita espacio libre para una copia de ella. Para antes los servicios:
 
 ```sh
-docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
+docker compose --profile memory --profile backup --profile probe --profile alerts stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe memory-alerts
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items, pg_catalog.pg_statistic"
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT pg_switch_wal()" -c "CHECKPOINT"
 ```

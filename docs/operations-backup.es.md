@@ -226,6 +226,8 @@ Es el camino de vuelta cuando se pierde el servidor o su volumen de datos, o cua
 
 Si solo falla la versión nueva y los datos están bien, no restaures: usa [`--rollback`](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback).
 
+**Un texto que borraste después de esta copia vuelve con ella**, y la auditoría restaurada no dice que se borró. Repite [`erase-text`](operations-erase.es.md) antes de que nadie use la base restaurada.
+
 Necesitas:
 
 - La copia descifrada `plain.dump` y su manifiesto `<copia>.json`, comprobados con los pasos 1 a 5 de arriba, en una carpeta privada del servidor. **Si la copia está sin cifrar y sigue en el volumen `memory-backups`**, como las que deja cada despliegue (`kairos-before-*`), no hace falta sacarla: el paso 4 dice cómo.
@@ -391,7 +393,7 @@ sh kairos-backup.sh copy --project kairos --compose kairos-compose.yaml
 
 > **Restaura solo copias que hayas hecho tú y que nadie más haya podido cambiar.** `SHA256SUMS` detecta daños, no manipulación: quien cambia una copia puede cambiar también sus huellas. El fichero Compose de una copia decide qué se ejecuta en tu equipo.
 
-Todo lo escrito después de la copia se pierde. La orden restaura **al lado** de lo que tienes, con otro nombre de proyecto, y no arranca nada:
+Todo lo escrito después de la copia se pierde, y **un texto que borraste después vuelve**: repite [`erase-text`](operations-erase.es.md) cuando la restaurada esté en marcha. La orden restaura **al lado** de lo que tienes, con otro nombre de proyecto, y no arranca nada:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 restore C:\copias-kairos\2027-01-15

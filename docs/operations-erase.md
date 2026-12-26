@@ -18,6 +18,8 @@ In the quick package (with the ZIP, leave out `-f kairos-compose.yaml`):
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin erase-text <options>
 ```
 
+If your project is not called `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write its name after `-p` (`docker compose ls` shows it). With another name you would erase in another installation.
+
 ## Choose what to erase
 
 | Options | What it erases |
@@ -85,7 +87,7 @@ If it fails, it prints `erase_text_failed: <code>` and nothing has been erased:
 | `erase_busy` | Something is writing in the project. Repeat it in a while |
 | `erase_incomplete` | A table still had the text, so everything was undone. Stop the API and the worker and repeat it |
 
-While it works, the writes of that project wait up to 2 seconds. After that they get a 503 `store_timeout`, which the client has to repeat, so that the other projects go on. `prune-tables` or another erasure can be cancelled in the same way: repeat it. Do not start an update or a `VACUUM FULL` meanwhile: they wait for the erasure to end, and what comes after waits for them. **For `--whole-project`, stop `memory-api` and `memory-worker` first**: in a large project it can take minutes. In the quick package, with the API stopped, write `run --rm --no-deps --entrypoint python memory-api` in place of `exec memory-api python`.
+While it works, the writes of that project wait up to 2 seconds. After that they get a 503 `store_timeout`, which the client has to repeat, so that the other projects go on. `prune-tables` or another erasure can be cancelled in the same way: repeat it. Do not start an update or a `VACUUM FULL` meanwhile: they wait for the erasure to end, and what comes after waits for them. **For `--whole-project`, stop `memory-api` and `memory-worker` first**: in a large project it can take minutes. If `memory-alerts` runs, stop it too, or it will report a failure. In the quick package, with the API stopped, write `run --rm --no-deps --entrypoint python memory-api` in place of `exec memory-api python`.
 
 ### With an earlier version of Kairos
 
@@ -105,6 +107,7 @@ A worker or an API from before 0.10.0 does not know that a text was erased, and 
 Kairos cannot erase these places. Check them one by one:
 
 - **Earlier backups**, including `kairos-before-*`, the external copies and the copies of volumes. Delete them, or let them expire. A copy that was being made during the erasure also has it. **If you restore one, the text comes back**: repeat the erasure. Keep the answer of the command outside Kairos, because the restored audit will not have it.
+- **What a restore left behind**: the volumes of the earlier project of the quick package, and in the advanced deployment the databases `agent_memory_before` and `memory_restore_*`. [Discard them](operations-backup.md#discard-a-restore) when you no longer need them.
 - **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well.
 - **What an agent already read**: its conversation, its files and the logs of its provider.
 - **Files made from Kairos**, such as the result of `content-manifest` or what somebody copied.
@@ -122,7 +125,7 @@ But PostgreSQL does not clean the disk at once: the old rows stay in the files o
 The field `vacuum` of the answer has the exact order. `VACUUM (FULL, ANALYZE)` rewrites the tables and their indexes: **it blocks each table while it works** and needs free space for a copy of it. Stop the services first:
 
 ```sh
-docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
+docker compose --profile memory --profile backup --profile probe --profile alerts stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe memory-alerts
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items, pg_catalog.pg_statistic"
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT pg_switch_wal()" -c "CHECKPOINT"
 ```

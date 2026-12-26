@@ -289,6 +289,7 @@ class BackupTests(unittest.TestCase):
             self.assertEqual((machine.work/'kairos2'/name).read_bytes(), (copy/name).read_bytes())
         self.assertEqual(machine.calls('start') + machine.calls('compose'), [])
         self.assertTrue(all(':/copy:ro' in ' '.join(call) for call in machine.calls('run')))
+        self.assertIn('erased with erase-text after this copy was made is back', output)
         orders = self.orders(machine, output)
         installed = ['compose', '-p', 'kairos', '--env-file', str(machine.home/'.env'), '-f', str(machine.compose)]
         restored = ['compose', '-p', 'kairos2', '-f', str(machine.work/'kairos2/compose.yaml')]

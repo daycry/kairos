@@ -269,6 +269,7 @@ restore() {
 
   say ''
   say "Restored next to what you had, as the project $project. It has not started. Its Compose file and its .env are in $target"
+  say 'A text erased with erase-text after this copy was made is back: erase it again once it runs.'
   # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. One that was stopped can hold older data.
   # A `down` deletes the labels with its files, so the way back is written now.
   back='' older=''

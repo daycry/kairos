@@ -401,7 +401,7 @@ sh kairos-backup.sh copy
 sh kairos-backup.sh restore kairos-copy-20270115-090000
 ```
 
-`copy` makes the folder `kairos-copy-<date>`. The copy is good only if it ends with `The copy is valid`. `restore` never touches the volumes you have: it restores next to them, as the project `kairos2`, starts nothing, and shows the commands to change from one to the other and back.
+`copy` makes the folder `kairos-copy-<date>`. The copy is good only if it ends with `The copy is valid`. `restore` never touches the volumes you have: it restores next to them, as the project `kairos2`, starts nothing, and shows the commands to change from one to the other and back. A text that you [erased for good](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md) after the copy comes back with it: erase it again.
 
 The copy holds passwords and keys. Only your user can open the folder, but it is not encrypted: store it encrypted, on another machine, and do not make it in a folder that syncs with the cloud. The guide [Copy the quick package](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#copy-the-quick-package) has the other options, Portainer and how to do it by hand, which a 0.5.0 installation needs.
 

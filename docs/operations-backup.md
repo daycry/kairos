@@ -226,6 +226,8 @@ This is the way back when the server or its data volume is lost, or when the dat
 
 If only the new version fails and the data is fine, do not restore: use [`--rollback`](operations-upgrade.md#go-back-to-the-previous-version---rollback).
 
+**A text that you erased after this copy comes back with it**, and the restored audit does not say that it was erased. Repeat [`erase-text`](operations-erase.md) before anybody uses the restored database.
+
 You need:
 
 - The decrypted copy `plain.dump` and its manifest `<copy>.json`, checked with steps 1 to 5 above, in a private folder of the server. **If the copy is unencrypted and still in the volume `memory-backups`**, such as the ones each deployment leaves (`kairos-before-*`), you do not need to take it out: step 4 says how.
@@ -391,7 +393,7 @@ sh kairos-backup.sh copy --project kairos --compose kairos-compose.yaml
 
 > **Restore only copies that you made and that nobody else could change.** `SHA256SUMS` finds damage, not tampering: whoever changes a copy can also change its hashes. The Compose file of a copy decides what runs on your machine.
 
-Everything written after the copy is lost. The command restores **next to** what you have, with another project name, and starts nothing:
+Everything written after the copy is lost, and **a text that you erased after it comes back**: repeat [`erase-text`](operations-erase.md) when the restored one is running. The command restores **next to** what you have, with another project name, and starts nothing:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 restore C:\kairos-copies\2027-01-15
