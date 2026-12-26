@@ -413,13 +413,13 @@ PostgreSQL 17 en un contenedor desechable, sin red ni volúmenes y con la config
 
 ### 4.10 Papelera (T-13)
 
-Ver lo que una persona retiró y recuperarlo como versión nueva. **No hace falta ninguna tabla**: el texto sigue en `item_versions`, porque retirar crea una versión vacía encima y no borra la anterior.
+Ver lo que una persona retiró y recuperarlo como versión nueva. **No hace falta ninguna tabla**: el texto sigue en `item_versions`, porque retirar crea una versión nueva encima y no borra la anterior. Aquí N es la versión que tiene el texto y N+1, la retirada.
 
 **Qué es «retirado» hoy**
 
 | Caso | Cómo queda en la base | En la papelera |
 |---|---|---|
-| Retirada desde el portal, `/v1`, MCP u olvidada en `kairos-mem` | `deleted`, `event_type = 'delete'`, versión N+1 sin texto | **Sí.** Vuelve la versión N |
+| Retirada desde el portal, `/v1`, MCP u olvidada en `kairos-mem` | `deleted`, `event_type = 'delete'`, versión N+1, casi siempre con un título y sin contenido | **Sí.** Vuelve la versión N |
 | Extraída que cayó con su origen | `deleted`, con su texto y otro `event_type` | No aparece sola: vuelve con el origen |
 | Extraída que cayó porque se corrigió el origen | Igual, pero enlazada a una versión anterior a la N | No. Puede repetir lo que se corrigió |
 | Extraída que alguien retiró por sí misma | Como la primera fila, con `parent_item_id` | Sí, si su origen vive y conserva lo que ella leyó |
@@ -427,18 +427,31 @@ Ver lo que una persona retiró y recuperarlo como versión nueva. **No hace falt
 | Documento | `documents.deleted` | No. Se vuelve a publicar desde su fuente |
 | Borrada con `erase-text` | `payload.erased` en las versiones alcanzadas | **Nunca** |
 
-Una memoria está en la papelera si cumple el predicado del índice y su versión N no está borrada. **Si la N está borrada, no se ofrece una más antigua**: nadie pidió volver a ella.
+Una memoria está en la papelera si cumple el predicado del índice. **Si la N está borrada, no se ofrece una más antigua**: nadie pidió volver a ella. Una retirada que llegó como versión 1 no tiene nada debajo: ni se lista ni se recupera.
 
-**Esquema 24**, en `mp/trash_schema.py`, detrás de la 23. Solo un índice:
+**Esquema 24**, en `mp/trash_schema.py`, detrás de la 23. Un índice y dos correcciones de filas:
 
 ```sql
 CREATE INDEX IF NOT EXISTS memory_items_trash ON memory.memory_items(project_id, occurred_at DESC, id DESC)
-    WHERE deleted AND event_type = 'delete' AND superseded_by IS NULL AND erased_at IS NULL;
+    WHERE deleted AND event_type = 'delete' AND superseded_by IS NULL AND version > 1 AND NOT payload ? 'erased';
+
+-- 1. Extraídas que volvieron a extraerse después de que alguien las retirara
+UPDATE memory.memory_items i SET event_type = v.body->>'event_type' FROM memory.item_versions v
+    WHERE i.parent_item_id IS NOT NULL AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version
+      AND i.event_type <> v.body->>'event_type';
+-- 2. Retiradas cuya versión N se borró antes de la 0.12.0
+UPDATE memory.memory_items i SET payload = i.payload || '{"erased": true}' FROM memory.item_versions v
+    WHERE i.deleted AND i.event_type = 'delete' AND i.superseded_by IS NULL AND i.version > 1 AND NOT i.payload ? 'erased'
+      AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version - 1 AND v.body->'payload' ? 'erased';
 ```
+
+- **Por qué la 1.** `_materialize_extract` conserva el `event_type` de la fila que sustituye. Una extraída retirada por alguien y extraída otra vez queda viva y con `delete`: al retirar su origen entraría sola en la papelera y no volvería con él. Se añade `event_type = EXCLUDED.event_type` a esa sentencia y la migración corrige las que ya estén así.
+- **Por qué la 2.** Desde esta versión, borrar la N marca también la N+1. Con lo anterior ya marcado, **en el índice no queda nada borrado**: las páginas salen siempre llenas y el cursor nunca lleva el id de algo borrado.
+- Las dos se ejecutan **en cada `admin migrate`**, fuera de la guarda de versión, porque una vuelta a la 0.11.0 puede dejar filas nuevas así. Repetidas, no cambian nada.
 
 Descartadas: una tabla de papelera, que habría que limpiar en cada borrado y nacería vacía para lo ya retirado; y leer la auditoría, que se borra al año.
 
-**La lista se lee en dos pasos.** Primero, 200 filas del índice en un `WITH … AS MATERIALIZED`; después, su versión N por clave primaria con `LATERAL … OFFSET 0`. En una sola consulta con `JOIN`, PostgreSQL calcula mal cuántas están borradas y recorre `item_versions` entera **aunque exista el índice**: 1 s con 51.000 retiradas. Si entre las 200 hay borradas, la página puede salir corta y con `next_cursor`; el portal sigue pidiendo.
+**La lista se lee en dos pasos.** Primero, `limit + 1` filas del índice en un `WITH … AS MATERIALIZED`; después, su versión N y lo extraído por clave, con `LATERAL … OFFSET 0`. En una sola consulta con `JOIN`, PostgreSQL recorre `item_versions` entera **aunque exista el índice**: 1 s con 51.000 retiradas. El cursor sale de la última fila leída. El portal añade páginas con «Cargar más», no en bucle.
 
 **Contrato**
 
@@ -449,13 +462,15 @@ GET /v1/projects/{project_id}/trash?limit=50&cursor=…                  limit 1
    next_cursor|null, has_more}
 POST /v1/projects/{project_id}/trash/{item_id}/restore                 clase `write`
   {version: entero, extract: bool = false}                             version: la de la retirada, que da la lista
-  200 {item_id, version, event_id, extracted: "restored"|"requested"|"disabled"|null, archived: bool, redacted: bool}
+  200 {item_id, version, event_id, extracted: "restored"|"requested"|"disabled"|"stays_out"|null, archived: bool}
   403 capture_disabled, o falta `validate`  ·  404 not_found  ·  409 trash_conflict | trash_source_changed
-  422 sensitive_source_requires_review  ·  503 si espera demasiado a un borrado
+  422 sensitive_source_requires_review  ·  503, repetible: espera agotada o interbloqueo
 ```
 
 - `title` y `validation_status` son los de la versión N. No se manda el texto: para leerlo, se recupera.
 - `withdrawn_at` es la fecha que declaró quien la retiró.
+- `source` es `live` si el origen no está retirado **ni sustituido**, como lo mira la extracción.
+- La lista no pasa el filtro de secretos: `returns` puede acabar en `stays_out` al recuperar.
 - `capabilities.features` gana `trash: true`. El MCP no cambia.
 
 **Permisos**
@@ -466,38 +481,51 @@ POST /v1/projects/{project_id}/trash/{item_id}/restore                 clase `wr
 | Recuperar | `write`; además `validate` si la versión N, o lo extraído que vuelve, estaba validado | 403 |
 
 - Se pide `read` para ver, como en la cola: el nivel `write` de OAuth no lo lleva y la lista enseña títulos.
-- **Un solo 404, con el mismo mensaje**, para lo que no existe, lo de otro proyecto, lo que no está en la papelera por su tipo y lo borrado con `erase-text`. No se usa `Erased`, cuyo mensaje dice que un administrador lo borró.
+- **Un solo 404, con el mismo mensaje**, para lo que no existe, lo de otro proyecto, lo que no está en la papelera, lo que no tiene versión N y lo borrado con `erase-text`. **Se decide antes que cualquier 409.** No se usa `Erased`, cuyo mensaje dice que un administrador lo borró.
 - El permiso se comprueba otra vez después de esperar los bloqueos, como en la ingesta.
 - **Quien puede recuperar puede devolver a la vista lo que retiró otra persona.** Queda en auditoría con su autor. Es la razón de lo que dice el apartado de privacidad.
 
 **Recuperar**, en una transacción:
 
 1. Bloqueo consultivo `item:<proyecto>:<id>`, proyecto en `FOR SHARE`, permisos otra vez.
-2. Si es extraída, su origen en `FOR SHARE`. Después la memoria en `FOR UPDATE` y lo extraído de ella, por id.
-3. **¿Ya se hizo?** Si existe la versión `version + 1` con `restored_from`, devuelve su recibo. Si esa versión está borrada, 404. Si es otra cosa, o `version` no es la actual, 409.
-4. Pasa el texto de la versión N por el filtro de secretos **de hoy**. Lo que cambie vuelve cambiado (`redacted`). Si estaba validada y el filtro cambia algo, 422: volvería firmado algo que nadie leyó.
-5. Respeta la política: con la captura desactivada, `capture_disabled`; una captura completa solo vuelve si el proyecto la admite.
-6. Escribe la versión N+2 con el tipo, la fecha, la sesión y el contenido de la N, su evento, el trabajo `embed` (salvo en capturas técnicas) y la auditoría `memory.restored`. `validated_by` es quien recupera.
+2. **El trabajo `embed` de lo extraído, en `FOR UPDATE`.** Va antes que las memorias porque el worker bloquea así: primero su trabajo y después la memoria.
+3. Si es extraída, su origen en `FOR SHARE`. Después la memoria en `FOR UPDATE` y lo extraído de ella.
+4. **¿Existe?** Si no está, está borrada o no es de la papelera, 404. **¿Ya se hizo?** Si la versión `version + 1` lleva `restored_from`, responde lo mismo que entonces. Si está en la papelera con otra `version`, 409.
+5. Pasa el texto de la N por el filtro de secretos **de hoy**. **Si cambia algo, 422 siempre.** Una copia limpia engañaría: la N conserva el original, y borrar la N se llevaría la copia.
+6. Respeta la política: con la captura desactivada, `capture_disabled`; una captura completa solo vuelve si el proyecto la admite.
+7. Escribe la versión N+2 con el tipo, la fecha, la sesión y el contenido de la N, su evento, el trabajo `embed` (salvo en capturas técnicas) y la auditoría `memory.restored`. `validated_by` es quien recupera. De `capture` se conservan `mode` y `hook_event`, sin `fingerprint`, que era de otro envío.
 
 No se reutiliza `ingest_event`, que rechaza cualquier evento sobre algo retirado: esa regla sigue. Sus piezas comunes se sacan a funciones de módulo; `Store` no cambia.
 
-- **Repetir no duplica** porque lo decide la clave primaria de `item_versions`. El primer prototipo usaba un id de evento calculado, y cualquiera con `write` podía ocuparlo antes e impedir la recuperación para siempre.
-- **`restored_from: N`** va en el cuerpo del evento y de la versión. Lo escribe solo el servidor: el modelo de entrada no lo admite. Sirve al borrado y a la ficha («recuperada de la versión N»).
+- **Repetir no duplica** porque lo decide la clave primaria de `item_versions`. El primer prototipo usaba un id de evento calculado, y cualquiera con `write` podía ocuparlo antes e impedir la recuperación para siempre. La respuesta se rehace con el cuerpo de esa versión y no con el evento, que `prune-tables` puede haber borrado.
+- **`restored_from: N`** va en el cuerpo del evento y de la versión, con `restored_extracted`, lo que se respondió. Los escribe solo el servidor: el modelo de entrada no los admite. Sirve al borrado y a la ficha («recuperada de la versión N»).
 - `supersedes` se conserva, pero no se vuelve a aplicar. `provenance` también: sin él, el borrado dejaría de tratarla como extraída.
 
-**Lo extraído.** Mientras una memoria vive, lo extraído de ella está enlazado a su versión actual. Por eso lo que cayó con la retirada es exactamente lo que cumple `parent_version = N`, `parent_hash` igual al de N, `event_type <> 'delete'` y **ninguna versión borrada**. Vuelve sin versión nueva: `deleted = false` y enlace a N+2, así que sus vectores valen al momento.
+**Lo extraído.** Kairos hace **como mucho una** memoria de cada origen, con un id calculado. Mientras el origen vive, está enlazada a su versión actual. Por eso cayó con la retirada si cumple `parent_version = N`, `parent_hash` igual al de N y `event_type <> 'delete'`. Vuelve sin versión nueva, con `deleted = false` y el enlace a N+2, si además **ninguna versión suya está borrada y el filtro de hoy no le cambia nada**.
 
+- **Su vector.** Si no tiene uno de su versión actual, se encola con el `ON CONFLICT … pending` de `BACKFILL_ENQUEUE`. Hace falta: si se retiró el origen con ese trabajo en cola, quedó `failed/superseded` y nadie lo repetiría.
 - Vale también para **lo retirado antes de la 0.12.0**: no depende de ninguna marca nueva. Va más allá de lo que pedía el criterio.
-- Si el filtro cambió el texto, no vuelve: puede repetir lo quitado. Lo decide `keeps_extracted`, la regla de T-90.
-- `stays_out` quiere decir que hubo algo extraído, o que la versión N lo pidió, y que no vuelve. Entonces la pantalla ofrece **volver a extraer**: `extract: true` crea el evento con `generate: true`. Si algo vuelve, `extract` no hace nada.
-- Una extraída que alguien retiró por sí misma exige que su origen viva y que `keeps_extracted` se cumpla entre la versión que leyó y la actual. Si no, 409 `trash_source_changed`.
+- **Volver a extraer.** `stays_out` quiere decir que hubo una extraída, o que la N la pidió, y que no vuelve. Entonces `extract: true` crea el evento con `generate: true`. Si vuelve, `extract` no hace nada.
+- **`null`, sin ofrecer nada:** no la hubo ni se pidió, alguna versión suya está borrada, o no vuelve y ella o el origen están archivados. En esos casos `extract` tampoco pide la extracción.
+- Una extraída que alguien retiró por sí misma exige que su origen viva y que `keeps_extracted`, la regla de T-90, se cumpla entre la versión que leyó y la actual. Si no, 409 `trash_source_changed`.
 
 **Carrera con `erase-text`: gana el borrado.** El borrado toma el proyecto en `NO KEY UPDATE` y recuperar en `SHARE`: nunca están los dos dentro.
 
 - **Recuperar entra primero:** el borrado espera, vuelve a calcular su plan y se lleva también la versión N+2 y lo extraído.
 - **El borrado entra primero:** recuperar espera, ve la versión borrada y responde 404.
 
-**`erasure.py` tiene que cambiar.** `--memory` ya alcanza todas las versiones. Con `--version` o `--event`, la copia N+2 se quedaría con el texto: pasó en 29 de 30 pruebas. `_with_same_text` debe seguir `restored_from` en los dos sentidos hasta que no crezca, **antes** de su salida temprana, que hoy se salta lo que no es extraído.
+**`erasure.py` tiene que cambiar.** `--memory` ya alcanza todas las versiones. Con `--version` o `--event` hay que seguir dos enlaces más en `_with_same_text`, antes de su salida temprana y hasta que no crezca:
+
+| Enlace | Por qué |
+|---|---|
+| `restored_from`, en los dos sentidos | La copia N+2 se quedaba con el texto en 29 de 30 pruebas |
+| De la N a su retirada N+1, no al revés | La retirada puede llevar texto: el portal mandaba el título de la memoria, y `/v1` admite cualquiera |
+
+- Con esto, borrar la N de algo retirado marca también la memoria, que sale de la papelera.
+- `_KEPT` conserva `restored_from`, para no perder la cadena si se borra una de las copias.
+- El portal manda desde ahora un título fijo, «Retirada en el portal», como ya hace `kairos-mem`.
+
+**Interbloqueo con un corpus.** Leer una colección bloquea sus memorias por id; recuperar, el origen antes que la extraída. Si coinciden, PostgreSQL corta a uno, que recibe un 503 y puede repetir. No se invierte el orden: es el de la ingesta y el de la extracción.
 
 **Efecto en lo demás**
 
@@ -510,46 +538,55 @@ No se reutiliza `ingest_event`, que rechaza cualquier evento sobre algo retirado
 | Colecciones | Como con cualquier versión nueva, hay que reconstruirlas para que entre |
 | `kairos-mem` 1.9 a 1.11 | Recibe `live` con una versión mayor. Actualiza versión y validación, pero **la sigue ocultando** en ese equipo hasta T-16, porque su marca `remote_deleted` no se quita. No la borra ni la duplica |
 | Un olvido de `kairos-mem` que aún no había subido | Lleva la versión vieja: 409. Espera y se ve en `rejections`. No retira lo recuperado |
-| Volver a la 0.11.0 | Lo recuperado es una versión normal y sigue visible. El índice sobra y no molesta. **Su `erase-text --version` no sigue la copia**, aunque la nombra en `not_included`: allí hay que usar `--memory`. Al volver a subir, repetir la orden la alcanza |
+| Volver a la 0.11.0 | Lo recuperado es una versión normal y sigue visible. El índice sobra y no molesta. **Allí hay que borrar con `--memory`**: su `--version` no sigue la copia ni la retirada, aunque las nombra en `not_included` |
 
 Lo de `kairos-mem` está leído en su código, no ejecutado. T-16 debe probarlo.
 
-**Privacidad y plazo.** La papelera no guarda nada que no se guarde ya. Lo retirado **se conserva para siempre**, salvo que alguien use `erase-text`: ni `memory_items` ni `item_versions` tienen limpieza. Lo que cambia es que vuelve a estar a mano de quien tenga `write`. Por eso hay que decirlo al retirar, en el manual y en la guía de borrado, y no solo en la papelera.
+**Privacidad y plazo.** La papelera no guarda nada que no se guarde ya. Lo retirado **se conserva sin plazo**, y ese es el comportamiento documentado de Retirar. La pantalla de retirar, `docs/manual(.es).md` y `docs/operations-erase(.es).md` dicen lo mismo:
+
+- Retirar quita la memoria de las listas y de las búsquedas. No borra su texto.
+- Quien puede leer el proyecto sigue viendo sus versiones en el historial de cambios.
+- Quien puede escribir en él puede recuperarla.
+- Para borrar el texto de forma definitiva, un administrador usa `erase-text`.
 
 **Pantalla**, para T-13 y T-12. Una sección «Papelera» por proyecto, visible con `write` y `read`. Cada fila lleva título, fecha de la retirada, estado y, si procede, «extraída».
 
 | Momento | Texto |
 |---|---|
-| Al retirar una memoria | «Deja de salir en las listas y en las búsquedas. Quien pueda escribir en este proyecto podrá recuperarla desde la papelera. Para borrar el texto de verdad, pídelo a un administrador.» |
+| Al retirar una memoria | «Deja de salir en las listas y en las búsquedas, pero su texto no se borra. Quien lee este proyecto lo sigue viendo en el historial, y quien escribe puede recuperarla desde la papelera. Para borrarlo de forma definitiva, pídelo a un administrador (`erase-text`).» |
 | Cabecera | «Lo retirado se guarda sin plazo. Un administrador puede borrarlo para siempre con `erase-text`.» |
 | Vacía | «No hay memorias retiradas.» |
 | Confirmar | «Vuelve como versión nueva, con el texto que tenía al retirarla.» Más «Vuelve también lo que Kairos extrajo de ella.» o la casilla «Volver a extraer» |
-| Hecho | «Memoria recuperada.» con enlace a la ficha. Si procede: «Estaba archivada y sigue archivada.» o «El filtro de secretos ha quitado parte del texto.» |
+| Hecho | «Memoria recuperada.» con enlace a la ficha. Si procede: «Estaba archivada y sigue archivada.» o «Lo que Kairos extrajo de ella no ha vuelto.» |
 | Falta `validate` | «Estaba validada, o lo está algo que se extrajo de ella. Para recuperarla necesitas permiso para validar.» |
 | Captura desactivada | «Este proyecto tiene la captura desactivada. Actívala para recuperar memorias.» |
 | 409 `trash_conflict` | «Ha cambiado mientras la mirabas.» y recarga la lista |
 | 409 `trash_source_changed` | Con `source: "gone"`, «Recupera antes la memoria de la que se extrajo.»; si no, «Su origen ha cambiado. Vuelve a extraerlo.» |
-| 422 | «El filtro de secretos de hoy encuentra algo en ella. Guárdala como memoria nueva, sin ese dato.» |
+| 422 | «El filtro de secretos encuentra en ella algo que hoy no se guardaría, así que no puede volver. Guarda en una memoria nueva lo que necesites, sin ese dato, y pide a un administrador que borre esta de forma definitiva.» |
+| 503 | «Kairos está ocupado. Inténtalo otra vez.» Repetir no crea otra copia |
 | 404 | «Ya no está en la papelera.» No dice por qué |
 
-**Lo medido** (2026-12-26). PostgreSQL 17 en un contenedor desechable sin red, con 4 CPU y 3 GB. Un proyecto de 100.000 memorias con 1,2 KB de texto cada una. Tiempos de la consulta desde Python, sin HTTP.
+**Lo medido** (2026-12-26). PostgreSQL 17 en un contenedor desechable sin red, con 4 CPU y 3 GB. Un proyecto de 100.000 memorias con 1,2 KB de texto cada una; en la consulta final, 10.000 son extraídas. Tiempos de la consulta desde Python, sin HTTP. Entre filas de tandas distintas, la máquina varía: comparar solo dentro de cada tanda.
 
 | Lista | p50 | p95 | Máximo |
 |---|---|---|---|
-| Una consulta con `JOIN`, sin índice, 1.000 retiradas | 141 ms | 199 ms | 274 ms |
-| La misma, con índice, 1.000 retiradas | 4 ms | 14 ms | 21 ms |
-| La misma, sin índice, 51.000 retiradas | 1.026 ms | 1.621 ms | 2.107 ms |
-| La misma, **con índice**, 51.000 retiradas | 1.049 ms | 1.463 ms | 1.550 ms |
-| **La elegida**, en dos pasos, 1.000 retiradas | 14 ms | 29 ms | 2.255 ms (la primera, en frío) |
-| **La elegida**, 51.000 retiradas | 3 ms | 10 ms | 15 ms |
-| **La elegida**, 51.000, todas con la versión N borrada | 5 ms | 10 ms | 25 ms |
+| Una consulta con `JOIN`, sin índice, 51.000 retiradas | 1.026 ms | 1.621 ms | 2.107 ms |
+| La misma, **con índice** | 1.049 ms | 1.463 ms | 1.550 ms |
+| **La elegida**, 900 retiradas, sin índice | 326 ms | 601 ms | 829 ms |
+| **La elegida**, 900 retiradas, con índice | 3 ms | 8 ms | 11 ms |
+| **La elegida**, 50.000 retiradas, sin índice | 247 ms | 392 ms | 463 ms |
+| **La elegida**, 50.000 retiradas, con índice | 4 ms | 14 ms | 29 ms |
+| Revisión de rendimiento: sin índice frente a con él | 104–117 ms frente a 8–12 ms | — | — |
+| La misma, con la base recién restaurada | 811 ms frente a 32 ms | — | — |
 
-- El índice ocupa 72 KB con 1.000 retiradas y 2,5 MB con 51.000. Crearlo sobre 100.000 memorias tardó de 0,2 a 0,5 s.
-- **Carrera** con la ingesta real, `erase-text` real salvo el cambio propuesto en `_with_same_text`, y una recuperación prototipo con estos bloqueos (aún con el id de evento calculado): 100 rondas (los dos órdenes, forzados, con `--memory` y con `--version`), siempre con una extraída. Ninguna tabla conservó el texto. Recuperar esperó 1,2 s como mucho.
-- **Repetir:** 25 rondas de 8 recuperaciones a la vez, decididas por `item_versions`. Las 8 dieron el mismo recibo y quedó una sola versión nueva. Repetir una vieja después de volver a retirar devolvió su recibo y no la recuperó.
-- Una retirada tardía, con una versión anterior, dio siempre 409. Lo borrado y lo inexistente dieron el mismo 404 y el mismo mensaje.
-- **Extraídas:** vuelve la extraída con su vector vigente, también si la memoria se validó después de extraer; no vuelve la de un texto corregido ni la retirada a propósito.
-- **Sin medir:** la ruta completa por HTTP, la recuperación con escritores a la vez en el mismo proyecto y el coste del índice al retirar.
+- **Migración:** crear el índice, de 0,2 a 0,4 s. Corregir 1.000 `event_type`, 0,5 s; marcar 5.000 borradas, 1,4 s. Repetida sin nada que cambiar, de 0,2 a 0,6 s cada una.
+- **Carrera**, con `erase-text` y la ingesta reales más los cambios de este capítulo, y una recuperación prototipo: 100 rondas (los dos órdenes, forzados, con `--memory` y con `--version`), siempre con una extraída y **con el título en la N+1**. Ninguna tabla conservó el texto.
+- **Cadena de dos recuperaciones:** borrar la versión 1, la 3 o la 5 alcanza las cinco.
+- **`event_type`:** con la corrección, y también con una fila antigua migrada, la extraída no entra sola en la papelera y vuelve con su origen.
+- **Vector en cola:** el trabajo quedó `failed/superseded` al retirar, `pending` al recuperar y con su vector al acabar. **Con el worker cerrando ese trabajo a la vez**, 20 interbloqueos de 20 si no se bloquea antes, y ninguno si se bloquea.
+- **Corpus a la vez**, con el cruce forzado: interbloqueo solo si el id de la extraída es el menor. PostgreSQL cortó la lectura del corpus las 5 veces, y recuperar terminó. La API responde 503 a ese error.
+- **Repetir:** 25 rondas de 8 recuperaciones a la vez dieron el mismo recibo y una sola versión nueva. Con los eventos ya podados, la respuesta es la misma.
+- **Sin medir:** la ruta completa por HTTP, la recuperación con escritores a la vez en el mismo proyecto y el tiempo del filtro sobre textos muy largos.
 
 ## 5. Impacto en módulos y ficheros
 
@@ -566,9 +603,10 @@ Lo de `kairos-mem` está leído en su código, no ejecutado. T-16 debe probarlo.
 | `server/memory_platform/store_ingest.py`, `server/memory_platform/store_jobs.py` | No extraer de lo archivado; `archived` en el recibo | Modificado (T-11; faltan en su lista) |
 | `server/memory_platform/tests/test_migrations_additive.py`, `server/memory_platform/tests/test_contract_additive.py` | Módulos nuevos; lo que gana `context` | Modificado (T-03 y T-11; T-04. Faltan en sus listas) |
 | `server/memory_platform/trash.py`, `server/memory_platform/trash_schema.py` | Lista, recuperación y versión 24 | Nuevo (T-13) |
-| `server/memory_platform/erasure.py` | `_with_same_text` sigue `restored_from` | Modificado (T-13) |
-| `server/memory_platform/store_ingest.py` | Saca a funciones lo que comparten ingesta y recuperación | Modificado (T-13) |
-| `server/memory_platform/routes_overview.py`, `web/src/memory-card.ts` | «Recuperada de la versión N» y el aviso al retirar | Modificado (T-13; faltan en su lista) |
+| `server/memory_platform/erasure.py` | `_with_same_text` sigue `restored_from` y la retirada N+1; `_KEPT` conserva la marca | Modificado (T-13) |
+| `server/memory_platform/store_ingest.py` | Funciones comunes con la recuperación; `event_type` en `_materialize_extract` | Modificado (T-13) |
+| `server/memory_platform/admin.py`, `server/memory_platform/store_jobs.py` | `BACKFILL_ENQUEUE` pasa a `store_jobs.py`, para usarlo desde los dos sitios | Modificado (T-13; faltan en su lista) |
+| `server/memory_platform/routes_overview.py`, `web/src/memory-card.ts` | «Recuperada de la versión N», el aviso y el título fijo al retirar | Modificado (T-13; faltan en su lista) |
 
 Las tareas condicionadas siguen siendo posibles: T-08 usa `/v1/notes` como está, T-13 es la versión 24 (4.10), T-14 no comparte tablas y T-16 se apoya en `state`, que no cambia.
 
@@ -580,7 +618,8 @@ Las tareas condicionadas siguen siendo posibles: T-08 usa `/v1/notes` como está
 | Muchos 503 si varios equipos suben lo mismo a la vez | Media | Bajo | El cliente repite. T-10 cuenta cuántos hay |
 | Casi nada se cita y todo parece sin uso | Alta | Medio | Las aperturas cuentan y decide una persona. T-01 mide la señal antes de T-11 |
 | El mantenimiento no cabe en 60 s con muchas más memorias | Baja | Medio | Falla sin tocar nada y se ve en `/metrics`. Entonces, leer la evidencia en una consulta aparte |
-| **Papelera.** Borrar una versión deja su copia recuperada | Alta sin el cambio | Alto | `restored_from` y `_with_same_text` (4.10). Prueba en `test_erasure.py` con `--version`, `--event` y dos recuperaciones seguidas |
+| **Papelera.** Borrar una versión deja su copia recuperada, o su título en la retirada | Alta sin el cambio | Alto | Los dos enlaces de `_with_same_text` (4.10). Prueba en `test_erasure.py` con `--version`, `--event`, el título en la N+1 y dos recuperaciones seguidas |
+| **Papelera.** Recuperar encola el vector de lo extraído y se cruza con el worker | Alta sin el orden | Medio | El trabajo se bloquea antes que las memorias. Prueba con el worker cerrando ese trabajo |
 | **Papelera.** Alguien recupera lo que otra persona retiró por privacidad | Media | Alto | Se avisa al retirar, queda en auditoría y la guía manda a `erase-text` |
 | **Papelera.** La lista vuelve a escribirse con un `JOIN` directo y recorre todas las versiones | Media | Medio | Una prueba mira el plan: sin recorridos completos de `item_versions` |
 | **Papelera.** Una regla nueva de la ingesta no llega a la recuperación | Media | Alto | Funciones compartidas y una prueba que pasa los mismos casos por las dos: permisos, filtro, política y capturas |
@@ -590,10 +629,8 @@ Las tareas condicionadas siguen siendo posibles: T-08 usa `/v1/notes` como está
 - **Para el usuario.** `items: []` va más allá de P-23, que solo quitaba el extracto. Quien coordina lo ha confirmado; falta su visto bueno al aprobar el diseño.
 - **Medición fingida.** Las 30 fechas distintas caben en un solo lote, porque se admiten 30 días atrás. Si preocupa, basta pedir además algún día en cada tramo de 30 del plazo: obliga a subir durante meses, pero un proyecto parado un mes entero dejaría de recibir propuestas hasta que ese hueco salga del plazo.
 - **Para quien coordina.** El plan y `tasks.md` no se han tocado: faltan los diez cambios de 4.6 en el primero y los ficheros señalados en el apartado 5 en el segundo.
-- **Papelera, para el usuario.** Son decisiones de producto, no técnicas:
-  1. **¿Se borra solo lo retirado, pasado un plazo?** Recomiendo que no: hoy no caduca nada, y borrar texto sin que nadie lo pida no tiene vuelta atrás. Un plazo opcional se puede añadir después sin cambiar este diseño.
-  2. **¿Quién ve la papelera?** Recomiendo `write` y `read`. La alternativa es solo administradores del proyecto: protege más a quien retira algo personal, pero obliga a pedir ayuda por cada error.
-  3. **¿Entran los documentos?** Recomiendo que no: se vuelven a publicar desde su fuente.
+- **Papelera, resuelto.** Quien coordina ha adoptado las tres recomendaciones: lo retirado no caduca, la ven quienes tienen `write` y `read`, y los documentos no entran.
+- **`tasks.md`, para quien coordina.** A «Archivos» de T-13 le faltan `mp/routes_overview.py`, `mp/store_jobs.py`, `mp/admin.py`, `mp/tests/test_erasure.py` y `web/src/memory-card.ts`. El rol que escribe este diseño no puede tocar ese fichero.
 - **Resuelto por T-01.** `CHARS_PER_TOKEN` es 2 y el mínimo de `max_tokens`, 800.
 
 ## Hallazgos de las dos revisiones
@@ -612,10 +649,30 @@ Las tareas condicionadas siguen siendo posibles: T-08 usa `/v1/notes` como está
 | R-M1 a R-M4 · Forma enviada, calibrado, validadas y documentos | 4.8 |
 | R-M5 · Lista de lo archivado | Índice parcial (4.1) |
 
+### Papelera (4.10)
+
+0 Critical, 7 Important y 11 Minor entre las dos revisiones.
+
+| Hallazgo | Resolución |
+|---|---|
+| Una extraída vuelta a extraer sigue marcada `delete` | `event_type` en `_materialize_extract` y corrección en la migración 24 |
+| La retirada N+1 puede llevar texto | Borrar la N la alcanza; título fijo en el portal |
+| Lo extraído volvía sin pasar el filtro de hoy | Lo pasa; si cambia algo, `stays_out` |
+| Recuperar una copia limpia engañaba | 422 siempre que el filtro cambie algo |
+| El aviso al retirar era incompleto | Mismo texto en la pantalla, el manual y la guía |
+| Lo extraído podía volver sin vector para siempre | Se encola, con el trabajo bloqueado antes que las memorias |
+| 409 antes que 404; «origen vivo» sin definir; extraer lo que tiene algo borrado o archivado | Orden, definición y `null` en 4.10 |
+| `capture`, retirada como versión 1, recibo podado, `restored_from` tras borrar | 4.10 |
+| La lista leía 200 filas y el cursor podía llevar el id de algo borrado | `limit + 1`; en el índice no queda nada borrado |
+| Vuelta a la 0.11.0 e interbloqueo con un corpus | Borrar allí con `--memory`; 503 repetible |
+
+**Se aplica solo en parte:** no volver a materializar una extraída con alguna versión borrada. La papelera ni lo ofrece ni lo pide, pero la extracción normal sigue igual. Si no, borrar una versión antigua impediría para siempre renovar una extraída que sigue viva, y que siga viva es lo que comprueba `test_what_was_extracted_from_a_later_version_stays`.
+
 ## Changelog
 
 | Fecha | Cambio |
 |---|---|
 | 2026-12-26 | Diseño creado (`borrador`), con prototipo medido |
 | 2026-12-26 | Corregido tras las revisiones de seguridad y de rendimiento: 0 Critical, 5 Important y 14 Minor |
-| 2026-12-26 | Capítulo 4.10, papelera (T-13), con prototipo medido. Falta su revisión de seguridad y de rendimiento |
+| 2026-12-26 | Capítulo 4.10, papelera (T-13), con prototipo medido |
+| 2026-12-26 | 4.10 corregido tras las dos revisiones: 0 Critical, 7 Important y 11 Minor. Comprobado otra vez con prototipo |
