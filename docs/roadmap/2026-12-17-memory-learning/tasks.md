@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 1 | 10 | 10.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 2 | 10 | 20.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **1** | **17** | **5.9%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **2** | **17** | **11.8%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia.
 
@@ -178,7 +178,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
 
 - **Descripción**: Cada línea del contexto inicial lleva fecha, estado, id y lo que cuesta abrirla. El contexto vuelve también tras `/clear` y tras compactar. No necesita un Kairos nuevo, así que sale en su propia versión (1.10.0 propuesta).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 67,2h · real —
 - **Tiempo IA (ejec.)**: est. 6,9h · real —
 - **Supervisión**: est. 1,7h (≈25 % IA) · real —
@@ -188,11 +189,13 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos · `node scripts/bench.mjs` → el inicio con 3.000 entradas no empeora más de un 10 % · `clients-live` → verde
 
 **Criterios de aceptación**
-- [ ] El tope sigue en 4.000 caracteres y las líneas se cortan enteras.
-- [ ] Con cualquier id del contexto, `memory show <id>` abre esa memoria.
-- [ ] Tras `/clear` y tras compactar se inyecta una vez, no dos. El cliente que no avise de esos momentos queda declarado en la documentación.
-- [ ] El hook sigue sin usar la red.
-- [ ] El contrato de proveedor v1 solo gana campos opcionales; un custom-agents que no los conozca funciona igual (CA-25).
+- [x] El tope sigue en 4.000 caracteres y las líneas se cortan enteras.
+- [x] Con cualquier id del contexto, `memory show <id>` abre esa memoria.
+- [x] Tras `/clear` y tras compactar se inyecta una vez, no dos. El cliente que no avise de esos momentos queda declarado en la documentación.
+- [x] El hook sigue sin usar la red.
+- [x] El contrato de proveedor v1 solo gana campos opcionales; un custom-agents que no los conozca funciona igual (CA-25).
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11` (`6b3b2ed`; `88ddc51` solo cambia el banco), sin publicar: saldrá con la 1.11.0. Según su sesión: CI de `6b3b2ed` en verde en Windows, Linux y macOS, con `kairos-it` y `clients-live`; revisión independiente en tres rondas, con dos Minor aceptados (almacén editado a mano; `max_chars` por encima de 6.000). Con los clientes reales el contexto llega una vez al empezar (Claude Code, Codex, OpenCode), tras compactar (Claude Code, Codex) y tras `/clear` (Claude Code). Con 3.000 memorias, frente a la 1.10.0: arranque 183 ms y 182 en Windows, 91 y 90 en Linux; `memory context` 165 y 163, 89 y 86. Límites declarados: Cursor sin probar con uno real; Codex no recibe otra vez el contexto si compacta en los 3 s siguientes a recibirlo.
 
 ### T-08 — Lo que validó otra persona llega al agente (kairos-mem) · condicionada a la decisión del usuario
 
@@ -219,7 +222,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-09 — Contar lo inyectado, citado y abierto (kairos-mem)
 
 - **Descripción**: `kairos-mem` anota en local qué memorias inyectó, cuáles citó la respuesta y cuáles se abrieron con `memory show`. Las sube por lotes si Kairos lo admite, y `doctor` enseña la tasa.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 76,8h · real —
 - **Tiempo IA (ejec.)**: est. 7,9h · real —
 - **Supervisión**: est. 2,0h (≈25 % IA) · real —
