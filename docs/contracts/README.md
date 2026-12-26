@@ -39,7 +39,9 @@ Download the **kairos-it-stack** Actions artifact from the successful
 the intended workflow commit. All the jobs check out that revision. The workflow
 tests the images of the release ZIP before publishing them, and then renders the
 same stack with the digests from the publish job. The artifact exists only if the
-test passed and the published images are the tested ones.
+test passed and the published images are the tested ones. This stack does not
+include the `inference` image: the workflow starts it on its own and asks it for
+one embedding.
 The archive contains `kairos-it.json` (embedding stub, registry images
 pinned by digest), `digests.txt`, `scripts/kairos-it.py`, `docs/contracts/kairos-mcp.json`
 and `SHA256SUMS`. Preserve these paths and bytes together in the external repository.

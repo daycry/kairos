@@ -3,6 +3,7 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from threading import Thread
 import unittest
 from unittest import mock
 
@@ -1140,10 +1142,16 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_an_existing_tag_with_other_content_is_refused_and_stays(self):
         values = self.zip_tested()
-        self.image('registry', f'{self.REGISTRY}:{self.VERSION}-postgres', 'published before')
-        result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.pushed(), [])
+        for role in ('postgres', 'api'):  # the first one and the last one: every tag is compared before the first upload
+            with self.subTest(role=role):
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'published before')
+                result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'{self.VERSION}-{role} already exists', result.stderr)
+                self.assertEqual(self.pushed(), [])
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'image of ' + role)
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(self.pushed(), [f'{self.REGISTRY}:{self.VERSION}-{role}' for role in ('inference', 'mcp', 'web')], 'only the ones that are missing')
 
     def test_a_published_image_that_is_not_the_tested_one_gives_no_artifact(self):
         values = self.zip_tested()
@@ -1228,11 +1236,42 @@ class ReleaseContractTests(unittest.TestCase):
         job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
         self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
-        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|docker compose pull|\.private/')
-        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker compose up -d --pull never --no-build',
+        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:build|pull)\b)|docker compose pull|\.private/')
+        self.assertEqual(re.findall(r'docker run .*', job), ['docker run --detach --pull never --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL '
+                                                             '--security-opt no-new-privileges:true "kairos-local/inference:$VERSION"'])
+        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker run', 'docker compose up -d --pull never --no-build',
                  'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py', 'if: always()', 'docker compose down --volumes']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
+
+    def test_the_inference_image_must_answer_an_embedding(self):
+        """The stack has a stand-in for it, so it is started on its own. Its question is asked here to a simulated service."""
+        script = step_script(jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it'], self.INFERENCE)
+        self.assertRegex(script, r"(?m)^timeout \d+ docker exec -i \"\$name\" python - <<'PY'$")
+        question = script.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        good = [1.0] + [0.0] * 383
+        for name, vectors, passes in (('good', [good], True), ('another size', [good[:-1]], False), ('not normalized', [[1.0] * 384], False), ('none', [], False)):
+            asked = []
+
+            class Service(BaseHTTPRequestHandler):
+                def do_POST(self):
+                    asked.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps({'embeddings': vectors}).encode())
+
+                def log_message(self, *_):
+                    pass
+
+            with self.subTest(case=name), ThreadingHTTPServer(('127.0.0.1', 0), Service) as server:
+                Thread(target=server.serve_forever, daemon=True).start()
+                result = subprocess.run([sys.executable, '-'], input=question.replace(':8090/', f':{server.server_port}/'), capture_output=True, text=True, timeout=60)
+                server.shutdown()
+                self.assertEqual(result.returncode == 0, passes, result.stderr)
+                self.assertEqual([path for path, _ in asked], ['/api/embed'])
+                self.assertEqual(asked[0][1]['model'], 'multilingual-e5-small')
+
+    INFERENCE = 'Start the inference image without network and ask it for an embedding'
 
     def test_the_artifact_for_other_repositories_keeps_its_name_and_files(self):
         found = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
