@@ -117,7 +117,7 @@ La abstención hace que una búsqueda diga que no hay nada relevante en vez de d
 
 ## Borrar datos antiguos (`prune-tables`)
 
-Algunas tablas solo crecen. **Nada las poda por sí solo.** Mira primero cuánto borraría:
+Algunas tablas solo crecen. **Nada las poda por sí solo**, salvo los recuentos de [cuánto se usa cada memoria](operations-erase.es.md#qué-se-conserva): Kairos los borra a los 400 días, y los recibos de los lotes que los traen a los 90. Esta orden no los toca. Mira primero cuánto borraría:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run

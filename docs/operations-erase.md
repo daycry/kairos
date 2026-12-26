@@ -101,7 +101,7 @@ Version 0.10.0 erases the text, but it does not know the [usage counts](#what-st
 - **The identifier of the event**, so that a program that sends it again does not store it again. It gets a normal receipt with `erased: true`. `prune-tables` never deletes these events.
 - **An erased memory or document is closed**: it accepts no new versions. To write about the same thing, create another one.
 - **The audit**: a row `text.erased` with who, when, which identifiers, how many rows and the reason. It keeps neither the text nor a hash of it. [`prune-tables`](operations-tuning.md#delete-old-data-prune-tables) deletes it after 365 days.
-- **Not the usage counts**: how many times each memory was injected, cited and opened is deleted with it, and what arrives later is not counted. They stay if you erase only an old version of a memory that goes on. `--whole-project` also deletes the receipts of the batches; one that arrives later holds only an identifier and a date.
+- **Not the usage counts**: how many times each memory was injected, cited and opened is deleted with it, and what arrives later is not counted. They stay if you erase only an old version of a memory that goes on. `--whole-project` also deletes the receipts of the batches; one that arrives later holds only an identifier and a date, and goes after 90 days.
 - **Names that somebody chose**: those of sessions, agents and requests. With `--whole-project`, also the settings of the project.
 - **The name, description and filters of a knowledge collection, and the lists of work**, unless you erase the whole project.
 
