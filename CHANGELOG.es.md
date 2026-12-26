@@ -2,28 +2,33 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.10.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.10.0.
+El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.11.0.
 
 ## [Sin publicar]
 
-**Kairos cuenta qué memorias se usan, y el contexto puede tener un tope de tokens.** Esta versión lleva la base de datos a la versión 22 del esquema: añade dos tablas y dos índices y no quita nada. Para los servicios antes de migrar. [Cómo actualizar](docs/operations-upgrade.es.md).
+## [0.11.0] - 2026-12-26
 
-### Added — Saber qué memorias se usan (memory-learning, T-03, T-06)
+**Kairos cuenta qué memorias se usan, y el contexto puede tener un tope de tokens.**
 
-- **Cada memoria dice cuántas veces se entregó a un agente, se citó y se abrió**, en su ficha y en `GET /v1/notes/{item_id}/usage`. «Proyecto › Captura» enseña los últimos 30 días del proyecto, también en `GET /v1/projects/{project_id}/usage`.
-- **Solo se guardan identificadores, días y números**: nunca un texto, una pregunta ni quién la usó. Los recibos se guardan 90 días y las cuentas, 400.
-- **Kairos cuenta por sí mismo lo que un agente abre, como mucho una vez al día por credencial y memoria; el cliente envía lo que entregó y lo que se citó.** Hasta que se conecte un cliente que lo envíe, el portal dice «Aún sin medir» y no 0 %. Lo citado es un mínimo: un agente puede usar una memoria sin nombrarla.
-- **Borrar una memoria borra sus cuentas**, y un cliente que las envíe después no las devuelve.
+**Esta versión lleva la base de datos a la versión 22 del esquema.** Añade dos tablas y dos índices y no quita nada. Hay que parar los servicios antes de migrar. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0100) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar).
 
-### Added — Contexto con un tope de tokens (memory-learning, T-04, T-05, T-06)
+### Añadido — Saber qué memorias se usan (memory-learning, T-03 y T-06)
 
-- **`max_tokens` (de 800 a 8000) en `POST /v1/context` y en la herramienta `context`.** La respuesta es una lista corta con lo reciente, lo validado y lo relevante para la tarea, y dice cómo se repartió el espacio. El agente abre lo que necesite. Sin `max_tokens`, la respuesta es la de antes.
-- **«Contexto» tiene «Cuánto puede ocupar»**, enseña el reparto y dice si algo no cupo.
-- **Recomendamos 1000.** En el banco de 72 preguntas siguen llegando todas las memorias útiles, y la respuesta ocupa nueve veces menos tokens que sin tope, contados con la misma estimación de 2 caracteres por token. Lo que un agente gasta después al abrir memorias no está en esa cifra.
+- **La ficha de cada memoria dice cuántas veces la recibió un agente, la citó y la abrió.** «Proyecto › Captura» resume los últimos 30 días del proyecto. [Cómo leerlo](docs/manual.es.md#memorias).
+- **Kairos cuenta lo que un agente abre, como mucho una vez al día por credencial y memoria. Lo que recibió y lo que citó lo envía el programa del agente**, que también puede sumar aperturas. Hasta que uno lo envíe, el portal dice «Aún sin medir» y no 0 %. Lo citado es un mínimo: un agente puede usar una memoria sin nombrarla.
+- **Solo se guardan identificadores, días y números**, durante 400 días: nunca un texto, una pregunta ni quién la usó.
+- **Borrar una memoria con `erase-text` borra también sus recuentos**, y los que lleguen después no cuentan.
+- **Para los clientes.** `POST /v1/projects/{project_id}/usage` recibe los recuentos. `GET /v1/notes/{item_id}/usage` y `GET /v1/projects/{project_id}/usage` los devuelven. `features.usage` en `/v1/auth/me` dice si el servidor los admite.
 
-### Fixed
+### Añadido — Contexto con un tope de tokens (memory-learning, T-04 a T-06)
 
-- **Repetir un `erase-text` cuyas estadísticas no se refrescaron ahora las refresca todas.** Si alguna vez respondió `statistics: failed`, repite la misma orden después de actualizar.
+- **«Contexto» deja elegir «Cuánto puede ocupar».** En lugar de textos enteros recibes una lista corta de lo reciente, lo validado y lo relevante para la tarea, y el agente abre lo que necesite. La página enseña cómo se repartió el espacio y dice si algo no cupo.
+- **Para los clientes**, es `max_tokens` (de 800 a 8000) en `POST /v1/context` y en la herramienta `context`. Sin él, la respuesta es la de antes. [Cómo funciona](docs/integration.es.md#contexto-con-presupuesto-de-tokens).
+- **Recomendamos 1000.** En nuestro banco de 72 preguntas siguen llegando todas las memorias útiles, y la respuesta ocupa nueve veces menos que sin tope, según la estimación de Kairos (2 caracteres por token). No cuenta lo que el agente gasta después al abrir memorias.
+
+### Corregido
+
+- **Repetir un `erase-text` renueva ahora todas las estadísticas que quedaran pendientes.** Si alguna vez respondió `statistics: failed`, repite la misma orden después de actualizar.
 
 ## [0.10.0] - 2026-12-26
 

@@ -63,7 +63,7 @@ flowchart LR
 
 ## Quick start
 
-You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.10.0.
+You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.11.0.
 
 Save [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) in an empty folder, open a terminal there and run:
 
@@ -81,7 +81,7 @@ The Compose file pins its five images by digest, downloads them from `ghcr.io/da
 Other ways to install:
 
 - **Portainer Standalone:** create a stack named `kairos` with **Upload** and the same file. [Steps](docs/server-install.md#portainer-standalone).
-- **Without a connection:** [ZIP of Kairos 0.10.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
+- **Without a connection:** [ZIP of Kairos 0.11.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
 - **From the repository, with your own Ollama:** [advanced deployment](docs/server-install.md#advanced-deployment-from-the-repository), also on a [VPS with HestiaCP](docs/server-install-hestia.md).
 
 ## Connect Claude Code, Codex or OpenCode
@@ -183,7 +183,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.10.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.11.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
 **Quick install.** From 0.6.0, copy the volumes, replace the Compose file and start it. [Steps](docs/server-install.md#update-from-060). From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 

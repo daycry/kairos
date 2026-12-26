@@ -381,7 +381,7 @@ The copy is good if you see `The copy is valid` and the folder does not hold `IN
 
 > The copy holds passwords, provider keys and the secret of the Google client. The script leaves the folder open only to your user, but does not encrypt it. If the disk has no permissions, as many USB drives, it says so with `WARNING`. Store it encrypted and on another machine, and do not make it in a folder that syncs with the cloud, such as OneDrive or Dropbox.
 
-**Before you update Kairos**, stop it first with `docker compose -p kairos stop`, or the name of your project: the copy leaves it stopped, and nothing is written between the copy and the update. If you have already put the new `kairos-compose.yaml` in place of the earlier one, give the earlier one with `-Compose` or `--compose`, for example `--compose kairos-compose-0.9.0.yaml`.
+**Before you update Kairos**, stop it first with `docker compose -p kairos stop`, or the name of your project: the copy leaves it stopped, and nothing is written between the copy and the update. If you have already put the new `kairos-compose.yaml` in place of the earlier one, give the earlier one with `-Compose` or `--compose`, for example `--compose kairos-compose-0.10.0.yaml`.
 
 **With Portainer**, run the command in a terminal of the host, because Portainer cannot stop a stack and copy its volumes in one step. Put in one folder the Compose file that you uploaded and a `.env` with the variables that you changed in the stack. Then give the name of the stack and that file:
 

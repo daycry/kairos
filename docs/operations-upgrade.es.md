@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -101,6 +101,8 @@ Espera a la línea final. `Kairos deployment verified.` significa que ha termina
 Si detrás de esa línea sale un `WARNING` que dice `nobody can sign in to the portal` (nadie puede entrar en el portal), no es un fallo y el código de salida sigue siendo 0: la actualización ha terminado bien, pero falta configurar la entrada con Google. El aviso nombra lo que falta. Si tu servidor es solo para agentes, puedes ignorarlo.
 
 Después, haz la [comprobación funcional](operations.es.md#comprobar-una-instalación).
+
+Si importas muchas memorias de golpe, `context` con `max_tokens` puede tardar unos segundos hasta que PostgreSQL actualice solo sus estadísticas; `docker compose exec memory-postgres psql -U memory -d agent_memory -c "ANALYZE memory.memory_items"` lo adelanta.
 
 ### Qué hace cada fase
 
@@ -272,6 +274,10 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.10.0
+
+No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) mientras tanto. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
 
 ### Volver a la 0.9.0
 
