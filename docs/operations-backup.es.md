@@ -8,7 +8,7 @@
 | Copias diarias cifradas fuera del servidor | [Copia externa programada](#copia-externa-programada) |
 | Recuperar una copia | [Restaurar desde la copia externa](#restaurar-desde-la-copia-externa) |
 | Saber qué significa un error de copia | [Códigos de error](#códigos-de-error) |
-| Copiar el paquete rápido | [Copiar el paquete rápido](#copiar-el-paquete-rápido) |
+| Copiar o recuperar el paquete rápido, con una orden | [Copiar el paquete rápido](#copiar-el-paquete-rápido) |
 
 Salvo esa última sección, todo lo que sigue es para el despliegue avanzado.
 
@@ -339,15 +339,77 @@ El nombre debe empezar por `kairos-ops-`. Termina con `restored_and_content_veri
 
 ## Copiar el paquete rápido
 
-El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus seis volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro. La 0.5.0 solo tiene cinco: quita `identity` de las listas de abajo.
+El paquete rápido no incluye `memory-admin` ni la copia programada. Se copia parado, y sus seis volúmenes van **siempre juntos**: la contraseña de uno abre los datos de otro. El guion `kairos-backup` lo hace con una orden, y restaura con otra. Solo necesita Docker, y sirve para instalaciones de la 0.6.0 o posteriores.
 
-**Si copias para actualizar Kairos, no ejecutes la última línea**, `docker compose -p kairos start`: la versión anterior volvería a arrancar, y lo que guardara entonces no estaría en la copia.
+**Dónde está.** El ZIP lo trae junto a `compose.yaml`, desde la 0.10.0. Si instalaste con `kairos-compose.yaml`, descárgalo en la misma carpeta: [kairos-backup.ps1](https://github.com/daycry/kairos/releases/latest/download/kairos-backup.ps1) para Windows, o [kairos-backup.sh](https://github.com/daycry/kairos/releases/latest/download/kairos-backup.sh) para Linux y macOS. `kairos-backup.sha256`, de la misma versión, tiene sus huellas.
+
+En Windows, con PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy C:\copias-kairos\2027-01-15
+```
 
 En Linux o macOS:
 
 ```sh
+sh kairos-backup.sh copy ~/copia-kairos-2027-01-15
+```
+
+La carpeta tiene que ser nueva: la orden nunca escribe sobre una copia. En Linux y macOS, la carpeta que la contiene debe existir. Si no das ninguna, crea `kairos-copy-<fecha>` donde estés. Si tu proyecto no se llama `kairos`, añade `-Project nombre` en Windows o `--project nombre` en Linux y macOS.
+
+**Qué hace:**
+
+1. Comprueba que están los seis volúmenes, que no los usa otro contenedor, que hay sitio y que el fichero Compose es el de la versión instalada. Si algo falla, termina sin parar nada.
+2. Para Kairos. Los agentes y el portal no funcionan hasta que termina.
+3. Copia cada volumen en un fichero `.tar`, y compara el SHA-256 del fichero con el del volumen, leído otra vez. Guarda también el fichero Compose, tu `.env`, la versión y la lista de huellas, `SHA256SUMS`.
+4. Vuelve a arrancar lo que estaba en marcha, también si algo falla o pulsas Ctrl+C. Lo que ya estaba parado sigue parado.
+
+Los mensajes están en inglés. Termina con `The copy is valid` (la copia es válida) y código 0. Con cualquier otra cosa, el código no es 0 y la carpeta contiene `INVALID.txt`: bórrala y repite. Si cierras la ventana o se apaga el equipo a medias, arranca Kairos con `docker compose -p kairos start`.
+
+> La copia contiene contraseñas, claves de proveedor y el secreto del cliente de Google. El guion deja la carpeta abierta solo a tu usuario, pero no la cifra. Guárdala cifrada y en otro equipo, y no la hagas en una carpeta que se sincronice con la nube, como OneDrive o Dropbox.
+
+**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.9.0.yaml`.
+
+**Con Portainer**, ejecuta la orden en una terminal del servidor, porque Portainer no puede parar un stack y copiar sus volúmenes en un solo paso. Reúne en una carpeta el fichero Compose que subiste y un `.env` con las variables que cambiaste en el stack. Después da el nombre del stack y ese fichero:
+
+```sh
+sh kairos-backup.sh copy --project kairos --compose kairos-compose.yaml
+```
+
+### Recuperar el paquete rápido
+
+Todo lo escrito después de la copia se pierde. La orden restaura **al lado** de lo que tienes, con otro nombre de proyecto, y no arranca nada:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 restore C:\copias-kairos\2027-01-15
+```
+
+```sh
+sh kairos-backup.sh restore ~/copia-kairos-2027-01-15
+```
+
+Comprueba la copia con su `SHA256SUMS`, crea los seis volúmenes de `kairos2`, los rellena y los compara con la copia. Nunca escribe en un volumen que exista. En la carpeta donde estés crea `kairos2`, con el fichero Compose y el `.env` de la copia. Para usar otro nombre, añade `-Project nombre` o `--project nombre`. En un equipo nuevo puede ser `kairos`, el mismo de antes.
+
+Al final muestra las órdenes que faltan, con tus rutas:
+
+1. **Quitar los contenedores de la instalación anterior**, si está en este equipo: las dos usan el mismo puerto y la misma red. Sin `-v`, sus volúmenes se quedan. Nunca uses `down -v`: los borra todos.
+2. **Arrancar la restaurada.** Compose avisa de que los volúmenes no los creó Docker Compose. Es lo esperado: no cambies nada.
+3. **Para volver** a la anterior, quitar los contenedores de la restaurada y arrancar la otra.
+
+Desde entonces el proyecto se llama `kairos2`: usa ese nombre también para copiar y para actualizar.
+
+- **Con el ZIP**, carga antes las imágenes de la versión que hizo la copia: `docker image load -i images.tar`, en su carpeta. Con `kairos-compose.yaml`, Docker las descarga.
+- **Con Portainer**, ejecuta la orden en una terminal del servidor. Después para el stack anterior y crea uno llamado `kairos2` con el `compose.yaml` y las variables de la carpeta nueva, en lugar de la orden que lo arranca. No borres los volúmenes del stack anterior.
+
+**Compruébalo:** un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Si ha cambiado la dirección con la que se abre Kairos, [cámbiala](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) antes. Practícalo una vez antes de necesitarlo.
+
+### A mano, sin el guion
+
+Para una instalación 0.5.0, que solo tiene cinco volúmenes (quita `identity` de las listas), o un equipo que no te deja ejecutar guiones. Para copiar, en Linux o macOS:
+
+```sh
 docker compose -p kairos stop
-mkdir -p kairos-copia
+mkdir -m 700 kairos-copia
 for v in memory-postgres-data db-password api-dsn settings provider identity; do
   docker run --rm -e V="$v" -v "kairos_${v}:/source:ro" -v "$PWD/kairos-copia:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar' || { echo "NO COPIADO: kairos_${v}"; break; }
 done
@@ -358,7 +420,7 @@ En Windows, con PowerShell:
 
 ```powershell
 docker compose -p kairos stop
-New-Item -ItemType Directory -Force kairos-copia | Out-Null
+New-Item -ItemType Directory kairos-copia | Out-Null
 foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
   docker run --rm -e "V=$v" -v "kairos_${v}:/source:ro" -v "${PWD}/kairos-copia:/copy" alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar'
   if ($LASTEXITCODE) { Write-Host "NO COPIADO: kairos_${v}"; break }
@@ -366,48 +428,31 @@ foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'pr
 docker compose -p kairos start
 ```
 
-Cada fichero se compara con su volumen al terminar. Si ves `NO COPIADO`, esa copia no sirve: busca la causa y repite. Al final hay un fichero `.tar` por volumen. Contienen contraseñas, claves de proveedor y el secreto del cliente de Google: guárdalos cifrados, y no hagas la copia en una carpeta que se sincronice con la nube, como OneDrive o Dropbox. Guarda con ellos `kairos-compose.yaml` y tu `.env`. Si usaste otro nombre de proyecto, cambia `kairos` en `-p kairos` y en el prefijo `kairos_`.
+Si ves `NO COPIADO`, esa copia no sirve. Guarda con la copia `kairos-compose.yaml` y tu `.env`. Si copias para actualizar, no ejecutes la última línea.
 
-Las órdenes usan la imagen pública `alpine`. **Sin conexión**, usa la de la API que vino en el ZIP: escribe `--user 0 --entrypoint sh kairos-local/api:<versión> -c` en lugar de `alpine sh -c`.
-
-### Recuperar el paquete rápido
-
-Las órdenes solo escriben en volúmenes vacíos: si uno contiene algo, se detienen sin tocarlo. Nunca uses `down -v` para «empezar de nuevo» en el equipo que tiene los datos: borra todos los volúmenes.
-
-**Si los volúmenes dañados siguen en este equipo**, déjalos como están y restaura al lado, con otro nombre de proyecto. Quita antes los contenedores, que ocupan el puerto; sin `-v` los volúmenes se quedan:
+Para restaurar, quita los contenedores de la instalación anterior, sin `-v`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml down
 ```
 
-Después cambia `kairos` por `kairos2` en `-p kairos` y en el prefijo `kairos_` de los pasos de abajo, y usa `-p kairos2` desde entonces, también para copiar y para actualizar. Para volver a los volúmenes anteriores, haz lo mismo al revés.
+Después rellena volúmenes nuevos, con el prefijo `kairos2_`. En Linux o macOS:
 
-1. Reúne en una carpeta el `kairos-compose.yaml` de **la versión que hizo la copia**, tu `.env` y la carpeta `kairos-copia`. Con el ZIP, extrae esa versión, ejecuta `docker image load -i images.tar` y usa su `compose.yaml` en lugar de `kairos-compose.yaml`.
-2. Rellena los volúmenes. En Linux o macOS:
+```sh
+for v in memory-postgres-data db-password api-dsn settings provider identity; do
+  docker run --rm -e V="$v" -v "kairos2_${v}:/target" -v "$PWD/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar' || { echo "NO RECUPERADO: kairos2_${v}"; break; }
+done
+```
 
-   ```sh
-   for v in memory-postgres-data db-password api-dsn settings provider identity; do
-     docker run --rm -e V="$v" -v "kairos_${v}:/target" -v "$PWD/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar' || { echo "NO RECUPERADO: kairos_${v}"; break; }
-   done
-   ```
+En Windows, con PowerShell:
 
-   En Windows, con PowerShell:
+```powershell
+foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
+  docker run --rm -e "V=$v" -v "kairos2_${v}:/target" -v "${PWD}/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar'
+  if ($LASTEXITCODE) { Write-Host "NO RECUPERADO: kairos2_${v}"; break }
+}
+```
 
-   ```powershell
-   foreach ($v in 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity') {
-     docker run --rm -e "V=$v" -v "kairos_${v}:/target" -v "${PWD}/kairos-copia:/copy:ro" alpine sh -c 'test $(ls -A /target | wc -l) = 0 && tar -C /target -xpf /copy/$V.tar'
-     if ($LASTEXITCODE) { Write-Host "NO RECUPERADO: kairos_${v}"; break }
-   }
-   ```
+Si ves `NO RECUPERADO`, no sigas: ese volumen no estaba vacío, o su `.tar` falta o está dañado. Si no, arráncalo con `docker compose -p kairos2 -f kairos-compose.yaml up -d`, con el fichero Compose de la versión que hizo la copia.
 
-   Si ves `NO RECUPERADO`, no sigas: ese volumen no estaba vacío, o su `.tar` falta o está dañado. **Sin conexión**, escribe `--user 0 --entrypoint sh kairos-local/api:<versión> -c` en lugar de `alpine sh -c`.
-3. Arranca el paquete:
-
-   ```sh
-   docker compose -p kairos -f kairos-compose.yaml up -d
-   ```
-
-   Compose avisa de que los volúmenes no los creó Docker Compose. Es lo esperado: no cambies nada. Con Portainer, crea el stack con el mismo nombre que el proyecto, `kairos`, y ese fichero Compose.
-4. Compruébalo: un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Si ha cambiado la dirección con la que se abre Kairos, [cámbiala](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) antes.
-
-Todo lo escrito después de la copia se pierde. Practícalo una vez antes de necesitarlo.
+Estas órdenes usan la imagen pública `alpine`. **Sin conexión**, usa la de la API que vino en el ZIP: escribe `--user 0 --entrypoint sh kairos-local/api:<versión> -c` en lugar de `alpine sh -c`.

@@ -57,8 +57,18 @@ class RestoreGuideTests(unittest.TestCase):
     def test_the_quick_package_can_be_restored_next_to_damaged_volumes_and_without_a_connection(self):
         for _, copy in self.each():
             self.assertIn('docker compose -p kairos -f kairos-compose.yaml down\n', copy)
+            self.assertEqual(copy.count('-v "kairos2_${v}:/target"'), 2, 'by hand too, it goes next to the damaged volumes')
             self.assertNotRegex(copy, r'(?m)^\s*docker compose .*down (-v|--volumes)')
-            self.assertEqual(copy.count('--user 0 --entrypoint sh kairos-local/api:'), 2, 'to copy and to restore')
+            self.assertIn('--user 0 --entrypoint sh kairos-local/api:', copy)
+
+    def test_the_guides_give_the_commands_of_the_backup_scripts(self):
+        for name, (_, copy) in zip(GUIDES, self.each()):
+            package = (ROOT / 'packaging/standalone' / ('README.es.md' if name.endswith('.es.md') else 'README.md')).read_text(encoding='utf-8')
+            for text in (copy, package):
+                for order in ('-File kairos-backup.ps1 copy', '-File kairos-backup.ps1 restore', 'sh kairos-backup.sh copy', 'sh kairos-backup.sh restore',
+                              'releases/latest/download/kairos-backup.ps1', 'releases/latest/download/kairos-backup.sh'):
+                    with self.subTest(guide=name, order=order):
+                        self.assertIn(order, text)
 
     def test_the_copy_of_the_quick_package_is_compared_with_its_volume(self):
         for _, copy in self.each():

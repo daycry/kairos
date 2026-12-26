@@ -129,7 +129,7 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
    docker compose -p kairos -f kairos-compose.yaml pull
    ```
 
-3. Para el stack y copia sus seis volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Los agentes y el portal se paran hasta que termina el paso 4.
+3. Para el stack y copia sus seis volúmenes con [una orden](operations-backup.es.md#copiar-el-paquete-rápido), dándole `kairos-compose-0.6.0.yaml`. Los agentes y el portal se paran hasta que termina el paso 4.
 4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
 
    ```sh
@@ -144,7 +144,7 @@ Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejec
 
 ## Actualizar desde la 0.5.0
 
-La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes; las órdenes exactas están en [Copiar el paquete rápido](operations-backup.es.md#copiar-el-paquete-rápido). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
