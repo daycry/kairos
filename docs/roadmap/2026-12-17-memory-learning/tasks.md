@@ -231,7 +231,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 **Criterios de aceptación**
 - [ ] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
 - [ ] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
-- [ ] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo.
+- [ ] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo. Se admite una excepción: si hay cuentas esperando, releer `GET /v1/auth/me` como mucho una vez al día, para enterarse de que Kairos se ha actualizado.
 - [ ] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
 - [ ] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
 - [ ] `doctor` da la tasa y avisa de que citada es una cota mínima.
