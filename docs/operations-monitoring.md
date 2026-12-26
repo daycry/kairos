@@ -87,6 +87,7 @@ Even so, review any log before you share it.
 | `heartbeat_failed`, `heartbeat_file_failed` | Worker | It could not renew its turn or write the heartbeat |
 | `worker_loop_error` | Worker | Unexpected error. It waits and goes on |
 | `operation_status_failed` | Backup, probe | It could not write how it ended: the portal and the alerts do not hear about it |
+| `erase_statistics_failed`, `erase_watch_failed` | `memory-admin erase-text` | After [erasing a text](operations-erase.md), the table of `reason` may keep samples of it; or a client that waited could not be told to try again |
 | `alert_sent`, `alert_failed` | Alerts | A notice, with its type in `kind`. A failure adds `code`, `status` and how many tries (`count`) |
 | `alerts_disabled` | Alerts | There is no address: it alerts nobody |
 | `alert_setting_ignored` | Alerts | A setting it can do without is not valid (`code`); it goes on without it |

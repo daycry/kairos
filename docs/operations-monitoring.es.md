@@ -87,6 +87,7 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `heartbeat_failed`, `heartbeat_file_failed` | Trabajador | No pudo renovar su turno o escribir el latido |
 | `worker_loop_error` | Trabajador | Error no previsto. Espera y sigue |
 | `operation_status_failed` | Copia, sonda | No pudo escribir cómo terminó: el portal y los avisos no se enteran |
+| `erase_statistics_failed`, `erase_watch_failed` | `memory-admin erase-text` | Tras [borrar un texto](operations-erase.es.md), la tabla de `reason` puede conservar muestras; o no se pudo avisar a un cliente que esperaba para que repita |
 | `alert_sent`, `alert_failed` | Avisos | Un aviso, con su tipo en `kind`. Un fallo añade `code`, `status` y cuántos intentos van (`count`) |
 | `alerts_disabled` | Avisos | No hay dirección: no avisa a nadie |
 | `alert_setting_ignored` | Avisos | Un ajuste prescindible no vale (`code`); sigue sin él |

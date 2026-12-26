@@ -566,7 +566,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('erasure.py', 'resolve'): 'operator command (admin erase-text): finds what the command names (T-15)', ('erasure.py', 'rehearse'): 'operator command (admin erase-text): counts in a READ ONLY transaction (T-15)',
         ('erasure.py', '_refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables it changed, after `_erase` proved who asked (T-15)',
-        ('erasure.py', '_short_waits'): 'operator command (admin erase-text): looks at who waits for the erasure and cancels that statement (T-15)', ('erasure.py', 'watch'): 'the thread of `_short_waits` (T-15)',
+        ('erasure.py', '_short_waits'): 'operator command (admin erase-text): looks at who waits for the erasure and cancels that statement (T-15)', ('erasure.py', 'look'): 'the thread of `_short_waits` (T-15)',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
