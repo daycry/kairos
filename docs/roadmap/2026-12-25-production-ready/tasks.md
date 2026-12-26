@@ -16,8 +16,8 @@
 | Fase 2 — Portal | 5 | 5 | 100.0% |
 | Fase 3 — CI y publicación | 3 | 4 | 75.0% |
 | Fase 4 — Producción | 3 | 3 | 100.0% |
-| Fase 5 — Cierre | 0 | 3 | 0% |
-| **TOTAL** | **16** | **20** | **80.0%** |
+| Fase 5 — Cierre | 1 | 3 | 33.3% |
+| **TOTAL** | **17** | **20** | **85.0%** |
 
 ## Fase 1 — Rendimiento y búsqueda
 
@@ -146,11 +146,11 @@
 
 ## Fase 3 — CI y publicación
 
-**Estado**: en-progreso
+**Estado**: en-revision
 
 ### T-11 — Las imágenes se prueban antes de publicarse (K-06)
 
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Archivos**: `.github/workflows/publish-images.yml`
 
 **Criterios de aceptación**
@@ -233,20 +233,23 @@
 
 ## Fase 5 — Cierre
 
-**Estado**: borrador
+**Estado**: en-progreso
 
 ### T-18 — Mejora del filtro de secretos
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/privacy.py`, `docs/contracts/redaction-cases.json`
 
 **Criterios de aceptación**
-- [ ] Ningún caso del contrato anterior cambia.
-- [ ] Revisión independiente sin Critical ni Important.
+- [x] Ningún caso del contrato anterior cambia.
+- [x] Revisión independiente sin Critical ni Important.
+
+**Evidencia**: `c2970bd`, `83764a3` y `f62a55f`. Los 1.275 casos anteriores siguen iguales y se añaden 93. Tres rondas de una revisión independiente: sin Critical; los Important quedaron corregidos y comprobados aparte. Comparado con la 0.9.0 en 186.122 textos, no destapa ninguno. El coste y los límites están en `configuration`.
 
 ### T-19 — Revisión independiente del diff y ensayo del paquete
 
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Archivos**: `docs/roadmap/2026-12-25-production-ready/tasks.md`
 
 **Criterios de aceptación**

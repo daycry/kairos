@@ -6,9 +6,11 @@ El servidor y kairos-mcp están en la versión 0.10.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
+## [0.10.0] - 2026-12-26
+
 **Un texto se puede borrar de verdad, el paquete rápido se copia y se restaura con una orden, y un webhook te avisa cuando algo se para.** El portal pide menos y carga menos.
 
-**Esta versión lleva la base de datos a la versión 21 del esquema.** Añade tres columnas y no quita nada. No borres textos mientras haya un worker o una API de la 0.9.0 en marcha: no saben que un texto se borró y pueden volver a guardarlo. [Cómo borrar un texto](docs/operations-erase.es.md).
+**Esta versión lleva la base de datos a la versión 21 del esquema.** Añade tres columnas y no quita nada. No borres textos mientras haya un worker o una API de la 0.9.0 en marcha: no saben que un texto se borró y pueden volver a guardarlo. [Cómo borrar un texto](docs/operations-erase.es.md) y [cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-090).
 
 ### Añadido — Borrar un texto de verdad (production-ready, T-15)
 
@@ -50,6 +52,11 @@ El servidor y kairos-mcp están en la versión 0.10.0. El cliente anterior, el C
 ### Cambiado — Publicación (production-ready, T-11 a T-14)
 
 - **Las imágenes se prueban antes de publicarse.** El workflow de la release pasa la prueba de integración a las imágenes del ZIP y solo las sube si la supera; después comprueba que el registro tiene esas mismas imágenes.
+
+### Cambiado — Filtro de secretos (production-ready, T-18)
+
+- **El filtro de secretos lee también los nombres con formato de Markdown** (negrita, cursiva, código) y las listas, citas y bloques de código de Markdown bajo un nombre, y los valores bajo las anclas y etiquetas YAML de un nombre. Las reglas y sus límites están en [Configuración](docs/configuration.es.md#redacción-de-secretos).
+- **Cambia lo que tarda el filtro de secretos con textos largos.** Los que tienen nombres que comparten lo que los sigue tardan menos, y algunos que superaban el límite de trabajo ahora se aceptan. Los llenos de nombres con formato tardan más.
 
 ## [0.9.0] - 2026-12-25
 

@@ -6,9 +6,11 @@ The server and kairos-mcp are at version 0.10.0. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
 **A text can be erased for good, the quick package is copied and restored with one command, and a webhook tells you when something stops.** The portal asks for less and loads less.
 
-**This version updates the database to version 21 of the schema.** It adds three columns and removes nothing. Do not erase texts while a worker or an API of 0.9.0 is running: they do not know that a text was erased and can store it again. [How to erase a text](docs/operations-erase.md).
+**This version updates the database to version 21 of the schema.** It adds three columns and removes nothing. Do not erase texts while a worker or an API of 0.9.0 is running: they do not know that a text was erased and can store it again. [How to erase a text](docs/operations-erase.md) and [how to update](packaging/standalone/README.md#update-from-090).
 
 ### Added — Erase a text for good (production-ready, T-15)
 
@@ -50,6 +52,11 @@ The server and kairos-mcp are at version 0.10.0. The earlier client, the `@daycr
 ### Changed — Releases (production-ready, T-11 to T-14)
 
 - **Images are tested before they are published.** The release workflow runs the integration test on the images of the ZIP and uploads them only if it passes; then it checks that the registry holds those same images.
+
+### Changed — Filter of secrets (production-ready, T-18)
+
+- **The filter of secrets also reads names with Markdown format** (bold, italics, a code span) and the Markdown lists, quotes and code blocks under a name, and the values under the YAML anchors and tags of a name. The rules and their limits are in [Configuration](docs/configuration.md#redaction-of-secrets).
+- **The time that the filter of secrets takes on long texts changes.** Those with names that share what follows them take less, and some that went over the work limit are now accepted. Those full of names with format take more.
 
 ## [0.9.0] - 2026-12-25
 
