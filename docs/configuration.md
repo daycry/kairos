@@ -393,12 +393,12 @@ The budgets of generated answers are not variables: they are in `AnswerLimits`, 
 
 ### Alerts by webhook (`memory-alerts`)
 
-Off by default. The optional service `memory-alerts` (profile `alerts`) tells a webhook of yours about failures; how to start it and what it sends are in [monitoring](operations-monitoring.md#alerts-by-webhook). An invalid value stops only this service. Neither the portal nor the API can read or change any of this.
+Off by default. The optional service `memory-alerts` (profile `alerts`) tells a webhook of yours about failures; how to start it and what it sends are in [monitoring](operations-monitoring.md#alerts-by-webhook). An invalid address or host stops this service and no other one; without the rest it goes on and logs it. Neither the portal nor the API can read or change any of this.
 
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_ALERT_WEBHOOK_URL` | Empty: it alerts nobody | Address of the webhook, with `https://`, a host name and port 443. Treat it as a secret: it may carry a token. It never appears in the logs |
-| `MEMORY_ALERT_WEBHOOK_HOST` | Empty | The host of that address, such as `hooks.example.com`. `memory-egress` only lets that one out, so recreate it after a change |
+| `MEMORY_ALERT_WEBHOOK_HOST` | Empty | The host of that address, such as `hooks.example.com`: the name alone. It is the only one `memory-egress` adds for the alerts, so recreate it after a change. If it is not a host name, `memory-egress` ignores it and logs it, and the sign-in with Google goes on. Empty with a private webhook |
 | `MEMORY_ALERT_NAME` | Empty | Name of the installation in the notices: at most 60 letters, digits, spaces, dots, hyphens or brackets |
 | `MEMORY_ALERT_REMINDER_HOURS` | `24` | Hours between reminders while the failure goes on, from 0 to 999. `0`: none |
 | `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | Compose fixes it: it is the file `alert_webhook_secret` of `MEMORY_SECRETS_DIR`, which has to exist. Empty: unsigned. With at least 16 characters: the notices are signed |

@@ -89,6 +89,9 @@ Even so, review any log before you share it.
 | `operation_status_failed` | Backup, probe | It could not write how it ended: the portal and the alerts do not hear about it |
 | `alert_sent`, `alert_failed` | Alerts | A notice, with its type in `kind`. A failure adds `code`, `status` and how many tries (`count`) |
 | `alerts_disabled` | Alerts | There is no address: it alerts nobody |
+| `alert_setting_ignored` | Alerts | A setting it can do without is not valid (`code`); it goes on without it |
+| `alert_check_unreadable` | Alerts | It cannot read the queue, the copy or the probe (`reason`). If it lasts, it alerts |
+| `alert_state_unreadable` | Alerts | `alerts.json` is damaged. What was already told may be told again |
 | `alerts_standby` | Alerts | Another process already alerts; this one waits |
 | `alert_state_failed` | Alerts | It cannot write in `memory-status`. It goes on alerting, but a restart may repeat a notice |
 | `alerts_turn_failed` | Alerts | Unexpected error. It waits and goes on |
@@ -101,13 +104,16 @@ The optional service `memory-alerts` sends a notice to an address of yours when 
 | `type` | When it alerts |
 |---|---|
 | `database_down` | PostgreSQL has not answered for 2 minutes |
-| `queue_stuck` | A job has waited longer than `MEMORY_QUEUE_STUCK_SECONDS` |
-| `backup_failed` | The last cycle of `memory-backup` failed |
+| `queue_stuck` | A job has waited longer than `MEMORY_QUEUE_STUCK_SECONDS`, no job has ended well for 10 minutes, and it goes on like that for another 10. If jobs do end but the queue never catches up, it alerts after 6 hours |
+| `backup_failed` | The last cycle of `memory-backup` failed, or the service refuses to start because of a setting |
 | `backup_late` | More than two intervals and an hour have gone by without a copy ending. It waits 15 more minutes |
 | `probe_failed` | `memory-probe` has failed for 10 minutes |
 | `probe_late` | The probe has not ended in three intervals. It waits 15 more minutes |
+| `unreadable` | For 15 minutes the service has not been able to read the queue or the result of the copy or the probe, or that result has a date in the future. Its log says which (`alert_check_unreadable`) |
 
-The copy and the probe count only if their services are used: they are optional too.
+The database and the probe also alert, however short each failure is, the third time they fail within an hour.
+
+**Use the probe too.** The copy and the probe count only if their services are used. Without `memory-probe`, nobody watches the API, the search or the embeddings: this service only looks at the database and the queue. Jobs that fail do not count as a stuck queue either; the probe is what notices.
 
 ### Turn them on
 
@@ -133,8 +139,15 @@ The test prints `"status": "sent"`, and `signed` says whether it carries a signa
 **Webhook in a private network.** By default only `https` to a public address is accepted. For one of yours, inside your network, add the override; it also accepts `http` and any port, and does not go through `memory-egress`:
 
 ```sh
+docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts run --rm --no-deps memory-alerts test
 docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts up -d memory-alerts
 ```
+
+Leave `MEMORY_ALERT_WEBHOOK_HOST` empty in this case.
+
+**Who can see the address.** It is in `.env` and in the environment of the container, so whoever can use Docker on the server sees it with `docker inspect`. That person can also read your secrets; nobody reaches it from the portal or the API.
+
+**The way out is shared.** `memory-egress` lets out the host of the webhook for every service that uses it, so `memory-api` could reach it too. It only opens that exact name, on port 443.
 
 ### What it sends
 
@@ -146,8 +159,8 @@ A `POST` with a small JSON and nothing else: no text of memories, titles, projec
 
 `state` is `firing`, `reminder`, `resolved` or `test`. `since` is when the failure began, in UTC. `installation` is only there if you gave a name. Any answer of the 2xx class counts as received; redirects are not followed.
 
-- **One notice per incident.** A reminder comes every 24 hours (`MEMORY_ALERT_REMINDER_HOURS`). It is over after 5 minutes without failing. Something that comes and goes opens at most one incident an hour of each type.
-- **If the webhook does not answer**, it tries again after 30 s, 1 min, 2 min... up to once an hour. If the failure ends before anybody was told, nothing is sent.
+- **One notice per incident.** A reminder comes every 24 hours (`MEMORY_ALERT_REMINDER_HOURS`). It is over after 5 minutes without failing. If it fails again within the hour, it alerts at once, and then it has to go an hour without failing to be over: that way something that comes and goes does not flood you.
+- **If the webhook does not answer**, it tries again after 30 s, 1 min, 2 min... up to once an hour. If the failure ends meanwhile, you only get the notice that it is over, with the time it began. A webhook that never answers only shows in the log (`alert_failed`).
 - **A restart repeats nothing**: what was sent is in the volume `memory-status`. With two processes, only one sends. If the service dies just between sending and writing it down, that notice may arrive twice.
 - **With the database down** you only hear about the database: the queue and the probe wait.
 
@@ -164,6 +177,10 @@ docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
 ```
 
 ### What it cannot see
+
+`docker compose ps` has to show `memory-alerts` as `healthy`. If an essential setting is wrong (the address, its host), it keeps restarting and alerts nobody. A mistake in the name, the reminder or the signature does not stop it: it goes on without it and logs `alert_setting_ignored`; `test` does refuse it.
+
+A copy or a probe that has never got to start, because Docker cannot create its container, does not appear either: there is nothing to compare it with. Check both services when you turn them on.
 
 If the whole machine, Docker or its Internet access falls, nobody alerts. Watch the public address from outside too. The free space of the disk and the certificates are not watched either.
 

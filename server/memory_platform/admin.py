@@ -524,12 +524,14 @@ def main(argv=None):
                 raise BackupError('backup_encryption_required', 'backup-cycle sends the copies to an external destination and only sends encrypted ones: set MEMORY_BACKUP_RECIPIENTS_FILE (public recipients); nothing was written or sent')
         except BackupError as error:
             record_failure(Path(args.output_dir).resolve())  # a restarting service must not leave the metric of its last good cycle at 1
+            operation_status.finished('backup', False, error.code)  # and the alerts and the portal have to hear that it does not start
             raise SystemExit(f'{error.code}: {error}') from None
         if args.prune_tables:
             try:
                 windows = retention_windows()
             except ValueError as error:
                 record_failure(Path(args.output_dir).resolve())  # the same refusal at start as the settings above: the metric of the last good cycle is not left at 1
+                operation_status.finished('backup', False, 'retention_invalid')
                 parser.error(str(error))
     if args.command == 'verify-backup':  # needs no database: it reads the copy and its manifest
         try:
@@ -568,18 +570,19 @@ def main(argv=None):
         try:
             interval = round_trip.probe_interval()
         except round_trip.ProbeError as error:
+            operation_status.finished('probe', False, error.code)
             raise SystemExit('%s: %s' % (error.code, error)) from None
         try:
             limit = round_trip.probe_timeout()
         except round_trip.ProbeError:  # each run fails and says so; the longest one allowed gives the margin
             limit = round_trip.TIMEOUT_RANGE[1]
-        operation_status.started('probe', interval, 3 * interval + round_trip.cycle_bound(limit))
         beat = round_trip.heartbeat_path(args.metrics_file, args.heartbeat_file)
         done, stopped = 0, False
         try:
             with round_trip.terminate_as_interrupt():  # SIGTERM is Ctrl-C for the whole life of the loop, the wait between runs included (it is where the loop spends nearly all its time)
                 while LOOP_CYCLES is None or done < LOOP_CYCLES:
                     done += 1
+                    operation_status.started('probe', interval, 3 * interval + round_trip.cycle_bound(limit))  # each time: the file may have been lost, and without it nobody would know that it is late
                     round_trip.write_heartbeat(beat)  # the healthcheck reads this file, which only the loop writes (a manual `admin probe` also writes the .prom)
                     report, verdict = run_once()
                     round_trip.write_heartbeat(beat)
@@ -737,6 +740,8 @@ def main(argv=None):
         output_dir = Path(args.output_dir).resolve()
 
         def one_cycle():
+            if args.loop:  # each time: the file may have been lost, and without it nobody would know that it is late
+                operation_status.started('backup', interval, 2 * interval + 3600)
             try:
                 report = cycle_body()
             except Exception as error:  # a failure before `run_cycle` took over (the recipients, the service file): the metric of the cycle says so too
@@ -771,7 +776,6 @@ def main(argv=None):
             return dict(report, **tables)
         try:
             if args.loop:
-                operation_status.started('backup', interval, 2 * interval + 3600)
                 with terminate_as_exit():
                     run_loop(one_cycle, interval, cycles=LOOP_CYCLES)
             else:

@@ -89,6 +89,9 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `operation_status_failed` | Copia, sonda | No pudo escribir cómo terminó: el portal y los avisos no se enteran |
 | `alert_sent`, `alert_failed` | Avisos | Un aviso, con su tipo en `kind`. Un fallo añade `code`, `status` y cuántos intentos van (`count`) |
 | `alerts_disabled` | Avisos | No hay dirección: no avisa a nadie |
+| `alert_setting_ignored` | Avisos | Un ajuste prescindible no vale (`code`); sigue sin él |
+| `alert_check_unreadable` | Avisos | No puede leer la cola, la copia o la sonda (`reason`). Si dura, avisa |
+| `alert_state_unreadable` | Avisos | `alerts.json` está dañado. Lo que ya se avisó puede repetirse |
 | `alerts_standby` | Avisos | Otro proceso ya avisa; este espera |
 | `alert_state_failed` | Avisos | No puede escribir en `memory-status`. Sigue avisando, pero un reinicio puede repetir un aviso |
 | `alerts_turn_failed` | Avisos | Error no previsto. Espera y sigue |
@@ -101,13 +104,16 @@ El servicio opcional `memory-alerts` envía un aviso a una dirección tuya cuand
 | `type` | Cuándo avisa |
 |---|---|
 | `database_down` | PostgreSQL lleva 2 minutos sin contestar |
-| `queue_stuck` | Un trabajo espera más de `MEMORY_QUEUE_STUCK_SECONDS` |
-| `backup_failed` | El último ciclo de `memory-backup` falló |
+| `queue_stuck` | Un trabajo espera más de `MEMORY_QUEUE_STUCK_SECONDS`, ningún trabajo termina bien desde hace 10 minutos y sigue así otros 10. Si terminan trabajos pero la cola no se pone al día, avisa a las 6 horas |
+| `backup_failed` | El último ciclo de `memory-backup` falló, o el servicio se niega a arrancar por un ajuste |
 | `backup_late` | Han pasado más de dos intervalos y una hora sin que termine una copia. Espera 15 minutos más |
 | `probe_failed` | `memory-probe` lleva 10 minutos fallando |
 | `probe_late` | La sonda no ha terminado en tres intervalos. Espera 15 minutos más |
+| `unreadable` | Lleva 15 minutos sin poder leer la cola o el resultado de la copia o de la sonda, o ese resultado tiene una fecha futura. Su registro dice cuál (`alert_check_unreadable`) |
 
-La copia y la sonda cuentan solo si usas sus servicios, que también son opcionales.
+La base y la sonda avisan además, por corto que sea cada fallo, la tercera vez que fallan en una hora.
+
+**Usa también la sonda.** La copia y la sonda cuentan solo si usas sus servicios. Sin `memory-probe`, nadie vigila la API, la búsqueda ni los embeddings: este servicio solo mira la base y la cola. Los trabajos que fallan tampoco cuentan como cola atascada; quien lo nota es la sonda.
 
 ### Activarlos
 
@@ -133,8 +139,15 @@ La prueba imprime `"status": "sent"`, y `signed` dice si va firmada. Si falla, s
 **Webhook en una red privada.** Por defecto solo se admite `https` hacia una dirección pública. Para uno tuyo, dentro de tu red, añade el fichero aparte; admite también `http` y cualquier puerto, y no pasa por `memory-egress`:
 
 ```sh
+docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts run --rm --no-deps memory-alerts test
 docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts up -d memory-alerts
 ```
+
+En este caso deja `MEMORY_ALERT_WEBHOOK_HOST` vacía.
+
+**Quién puede ver la dirección.** Está en `.env` y en el entorno del contenedor, así que quien puede usar Docker en el servidor la ve con `docker inspect`. Esa persona también puede leer tus secretos; desde el portal o la API no se llega a ella.
+
+**La salida es compartida.** `memory-egress` deja salir hacia el host del webhook a todos los servicios que lo usan, así que `memory-api` también podría llegar a él. Solo abre ese nombre exacto, en el puerto 443.
 
 ### Qué envía
 
@@ -146,8 +159,8 @@ Un `POST` con un JSON pequeño y nada más: ningún texto de memorias, título, 
 
 `state` es `firing` (falla), `reminder` (recordatorio), `resolved` (se acabó) o `test`. `since` es cuándo empezó el fallo, en UTC. `installation` solo está si pusiste un nombre. Cualquier respuesta de la clase 2xx cuenta como recibida; no se siguen redirecciones.
 
-- **Un aviso por incidente.** Llega un recordatorio cada 24 horas (`MEMORY_ALERT_REMINDER_HOURS`). Se da por acabado tras 5 minutos sin fallar. Algo que va y viene abre como mucho un incidente por hora de cada tipo.
-- **Si el webhook no contesta**, lo intenta de nuevo a los 30 s, 1 min, 2 min... hasta una vez por hora. Si el fallo termina antes de haber avisado a nadie, no se envía nada.
+- **Un aviso por incidente.** Llega un recordatorio cada 24 horas (`MEMORY_ALERT_REMINDER_HOURS`). Se da por acabado tras 5 minutos sin fallar. Si vuelve a fallar antes de una hora, avisa enseguida, y entonces tiene que pasar una hora sin fallar para darse por acabado: así algo que va y viene no te inunda.
+- **Si el webhook no contesta**, lo intenta de nuevo a los 30 s, 1 min, 2 min... hasta una vez por hora. Si el fallo termina mientras tanto, solo recibes el aviso de que se acabó, con la hora en que empezó. Un webhook que no contesta nunca solo se ve en el registro (`alert_failed`).
 - **Un reinicio no repite nada**: lo enviado se guarda en el volumen `memory-status`. Con dos procesos, solo uno envía. Si el servicio muere justo entre enviar y anotarlo, ese aviso puede llegar dos veces.
 - **Con la base caída** solo se avisa de la base: la cola y la sonda esperan.
 
@@ -164,6 +177,10 @@ docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
 ```
 
 ### Qué no puede ver
+
+`docker compose ps` tiene que mostrar `memory-alerts` en `healthy`. Si un ajuste esencial está mal (la dirección o su host), se reinicia sin parar y no avisa a nadie. Un error en el nombre, el recordatorio o la firma no lo para: sigue sin ello y registra `alert_setting_ignored`; `test` sí lo rechaza.
+
+Tampoco aparece una copia o una sonda que nunca ha llegado a arrancar porque Docker no puede crear su contenedor: no hay con qué compararla. Comprueba los dos servicios al activarlos.
 
 Si cae la máquina entera, Docker o su salida a Internet, nadie avisa. Vigila también la dirección pública desde fuera. Tampoco mira el espacio libre del disco ni los certificados.
 

@@ -79,6 +79,20 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 egress_proxy.allowed_hosts(value)
 
+    def test_a_wrong_host_for_the_alerts_does_not_stop_the_sign_in(self):
+        """`memory-egress` is also the way out to Google: a mistake in an optional setting closes only its own door."""
+        base = {'MEMORY_EGRESS_ALLOW': 'accounts.google.com,oauth2.googleapis.com'}
+        for value in ('192.168.1.5', 'gotify', 'https://hooks.example.com', 'hooks.example.com:443', 'hooks.example.com/', 'hooks.example.com,evil.example.com', 'x'*300 + '.com'):
+            with self.subTest(value=value), self.assertLogs('memory-egress', 'WARNING') as logs:
+                self.assertEqual(egress_proxy.configured(dict(base, MEMORY_EGRESS_ALERT_HOST=value)), {HOST, 'oauth2.googleapis.com'})
+            self.assertIn('MEMORY_ALERT_WEBHOOK_HOST', logs.output[0])
+            self.assertNotIn(value, logs.output[0])
+        for value in ({}, {'MEMORY_EGRESS_ALERT_HOST': ''}, {'MEMORY_EGRESS_ALERT_HOST': '  '}):
+            self.assertEqual(egress_proxy.configured(dict(base, **value)), {HOST, 'oauth2.googleapis.com'})
+        self.assertEqual(egress_proxy.configured(dict(base, MEMORY_EGRESS_ALERT_HOST=' Hooks.example.com ')), {HOST, 'oauth2.googleapis.com', 'hooks.example.com'})
+        with self.assertRaises(ValueError):
+            egress_proxy.configured({'MEMORY_EGRESS_ALLOW': 'http://x'})
+
     async def test_slow_connect(self):
         async def stall(*args):
             await asyncio.sleep(10)

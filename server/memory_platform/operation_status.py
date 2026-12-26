@@ -18,6 +18,7 @@ from .backup import write_atomic
 KINDS = ('backup', 'probe')
 TIMES = ('interval_seconds', 'late_after', 'started_at', 'last_run_at', 'last_success_at', 'failing_since')
 MAX_BYTES = 4096
+AHEAD = 60.0  # a date later than this was written with a clock that was wrong: it is not known what happened, and it is never good news
 WORD = re.compile(r'[a-z][a-z_]{0,59}')
 
 
@@ -53,34 +54,36 @@ def _write(kind, folder, change):
     try:
         try:
             found = _read(path)
-        except ValueError:
+        except (ValueError, RecursionError):
             found = {}
         write_atomic(path, json.dumps(dict(found, **change), sort_keys=True).encode('ascii'), 0o644)
     except OSError as error:
         observability.log_failure('operation_status_failed', error, 'warning', reason=kind)
 
 
+def _before(kind, folder, now):
+    """What was written, without the dates of the future."""
+    path = _path(kind, folder)
+    try:
+        return {name: value for name, value in (_read(path) if path else {}).items() if name not in TIMES[2:] or value <= now+AHEAD}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
 def started(kind, interval, late_after, *, now=None, folder=None):
     """A service that repeats `kind` begins: one run each `interval` seconds, which is late when `late_after` have gone by without another. A start is only written the first time, so that a
     service that dies in each start is late too."""
-    path = _path(kind, folder)
-    try:
-        before = _read(path) if path else {}
-    except (OSError, ValueError):
-        before = {}
-    _write(kind, folder, {'interval_seconds': interval, 'late_after': late_after, 'started_at': before.get('started_at', time.time() if now is None else now)})
+    now = time.time() if now is None else now
+    _write(kind, folder, {'interval_seconds': interval, 'late_after': late_after, 'started_at': _before(kind, folder, now).get('started_at', now)})
 
 
 def finished(kind, ok, code=None, *, now=None, folder=None):
     now = time.time() if now is None else now
     if ok:
         return _write(kind, folder, {'ok': True, 'code': None, 'last_run_at': now, 'last_success_at': now, 'failing_since': None})
-    path = _path(kind, folder)
-    try:
-        before = _read(path) if path else {}
-    except (OSError, ValueError):
-        before = {}
-    return _write(kind, folder, {'ok': False, 'code': code if isinstance(code, str) and WORD.fullmatch(code) else 'failed', 'last_run_at': now, 'failing_since': before.get('failing_since', now)})
+    before = _before(kind, folder, now)
+    return _write(kind, folder, {'ok': False, 'code': code if isinstance(code, str) and WORD.fullmatch(code) else 'failed', 'last_run_at': now, 'last_success_at': before.get('last_success_at'),
+                                 'failing_since': before.get('failing_since', now)})
 
 
 def forget(kind, *, folder=None):
@@ -95,7 +98,7 @@ def forget(kind, *, folder=None):
 
 def summary(kind, now=None, *, folder=None):
     """`state`: `not_scheduled` (nothing repeats it and nobody ran it), `waiting` (the first one has not ended), `ok`, `failed`, `late` (it should have ended again) or `unknown` (the file
-    cannot be read). The times are seconds of the epoch."""
+    cannot be read, or its date is in the future). The times are seconds of the epoch."""
     now = time.time() if now is None else now
     answer = {'state': 'not_scheduled', 'interval_seconds': None, 'last_run_at': None, 'last_success_at': None, 'failing_since': None, 'late_since': None, 'code': None}
     path = _path(kind, folder)
@@ -109,8 +112,8 @@ def summary(kind, now=None, *, folder=None):
         return answer
     answer.update({name: found.get(name) for name in ('interval_seconds', 'last_run_at', 'last_success_at', 'failing_since', 'code')})
     since = found.get('last_run_at', found.get('started_at'))
-    if since is None:
-        return dict(answer, state='unknown')
+    if since is None or since > now+AHEAD:
+        return dict(answer, state='unknown', last_run_at=None, last_success_at=None)
     if 'late_after' in found and now-since > found['late_after']:
         return dict(answer, state='late', late_since=since+found['late_after'])
     return dict(answer, state='waiting' if 'last_run_at' not in found else 'ok' if found['ok'] else 'failed')

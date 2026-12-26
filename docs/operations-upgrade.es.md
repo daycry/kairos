@@ -265,6 +265,16 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
 
+### Volver a la 0.9.0
+
+La versión 0.9.0 no tiene [avisos por webhook](operations-monitoring.es.md#avisos-por-webhook). Si `memory-alerts` estaba en marcha, `--rollback` lo para, lo dice y lo anota en el informe (`alerts_stopped`): **nadie recibe avisos** hasta que vuelvas a actualizar. La actualización no lo arranca; hazlo tú:
+
+```sh
+docker compose --profile alerts up -d memory-alerts
+```
+
+Con la variante privada, añade sus dos `-f`. La copia y la sonda de la 0.9.0 no escriben cómo terminan, así que hasta que termine la siguiente el portal y los avisos pueden decir que van con retraso.
+
 ### Volver a la 0.7.0
 
 La 0.7.0 no conoce las listas de trabajo archivadas, así que las vuelve a enseñar con las demás. No se pierde nada. Al actualizar otra vez vuelven a quedar archivadas, también las que editaste en la 0.7.0: búscalas en **Trabajo**, con el estado **Archivadas**.
