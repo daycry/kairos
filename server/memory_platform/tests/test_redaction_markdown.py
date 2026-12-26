@@ -123,7 +123,7 @@ class MarkdownNamesTests(unittest.TestCase):
 
     def test_the_steps_under_a_title_stay(self):
         steps = ('Open the settings page', 'Select a name for it', 'Copy the new value now')
-        for title in ('**Create a token:**', 'How to rotate the `token`:', '### **Reset password:**', '**Cambiar el token:**'):
+        for title in ('**Create a token:**', 'How to rotate the `token`:', '### **Change the password:**', '**Cambiar el token:**'):
             for body in ('1. %s\n2. %s\n3. %s\n4. ' + FIRST, '* %s\n* %s\n* %s\n* ' + FIRST, '```sh\n%s\n%s\n%s\n' + FIRST + '\n```'):
                 text = title + '\n\n' + body % steps + '\n\nNext part'
                 output = scan(text)
@@ -136,6 +136,22 @@ class MarkdownNamesTests(unittest.TestCase):
             output = scan(name + '\n\n1. one two three four\n2. ' + FIRST)
             self.assertNotIn('two', output)
             self.assertNotIn(FIRST, output)
+
+    def test_only_a_procedure_makes_a_title(self):
+        values = ('hunterxyz', '93847162', '4821', 'S3cr!', 'pa$$word!', 'P4s5W', 'Hunter-Two', 'aB3/xY9/Qw2')
+        bodies = ('1. the word is %s now', '* the word is %s now', '```\nthe word is %s now\n```', '%s is the word now')
+        for name, body, value in itertools.product(
+                ('New password:', '**Root password:**', 'MySQL root password:', '**Backup secret:**', 'La contrase\u00f1a/password:', '### Nueva password:',
+                 'Create user bob, password:'), bodies, (*values, 'horse')):
+            text = name + '\n' + body % value
+            with self.subTest(text=text):
+                output = scan(text)
+                self.assertNotIn(value, output)
+                self.assertEqual(scan(output), output)
+        for title in ('**Create a token:**', 'How to rotate the token:', 'C\u00f3mo crear el `token`:'):
+            for body, value in itertools.product(bodies[:3], values):
+                if value not in ('hunterxyz', 'Hunter-Two'):  # words like any other: a declared limit
+                    self.assertNotIn(value, scan(title + '\n' + body % value))
 
     def test_the_lines_after_a_value_are_not_taken_one_by_one(self):
         rest = '\n\nnginx\nredis\npostgres\ncaddy\n\nThe text goes on\n'
@@ -240,6 +256,30 @@ class OnlyMoreIsHiddenTests(unittest.TestCase):
                     self.assertNotIn(secret, output, text)
             self.assertEqual(scan(output), output, text)
 
+    def test_a_piece_that_hides_a_delimiter_makes_the_whole_text_be_read_again(self):
+        gap = 'A line of text\n' * 20
+        for piece in ('`token`: x<y\n', '**pwd**:\n<<EOF\n', '**pwd:** a<b\n', '`secret`:\n- x<y\n'):
+            text = '<password>\nHunter2x\n' + gap + piece + gap + '</password>\n' + gap
+            with self.subTest(piece=piece):
+                output = scan(text)
+                self.assertNotIn('Hunter2x', output)
+                self.assertEqual(scan(output), output)
+
+    def test_the_lines_near_a_change_give_what_the_whole_text_gives(self):
+        draw = random.Random(20261227)
+        lines = ('Some words here.',) * 150 + ('it says "a', "it's", '{', '}', '[', '"""', '<password>', '</password>', '<<EOF', 'EOF', 'token: [', 'pwd: |', '  text')
+        pieces = ('**password**: Hunter2x', '`token`: "Hunter2x" and "more', '`token`: x<y', '**pwd:** a}b', '**pwd**: &a\nHunter2x', '`secret`:\n- Hunter2x')
+        near, shortcut = 0, privacy._stable_near
+        for _ in range(300):
+            text = '\n'.join('\n'.join(draw.choices(lines, k=draw.randint(14, 60))) + '\n' + draw.choice(pieces) for _ in range(2)) + '\n' + 'x\n' * 70
+            answers = []
+            with patch.object(privacy, '_stable_near', lambda text, places: answers.append(shortcut(text, places)) or answers[-1]):
+                output = scan(text)
+            near += any(answers)
+            with patch.object(privacy, '_stable_near', lambda text, places: False):
+                self.assertEqual(scan(text), output, text)
+        self.assertGreater(near, 30)
+
     def test_an_output_that_cannot_be_scanned_again_is_hidden_whole(self):
         refused = MemoryError('invalid_secret_assignment', 'x', 422)
         with patch.object(privacy, '_rescan', side_effect=refused):
@@ -264,8 +304,8 @@ class MarkdownCostTests(unittest.TestCase):
         'names in the comments of properties': lambda size: 'pwd: &a # ' * (size // 20) + '\n' + ' # c\n' * (size // 10) + ' changeme',
         'names over a long word': lambda size: '&pwd:' * (size // 10) + '\n &a\n' + 'a' * (size // 2),
         'steps under titles': lambda size: '**Create a token:**\n1. Open the settings page\n2. x\n' * (size // 50),
-        'a title over many steps': lambda size: 'the `pwd`:' + ' `pwd`:' * (size // 14) + '\n' + '* one two three\n' * (size // 32),
-        'a title over a long word': lambda size: 'the `pwd`:\none two three ' + 'a' * size,
+        'a title over many steps': lambda size: 'Create the `pwd`:' + ' `pwd`:' * (size // 14) + '\n' + '* one two three\n' * (size // 32),
+        'a title over a long word': lambda size: 'Create the `pwd`:\none two three ' + 'a' * size,
         'types': lambda size: '`token`: ' + 'string, ' * (size // 8) + 'x', 'names of a type': lambda size: '`token`: string ' * (size // 16),
         'json': lambda size: json.dumps(['**pwd**: x'] * min(9000, size // 14)),
     }

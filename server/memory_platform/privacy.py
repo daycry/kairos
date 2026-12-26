@@ -2993,6 +2993,7 @@ _MARK_REACH = 200  # how far before a name, on its line, the marks that close af
 _NAME_REACH = 128
 _PLACE_REACH = 64
 _LINE_ENDS = re.compile(r'\r\n?|\n')
+_DELIMITER = re.compile(r'[<>()\[\]{}|\\`$\r\n]|---|\*/|/\*')  # what can open or close something many lines away
 _LINES_NEAR = 12  # how many lines around a change are read again before the whole text
 _MARKED_AHEAD = frozenset('*_`"\'\r\n')  # what a name without marks needs after it for this pass to read it; `&`, `!`, `#` and a marker too
 _GAP = re.compile(r'[ \t\r\n]*')
@@ -3042,13 +3043,19 @@ _TYPE_WORD = (r'(?:string|str|text|integer|int|number|boolean|bool|object|array|
 _TYPE_VALUE = re.compile(
     r'''[*_`"'(\[<]{0,3}''' + _TYPE_WORD + r'''(?:[*_`"' ,/|]{1,4}''' + _TYPE_WORD + r''')*+[*_`"')\]>]{0,3}(?=[''' + _SP
     + r''']*(?:[,;.:|)\]}]{1,3}(?:\s|\Z)|[\r\n]|\Z)|[''' + _SP + r''']+(?:\(|[\u2013\u2014-][''' + _SP + r''']))''', re.IGNORECASE)
-# Under a title (`**Create a token:**`, `How to rotate the token:`) come its steps: a line with three plain words or more, and nothing that
-# looks like a value, is text. A determiner before the name does not make a title.
-_TITLE_MARKS = re.compile(r'(?:[' + _SP + r'>#*_`"\'(]++|' + _BULLET + r'(?=[' + _SP + r']))++')
-_DETERMINERS = frozenset('a an the my our your this el la los las un una mi tu su nuestro nuestra este esta'.split())
+# Under the title of a procedure (`**Create a token:**`, `How to rotate the token:`) come its steps: a line with three plain words or more,
+# and nothing that looks like a value, is text. Any other words before the name are part of it (`New password:`), and all its lines are values.
+_PROCEDURE = re.compile(
+    r'(?:[' + _SP + r'>#*_`"\'(]++|' + _BULLET + r'(?=[' + _SP + r']))*+(?:(?:how|steps)[ ]to[ ][^\W\d_]+|(?:pasos[ ]para|c[o\u00f3]mo)[ ][^\W\d_]+'
+    r'|create|creating|generate|generating|rotate|rotating|change|changing|renew|renewing|revoke|revoking|obtain|obtaining|request|requesting'
+    r'|crear|creaci[o\u00f3]n|generar|rotar|cambiar|renovar|revocar|obtener|solicitar|pedir)'
+    r'(?:[ ][*_`"\']{0,3}[^\W\d_]{1,24}){0,5}[ ][*_`"\']{0,4}', re.IGNORECASE)
 _TEXT_WORD = re.compile(r'''["'(*_`]{0,3}(?:[^\W\d_][^\W\d_A-Z]{0,23}|[A-Z]{2,12})(?:['\u2019-][^\W\d_A-Z]{1,24}){0,3}["')*_`,;.:!?]{0,4}''')
 _FENCE_LINE = re.compile(r'(?:```|~~~)[a-z]{0,12}')
 _OPAQUE_WORD = re.compile(r'(?=[^\s/]{0,64}?[0-9])(?=[^\s/]{0,64}?[A-Za-z])[^\s/]{6}|(?=[A-Za-z]{0,64}?[a-z][A-Z])[A-Za-z]{8}')
+_VALUE_WORD = re.compile(  # as above, or shorter, or a number, or with a sign that a word does not have
+    _OPAQUE_WORD.pattern + r'|[0-9]{4}|(?=[^\s/]{0,64}?[0-9])(?=[^\s/]{0,64}?[A-Za-z])[^\s/]{5}|[^\W_][$!#%^&*~=+?]{1,8}[^\W_]'
+    r'|(?=\S{0,64}?[0-9])(?=\S{0,64}?[a-z])(?=\S{0,64}?[A-Z])\S{5}')
 
 
 @functools.lru_cache(maxsize=512)
@@ -3242,14 +3249,13 @@ def _plain_line(text, start, end):
         return True
     words = text[start:end].split()
     return (len(words) > 2 and sum(1 for word in words if _TEXT_WORD.fullmatch(word)) > 2
-            and not any(len(word) > 64 or _OPAQUE_WORD.search(word) for word in words))
+            and not any(len(word) > 64 or _VALUE_WORD.search(word) for word in words))
 
 
 def _titled(text, start, lines):
-    """Whether other words come before the name at start in its label, as in `How to rotate the token:`."""
-    head = text[max(lines.line_start(start), start - _MARK_REACH):start]
-    marks = _TITLE_MARKS.match(head)
-    return any(word not in _DETERMINERS for word in head[marks.end() if marks else 0:].lower().split())
+    """Whether the name at start ends the title of a procedure, as in `How to rotate the token:`."""
+    line = lines.line_start(start)
+    return start - line <= _MARK_REACH and _PROCEDURE.fullmatch(text, line, start) is not None
 
 
 def _marked_list(text, content, indent, least, kind, end_of_line, step):
@@ -3503,6 +3509,7 @@ class _MarkedText:
         self.text = text
         self.leads = {} if leads is None else leads
         self.changed = []  # where the markers of hide are in its result, for a text that is not JSON
+        self.local = True  # whether what they replaced cannot delimit anything for the rules that read far from it
         literals = _json_literals(text) if depth < 8 else None
         self.strings = None
         if literals is None:
@@ -3520,6 +3527,7 @@ class _MarkedText:
             spans = list(_marked_spans(text, self.names, leads if REDACTED in text else (), self.lines))
             moved = 0
             self.changed = []
+            self.local = '<<' not in text and all(_inert(text[start:end]) for start, end in spans)
             for start, end in spans:
                 self.changed.append(start + moved)
                 moved += len(REDACTED) - (end - start)
@@ -3531,6 +3539,12 @@ class _MarkedText:
                 parts.extend((text[position:start], _json_string(clean)))
                 position = end
         return ''.join(parts) + text[position:] if parts else text
+
+
+def _inert(piece):
+    """Whether the piece opens or closes nothing: no bracket, no tag, no line, and its quotes in pairs."""
+    piece = piece.replace(REDACTED, '')
+    return (_DELIMITER.search(piece) is None and piece.count('"') % 2 == 0 and piece.count("'") % 2 == 0)
 
 
 def _stable_near(text, places):
@@ -3573,7 +3587,7 @@ def _redact_marked(text, source, redact_keys):
     try:
         for _ in range(3):
             previous = updated
-            if read.strings is not None or not _stable_near(previous, read.changed):
+            if read.strings is not None or not read.local or not _stable_near(previous, read.changed):
                 try:
                     updated = _rescan(_scan_text, previous, 0, None, False, stabilize=True, redact_keys=redact_keys)[0]
                 except MemoryError:
