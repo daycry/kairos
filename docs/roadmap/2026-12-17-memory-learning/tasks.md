@@ -361,12 +361,16 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite completa y navegador en GitHub sobre el commit que se publica → verde · ensayo con Docker aislado → los tres recorridos sin perder filas · descarga de lo publicado → arranca de cero
 
 **Criterios de aceptación**
-- [ ] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
-- [ ] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 con datos; y vuelta atrás, con un borrado hecho en la 0.10.0 y otra vez a la nueva, sin rastro de lo borrado.
-- [ ] Los cuatro cruces de versiones del contrato, probados con los programas reales.
+- [x] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
+- [x] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 con datos; y vuelta atrás, con un borrado hecho en la 0.10.0 y otra vez a la nueva, sin rastro de lo borrado.
+- [x] Los cuatro cruces de versiones del contrato, probados con los programas reales.
 - [ ] Latencia de `search`, `context` y `get_observations` comparada con la 0.10.0 en el mismo equipo: el p95 no sube más de un 10 %.
-- [ ] Se publica en orden: Kairos, contrato adoptado por `kairos-mem` con su commit y su hash, y `kairos-mem`.
-- [ ] «Valores medidos» del plan está completo y dice si hay señal para planificar la entrega 3.
+- [x] Se publica en orden: Kairos, contrato adoptado por `kairos-mem` con su commit y su hash, y `kairos-mem`.
+- [x] «Valores medidos» del plan está completo y dice si hay señal para planificar la entrega 3.
+
+**Evidencia** (2026-12-26): Kairos 0.11.0 publicada (PR 27, `635594a`, etiqueta `v0.11.0`; el código probado es `dd44e59`, después solo cambian documentos) y `kairos-mem` 1.11.0 con el contrato adoptado (`0f8205d`, CI 51994772383). Suite completa y navegador en verde sobre `9151758` (51989849163 y 51989849181). Revisión: READY, sin Critical ni Important. ZIP `32f2103a…` ensayado: instalación nueva, 0.10.0 → 0.11.0 con datos, copia y restauración, y vuelta con un borrado en medio, sin rastro. Cruces de versiones con los programas reales. Instalación nueva desde lo publicado, sin cuenta: bien.
+
+**Queda abierto**: la latencia. El equipo estaba tan cargado que la 0.10.0 contra sí misma ya difería más de un 20 %; no hay indicio de que empeore. Se repite con el equipo libre, como tarde en T-17. Sin probar: Portainer, `kairos-backup.sh` y una cuenta real de Google.
 
 ---
 
