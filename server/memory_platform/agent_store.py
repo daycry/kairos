@@ -14,6 +14,7 @@ from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
 from .store_common import fts_match, fts_rank
 from .store_ingest import generation_event_id
+from .usage import count_opened
 
 
 SCHEMA = """
@@ -470,7 +471,10 @@ class AgentStore:
             result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
                                 'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'],
                                 'sourceDetails': row['payload'].get('source')} for row in rows]
-            return clean(result)
+            result = clean(result)
+        if ids is not None and not include_state:  # with the state it is the synchronisation of a client; without content there are no rows
+            count_opened(self.store, actor, project, [row['id'] for row in rows])
+        return result
 
 
 def _resolve_state_dates(c, project, rows):

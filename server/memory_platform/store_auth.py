@@ -105,6 +105,10 @@ class AuthMixin:
             migrate_last_edit(c)
             from .erasure_schema import migrate_erased_marks
             migrate_erased_marks(c)
+            from .usage_schema import migrate_usage
+            migrate_usage(c)
+        from .usage import forget_erased
+        forget_erased(self)
 
     def bootstrap_user(self, username, google_email=None):
         """The first account, a global administrator, on an empty database. It has no password: it enters with the Google account of `google_email`, for which it leaves a pending link in the
@@ -311,7 +315,8 @@ class AuthMixin:
                     entry['can_accept_owner_offer'] = True
         found = {'actions': sorted(actions), 'delegate': delegate, 'delegate_keys': delegate, 'projects': shown,
                  # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
-                 'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection}}
+                 'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection,
+                              'usage': True}}
         if quota:
             found['project_quota'] = quota
         return found

@@ -185,8 +185,9 @@ Only the missing versions affect you:
 | 17 | Ownership offers of a project | `projects`, for an instant |
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`, for an instant |
+| 22 | How many times each memory is used | Writes to `memory_items` and `projects`, for an instant |
 
-The table follows the order in which they are applied: 18 and 19 go before 16, and 20 and 21 go last.
+The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 
@@ -195,13 +196,17 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
 - A repeated migration with no pending versions: tenths of a second.
 
-In a large installation, stop the services before migrating:
+An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
+
+**In a large installation, or if you erase texts with `admin erase-text`, stop the services before migrating:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
 The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
+
+This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
 
 ### Space and memory to migrate
 
