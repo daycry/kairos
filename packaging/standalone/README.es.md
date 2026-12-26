@@ -88,6 +88,8 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 
 ## Actualizar desde la 0.8.0
 
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
+
 1. **Revisa antes tu `.env`.** Algunas de las [variables opcionales](#variables-opcionales) no hacían nada en la 0.8.0 y ahora cuentan. Si nunca escribiste ninguna, no hay nada que hacer.
 2. Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`. Los programas que conectaste con OAuth siguen conectados.
 
@@ -102,6 +104,8 @@ docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
 Con el ZIP, ejecútalo en la carpeta de la 0.8.0 sin `-f kairos-compose-0.8.0.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.8.0. No pierdes nada: las dos versiones guardan los datos igual.
 
 ## Actualizar desde la 0.7.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`. Los programas que conectaste con OAuth siguen conectados.
 
@@ -123,6 +127,8 @@ Con el ZIP, ejecútalo en la carpeta de la 0.7.0 sin `-f kairos-compose-0.7.0.ya
 Se conservan los datos, las claves, los programas conectados y el modelo en uso. La 0.7.0 no conoce las listas de trabajo archivadas, así que las enseña otra vez con las demás. Al volver a actualizar quedan archivadas de nuevo, también las que editaste en la 0.7.0: búscalas en **Trabajo**, con el estado **Archivadas**. Si allí ya falla la extracción, vuelve a la versión nueva, ejecuta `reconfigure` y repite.
 
 ## Actualizar desde la 0.6.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para [cambiarlo](#cambiar-de-cliente-de-correo-o-de-dirección).
 
@@ -172,6 +178,8 @@ Con el ZIP, ejecútalo en la carpeta de la 0.6.0 sin `-f kairos-compose-0.6.0.ya
 Se conservan los datos, las demás claves y la entrada con Google. También lo escrito después de actualizar.
 
 ## Actualizar desde la 0.5.0
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google, y una instalación existente recibe su cliente con el trabajo `configure-google`. Conserva los datos, las claves, los permisos y los ajustes.
 

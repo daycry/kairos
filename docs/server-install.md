@@ -94,6 +94,8 @@ Follow the steps of the [first access](#first-access). Search and agents work wi
 
 ## Update from 0.8.0
 
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+
 Check your `.env` first: some variables did nothing in 0.8.0 and now count. If you use HTTPS, everybody signs in to the portal again once. Then follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`.
 
 To go back, from the same folder and with the same `.env`:
@@ -105,6 +107,8 @@ docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
 You lose no data. The [package guide](../packaging/standalone/README.md#update-from-080) has the details, also for the ZIP and Portainer.
 
 ## Update from 0.7.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.7.0.yaml`.
 
@@ -119,6 +123,8 @@ docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
 The [package guide](../packaging/standalone/README.md#go-back-to-070) has the details, also for the ZIP and Portainer.
 
 ## Update from 0.6.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Data, accounts, keys, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to change it.
 
@@ -150,6 +156,8 @@ With the ZIP, extract it into another folder and copy your `.env` there. In step
 **To go back**, first revoke the `mpo_` tokens you have created, because [0.6.0 does not treat them well](operations-upgrade.md#go-back-to-060). Then run the same command with `kairos-compose-0.6.0.yaml`. The [package guide](../packaging/standalone/README.md#go-back-to-060) has the details.
 
 ## Update from 0.5.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes [by hand](operations-backup.md#by-hand-without-the-script). Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
 

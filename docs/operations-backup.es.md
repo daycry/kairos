@@ -365,7 +365,7 @@ En Linux o macOS:
 sh kairos-backup.sh copy ~/copia-kairos-2027-01-15
 ```
 
-La carpeta tiene que ser nueva: la orden nunca escribe sobre una copia. En Linux y macOS, la carpeta que la contiene debe existir. Si no das ninguna, crea `kairos-copy-<fecha>` donde estés. Si tu proyecto no se llama `kairos`, añade `-Project nombre` en Windows o `--project nombre` en Linux y macOS.
+La carpeta tiene que ser nueva: la orden nunca escribe sobre una copia. En Linux y macOS, la carpeta que la contiene debe existir. Si no das ninguna, crea `kairos-copy-<fecha>` donde estés. Si tu proyecto no se llama `kairos`, añade `-Project nombre` en Windows o `--project nombre` en Linux y macOS. `docker compose ls` muestra su nombre: después de una restauración suele ser `kairos2`. Sin nombre, la orden se niega a copiar un `kairos` parado mientras otro Kairos está en marcha, porque sus datos serían antiguos.
 
 **Qué hace:**
 
@@ -378,7 +378,7 @@ Los mensajes están en inglés. La copia es buena si ves `The copy is valid` (la
 
 > La copia contiene contraseñas, claves de proveedor y el secreto del cliente de Google. El guion deja la carpeta abierta solo a tu usuario, pero no la cifra. Si el disco no tiene permisos, como muchas memorias USB, lo dice con `WARNING`. Guárdala cifrada y en otro equipo, y no la hagas en una carpeta que se sincronice con la nube, como OneDrive o Dropbox.
 
-**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.9.0.yaml`.
+**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.9.0.yaml`.
 
 **Con Portainer**, ejecuta la orden en una terminal del servidor, porque Portainer no puede parar un stack y copiar sus volúmenes en un solo paso. Reúne en una carpeta el fichero Compose que subiste y un `.env` con las variables que cambiaste en el stack. Después da el nombre del stack y ese fichero:
 
@@ -402,41 +402,49 @@ sh kairos-backup.sh restore ~/copia-kairos-2027-01-15
 
 Comprueba la copia con su `SHA256SUMS`, crea los seis volúmenes de `kairos2`, los rellena y los compara con la copia. Nunca escribe en un volumen que exista. En la carpeta donde estés crea `kairos2`, con el fichero Compose y el `.env` de la copia. Para usar otro nombre, añade `-Project nombre` o `--project nombre`. En un equipo nuevo puede ser `kairos`, el mismo de antes.
 
-Si dice que la copia `was not checked` (no se ha comprobado), la copia puede ser buena: Docker no ha podido descargar la imagen, arrancarla o ver la carpeta. No la borres. Resuélvelo y repite.
+Si dice que la copia `was not checked` (no se ha comprobado), la copia puede ser buena: Docker no ha podido descargar la imagen, arrancarla o leer los ficheros. No la borres. Resuélvelo y repite.
 
 Al final muestra las órdenes que faltan, con tus rutas:
 
 1. **Quitar los contenedores del Kairos que está en marcha**, si hay uno en este equipo, se llame como se llame: dos no pueden usar el mismo puerto ni la misma red. Sin `-v`, sus volúmenes se quedan. Nunca uses `down -v`: los borra todos.
 2. **Arrancar la restaurada.** Compose avisa de que los volúmenes no los creó Docker Compose. Es lo esperado: no cambies nada.
-3. **Para volver** a la que estaba en marcha, quitar los contenedores de la restaurada y arrancar la otra. Si no había ninguna en marcha, no muestra la vuelta atrás.
+3. **Para volver** a la que estaba en marcha, quitar los contenedores de la restaurada y arrancar la otra. También muestra la vuelta a una que ya estaba parada, y lo dice, porque sus datos pueden ser más antiguos. Guarda estas órdenes: al quitar los contenedores, Docker olvida dónde estaban sus ficheros.
 
-Desde entonces el proyecto se llama `kairos2`: usa ese nombre también para copiar y para actualizar.
+Desde entonces el proyecto se llama `kairos2`: escribe ese nombre en lugar de `kairos` en **todas** las órdenes de las guías que llevan `-p kairos`, y dáselo al guion con `--project` o `-Project`. Con el nombre anterior, las órdenes actúan sobre la instalación anterior, con datos antiguos.
 
 - **Con el ZIP**, carga antes las imágenes de la versión que hizo la copia: `docker image load -i images.tar`, en su carpeta. Con `kairos-compose.yaml`, Docker las descarga.
 - **Con Portainer**, ejecuta la orden en una terminal del servidor. Después para el stack anterior y crea uno llamado `kairos2` con el `compose.yaml` y las variables de la carpeta nueva, en lugar de la orden que lo arranca. No borres los volúmenes del stack anterior.
 
-**Compruébalo:** un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Si ha cambiado la dirección con la que se abre Kairos, [cámbiala](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) antes. Practícalo una vez antes de necesitarlo.
+**Compruébalo:** un agente funciona con la clave que tenía, y tú entras con **Entrar con Google**. Si ha cambiado la dirección con la que se abre Kairos, [cámbiala](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) antes. Practícalo una vez antes de necesitarlo, con `--project kairos-test`, y [descártala](#descartar-una-restauración) después.
 
 ### Descartar una restauración
 
-Para una restauración de prueba, o que no terminó. Borra para siempre los volúmenes de `kairos2`: si diste otro nombre, cámbialo en todas las órdenes, y comprueba que no es el Kairos que usas. Primero quita sus contenedores y mira que nada use sus volúmenes. La segunda orden no debe listar ningún contenedor:
+Para una restauración de prueba, o que no terminó. **Esto no se puede deshacer:** los datos de los seis volúmenes que borres se pierden para siempre. Antes de empezar, ten una [copia buena](#copiar-el-paquete-rápido) del Kairos que usas, en otro disco. Si la restaurada es ahora el Kairos que usas, no sigas esta sección.
 
-```sh
-docker compose -p kairos2 down
-docker ps -a --filter volume=kairos2_memory-postgres-data --filter volume=kairos2_db-password --filter volume=kairos2_api-dsn --filter volume=kairos2_settings --filter volume=kairos2_provider --filter volume=kairos2_identity
-```
+Docker se niega a borrar los volúmenes de una instalación que tiene contenedores, y eso protege la tuya. Por eso la tuya va primero, y aquí nunca se quitan sus contenedores. El ejemplo borra `kairos-test`, restaurada con `--project kairos-test`. Si diste otro nombre, escríbelo en lugar de `kairos-test`.
 
-Después borra los seis volúmenes, por su nombre completo:
+1. **Vuelve al Kairos que usas**, con las órdenes que `restore` mostró bajo `To go back`: quitan los contenedores de la prueba y arrancan el tuyo. Si nunca arrancaste la prueba, el tuyo sigue en marcha: continúa.
+2. **Mira qué está en marcha:**
 
-```sh
-docker volume rm kairos2_memory-postgres-data kairos2_db-password kairos2_api-dsn kairos2_settings kairos2_provider kairos2_identity
-```
+   ```sh
+   docker compose ls
+   ```
 
-Docker se niega a borrar uno que use un contenedor. Si la restauración no terminó, puede que alguno no exista. Borra también la carpeta `kairos2`, que tiene contraseñas en su `.env`. No uses nunca `docker volume prune`: no pregunta cuáles.
+   El Kairos que usas tiene que aparecer en la lista, y el que vas a borrar no. Si falta el tuyo, o aparece el otro, **para aquí**: ibas a borrar el que no es, o el paso 1 no ha terminado.
+3. **Borra los seis volúmenes** de la prueba, por su nombre completo y sin `-f`:
+
+   ```sh
+   docker volume rm kairos-test_memory-postgres-data kairos-test_db-password kairos-test_api-dsn kairos-test_settings kairos-test_provider kairos-test_identity
+   ```
+
+   Si Docker responde `volume is in use`, no ha borrado ese volumen: el nombre es el de una instalación con contenedores. No los quites para insistir: vuelve al paso 2. Si la restauración no terminó, puede responder `no such volume` para alguno.
+4. **Borra la carpeta** `kairos-test`, que tiene contraseñas en su `.env`.
+
+No uses nunca `docker volume prune` ni `down -v`: no preguntan qué volúmenes.
 
 ### A mano, sin el guion
 
-Para una instalación 0.5.0, que solo tiene cinco volúmenes (quita `identity` de las listas), o un equipo que no te deja ejecutar guiones. Para copiar, en Linux o macOS:
+Para una instalación 0.5.0, que solo tiene cinco volúmenes (quita `identity` de las listas), o un equipo que no te deja ejecutar guiones. Mira antes el nombre de tu proyecto con `docker compose ls`. Si no es `kairos`, cámbialo en `-p kairos` y en `kairos_${v}`: con el nombre equivocado copias datos antiguos, o volúmenes vacíos. Para copiar, en Linux o macOS:
 
 ```sh
 docker compose -p kairos stop
@@ -462,13 +470,13 @@ docker compose -p kairos start
 
 Si `kairos-copia` ya existe no se copia nada, para no perder una copia anterior: cambia el nombre en los dos sitios. Si ves `NO COPIADO`, esa copia no sirve. Guarda con la copia `kairos-compose.yaml` y tu `.env`. Si copias para actualizar, no ejecutes la última línea.
 
-Para restaurar, quita los contenedores de la instalación anterior, sin `-v`:
+Para restaurar, quita los contenedores del Kairos que está en marcha, sin `-v`. Escribe el nombre que muestra `docker compose ls` en lugar de `NAME`:
 
 ```sh
-docker compose -p kairos -f kairos-compose.yaml down
+docker compose -p NAME down
 ```
 
-Después rellena volúmenes nuevos, con el prefijo `kairos2_`. En Linux o macOS:
+Después rellena volúmenes nuevos, con el prefijo `kairos2_`. Si tu Kairos ya se llama `kairos2`, usa otro nombre aquí y en la última orden. En Linux o macOS:
 
 ```sh
 for v in memory-postgres-data db-password api-dsn settings provider identity; do

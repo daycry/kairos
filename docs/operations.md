@@ -44,6 +44,8 @@ Do not mix them: each installation has its own volumes. Unless it says otherwise
 
 ## Operate the quick package
 
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+
 If you only downloaded the Compose file, add `-f kairos-compose.yaml` after `docker compose -p kairos`.
 
 ```sh

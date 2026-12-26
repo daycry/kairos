@@ -25,7 +25,7 @@ def options(args, name):
 def run(args, state):
     fault = state.get('fault')
     script = args[args.index('-c') + 1]
-    if args[args.index('-c') - 1] not in state['images'] or fault == 'daemon' and '--strict' in script and '-cpf' not in script:
+    if args[args.index('-c') - 1] not in state['images'] or fault == 'daemon' and 'Missing:' in script:
         print('docker: the daemon could not start the container.', file=sys.stderr)
         return 125
     mounts = dict(reversed(value.rsplit(':', 1)[0].rsplit(':', 1)) for value in options(args, '-v'))  # destination: source

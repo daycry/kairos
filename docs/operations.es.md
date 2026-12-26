@@ -44,6 +44,8 @@ No mezcles los dos: cada instalación tiene sus propios volúmenes. Salvo que se
 
 ## Operar el paquete rápido
 
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
+
 Si solo descargaste el Compose, añade `-f kairos-compose.yaml` después de `docker compose -p kairos`.
 
 ```sh
