@@ -83,6 +83,8 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 
 The client adds `capture: {mode, hook_event, fingerprint}` to the automatic event. `fingerprint` is the SHA-256 of the canonical JSON of `{project, runtime, session, event, payload}`: keys sorted recursively, UTF-8, no spaces, with the payload fields that are really sent. The server checks that identity before it applies defaults and privacy, and returns `capture_hash` in the receipt. Do not make up this field for manual notes. A new `full` capture needs the current policy to allow it; an identical retry that was already accepted keeps its receipt. The server cannot detect a transcript disguised as a manual note.
 
+**A text that an administrator erased.** If you send its event again, with the same content or another, you get the receipt with `erased: true` and nothing is stored: `{"event_id", "item_id", "version", "status": "accepted", "jobs": […], "erased": true}`, plus the `capture_hash` of what you sent if it carries `capture`. Treat it as delivered, do not send it again and delete your own copy. A new version of that memory gets a 409 `conflict`, and reading it a 404 `not_found`. More in [erase a text for good](operations-erase.md).
+
 <a id="estado-de-cada-capa-backends-partial-y-degraded"></a>
 
 ### State of each layer: `backends`, `partial` and `degraded`

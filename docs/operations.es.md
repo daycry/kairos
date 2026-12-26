@@ -23,6 +23,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Conectar con mi Ollama | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
 | Medir la calidad de la búsqueda | [`retrieval-eval`](operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) |
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
+| Borrar un secreto o un dato personal que se guardó por error | [Borrar un texto de verdad](operations-erase.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
 | Cambiar el modelo que genera texto | Paquete rápido: [cambiarla después del alta](../packaging/standalone/README.es.md#cambiarla-después-del-alta). Avanzado: [servidor sin modelo de lenguaje](configuration.es.md#servidor-sin-modelo-de-lenguaje) |
 | Configurar Google, la dirección pública o la salida hacia Google | [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api) y [salida](operations-access.es.md#salida-hacia-google) |

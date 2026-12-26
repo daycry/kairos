@@ -144,7 +144,7 @@ Cada variable acepta de 1 a 36500 días. Ponlas en `.env`, o en una sola orden c
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables
 ```
 
-- Memorias, documentos, versiones y vectores no se tocan nunca.
+- Memorias, documentos, versiones y vectores no se tocan nunca. Para quitar un texto usa [`erase-text`](operations-erase.es.md); los identificadores de los eventos que borró no se podan nunca.
 - **Piénsalo antes de activar `MEMORY_RETENTION_EVENTS_DAYS`.** Un evento borrado deja de aparecer en la actividad, y si un cliente lo reenvía se trata como nuevo. La antigüedad debe superar con holgura cualquier reenvío.
 - `--table` limita la orden a una tabla y se puede repetir. `--batch` cambia las filas por transacción: 1.000 por defecto, hasta 5.000.
 - Si se interrumpe, repítelo: lo ya borrado queda borrado y no hay lotes a medias. Cada ejecución deja una fila `retention_prune` en la auditoría.

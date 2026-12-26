@@ -229,5 +229,6 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `member.set`, `member.removed` | The member of the project and their permissions before and after |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Who receives the project; in a transfer, the old owner and the new one |
 | `access.credential` | With which key or session something was issued, and what |
+| `text.erased` | What [`erase-text`](operations-erase.md) erased: identifiers, rows and reason, never the text |
 
 It never contains keys, links or sessions.
