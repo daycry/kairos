@@ -9,6 +9,7 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 ### Changed
 
 - **The filter of secrets also reads names with Markdown format** (bold, italics, a code span) and the Markdown lists, quotes and code blocks under a name, and the values under the YAML anchors and tags of a name. The rules and their limits are in [Configuration](docs/configuration.md#redaction-of-secrets).
+- **The filter of secrets takes less time on long texts** in which many names share what follows them. The result is the same.
 
 ## [0.9.0] - 2026-12-25
 

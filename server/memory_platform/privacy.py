@@ -1841,6 +1841,28 @@ class _Scan:
         self._heredocs = None
         self._words = _Finder(_YAML_WORD_END, text)
         self._properties = (0, 0)
+        self._last = {}
+
+    def last(self, function, *place):
+        """function(text, *place), remembering its last answer: the names that share what follows them (`&pwd:&pwd: v`) read it once."""
+        known = self._last.get(function)
+        if known is None or known[0] != place:
+            known = self._last[function] = place, function(self.text, *place)
+        return known[1]
+
+    def clean_placeholder(self, place, position, unclosed):
+        """_clean_placeholder, remembering its last answer at each place that a value can start: after the properties, after a dash."""
+        known = self._last.get(place)
+        if known is None or known[0] != position:
+            known = self._last[place] = position, _clean_placeholder(self.text, position, self, unclosed)
+        return known[1]
+
+    def quote_end(self, opener, unclosed):
+        """_assignment_quote_end, remembering its last answer."""
+        known = self._last.get('quote')
+        if known is None or known[0] != opener.span():
+            known = self._last['quote'] = opener.span(), _assignment_quote_end(self.text, opener, unclosed)
+        return known[1]
 
     def line_limit(self, position):
         """Where the line that holds position ends, or the window after it if that is first."""
@@ -1870,6 +1892,14 @@ class _Scan:
 
 def _safe_span(text, start, end):
     return bool(_SAFE_VALUE.fullmatch(text[start:end]))
+
+
+def _same_line_item(text, position):
+    return _YAML_SAME_LINE_ITEM.match(text, position)
+
+
+def _value_quote(text, position):
+    return _ASSIGNMENT_QUOTE.match(text, position)
 
 
 def _assignments(text):
@@ -2041,12 +2071,12 @@ def _assignments(text):
         yaml = separator == ':'
         if yaml and (properties_end := scan.yaml_properties(begin)):
             begin = properties_end
-            if _clean_placeholder(text, begin, scan, unclosed):
+            if scan.clean_placeholder('properties', begin, unclosed):
                 continue
         block = blocks(match_start, begin) if yaml else None
         if block:
             body, end = block
-            if not _SAFE_VALUE.fullmatch(text[body:end]):
+            if not scan.last(_safe_span, body, end):
                 parts.extend([text[position:body], REDACTED])
                 position = end
                 changed = True
@@ -2081,14 +2111,14 @@ def _assignments(text):
             parts.append(text[position:block_end])
             position = block_end
             continue
-        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not broken:
+        if yaml and (dash := scan.last(_same_line_item, begin)) and not broken:
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
-            if _clean_placeholder(text, begin, scan, unclosed):
+            if scan.clean_placeholder('dash', begin, unclosed):
                 continue
-        quote = _ASSIGNMENT_QUOTE.match(text, begin)
+        quote = scan.last(_value_quote, begin)
         if quote:
-            end = _assignment_quote_end(text, quote, unclosed)
+            end = scan.quote_end(quote, unclosed)
             if end < 0:
                 if separator != '=>':
                     raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
@@ -2189,7 +2219,7 @@ def _assignments(text):
                         if end - begin >= _WINDOW:
                             end = _SET_REST.match(text, end).end()
                 plain = (begin, end)
-        if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
+        if end <= begin or scan.last(_safe_span, begin, end):
             continue
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
@@ -2357,11 +2387,14 @@ class _YamlBlocks:
         self.name = self.line = 0  # the last name asked for, and where its line starts
         self.indent = _YAML_INDENT.match(text).end()  # of that line
         self.header, self.found = None, {}
+        self.start, self.block = None, None  # the last position asked for, and its header
 
     def __call__(self, name, start):
         """The span of the block that opens at start for the name at name, or None."""
         text = self.text
-        block = _YAML_BLOCK.match(text, start)
+        if start != self.start:
+            self.start, self.block = start, _YAML_BLOCK.match(text, start)
+        block = self.block
         if not block:
             return None
         header = block.end()
