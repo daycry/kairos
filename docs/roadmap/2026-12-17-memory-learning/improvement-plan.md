@@ -179,7 +179,7 @@ Los rellenan T-01, T-05 y T-10.
 | Sesiones con alguna apertura | Sin medir para `kairos-mem`, por lo mismo. Con custom-agents, 1 de 9 | 2026-12-26, T-01 |
 | Error del estimador, español e inglés | `caracteres / 4` se queda corto siempre: −42 % de media en español (peor −54 %) y −27 % en inglés (peor −51 %), con 8 textos sintéticos por idioma. Se cumple la fila «más de un 20 %»: el divisor pasa a 2, que en líneas de índice da −8 % y −2 %. Falta medirlo con las líneas reales de Kairos | 2026-12-26, T-01 |
 | Tasa de uso y tokens por memoria útil, simulados | Con 2 caracteres por token. Sin presupuesto: 72 útiles de 720 nombradas (0,1) y 9.068 tokens de respuesta por memoria útil. Con 1.000: 72 de 641 (0,11) y 982. En una sonda con 20 validadas, 1.000 no pierde ninguna de las 72 y 800 pierde 2. Recomendado: 1.000 | 2026-12-26, T-05 |
-| p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | pendiente | T-10 |
+| p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | **Sin certificar**: el equipo estaba tan cargado que la 0.10.0 contra sí misma ya difería un 20 % y un 24 %. Con llamadas gemelas (800 por versión y serie, 4.000 memorias, `12636e6`): `search` +1,5 % [−5,8, +9,1]; `context` +7,9 % [0,0, +12,4] en una serie y −6,1 % [−9,8, −0,6] en otra; `get_observations` +0,5 % [−5,8, +9,6]. Sin indicio de que empeore. Falta repetirlo con el equipo libre | 2026-12-26, T-10 |
 
 ---
 
