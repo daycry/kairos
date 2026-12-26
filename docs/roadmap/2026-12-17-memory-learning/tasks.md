@@ -146,14 +146,31 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Supervisión**: est. 1,1h (≈25 % IA) · real —
 - **Previsión IA**: 1,21M in / 0,11M out tok · 2.160 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: ninguna para el simulador; T-04 para medir con presupuesto
-- **Archivos**: `mp/tests/retrieval_eval/run.py`, `mp/tests/retrieval_eval/simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/thresholds.json`, `mp/tests/retrieval_eval/baseline.json`, `.github/workflows/ci.yml`
+- **Archivos**: `mp/tests/retrieval_eval/run.py`, `mp/tests/retrieval_eval/simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/thresholds.json`, `mp/tests/retrieval_eval/baseline.json`, `mp/tests/retrieval_eval/test_simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/test_metrics.py`, `mp/tests/retrieval_eval/README.md`, `.github/workflows/ci.yml`
 - **Verificación**: `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → pasa y publica las métricas nuevas; dos ejecuciones dan el mismo informe
 
 **Criterios de aceptación**
 - [ ] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
-- [ ] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
-- [ ] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
+- [x] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
+- [x] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
 - [ ] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01.
+
+**Evidencia** (2026-12-26, primera parte: simulador y medida sin presupuesto; embeddings simulados, sin red, PostgreSQL 17.12)
+
+| Medida sin presupuesto, 72 preguntas | Valor |
+|---|---|
+| recall@5 · MRR del texto recibido | 1,0 · 0,971528 |
+| Memorias inyectadas · usadas | 720 · 72 |
+| Tasa de uso (`usage_rate`, usadas entre inyectadas) | 0,1 |
+| Preguntas a las que llega su memoria (`answered_rate`) | 1,0 |
+| Tokens inyectados (4 caracteres por token, provisional) | 112.894 |
+| Tokens por memoria útil | 1.567,97 |
+
+- **Lo de hoy no cambia.** Informe antes y después: `layers`, `query_backends`, `abstention` y `default_abstention` son idénticos; `dataset-v1` sigue en `1bba8d99…be6f6`. El banco pasa y sus dos ejecuciones coinciden, también en `usage`.
+- **La puerta mira dos tasas.** Con 10 resultados y una sola memoria esperada, la tasa de uso es 0,1: aunque caiga a cero pierde 10 puntos justos y la puerta nunca saltaría. Por eso los 10 puntos se aplican también a `answered_rate`.
+- **Prueba de la puerta**, con el corpus, los umbrales y la referencia publicados: si 7 de 72 preguntas pierden su memoria (9,7 puntos), pasa; con 8 (11,1 puntos), falla con `usage_drop:no_budget:answered_rate`. Si falta el umbral, la medida o la referencia, también falla.
+- **Pruebas**: `test_simulated_agent`, `test_metrics` y `test_default_abstention`, 69 pruebas, 0 fallos, 0 saltadas. Las 10 nuevas se vieron fallar antes por falta del módulo. `KAIROS_MIN_TESTS` sube de 3080 a 3090.
+- **Pendiente**: medir con `max_tokens` cuando se una T-04 (una entrada en `BUDGETS` y su fila en `baseline.json`), importar de `context_budget.py` la constante, que aquí está repetida, y pasar las cifras a «Valores medidos» con la tasa real de T-01.
 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 
