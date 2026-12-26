@@ -12,111 +12,141 @@
 
 | Fase | Completadas | Total | Progreso |
 |---|---|---|---|
-| Fase 1 — Rendimiento y búsqueda | 0 | 5 | 0% |
-| Fase 2 — Portal | 0 | 5 | 0% |
-| Fase 3 — CI y publicación | 0 | 4 | 0% |
-| Fase 4 — Producción | 0 | 3 | 0% |
+| Fase 1 — Rendimiento y búsqueda | 5 | 5 | 100.0% |
+| Fase 2 — Portal | 5 | 5 | 100.0% |
+| Fase 3 — CI y publicación | 3 | 4 | 75.0% |
+| Fase 4 — Producción | 3 | 3 | 100.0% |
 | Fase 5 — Cierre | 0 | 3 | 0% |
-| **TOTAL** | **0** | **20** | **0%** |
+| **TOTAL** | **16** | **20** | **80.0%** |
 
 ## Fase 1 — Rendimiento y búsqueda
 
-**Estado**: borrador
+**Estado**: completado
 
 ### T-01 — La actividad en vivo empieza desde ahora (K-02)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/app.py`, `activity.py`, `store_documents.py`, `web/src/memory-api.ts`
 
 **Criterios de aceptación**
-- [ ] Con el parámetro nuevo, una página recién cargada no recibe eventos anteriores; sin él, el comportamiento no cambia.
-- [ ] Un corte y su reconexión no pierden ni repiten eventos.
+- [x] Con el parámetro nuevo, una página recién cargada no recibe eventos anteriores; sin él, el comportamiento no cambia.
+- [x] Un corte y su reconexión no pierden ni repiten eventos.
+
+**Evidencia**: `GET /v1/activity?start=now` (`450d632`, `e54f8a8`, `54835f7`). `test_activity_start.py`, `activity-start.test.mjs` y `activity-hidden.test.mjs`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-02 — La búsqueda carga los permisos de todos los proyectos de una vez (K-05)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/retrieval.py`, `store_documents.py`, `store_vectors.py`
 
 **Criterios de aceptación**
-- [ ] El número de sentencias no crece con el número de proyectos, comprobado con PostgreSQL.
-- [ ] Un proyecto sin permiso da el mismo error que antes.
+- [x] El número de sentencias no crece con el número de proyectos, comprobado con PostgreSQL.
+- [x] Un proyecto sin permiso da el mismo error que antes.
+
+**Evidencia**: `b1c2a32`, `5122573`. `test_scope_statements.py`, con PostgreSQL: las sentencias no crecen con los proyectos y uno sin permiso se rechaza igual que solo; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-03 — Una consulta sin palabras no devuelve resultados léxicos (K-13)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/store_common.py`, `store_documents.py`
 
 **Criterios de aceptación**
-- [ ] Signos o emoji con `match_mode=any` no devuelven toda la memoria.
-- [ ] La lista sin texto sigue funcionando.
+- [x] Signos o emoji con `match_mode=any` no devuelven toda la memoria.
+- [x] La lista sin texto sigue funcionando.
+
+**Evidencia**: `5bd9ff4`, `0663cf0`. `test_wordless_search.py`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-04 — Lista de proyectos ligera (K-14)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/store_auth.py`, `web/src/memory-portal.ts`
 
 **Criterios de aceptación**
-- [ ] El arranque del portal no cuenta memorias.
-- [ ] Si hay más de 100 proyectos, se dice.
+- [x] El arranque del portal no cuenta memorias.
+- [x] Si hay más de 100 proyectos, se dice.
+
+**Evidencia**: `GET /v1/projects?view=summary` (`acf4966`, `a8fa779`, `4594446`). `test_project_summary.py` y `project-summary.test.mjs`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-05 — Métricas de latencia y códigos HTTP (K-15)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/observability.py`, `app.py`, `docs/operations-monitoring.md`
 
 **Criterios de aceptación**
-- [ ] Etiquetas acotadas: ruta declarada, método y clase de estado.
+- [x] Etiquetas acotadas: ruta declarada, método y clase de estado.
+
+**Evidencia**: `a7f59c1`, `2335909`. `test_http_metrics.py`. Un cliente que corta cuenta como `aborted`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ## Fase 2 — Portal
 
-**Estado**: borrador
+**Estado**: completado
 
 ### T-06 — «Nueva memoria» sin inventar datos (K-08)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `web/src/memory-portal.ts`
 
 **Criterios de aceptación**
-- [ ] Se guarda una memoria con título y texto, sin tocar campos técnicos.
-- [ ] La memoria corregida se elige con un buscador.
+- [x] Se guarda una memoria con título y texto, sin tocar campos técnicos.
+- [x] La memoria corregida se elige con un buscador.
+
+**Evidencia**: `b7d9287`, `76f8fe2`. `memory-form.test.mjs` y prueba de navegador; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-07 — Copiar el contexto con un botón (K-09)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `web/src/memory-portal.ts`
 
 **Criterios de aceptación**
-- [ ] El botón copia el texto y lo dice.
-- [ ] La categoría se elige de la lista conocida.
+- [x] El botón copia el texto y lo dice.
+- [x] La categoría se elige de la lista conocida.
+
+**Evidencia**: `83746a5`. `context-view.test.mjs`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-08 — «Desde tu última visita» de verdad (K-10)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `web/src/home-panel.ts`
 
 **Criterios de aceptación**
-- [ ] La primera opción usa la visita anterior guardada en el navegador, por cuenta.
+- [x] La primera opción usa la visita anterior guardada en el navegador, por cuenta.
+
+**Evidencia**: `652b960`, `8f52018`. `last-visit.test.mjs`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-09 — Reintento automático tras un límite (K-11)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `web/src/memory-portal.ts`
 
 **Criterios de aceptación**
-- [ ] Al vencer `Retry-After` se reintenta una vez, con cuenta atrás.
+- [x] Al vencer `Retry-After` se reintenta una vez, con cuenta atrás.
+
+**Evidencia**: `9f82c57`, `47b135e`. `limit-retry.test.mjs`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-10 — Las pestañas ocultas sueltan la actividad en vivo (K-12)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `web/src/memory-api.ts`, `memory-portal.ts`
 
 **Criterios de aceptación**
-- [ ] Con seis pestañas de una sesión, la visible recibe la actividad.
-- [ ] Al volver, sigue desde el cursor.
+- [x] Con seis pestañas de una sesión, la visible recibe la actividad.
+- [x] Al volver, sigue desde el cursor.
+
+**Evidencia**: `05a448a`, `407df0f`. `activity-hidden.test.mjs`: seis pestañas de una sesión con cuatro conexiones, y la vuelta desde el cursor; suite completa de GitHub en verde sobre `2ccc303`.
 
 ## Fase 3 — CI y publicación
 
-**Estado**: borrador
+**Estado**: en-progreso
 
 ### T-11 — Las imágenes se prueban antes de publicarse (K-06)
 
@@ -128,60 +158,78 @@
 
 ### T-12 — Pruebas de navegador cada noche y a demanda (K-07)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `.github/workflows/`, `server/memory_platform/tests/e2e_portal.py`
 
 **Criterios de aceptación**
-- [ ] Se ejecutan en GitHub con los límites por defecto y sin fallos.
+- [x] Se ejecutan en GitHub con los límites por defecto y sin fallos.
+
+**Evidencia**: `b991a64`. `e2e.yml` en verde en la PR de `feat/pr-ci` (`ab72960`). **Criterio ajustado:** los dos límites por minuto se multiplican por 30 solo en el arnés, porque todas las pruebas comparten una dirección; los demás son los de serie; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-13 — Una sola CI por cambio (K-16)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `.github/workflows/ci.yml`
 
 **Criterios de aceptación**
-- [ ] Un push a una rama con PR abierta ejecuta la suite una vez.
+- [x] Un push a una rama con PR abierta ejecuta la suite una vez.
+
+**Evidencia**: `1ddb02e`. Con PR abierta, el push solo ejecuta el trabajo `once` y la suite corre en la de `pull_request`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-14 — Informe semanal de dependencias vulnerables (K-17)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `.github/workflows/`, `.github/dependabot.yml`
 
 **Criterios de aceptación**
-- [ ] No bloquea y deja el informe a la vista.
+- [x] No bloquea y deja el informe a la vista.
+
+**Evidencia**: `fda22c5`. `dependency-audit.yml` en verde en la PR de `feat/pr-ci`. Las actualizaciones de seguridad de Dependabot esperan a que el dueño del repositorio active dos ajustes; suite completa de GitHub en verde sobre `2ccc303`.
 
 ## Fase 4 — Producción
 
-**Estado**: borrador
+**Estado**: completado
 
 ### T-15 — Borrar de verdad un texto, con ensayo previo y auditoría (K-01)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/admin.py`, `store_*.py`, `docs/operations*.md`
 
 **Criterios de aceptación**
-- [ ] La orden enseña antes qué borraría y no hace nada sin confirmación.
-- [ ] El texto desaparece de memorias, versiones, eventos, fragmentos, vectores y derivados; el identificador del evento queda.
-- [ ] Un cliente que reintenta no vuelve a crear lo borrado.
-- [ ] La guía dice que las copias anteriores lo conservan.
+- [x] La orden enseña antes qué borraría y no hace nada sin confirmación.
+- [x] El texto desaparece de memorias, versiones, eventos, fragmentos, vectores y derivados; el identificador del evento queda.
+- [x] Un cliente que reintenta no vuelve a crear lo borrado.
+- [x] La guía dice que las copias anteriores lo conservan.
+
+**Evidencia**: `76599c9` a `baa9e89`. `test_erasure.py` 53/53 y dos revisiones independientes, sin Critical al cerrar. Guía `operations-erase`. La base se abrió después con la 0.9.0 y volvió a la 0.10.0 sin rastro de lo borrado; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-16 — Avisos de fallo y estado de copias en Diagnóstico (K-03)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/memory_platform/worker.py`, `observability.py`, `web/src/diagnostics-panel.ts`
 
 **Criterios de aceptación**
-- [ ] Webhook configurado solo en el servidor, apagado por defecto y sin texto de memorias.
-- [ ] Diagnóstico enseña la última copia y la última sonda.
+- [x] Webhook configurado solo en el servidor, apagado por defecto y sin texto de memorias.
+- [x] Diagnóstico enseña la última copia y la última sonda.
+
+**Evidencia**: `c0d631e` a `099d81d`. `test_alerts.py`, ensayo con Compose real y dos revisiones independientes, sin Critical al cerrar. Límites en `operations-monitoring`; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-17 — Copia y restauración del paquete rápido con una orden (K-04)
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `packaging/standalone/`, `docs/operations-backup.md`
 
 **Criterios de aceptación**
-- [ ] La copia se compara con los volúmenes antes de darla por buena.
-- [ ] La restauración nunca pisa los volúmenes en uso.
+- [x] La copia se compara con los volúmenes antes de darla por buena.
+- [x] La restauración nunca pisa los volúmenes en uso.
+
+**Evidencia**: `cb3f36a` a `4b5a9cf` y `eabfe32`. `test_standalone_backup.py` 32/32 en Windows y WSL, y ensayo con Docker real: copiar, restaurar, volver y descartar. Sin probar en macOS ni en PowerShell 7; suite completa de GitHub en verde sobre `2ccc303`.
 
 ## Fase 5 — Cierre
 
