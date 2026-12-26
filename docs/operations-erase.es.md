@@ -30,18 +30,27 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 El identificador de una memoria es la tercera parte de la `ref` que devuelve `search`: `episodic:<proyecto>:<identificador>:<versión>`. El de un documento está en el mismo sitio de `documental:…`.
 
-La orden no busca el texto en otras memorias. Búscalo antes y borra cada una que lo tenga.
+Lo que se extrajo de una memoria se va con ella. Con `--version N`, también lo que se extrajo de una versión **anterior**: esa extracción pudo leer una posterior, y Kairos no puede saberlo.
+
+**Lo que escribió una persona solo se borra si lo nombras.** Si alguien editó una memoria extraída, su versión conserva el texto, aunque la memoria queda retirada con su origen. La respuesta la nombra en `not_included`. `--whole-project` sí borra todo.
 
 ## Bórralo
 
-1. **Evita que vuelva.** Si lo envió la captura automática, corrige su origen o pon la captura del proyecto en `off`.
-2. **Ensaya.** Sin `--confirm` no cambia nada:
+1. **Evita que vuelva.** Si lo envió la captura automática, corrige su origen o pon la captura del proyecto en `off`. Comprueba que la API y el worker son de esta versión: [uno anterior a la 0.10.0](#con-una-versión-anterior-de-kairos) puede recuperarlo.
+2. **Busca todas las copias.** La orden no busca el texto en otras memorias. Esta da todas las memorias y documentos que lo tienen, con sus versiones antiguas, retiradas y sustituidas, que `search` no enseña. Escribe solo un trozo del texto, sin comillas ni saltos de línea, porque la orden se queda en el historial de tu consola:
+
+   ```sh
+   docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT 'memory' AS kind, item_id AS id, version FROM memory.item_versions WHERE project_id = 'mi-proyecto' AND body::text ILIKE '%trozo%' UNION ALL SELECT 'document', document_id, version FROM memory.document_versions WHERE project_id = 'mi-proyecto' AND body::text ILIKE '%trozo%'"
+   ```
+
+   En el paquete rápido, empiézala por `docker compose -p kairos -f kairos-compose.yaml exec`. Sin acceso a la base, `GET /v1/history?project_id=mi-proyecto&q=…` también ve esas versiones, pero solo busca en los **títulos** de las memorias.
+3. **Ensaya.** Sin `--confirm` no cambia nada:
 
    ```sh
    docker compose --profile memory-admin run --rm --no-deps memory-admin erase-text --project mi-proyecto --memory 6f1d0c52-0000-4000-8000-000000000001
    ```
 
-3. **Lee la respuesta.** Tiene recuentos e identificadores, nunca el texto:
+4. **Lee la respuesta.** Tiene recuentos e identificadores, nunca el texto:
 
    | Campo | Significado |
    |---|---|
@@ -50,17 +59,19 @@ La orden no busca el texto en otras memorias. Búscalo antes y borra cada una qu
    | `memories` | Versiones que se borrarán. `withdrawn`: la memoria dejará de estar disponible. `extracted`: la hizo Kairos a partir del texto que borras |
    | `events`, `documents` | Sus identificadores. Cada lista enseña como mucho 200; `rows` siempre tiene la cuenta completa |
    | `erased_whole` | Respuestas y consultas de colecciones de conocimiento que mezclan varias memorias. No se puede separar la parte borrada, así que se van enteras |
-   | `not_included` | Lo que se queda y puede tener el mismo texto: otras versiones, las memorias que esta sustituyó o que la sustituyeron, y aquella de la que se extrajo |
+   | `not_included` | Lo que se queda y puede tener el mismo texto, de todas las memorias de `memories`: `versions` (`extracted: false`: la escribió una persona), las memorias que sustituyeron (`replaced`) o que las sustituyeron (`replaced_by`), y aquella de la que se extrajo |
+| `statistics` | Solo al borrar. `refreshed`, o `failed` si PostgreSQL aún conserva [muestras del texto](#lo-que-postgresql-aún-conserva): repite la misma orden |
    | `vacuum` | La orden del [último paso](#lo-que-postgresql-aún-conserva) |
 
-4. **Confirma.** Di quién eres y por qué. `--as` es el nombre de un administrador general activo:
+5. **Mira `not_included`.** Ensaya y borra uno a uno los que tengan el texto.
+6. **Confirma.** Di quién eres y por qué. `--as` es el nombre de un administrador general activo:
 
    ```sh
    docker compose --profile memory-admin run --rm --no-deps memory-admin erase-text --project mi-proyecto --memory 6f1d0c52-0000-4000-8000-000000000001 --confirm --as ana --reason "Dato personal guardado por error"
    ```
 
    **No se puede deshacer.** Lo hace todo o no hace nada. No escribas en `--reason` lo que estás borrando: la auditoría lo guarda.
-5. **Vuelve a buscar el texto** y haz el [último paso](#lo-que-postgresql-aún-conserva).
+7. **Repite la búsqueda del paso 2**, que no debe dar filas, y haz el [último paso](#lo-que-postgresql-aún-conserva).
 
 Si falla, escribe `erase_text_failed: <código>` y no se ha borrado nada:
 
@@ -68,10 +79,15 @@ Si falla, escribe `erase_text_failed: <código>` y no se ha borrado nada:
 |---|---|
 | `not_found` | Revisa el proyecto, el identificador y la versión |
 | `operator_unknown` | `--as` tiene que ser un administrador general activo |
-| `invalid_reason` | Escribe entre 3 y 300 caracteres, sin nada que parezca un secreto |
+| `invalid_reason` | Escribe entre 3 y 300 caracteres, sin nada que parezca un secreto. Si repite una palabra poco común del texto, dilo de otra forma |
 | `erase_busy` | Algo está escribiendo en el proyecto. Repítelo dentro de un rato |
+| `erase_incomplete` | Una tabla aún tenía el texto, así que se deshizo todo. Para la API y el worker y repítelo |
 
-Mientras trabaja, las escrituras de ese proyecto esperan. En un proyecto grande, hazlo en un momento tranquilo.
+Mientras trabaja, las escrituras de ese proyecto esperan como mucho 2 segundos. Después reciben un 503 `store_timeout`, que el cliente tiene que repetir, para que los demás proyectos sigan. **Para `--whole-project`, para antes `memory-api` y `memory-worker`**: en un proyecto grande puede tardar minutos. En el paquete rápido, con la API parada, escribe `run --rm --no-deps --entrypoint python memory-api` en lugar de `exec memory-api python`.
+
+### Con una versión anterior de Kairos
+
+Un worker o una API anteriores a la 0.10.0 no saben que un texto se borró y pueden volver a guardarlo. No borres mientras haya uno en marcha, por ejemplo a mitad de una actualización. Si vuelves a la 0.9.0 después de borrar, no reenvíes los eventos de lo borrado ni extraigas otra vez sus orígenes, y repite la búsqueda del paso 2 cuando regreses.
 
 ## Qué se conserva
 
@@ -86,7 +102,7 @@ Mientras trabaja, las escrituras de ese proyecto esperan. En un proyecto grande,
 
 Kairos no puede borrar estos sitios. Revísalos uno a uno:
 
-- **Las copias de seguridad anteriores**, incluidas las `kairos-before-*`, las externas y las copias de volúmenes. Bórralas o deja que caduquen. **Si restauras una, el texto vuelve**: repite el borrado. Guarda la respuesta de la orden fuera de Kairos, porque la auditoría restaurada no la tendrá.
+- **Las copias de seguridad anteriores**, incluidas las `kairos-before-*`, las externas y las copias de volúmenes. Bórralas o deja que caduquen. Una copia que se estuviera haciendo durante el borrado también lo tiene. **Si restauras una, el texto vuelve**: repite el borrado. Guarda la respuesta de la orden fuera de Kairos, porque la auditoría restaurada no la tendrá.
 - **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí.
 - **Lo que un agente ya leyó**: su conversación, sus ficheros y los registros de su proveedor.
 - **Los ficheros hechos a partir de Kairos**, como el resultado de `content-manifest` o lo que alguien copió.
@@ -94,13 +110,15 @@ Kairos no puede borrar estos sitios. Revísalos uno a uno:
 
 ## Lo que PostgreSQL aún conserva
 
-Después de la orden, ninguna consulta devuelve el texto. Pero PostgreSQL no limpia el disco en el momento: las filas antiguas siguen en los ficheros de las tablas hasta un `VACUUM`, y los cambios siguen en su diario (WAL) hasta que reutiliza esos ficheros. Alguien con acceso al disco podría leerlos. Kairos no lanza esta limpieza por su cuenta, porque bloquea.
+Después de la orden, ninguna tabla tiene el texto. PostgreSQL guarda además muestras de las columnas para planificar sus consultas (`pg_stats`): la orden las renueva al terminar, y `statistics` dice si pudo. Si vale `failed`, el texto está borrado de las tablas pero puede seguir en esas muestras: repite la misma orden.
+
+Pero PostgreSQL no limpia el disco en el momento: las filas antiguas siguen en los ficheros de las tablas hasta un `VACUUM`, y los cambios siguen en su diario (WAL) hasta que reutiliza esos ficheros. Alguien con acceso al disco podría leerlos. Kairos no lanza esta limpieza por su cuenta, porque bloquea.
 
 El campo `vacuum` de la respuesta tiene la orden exacta. `VACUUM (FULL, ANALYZE)` reescribe las tablas y sus índices: **bloquea cada tabla mientras trabaja** y necesita espacio libre para una copia de ella. Para antes los servicios:
 
 ```sh
 docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
-docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items"
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items, pg_catalog.pg_statistic"
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT pg_switch_wal()" -c "CHECKPOINT"
 ```
 
