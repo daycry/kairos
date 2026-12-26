@@ -270,7 +270,7 @@ def with_output_fields(schema, wrapped, name=None):
                           'version': {'type': 'integer'}, 'validation_status': {'type': ['string', 'null']},
                           'superseded_by': {'type': ['string', 'null']}, 'deleted': {'type': 'boolean'},
                           'updated_at': {'type': 'string', 'format': 'date-time'},
-                          'erased': {'type': 'boolean', 'description': 'Present, and true, only when an administrator erased for good the text of the current version. Delete your own copy.'}}}}}
+                          'erased': {'type': 'boolean', 'description': 'Present, and true, only when an administrator erased for good the text of the current version.'}}}}}
     return {**schema, 'properties': properties}
 
 
