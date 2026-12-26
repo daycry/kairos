@@ -65,6 +65,19 @@ class ScopeStatementTests(unittest.TestCase):
                     self.assertGreater(len(few), 0)
                     self.assertEqual(len(many), len(few), '\n'.join(many))
 
+    def test_only_the_projects_of_the_search_are_read(self):
+        """An administrator sees every project of the server: what is prepared for the check is what was asked for, once per transaction."""
+        for who, actor in self.actors().items():
+            for name, call in self.calls.items():
+                with self.subTest(actor=who, call=name):
+                    seen = [' '.join(query.split()) for query in self.statements(lambda: call(actor, self.projects[:3]))]
+                    transactions = sum('FROM memory.actors WHERE id=' in query for query in seen)
+                    projects = [query for query in seen if 'FROM memory.projects' in query and 'FROM memory.memory_items' not in query]
+                    grants = [query for query in seen if 'FROM memory.project_grants' in query]
+                    self.assertEqual([query for query in projects if 'WHERE id=' not in query], [])
+                    self.assertEqual([query for query in grants if 'project_id=' not in query], [])
+                    self.assertEqual(len(projects) + len(grants), transactions, 'one statement for all the projects of each transaction')
+
     def test_the_vectors_are_found_over_several_projects(self):
         self.assertEqual([hit['project_id'] for hit in self.calls['search_vectors'](self.admin, self.projects)], self.projects[:1])
 

@@ -81,9 +81,7 @@ def _related(store,actor,projects,memories,documents,cited_too):
     evidence cites that were not loaded, in another."""
     cited={(item['project_id'],found) for item in memories for found in document_ids(item['project_id'],item.get('evidence'))}-set(documents) if cited_too else set()
     with store.transaction() as c:
-        store._visible_projects(c,actor)  # leaves in the cache of the transaction what `_require` would read project by project
-        for pid in projects:
-            store._require(c,actor,pid,'read')
+        require_each(store,c,actor,projects,'read')
         replaced={}
         rows=c.execute("""SELECT i.project_id,i.id,i.version,i.superseded_by,i.payload->>'title' AS title,i.payload->>'category' AS category,COALESCE(i.payload->>'validation_status','observed') AS validation_status
             FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.memory_items i ON i.project_id=p.project_id AND i.superseded_by=p.id

@@ -42,10 +42,10 @@ def savepoint(c):
 
 
 def require_each(store, c, actor, project_ids, permission):
-    """`_require` for each project, in order and with its same refusals. With more than one, what it would read project by project is left first in the cache of the transaction (`_visible_projects`): the
-    number of statements does not grow with the projects."""
+    """`_require` for each project, in order and with its same refusals. With more than one, what it would read project by project is left first in the cache of the transaction (`_preload`): the
+    number of statements does not grow with the projects, and no other project is read."""
     if len(project_ids) > 1:
-        store._visible_projects(c, actor)
+        store._preload(c, actor, project_ids)
     for project_id in project_ids:
         store._require(c, actor, project_id, permission)
 
@@ -57,6 +57,12 @@ def _cached(c, key, load):
     if key not in cache:
         cache[key] = load()
     return cache[key]
+
+
+def _uncached(c, kind, project_ids):
+    """The projects whose answer `(*kind, project)` this transaction has not read yet; none when the connection keeps nothing."""
+    cache = getattr(c, _CACHE, None)
+    return [] if cache is None else [project_id for project_id in dict.fromkeys(project_ids) if (*kind, project_id) not in cache]
 
 
 def _identity(actor):
