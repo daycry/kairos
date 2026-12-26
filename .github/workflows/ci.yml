@@ -31,7 +31,7 @@ concurrency:
 jobs:
   once:
     # One suite per change. A push is left to its pull request only when GitHub confirms that the request holds this commit and can be merged: with a conflict there is no
-    # `pull_request` run. In doubt, or if the question fails, the suite runs.
+    # `pull_request` run. In doubt, or if the question fails or hangs, the suite runs: the other jobs are only skipped by a clear `false`, also if this one fails.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -50,9 +50,9 @@ jobs:
             for attempt in 1 2 3 4 5 6; do
               # GitHub works out `mergeable` a few seconds after the push; until then it is null.
               states=''
-              if numbers="$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[].number')"; then
+              if numbers="$(timeout 20 gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[].number')"; then
                 for number in $numbers; do
-                  if state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '"\(.head.sha) \(.mergeable)"')"; then states+="$state"$'\n'; fi
+                  if state="$(timeout 20 gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '"\(.head.sha) \(.mergeable)"')"; then states+="$state"$'\n'; fi
                 done
               fi
               if grep -qxF "$GITHUB_SHA true" <<< "$states"; then run=false; break; fi
@@ -65,7 +65,7 @@ jobs:
 
   server:
     needs: once
-    if: needs.once.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}
     # Full backend suite in the isolated PostgreSQL test image (same command as docs/extended-workflows.md).
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -92,7 +92,7 @@ jobs:
 
   retrieval-eval:
     needs: once
-    if: needs.once.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}
     # Quality gate with the simulated (offline) embedding provider: recall@5 >= 0.80 and MRR >= 0.60 and the abstention goals of thresholds.json (C-05) or the build fails.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -115,7 +115,7 @@ jobs:
 
   mcp:
     needs: once
-    if: needs.once.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}
     # kairos-mcp: its image carries no database driver and its own tests run inside it (the in-process chain tests are in `server`).
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -136,7 +136,7 @@ jobs:
 
   web:
     needs: once
-    if: needs.once.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}
     # Portal: dependencies from the lockfile, typecheck, tests, build, and the nginx/web image test target.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -164,7 +164,7 @@ jobs:
 
   contracts:
     needs: once
-    if: needs.once.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}
     # The MCP and OpenAPI contracts may only grow, by direction (compatible() of DC-09, test_contract_additive) and the exported files must match the versioned ones.
     runs-on: ubuntu-latest
     timeout-minutes: 15
