@@ -317,12 +317,14 @@ class DocumentsMixin:
             return clean(c.execute('SELECT id AS event_id,body,created_at FROM memory.events WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall())
 
     def activity_start(self,actor,project_id):
-        """The cursor of `list_activity` that leaves out everything already there. It is the place of the last event that can be seen, not the time of the clock: `created_at` is written
+        """The `cursor` of `list_activity` that leaves out everything already there, and `last_at`, when the last of it was recorded (None: nothing). The cursor is the place of the last event that can be seen, not the time of the clock: `created_at` is written
         before the COMMIT, so an event being saved right now would stay behind a cursor with the current time. A project without events starts before any date."""
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
             last=c.execute('SELECT created_at,id FROM memory.events WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1',(project_id,)).fetchone()
-            return activity_cursor(project_id,last['created_at'],last['id']) if last else activity_cursor(project_id,datetime.fromtimestamp(0,timezone.utc),str(uuid.UUID(int=0)))
+            if not last:
+                return {'cursor':activity_cursor(project_id,datetime.fromtimestamp(0,timezone.utc),str(uuid.UUID(int=0))),'last_at':None}
+            return {'cursor':activity_cursor(project_id,last['created_at'],last['id']),'last_at':last['created_at'].isoformat()}
 
     def list_activity(self,actor,project_id,cursor=None,limit=50):
         """Project-scoped metadata feed; no captured text or provider calls."""
