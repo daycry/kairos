@@ -173,7 +173,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → pasa y publica las métricas nuevas; dos ejecuciones dan el mismo informe
 
 **Criterios de aceptación**
-- [ ] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
+- [x] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
 - [x] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
 - [x] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
 - [ ] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01.
@@ -193,7 +193,29 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **La puerta mira dos tasas.** Con 10 resultados y una sola memoria esperada, la tasa de uso es 0,1: aunque caiga a cero pierde 10 puntos justos y la puerta nunca saltaría. Por eso los 10 puntos se aplican también a `answered_rate`.
 - **Prueba de la puerta**, con el corpus, los umbrales y la referencia publicados: si 7 de 72 preguntas pierden su memoria (9,7 puntos), pasa; con 8 (11,1 puntos), falla con `usage_drop:no_budget:answered_rate`. Si falta el umbral, la medida o la referencia, también falla.
 - **Pruebas**: `test_simulated_agent`, `test_metrics` y `test_default_abstention`, 69 pruebas, 0 fallos, 0 saltadas. Las 10 nuevas se vieron fallar antes por falta del módulo. `KAIROS_MIN_TESTS` sube de 3080 a 3090.
-- **Pendiente**: medir con `max_tokens` cuando se una T-04 (una entrada en `BUDGETS` y su fila en `baseline.json`), importar de `context_budget.py` la constante, que aquí está repetida, y pasar las cifras a «Valores medidos» con la tasa real de T-01.
+
+**Evidencia, segunda parte** (2026-12-26, con `max_tokens`; 72 preguntas, sumas de todas ellas)
+
+| Presupuesto | Memorias nombradas | Útiles que llegan | Tokens de la respuesta | Tokens de la respuesta por memoria útil |
+|---|---|---|---|---|
+| Sin presupuesto | 720 | 72 de 72 | 326.455 | 4.534 |
+| 400 | 393 | 72 de 72 | 28.193 | 392 |
+| 800 | 1.296 | 72 de 72 | 57.207 | 795 |
+| 1.600 | 2.050 | 72 de 72 | 114.583 | 1.591 |
+
+- **Qué se compara.** `answer_tokens` es la respuesta entera en la forma más larga en que se envía, con `sent` de `context_budget.py`. `injected_tokens` sigue siendo solo el texto. recall@5 y MRR siguen el orden del texto, que con presupuesto empieza por lo reciente: no se comparan con los de sin presupuesto.
+- **Con el corpus tal cual no se pierde ninguna memoria útil, pero no tiene memorias validadas** y su cupo pasa a los demás. Sonda aparte, fuera del banco, con 20 validadas inventadas en su grupo:
+
+| Presupuesto, con 20 validadas | Útiles que llegan | De ellas, con extracto |
+|---|---|---|
+| 400 | 70 de 72: faltan `d-lg-02` (q-062, 4.ª de la búsqueda) y `d-lg-03` (q-063, 5.ª) | 45 |
+| 800 | 72 de 72 | 4 |
+| 1.600 | 72 de 72 | 11 |
+
+- Con 400 y validadas solo caben 3 líneas de lo relevante. Sin validadas llegan con extracto 31, 28 y 72 útiles con 400, 800 y 1.600; el resto trae solo su línea y hay que abrirla, coste que el banco no cuenta.
+- **El simulador lee el índice**: reconoce las líneas de memorias, documentos y hechos (`native:`); las de extracto no cuentan, aunque citen una referencia. La puerta de 10 puntos se aplica a cada presupuesto, con su prueba.
+- **Pruebas**: banco completo, salida 0, con dos ejecuciones iguales y lo de hoy idéntico al informe de antes; `test_simulated_agent`, `test_metrics`, `test_default_abstention` y `test_context_budget`, 94 pruebas, 0 fallos, 0 saltadas. `KAIROS_MIN_TESTS` sube de 3165 a 3167.
+- **Pendiente**: pasar las cifras a «Valores medidos» con la tasa real de T-01.
 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 
