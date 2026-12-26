@@ -27,22 +27,24 @@ class _Transport(httpx.AsyncHTTPTransport):
         async with asyncio.timeout(30):
             response = await super().handle_async_request(request)
             try:
-                # Reject compression before decoding to bound memory even for a tiny compressed body.
-                if response.headers.get('content-encoding', 'identity').lower() != 'identity':
-                    raise Refused('unexpected content encoding', response.status_code)
-                body = bytearray()
-                async for chunk in response.aiter_raw():
-                    if len(body) + len(chunk) > self.limit:
-                        raise Refused('egress response too large', response.status_code)
-                    body.extend(chunk)
-                return httpx.Response(response.status_code, headers=response.headers, content=bytes(body),
+                headers, body = None, bytearray()
+                if self.limit is not None:
+                    headers = response.headers
+                    # Reject compression before decoding to bound memory even for a tiny compressed body.
+                    if headers.get('content-encoding', 'identity').lower() != 'identity':
+                        raise Refused('unexpected content encoding', response.status_code)
+                    async for chunk in response.aiter_raw():
+                        if len(body) + len(chunk) > self.limit:
+                            raise Refused('egress response too large', response.status_code)
+                        body.extend(chunk)
+                return httpx.Response(response.status_code, headers=headers, content=bytes(body),
                                       extensions=response.extensions)
             finally:
                 await response.aclose()
 
 
 def client(limit=MAX_BODY, private=False):
-    """`limit`: the bytes of the longest answer. `private`: straight to the address, without `memory-egress` and also with http; only for one that the operator wrote and said that is private."""
+    """`limit`: the bytes of the longest answer; None: only its status, as soon as it comes, and the rest is not read. `private`: straight to the address, without `memory-egress` and also with http; only for one that the operator wrote and said that is private."""
     proxy = None if private else os.environ.get('MEMORY_EGRESS_PROXY', 'http://memory-egress:3128')
     transport = _Transport(proxy=proxy, trust_env=False)
     transport.limit, transport.private = limit, private

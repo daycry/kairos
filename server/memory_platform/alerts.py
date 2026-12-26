@@ -4,7 +4,9 @@ It is a process of its own (`memory-alerts`, optional), and neither the worker n
 What it already told is in a file of the volume `memory-status`, because the database may be the one that is down. The file has a lock: with two processes, one waits.
 
 Only the environment of this process has the address, which may carry a token: it is never logged, stored or put in an error. The notice carries the closed words of `WHAT`, a time, the
-version and the name the operator chose: never a text, a project, a user, an address or a message of an exception."""
+version and the name the operator chose: never a text, a project, a user, an address or a message of an exception.
+
+An alert that keeps quiet is worse than none: each time this module decides not to tell something, there is a reason next to it and a test with that name in `test_alerts.py`."""
 import argparse
 import asyncio
 from dataclasses import dataclass, field
@@ -12,6 +14,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,17 +36,23 @@ from .probe import queue_stuck_threshold
 
 TURN_SECONDS = 30.0  # between two looks
 SEND_SECONDS = 15.0  # the whole request, answer included
-ANSWER_BYTES = 4096  # of the answer that are read; what it says is not used
 RETRY_FIRST, RETRY_MAX = 30.0, 3600.0  # a webhook that fails is asked again after 30 s, 1 min, 2 min... and then once an hour
 CLEAR_SECONDS = 300.0  # it has to be well for this long to be over
-REOPEN_SECONDS = 3600.0  # between two incidents of the same kind that are told: something that comes and goes makes at most one an hour
+REOPEN_SECONDS = 3600.0  # an incident that comes back within this time is told at once, and then it has to be well for this long to be over: no burst, and nothing is kept quiet
+FALLS = 3  # what falls this many times within REOPEN_SECONDS is told, however short each fall is
+QUEUE_STILL = 600.0  # a queue is stuck if no job has ended well for this long; one that is only old may be catching up
+QUEUE_PATIENCE = 21600.0  # but one that never catches up is told after this
 HEARTBEAT_FILE = '/tmp/kairos-alerts-heartbeat'  # its date is the beat
 HEARTBEAT_MAX_AGE = 240.0  # a turn that sends everything to a webhook that does not answer, plus the wait
 MIN_SECRET = 16
-# kind -> (what the text says, seconds it has to last before it is told). The queue and the late ones already waited for a limit of their own.
-WHAT = {'database_down': ('the database does not answer', 120.0), 'queue_stuck': ('the job queue does not move', 0.0),
+MAX_STATE = 65536  # bytes of alerts.json
+# kind -> (what the text says, seconds it has to last before it is told)
+WHAT = {'database_down': ('the database does not answer', 120.0), 'queue_stuck': ('the jobs of the queue wait for too long', 600.0),
         'backup_failed': ('the last scheduled backup failed', 0.0), 'backup_late': ('the scheduled backup is late', 900.0),
-        'probe_failed': ('the round-trip probe fails', 600.0), 'probe_late': ('the round-trip probe is late', 900.0)}
+        'probe_failed': ('the round-trip probe fails', 600.0), 'probe_late': ('the round-trip probe is late', 900.0),
+        'unreadable': ('the alerts cannot read the queue, the last backup or the last probe', 900.0)}
+COMES_AND_GOES = ('database_down', 'probe_failed')  # those of FALLS
+PAST = ('since', 'told_at', 'opened_at', 'bad_from', 'bad_since', 'good_from', 'seen_at', 'over_from')  # dates of an entry
 GONE = 'gone'  # nobody watches it any more: it is neither well nor bad
 
 
@@ -84,35 +93,36 @@ def _address(environ, private):
     return url
 
 
-def _key(environ):
-    path = environ.get('MEMORY_ALERT_SECRET_FILE', '').strip()
-    if not path:
-        return None
-    try:
-        key = Path(path).read_bytes().strip()
-    except FileNotFoundError:
-        return None  # the signature is optional
-    except OSError:
-        raise ValueError('MEMORY_ALERT_SECRET_FILE cannot be read') from None
-    if not key:
-        return None
-    if len(key) < MIN_SECRET:
-        raise ValueError(f'MEMORY_ALERT_SECRET_FILE must have at least {MIN_SECRET} characters')
-    return key
-
-
-def settings(environ=None):
+def settings(environ=None, strict=True):
+    """What is not valid is a ValueError. The service (`strict=False`) goes on without what it can do without, and logs it: a typo in the name of the installation does not switch the alerts off."""
     environ = os.environ if environ is None else environ
+
+    def refuse(name, reason, instead):
+        if strict:
+            raise ValueError(f'{name} {reason}') from None
+        observability.log_event('alert_setting_ignored', 'warning', code=name.lower())
+        return instead
     choice = environ.get('MEMORY_ALERT_PRIVATE', '').strip()
     if choice not in ('', '0', '1'):
         raise ValueError('MEMORY_ALERT_PRIVATE must be 0 or 1')
+    url = _address(environ, choice == '1')
     name = environ.get('MEMORY_ALERT_NAME', '').strip()
     if not re.fullmatch(r'[\w .()-]{0,60}', name):
-        raise ValueError('MEMORY_ALERT_NAME must have at most 60 letters, digits, spaces, dots, hyphens or brackets')
-    text = environ.get('MEMORY_ALERT_REMINDER_HOURS', '').strip() or '24'
-    if not re.fullmatch('[0-9]{1,3}', text, re.ASCII):
-        raise ValueError('MEMORY_ALERT_REMINDER_HOURS must be a whole number of hours between 0 and 999')
-    return AlertSettings(_address(environ, choice == '1'), _key(environ), choice == '1', name, int(text)*3600.0, queue_stuck_threshold(environ))
+        name = refuse('MEMORY_ALERT_NAME', 'must have at most 60 letters, digits, spaces, dots, hyphens or brackets', '')
+    hours = environ.get('MEMORY_ALERT_REMINDER_HOURS', '').strip() or '24'
+    if not re.fullmatch('[0-9]{1,3}', hours, re.ASCII):
+        hours = refuse('MEMORY_ALERT_REMINDER_HOURS', 'must be a whole number of hours between 0 and 999', '24')
+    key, path = None, environ.get('MEMORY_ALERT_SECRET_FILE', '').strip()
+    if path:
+        try:
+            key = Path(path).read_bytes().strip() or None  # the signature is optional: the file may be empty or missing
+        except FileNotFoundError:
+            pass
+        except OSError:
+            refuse('MEMORY_ALERT_SECRET_FILE', 'cannot be read', None)
+        if key and len(key) < MIN_SECRET:
+            refuse('MEMORY_ALERT_SECRET_FILE', f'must have at least {MIN_SECRET} characters', None)
+    return AlertSettings(url, key, choice == '1', name, int(hours)*3600.0, queue_stuck_threshold(environ))
 
 
 def version():
@@ -139,8 +149,9 @@ def notice(settings, kind, state, since):
     return dict(body, installation=settings.name) if settings.name else body
 
 
-async def send(settings, body, now):
-    """None if the webhook took it (a 2xx), or `(code, status or None, type of the exception or None)`. No redirect is followed and the answer is not looked at."""
+async def send(settings, body, now, count=1):
+    """None if the webhook took it (a 2xx), or `(code, status or None)`, which is logged. No redirect is followed, and the answer counts when its headers come: what follows is not read, so that a
+    notice that arrived is not sent again."""
     content = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     headers = {'Content-Type': 'application/json', 'User-Agent': 'Kairos'}
     if settings.key:  # the time is signed too, so that an old notice cannot be sent again
@@ -148,14 +159,19 @@ async def send(settings, body, now):
         headers.update({'X-Kairos-Timestamp': stamp, 'X-Kairos-Signature': 'sha256=' + hmac.new(settings.key, stamp.encode() + b'.' + content, hashlib.sha256).hexdigest()})
     status = None
     try:
-        async with asyncio.timeout(SEND_SECONDS), egress.client(ANSWER_BYTES, settings.private) as http:
+        async with asyncio.timeout(SEND_SECONDS), egress.client(None, settings.private) as http:
             response = await http.post(settings.url, content=content, headers=headers)
-        status = response.status_code
-    except Exception as error:  # its message may have the address
-        status, name = getattr(error, 'status', None), type(error).__name__
+            status = response.status_code
+    except Exception as error:
         if status is None:
-            return 'egress_refused' if name == 'ProxyError' else 'timeout' if 'Timeout' in name else 'unreachable', None, name
-    return None if 200 <= status < 300 else ('http_status', status, None)
+            name = type(error).__name__  # and never its message, which may have the address
+            code = 'egress_refused' if name == 'ProxyError' else 'timeout' if 'Timeout' in name else 'unreachable'
+            observability.log_event('alert_failed', 'warning', kind=body['type'], code=code, exc_type=name, count=count)
+            return code, None
+    if 200 <= status < 300:
+        return None
+    observability.log_event('alert_failed', 'warning', kind=body['type'], code='http_status', status=status, count=count)
+    return 'http_status', status
 
 
 def open_store(environ=None):
@@ -166,14 +182,28 @@ def open_store(environ=None):
     return Store(make_conninfo(dsn, connect_timeout=5, options='-c statement_timeout=5000', keepalives=1, keepalives_idle=5, keepalives_interval=5, keepalives_count=2, tcp_user_timeout=10000))
 
 
+def valid(entry):
+    """An entry of `alerts.json` as this module writes it, or None."""
+    if not isinstance(entry, dict):
+        return None
+    kept = {name: entry.get(name) for name in PAST + ('next_try', 'clear', 'tries')}
+    falls = entry.get('falls') or []
+    if not isinstance(falls, list) or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value < 1e11 for value in [*(value for value in kept.values() if value is not None), *falls]):
+        return None
+    opened, told, outbox = entry.get('open') is True, entry.get('told') is True, entry.get('outbox')
+    if outbox not in (None, 'firing', 'reminder', 'resolved') or (opened or outbox) and kept['since'] is None or told and kept['told_at'] is None:
+        return None
+    return dict(kept, open=opened, told=told, outbox=outbox, bad=entry.get('bad') is True, falls=falls[-FALLS:], good_from=None)
+
+
 class Monitor:
-    """`database()` says whether it answers and `queue()` how many seconds its oldest job has waited (None: it could not be read)."""
+    """`database()` says whether it answers, and `queue()` how many seconds its oldest job has waited and how many have gone by since one ended well (None: never), or None if it cannot be read."""
 
     def __init__(self, settings, folder, *, clock=time.time, store=None, database=None, queue=None):
         self.settings, self.folder, self.clock = settings, Path(folder), clock
         self.database = database or (lambda: observability.database_answers(store))
-        self.queue = queue or (lambda: observability.oldest_pending_seconds(store))
-        self.entries, self.lock, self.unwritten, self.standby = None, None, False, False
+        self.queue = queue or (lambda: observability.queue_progress(store, settings.threshold))
+        self.entries, self.lock, self.unwritten, self.standby, self.blind = None, None, False, False, ()
 
     # ---- what is told survives a restart, and only one process tells it ----
     def own(self):
@@ -209,18 +239,15 @@ class Monitor:
     def load(self):
         self.entries = {}
         try:
-            found = json.loads((self.folder / 'alerts.json').read_text(encoding='utf-8'))
-            for kind in WHAT:
-                entry = found.get(kind, {})
-                times = {name: float(entry[name]) for name in ('since', 'told_at', 'opened_at', 'next_try', 'tries') if entry.get(name) is not None}
-                if (entry.get('open') or entry.get('outbox')) and 'since' not in times or entry.get('told') and 'told_at' not in times:
-                    raise ValueError('incomplete')
-                self.entries[kind] = dict(times, open=entry.get('open') is True, told=entry.get('told') is True, outbox=entry.get('outbox') if entry.get('outbox') in ('firing', 'reminder', 'resolved') else None)
+            found = json.loads((self.folder / 'alerts.json').read_bytes()[:MAX_STATE])
+            read = {kind: valid(found[kind]) for kind in WHAT if kind in found}
         except FileNotFoundError:
-            pass
-        except (OSError, ValueError, TypeError, AttributeError) as error:
-            self.entries = {}
-            observability.log_failure('alert_state_unreadable', error, 'warning')
+            return
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as error:
+            return observability.log_failure('alert_state_unreadable', error, 'warning')
+        self.entries = {kind: entry for kind, entry in read.items() if entry}
+        if len(self.entries) != len(read):  # that incident is told again, if it goes on
+            observability.log_event('alert_state_unreadable', 'warning', code='entry_invalid')
 
     def save(self):
         try:
@@ -230,64 +257,100 @@ class Monitor:
             self.unable(error)
 
     # ---- what happens ----
+    def entry(self, kind):
+        return self.entries.setdefault(kind, {'open': False, 'told': False, 'outbox': None})
+
+    def queue_stuck(self, now):
+        """Old is not enough: after the machine was off, a restore or a long backfill, the oldest job is days old and the worker is at it."""
+        read = self.queue()
+        if read is None:
+            return None
+        (waited, idle), entry = read, self.entry('queue_stuck')
+        if waited <= self.settings.threshold:
+            entry['over_from'] = None
+            return False
+        if entry.get('over_from') is None or now-(entry.get('seen_at') or now) > CLEAR_SECONDS:
+            entry['over_from'] = now
+        return now-waited if idle is None or idle >= QUEUE_STILL or now-entry['over_from'] >= QUEUE_PATIENCE else False
+
     def observe(self):
         """kind -> since when it is bad, False (it is well), None (it cannot be known now) or GONE."""
-        now, found = self.clock(), dict.fromkeys(WHAT)
-        found['database_down'] = False if (up := self.database()) else now
-        waited = self.queue() if up else None
-        if waited is not None:
-            found['queue_stuck'] = now-waited if waited > self.settings.threshold else False
+        if self.entries is None:
+            self.load()
+        now, found, blind = self.clock(), dict.fromkeys(WHAT), []
+        up = self.database()
+        found['database_down'] = False if up else now
+        if up:
+            found['queue_stuck'] = self.queue_stuck(now)
+            if found['queue_stuck'] is None:
+                blind.append('queue')
         for kind in operation_status.KINDS:
             last = operation_status.summary(kind, now, folder=self.folder)
             state = last['state']
             if state == 'not_scheduled':
                 found[kind+'_failed'] = found[kind+'_late'] = GONE
-            elif state != 'unknown':
+            elif state == 'unknown':
+                blind.append(kind)
+            else:
                 found[kind+'_late'] = last['late_since'] if state == 'late' else False
-                found[kind+'_failed'] = None if state == 'late' else last['failing_since'] or now if state == 'failed' else False
+                found[kind+'_failed'] = None if state == 'late' else last['failing_since'] or now if state == 'failed' else False  # one that is late has its own alert
         if not up:
             found['probe_failed'] = None  # it fails because of the database, which already has its alert
+        found['unreadable'] = now if blind else False
+        for name in blind:
+            if name not in self.blind:
+                observability.log_event('alert_check_unreadable', 'warning', reason=name)
+        self.blind = blind
         return found
 
     def decide(self, kind, since, now):
         """One look at a kind. `outbox` is what has to be told."""
-        entry = self.entries.setdefault(kind, {'open': False, 'told': False, 'outbox': None})
+        entry = self.entry(kind)
+        for name in PAST:  # the clock was ahead when it was written: a date of the future would keep quiet until it comes
+            if (entry.get(name) or 0) > now:
+                entry[name] = now
+        entry['falls'] = [at for at in entry.get('falls') or [] if now-REOPEN_SECONDS < at <= now]
+        entry['next_try'] = min(entry.get('next_try') or 0, now+RETRY_MAX)
+        if entry.get('bad_from') is not None and now-(entry.get('seen_at') or now) > CLEAR_SECONDS:
+            entry['bad_from'] = None  # nobody looked meanwhile (the machine was off): it is counted from now
         if since is GONE:
-            entry.update(open=False, told=False, outbox=None, bad_from=None, good_from=None)
+            entry.update(open=False, told=False, outbox=None, bad=False, bad_from=None, good_from=None, falls=[])
         elif since is None:
-            entry['good_from'] = None
-            if not entry['open']:
-                entry['bad_from'] = None
+            entry['good_from'] = None  # it does not count as well, and what was counted stays
         elif since is False:
-            entry['bad_from'] = None
-            if entry['open']:
-                if entry.get('good_from') is None:
-                    entry['good_from'] = now
-                if now-entry['good_from'] >= CLEAR_SECONDS:
-                    entry.update(open=False, good_from=None, outbox='resolved' if entry['told'] else None, next_try=now, tries=0)
+            entry['bad'] = False
+            if entry.get('good_from') is None:
+                entry['good_from'] = now
+            if now-entry['good_from'] >= (entry.get('clear') or CLEAR_SECONDS if entry['open'] else CLEAR_SECONDS):  # one good look among bad ones takes nothing away
+                entry['bad_from'] = None
+                if entry['open']:
+                    entry.update(open=False, outbox='resolved', next_try=now, tries=0)  # also if nobody took the first notice: this is the only one they will have
         else:
-            entry['good_from'] = None
+            if kind in COMES_AND_GOES and not entry.get('bad'):
+                entry['falls'] = entry['falls'][1-FALLS:] + [now]
+            entry.update(bad=True, good_from=None)
             if entry['open']:
                 if self.settings.reminder and entry['told'] and not entry['outbox'] and now-entry['told_at'] >= self.settings.reminder:
                     entry.update(outbox='reminder', next_try=now, tries=0)
-                return
-            if entry.get('bad_from') is None:
-                entry.update(bad_from=now, bad_since=since)
-            if now-entry['bad_from'] >= WHAT[kind][1] and now-entry.get('opened_at', 0) >= REOPEN_SECONDS:
-                entry.update(open=True, told=False, outbox='firing', since=min(entry['bad_since'], now), opened_at=now, bad_from=None, next_try=now, tries=0)
+            else:
+                if entry.get('bad_from') is None:
+                    entry.update(bad_from=now, bad_since=since)
+                if now-entry['bad_from'] >= WHAT[kind][1] or len(entry['falls']) >= FALLS:
+                    again = entry.get('opened_at') is not None and now-entry['opened_at'] < REOPEN_SECONDS or len(entry['falls']) >= FALLS
+                    entry.update(open=True, told=False, outbox='firing', since=min(entry['bad_since'], now, *entry['falls'][:1]), opened_at=now, clear=REOPEN_SECONDS if again else CLEAR_SECONDS,
+                                 bad_from=None, next_try=now, tries=0)
+        entry['seen_at'] = now if entry.get('bad_from') is not None or entry.get('over_from') is not None else None
 
     async def deliver(self, kind, now):
         entry = self.entries[kind]
-        if not entry['outbox'] or now < entry.get('next_try', 0):
+        if not entry['outbox'] or now < (entry.get('next_try') or 0):
             return False
-        problem = await send(self.settings, notice(self.settings, kind, entry['outbox'], entry['since']), now)
-        if problem is None:
+        tries = int(entry.get('tries') or 0)
+        if await send(self.settings, notice(self.settings, kind, entry['outbox'], entry['since']), now, tries+1) is None:
             observability.log_event('alert_sent', kind=kind, outcome=entry['outbox'])
             entry.update(told=entry['outbox'] != 'resolved', told_at=now, outbox=None, tries=0)
         else:
-            tries = int(entry.get('tries', 0))
             entry.update(tries=tries+1, next_try=now+min(RETRY_MAX, RETRY_FIRST*2**min(tries, 10)))
-            observability.log_event('alert_failed', 'warning', kind=kind, code=problem[0], status=problem[1], exc_type=problem[2], count=tries+1)
         return True
 
     async def turn(self):
@@ -314,7 +377,7 @@ def beat():
 
 def healthy(now=None):
     try:
-        return (time.time() if now is None else now) - os.stat(HEARTBEAT_FILE).st_mtime < HEARTBEAT_MAX_AGE
+        return abs((time.time() if now is None else now) - os.stat(HEARTBEAT_FILE).st_mtime) < HEARTBEAT_MAX_AGE  # one of the future is of a clock that was wrong
     except OSError:
         return False
 
@@ -322,14 +385,15 @@ def healthy(now=None):
 def run(settings, folder, stopping):
     monitor = Monitor(settings, folder, store=open_store()) if settings.url else None
     observability.log_event('alerts_started' if monitor else 'alerts_disabled')
+    beat()
     try:
         while not stopping.is_set():
-            beat()
-            if monitor:
-                try:
+            try:
+                if monitor:
                     asyncio.run(monitor.turn())
-                except Exception as error:  # the one that watches does not fall
-                    observability.log_failure('alerts_turn_failed', error)
+                beat()  # turns that fail one after another are not healthy
+            except Exception as error:  # the one that watches does not fall
+                observability.log_failure('alerts_turn_failed', error)
             stopping.wait(TURN_SECONDS)
     finally:
         if monitor:
@@ -351,7 +415,7 @@ def main(arguments=None):
         return print(json.dumps({'status': 'forgotten', 'was_there': operation_status.forget(options.kind)}, sort_keys=True))
     observability.configure_logging()
     try:
-        chosen = settings()
+        chosen = settings(strict=options.command != 'run')
     except ValueError as error:  # it names the variable, never its value
         raise SystemExit(f'alert_setting_invalid: {error}') from None
     if options.command == 'test':

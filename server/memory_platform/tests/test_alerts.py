@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import uuid
@@ -33,7 +34,7 @@ class Receiver:
     """`statuses`: what it answers to each request, 200 when there are no more."""
 
     def __init__(self):
-        self.received, self.statuses, self.wait, self.body = [], [], 0, b'ok'
+        self.received, self.statuses, self.wait, self.wait_after, self.body = [], [], 0, 0, b'ok'
         receiver = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -47,6 +48,8 @@ class Receiver:
                     if status in (301, 302, 307, 308):
                         self.send_header('Location', receiver.url + '/elsewhere')
                     self.end_headers()
+                    self.wfile.flush()
+                    time.sleep(receiver.wait_after)
                     self.wfile.write(receiver.body)
                 except OSError:
                     pass  # the sender did not wait
@@ -77,10 +80,11 @@ class AlertsFixture(unittest.TestCase):
         observability.configure_logging(self.log, 'DEBUG')
         self.addCleanup(observability.remove_logging)
         self.environment = {'MEMORY_ALERT_WEBHOOK_URL': f'{self.receiver.url}/services/{TOKEN}?key={TOKEN}', 'MEMORY_ALERT_PRIVATE': '1', 'MEMORY_STATUS_DIR': str(self.folder)}
-        self.now, self.up, self.oldest = START, True, 0.0
+        self.now, self.up, self.oldest, self.idle = START, True, 0.0, 0.0
 
     def monitor(self, **environment):
-        return alerts.Monitor(alerts.settings(dict(self.environment, **environment)), self.folder, clock=lambda: self.now, database=lambda: self.up, queue=lambda: self.oldest)
+        return alerts.Monitor(alerts.settings(dict(self.environment, **environment)), self.folder, clock=lambda: self.now, database=lambda: self.up() if callable(self.up) else self.up,
+                              queue=lambda: None if self.oldest is None else (self.oldest, self.idle))
 
     def turns(self, monitor, seconds, step=30.0):
         """The turns of that time, as the loop makes them."""
@@ -105,8 +109,9 @@ class IncidentTests(AlertsFixture):
 
     def test_a_file_that_is_not_understood_does_not_stop_the_alerts(self):
         self.up = False
-        for text in ('{', '[]', '{"database_down": 3}', '{"database_down": {"open": true}}', '{"database_down": {"open": true, "since": 1, "told": true}}', '{"database_down": {"open": true, "since": "x"}}'):
-            with self.subTest(text=text):
+        for text in ('{', '[]', '[' * 100_000, '{"database_down": 3}', *('{"database_down": {"open": true, "told": false, "outbox": "firing", "since": %s}}' % value for value in ('Infinity', 'NaN', '-1', '1e300', 'true')),
+                     '{"database_down": {"open": true, "since": 1, "told": true, "told_at": Infinity}}', '{"database_down": {"falls": 3}}', '{"database_down": {"falls": ["x"]}}', '{"database_down": {"open": true}}', '{"database_down": {"open": true, "since": 1, "told": true}}', '{"database_down": {"open": true, "since": "x"}}'):
+            with self.subTest(text=text[:120]):
                 (self.folder / 'alerts.json').write_text(text, encoding='ascii')
                 self.receiver.received.clear()
                 monitor = self.monitor()
@@ -124,17 +129,107 @@ class IncidentTests(AlertsFixture):
 
     def test_something_that_comes_and_goes_makes_no_burst(self):
         monitor = self.monitor()
-        for _ in range(240):  # two hours of a base that is one turn up and one down
-            self.up = not self.up
-            self.turns(monitor, 30)
-        self.assertEqual(self.receiver.notices, [])
-        for _ in range(24):  # a day of falls long enough to be one: half an hour down, half an hour up
+        for _ in range(24):  # eight hours: ten minutes down, ten minutes up
             self.up = False
             self.turns(monitor, 10*MINUTE)
             self.up = True
             self.turns(monitor, 10*MINUTE)
-        self.assertLessEqual(len(self.receiver.notices), 2*8 + 2, 'eight hours: at most one incident an hour')
-        self.assertEqual(self.receiver.notices, [('database_down', 'firing'), ('database_down', 'resolved')]*(len(self.receiver.notices)//2))
+        self.assertEqual(self.receiver.notices, [('database_down', 'firing'), ('database_down', 'resolved'), ('database_down', 'firing')], 'the second time it is not over until it has been well for an hour')
+        self.assertEqual(self.turns(monitor, 45*MINUTE)[3:], [])
+        self.assertEqual(self.turns(monitor, 10*MINUTE)[3:], [('database_down', 'resolved')])
+
+    def test_a_database_that_never_stays_up_is_told(self):
+        """A good look among bad ones is not a recovery: PostgreSQL that crashes and starts again, whatever its rhythm."""
+        for name, up in (('90 s down, 30 s up', lambda: int((self.now-START)/30) % 4 == 0), ('one look up, one down', lambda: int((self.now-START)/30) % 2 == 0), ('30 s down each ten minutes', lambda: int((self.now-START)/30) % 20 != 0)):
+            with self.subTest(name):
+                self.now, self.up = START, up
+                self.receiver.received.clear()
+                monitor = self.monitor()
+                self.assertEqual(self.turns(monitor, 48*HOUR), [('database_down', 'firing')] + [('database_down', 'reminder')])
+                monitor.close()
+                (self.folder / 'alerts.json').unlink()
+
+    def test_a_database_that_never_stays_up_does_not_hide_the_probe(self):
+        self.up = lambda: int((self.now-START)/30) % 4 == 0
+        operation_status.finished('probe', False, 'server_error', now=self.now, folder=self.folder)
+        self.assertEqual(set(self.turns(self.monitor(), 1*HOUR)), {('database_down', 'firing'), ('probe_failed', 'firing')})
+
+    def test_one_short_fall_is_not_told(self):
+        monitor = self.monitor()
+        for _ in range(3):  # less than two minutes, and less than three times in an hour
+            self.up = False
+            self.turns(monitor, 90)
+            self.up = True
+            self.assertEqual(self.turns(monitor, 40*MINUTE), [])
+
+    def test_another_incident_within_the_hour_is_told_at_once(self):
+        monitor = self.monitor()
+        self.up = False
+        self.turns(monitor, 5*MINUTE)
+        self.up = True
+        self.turns(monitor, 10*MINUTE)
+        self.up = False
+        self.assertEqual(self.turns(monitor, 3*MINUTE), [('database_down', 'firing'), ('database_down', 'resolved'), ('database_down', 'firing')])
+
+    def test_a_clock_that_was_ahead_silences_nothing(self):
+        for restart in (False, True):
+            for webhook in (200, 500):
+                with self.subTest(restart=restart, webhook=webhook):
+                    self.now, self.up = START + 30*24*HOUR, False
+                    self.receiver.statuses = [webhook]*100
+                    monitor = self.monitor()
+                    self.turns(monitor, 10*MINUTE)
+                    self.up = True
+                    self.turns(monitor, 10*MINUTE)
+                    self.receiver.statuses = []
+                    self.receiver.received.clear()
+                    self.now, self.up = START, False
+                    if restart:
+                        monitor.close()
+                        monitor = self.monitor()
+                    self.assertIn(('database_down', 'firing'), self.turns(monitor, 5*MINUTE))
+                    self.assertEqual(self.turns(monitor, 25*HOUR, 120.0)[-1], ('database_down', 'reminder'))
+                    monitor.close()
+                    (self.folder / 'alerts.json').unlink()
+
+    def test_a_result_with_a_date_in_the_future_is_told(self):
+        operation_status.started('backup', 24*HOUR, 49*HOUR, now=self.now, folder=self.folder)
+        operation_status.finished('backup', True, now=self.now + 365*24*HOUR, folder=self.folder)
+        self.assertEqual(self.turns(self.monitor(), 1*HOUR), [('unreadable', 'firing')])
+
+    def test_what_cannot_be_read_for_a_while_is_told_and_logged(self):
+        for name in ('backup', 'probe'):
+            with self.subTest(name):
+                (self.folder / f'{name}.json').write_text('{', encoding='ascii')
+                self.receiver.received.clear()
+                monitor = self.monitor()
+                self.assertEqual(self.turns(monitor, 14*MINUTE), [], 'the next run may write it again')
+                self.assertEqual(self.turns(monitor, 1*HOUR), [('unreadable', 'firing')])
+                self.assertEqual(self.log.getvalue().count('"event":"alert_check_unreadable"'), 1)
+                self.assertIn(f'"reason":"{name}"', self.log.getvalue())
+                self.log.truncate(0)
+                (self.folder / f'{name}.json').unlink()
+                (self.folder / 'alerts.json').unlink()
+                monitor.close()
+        self.oldest = None  # the database answers and the queue cannot be read
+        self.receiver.received.clear()
+        self.assertEqual(self.turns(self.monitor(), 1*HOUR), [('unreadable', 'firing')])
+
+    def test_a_restart_does_not_start_the_count_again(self):
+        self.up = False
+        for _ in range(6):
+            monitor = self.monitor()
+            self.turns(monitor, 30)
+            monitor.close()
+        self.assertEqual(self.receiver.notices, [('database_down', 'firing')])
+
+    def test_what_was_seen_before_a_long_stop_does_not_count(self):
+        self.up = False
+        monitor = self.monitor()
+        self.turns(monitor, 30)
+        monitor.close()
+        self.now += 24*HOUR
+        self.assertEqual(self.turns(self.monitor(), 1*MINUTE), [])
 
     def test_a_restart_repeats_nothing(self):
         self.up = False
@@ -161,11 +256,33 @@ class IncidentTests(AlertsFixture):
         monitor = self.monitor(MEMORY_QUEUE_STUCK_SECONDS='600')
         self.oldest = 599.0
         self.assertEqual(self.turns(monitor, 5*MINUTE), [])
-        self.oldest = 700.0
-        self.assertEqual(self.turns(monitor, 30), [('queue_stuck', 'firing')])
-        self.assertEqual(json.loads(self.receiver.received[0][2])['since'], alerts.instant(self.now-700))
-        self.oldest = None  # it could not be read: nothing is said
-        self.assertEqual(self.turns(monitor, 1*HOUR), [('queue_stuck', 'firing')])
+        self.oldest, self.idle = 700.0, 700.0
+        self.assertEqual(self.turns(monitor, 9*MINUTE), [])
+        self.assertEqual(self.turns(monitor, 2*MINUTE), [('queue_stuck', 'firing')])
+        self.oldest = None  # it cannot be read: it has not recovered
+        self.assertEqual(self.turns(monitor, 10*MINUTE), [('queue_stuck', 'firing')])
+        self.oldest = 0.0
+        self.assertEqual(self.turns(monitor, 10*MINUTE), [('queue_stuck', 'firing'), ('queue_stuck', 'resolved')])
+
+    def test_a_queue_that_is_old_and_moves_is_not_stuck(self):
+        """After the machine was off, a restore or a long backfill the oldest job is days old, and the worker is at it."""
+        self.oldest, self.idle = 3*24*HOUR, 3*24*HOUR
+        monitor = self.monitor()
+        self.turns(monitor, 60)  # the worker starts
+        self.idle = 20.0
+        self.assertEqual(self.turns(monitor, 5*HOUR, 120.0), [])
+        self.idle = 700.0  # and now it stops
+        self.assertEqual(self.turns(monitor, 12*MINUTE), [('queue_stuck', 'firing')])
+
+    def test_a_queue_that_moves_and_never_catches_up_is_told_in_the_end(self):
+        self.oldest, self.idle = 2*HOUR, 20.0
+        monitor = self.monitor()
+        self.assertEqual(self.turns(monitor, 5*HOUR, 120.0), [])
+        self.assertEqual(self.turns(monitor, 2*HOUR, 120.0), [('queue_stuck', 'firing')])
+
+    def test_a_queue_where_nothing_ever_ended(self):
+        self.oldest, self.idle = 1000.0, None
+        self.assertEqual(self.turns(self.monitor(), 12*MINUTE), [('queue_stuck', 'firing')])
 
     def test_the_copy_and_the_probe(self):
         monitor = self.monitor()
@@ -191,7 +308,7 @@ class IncidentTests(AlertsFixture):
 
     def test_with_the_database_down_the_rest_waits(self):
         """One cause, one alert: the probe and the queue fail because of it."""
-        self.up, self.oldest = False, 9999.0
+        self.up, self.oldest, self.idle = False, 9999.0, 9999.0
         operation_status.finished('probe', False, 'server_error', now=self.now, folder=self.folder)
         self.assertEqual(self.turns(self.monitor(), 1*HOUR), [('database_down', 'firing')])
 
@@ -229,16 +346,18 @@ class DeliveryTests(AlertsFixture):
         self.receiver.received.clear()
         self.assertEqual(self.turns(self.monitor(), 2*HOUR), [('database_down', 'firing')])
 
-    def test_what_nobody_heard_of_does_not_recover(self):
+    def test_what_nobody_could_hear_of_is_told_when_it_is_over(self):
+        """The machine had no way out during the whole incident: the notice of its end is the only one there will be."""
         self.up = False
         self.receiver.statuses = [503]*1000
         monitor = self.monitor()
         self.turns(monitor, 3*MINUTE)
         self.up = True
-        self.assertEqual({state for _, state in self.turns(monitor, 10*MINUTE)}, {'firing'})
+        self.turns(monitor, 10*MINUTE)
+        self.assertEqual({entry['told'] for entry in monitor.entries.values()}, {False})
         self.receiver.statuses = []
         self.receiver.received.clear()
-        self.assertEqual(self.turns(monitor, 1*HOUR), [])
+        self.assertEqual(self.turns(monitor, 1*HOUR), [('database_down', 'resolved')])
 
     def test_a_redirect_is_not_followed(self):
         self.up = False
@@ -249,10 +368,17 @@ class DeliveryTests(AlertsFixture):
 
     def test_a_long_or_a_slow_answer(self):
         self.up = False
-        self.receiver.body = b'x' * (alerts.ANSWER_BYTES * 4)
+        self.receiver.body = b'x' * 100_000
         self.assertEqual(self.turns(self.monitor(), 1*HOUR), [('database_down', 'firing')], 'it is not read, and the notice did arrive')
         self.receiver.received.clear()
         (self.folder / 'alerts.json').unlink()
+        self.receiver.wait_after = 2  # the 200 came, and the rest of the answer does not
+        with patch.object(alerts, 'SEND_SECONDS', 0.8):
+            self.assertEqual(self.turns(self.monitor(), 1*HOUR), [('database_down', 'firing')], 'it arrived: it is not sent again')
+        self.assertNotIn('alert_failed', self.log.getvalue())
+        self.receiver.received.clear()
+        (self.folder / 'alerts.json').unlink()
+        self.receiver.wait_after = 0
         self.receiver.wait = 2
         with patch.object(alerts, 'SEND_SECONDS', 0.8):
             started = time.monotonic()
@@ -323,6 +449,19 @@ class SettingsTests(unittest.TestCase):
                 self.assertIsNone(raised.exception.__cause__)
                 self.assertTrue(raised.exception.__suppress_context__ or raised.exception.__context__ is None)
 
+    def test_a_mistake_that_does_not_stop_the_delivery_does_not_stop_the_service(self):
+        good = {'MEMORY_ALERT_WEBHOOK_URL': f'https://hooks.example.com/{TOKEN}', 'MEMORY_ALERT_WEBHOOK_HOST': 'hooks.example.com'}
+        with tempfile.TemporaryDirectory() as folder:
+            short = Path(folder) / 'short'
+            short.write_text('abc', encoding='ascii')
+            for name, value, field, kept in (('MEMORY_ALERT_NAME', '<script>', 'name', ''), ('MEMORY_ALERT_REMINDER_HOURS', 'daily', 'reminder', 24*HOUR), ('MEMORY_ALERT_SECRET_FILE', str(short), 'key', b'abc'), ('MEMORY_ALERT_SECRET_FILE', folder, 'key', None)):
+                with self.subTest(name=name), self.assertLogs('kairos', 'WARNING') as logs:
+                    self.assertEqual(getattr(alerts.settings(dict(good, **{name: value}), strict=False), field), kept)
+                self.assertIn('alert_setting_ignored', logs.output[0])
+        for name in ('MEMORY_ALERT_WEBHOOK_URL', 'MEMORY_ALERT_WEBHOOK_HOST', 'MEMORY_ALERT_PRIVATE'):  # nothing could be delivered: the service stops, and Docker shows it
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                alerts.settings(dict(good, **{name: 'not valid'}), strict=False)
+
     def test_the_option_for_private_networks_takes_http_and_any_port(self):
         self.assertEqual(alerts.settings({'MEMORY_ALERT_WEBHOOK_URL': 'http://10.0.0.7:9000/hook', 'MEMORY_ALERT_PRIVATE': '1'}).url, 'http://10.0.0.7:9000/hook')
 
@@ -361,6 +500,18 @@ class CommandTests(AlertsFixture):
             beat.touch()
             self.assertTrue(alerts.healthy())
             self.assertFalse(alerts.healthy(time.time()+3600))
+            self.assertFalse(alerts.healthy(time.time()-3600), 'a beat of the future is of a clock that was wrong')
+
+    def test_turns_that_fail_are_not_healthy(self):
+        for broken, beats in ((False, 3), (True, 1)):  # one when it starts, and one for each turn that ends
+            rounds, seen = iter([False, False, True]), []
+
+            async def turn(monitor):
+                if broken:
+                    raise RuntimeError
+            with self.subTest(broken=broken), patch.object(alerts, 'beat', lambda: seen.append(1)), patch.object(alerts, 'open_store', lambda: None), patch.object(alerts.Monitor, 'turn', turn):
+                alerts.run(alerts.settings(self.environment), self.folder, SimpleNamespace(is_set=lambda: next(rounds), wait=lambda seconds: None))
+                self.assertEqual(len(seen), beats)
 
 
 @unittest.skipUnless(DSN, 'PostgreSQL')
@@ -385,12 +536,20 @@ class DatabaseTests(AlertsFixture):
                       (str(uuid.uuid4()), project))
         self.addCleanup(self.clean, store, project)
         monitor = alerts.Monitor(alerts.settings(self.environment), self.folder, clock=time.time, store=alerts.open_store({'MEMORY_DSN': DSN}))
-        asyncio.run(monitor.turn())
-        self.assertEqual(self.receiver.notices, [('queue_stuck', 'firing')])
+        waited, idle = monitor.queue()
+        self.assertAlmostEqual(waited, 2*24*HOUR, delta=60)
+        self.assertIsNone(idle, 'no job has ever ended well')
+        self.assertLess(monitor.observe()['queue_stuck'], time.time()-1.9*24*HOUR)
+        with store.transaction() as c:  # what `complete_job` writes
+            c.execute("""INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,destination,resource_type,operation,state) VALUES(%s,%s,'y',1,'h','embed','item','upsert','succeeded')""", (project, project))
+            c.execute("INSERT INTO memory.projection_receipts(job_id,project_id,item_id,version,canonical_hash,destination,receipt) VALUES(%s,%s,'y',1,'h','embed','{}')", (project, project))
+        self.assertLess(monitor.queue()[1], 60, 'the real end of a job leaves its date')
+        self.assertIs(monitor.observe()['queue_stuck'], False)
 
     @staticmethod
     def clean(store, project):
         with store.transaction() as c:
+            c.execute('DELETE FROM memory.projection_receipts WHERE project_id=%s', (project,))
             c.execute('DELETE FROM memory.jobs WHERE project_id=%s', (project,))
             c.execute('DELETE FROM memory.projects WHERE id=%s', (project,))
 
@@ -416,9 +575,10 @@ class ComposeTests(unittest.TestCase):
         for module in ('app.py', 'routes_overview.py', 'config.py', 'worker.py', 'operation_status.py'):
             self.assertNotIn('MEMORY_ALERT', (ROOT / 'server/memory_platform' / module).read_text(encoding='utf-8'), module)
 
-    def test_the_way_out_only_opens_for_the_host_that_was_written(self):
-        allowed = str(self.compose).split("'MEMORY_EGRESS_ALLOW': '", 1)[1].split("'", 1)[0]
-        self.assertTrue(allowed.endswith('${MEMORY_ALERT_WEBHOOK_HOST:+,${MEMORY_ALERT_WEBHOOK_HOST}}'), allowed)
+    def test_the_host_of_the_webhook_is_apart_from_the_ones_of_the_sign_in(self):
+        proxy = self.services['memory-egress']['environment']
+        self.assertNotIn('ALERT', proxy['MEMORY_EGRESS_ALLOW'])
+        self.assertEqual(proxy['MEMORY_EGRESS_ALERT_HOST'], '${MEMORY_ALERT_WEBHOOK_HOST:-}')
 
     def test_who_has_the_results(self):
         mounts = {name: volume for name, service in self.services.items() for volume in service.get('volumes', []) if str(volume).startswith('memory-status:')}
