@@ -76,6 +76,7 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 800 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
+| `include_archived` (`/v1` only) | `false` | `true` also brings the [archived](#archive-what-nobody-uses) memories, each with `archived: true`. The MCP tools do not have it |
 | `abstain` (`search` only) | that of the server | Asks for [abstention](#order-confidence-and-abstention), or turns it off |
 
 `semantic_budget_ms` is validated by its JSON type: `true`, `"1100"`, `1.5` and also `500.0` are an error (422 in REST). Send `500`, without a decimal point or scientific notation. When the budget runs out, the answer keeps the lexical hits and brings `degraded` with `reason: timeout`. The server cancels its request to the provider; Ollama may finish the calculation it had started.
@@ -175,6 +176,7 @@ The fields of each state depend on its value:
 
 - `live`, `superseded` and `deleted` include `id`, `state`, `version`, `validation_status` (`observed` if the payload has none), `superseded_by` (the `item_id` of the replacement or `null`), `deleted` and `updated_at`. Deletion takes priority over replacement.
 - `erased: true` appears only if an administrator [erased for good](operations-erase.md) the text of the **current** version. The state is then `deleted`. In any other case the field is missing: also if the erased version is an old one, or if the memory was only withdrawn. Before you delete your own copy, follow the rule of [a text that an administrator erased](#available-tools): it may have an edit that Kairos never had.
+- `archived: true` appears next to `state: "live"` if somebody [archived](#archive-what-nobody-uses) the memory. It is not a new state: the memory lives, keep your copy. Without it, the field is missing.
 - `{"id":"...","state":"unknown"}` says that the ID is not in the accessible project. An ID of another project gives the same result.
 
 `updated_at` is the recording date of the event of the current version, a validation or a forgetting included, or that of the correction that replaced it if it is later. In derived memories the change of the original that caused their deletion counts too. Without a history that can be linked it uses `occurred_at`, which can be earlier than the curation.
@@ -549,6 +551,33 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - The receiver can decline with `POST /v1/projects/{id}/owner/decline`. Whoever can transfer can cancel with `DELETE /v1/projects/{id}/owner/offer`. Both return 204.
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
+
+## Archive what nobody uses
+
+An archived memory stays out of the searches, the context, the lists, the map, the sessions, the counts and the new corpora. It is not deleted: its text, version, hash and relations do not change, and you can take it out at any time. Check `capabilities.features.review` in `GET /v1/auth/me` first.
+
+- **Read it.** By its ID it still arrives, with `archived: true`: in `details`, in `get_observations` and in its versions. `GET /v1/notes?archived=only` lists the archived ones.
+- **Archive and take out.** `POST /v1/notes/{item_id}/archive?project_id=…` and `…/unarchive` answer `{"item_id", "archived", "archived_at"}`. To repeat them changes nothing.
+- **What changes for the rest.** A new version of an archived memory stays archived, and its receipt says `archived: true`. Nothing is extracted from it. A corpus that contains it asks to be rebuilt.
+
+**The review queue.** Once a day the server looks for memories that nobody cited or opened in [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.md#archive-of-unused-memories) days (180), and proposes them. It never archives by itself. It proposes nothing in a project until its clients have sent [what they inject and cite](#available-tools) for longer than that term, on 30 different days of it and in the last 30 days. To be injected does not count as a use. It leaves out what another live memory cites, what has live extractions and what replaced another memory. A validated memory is not proposed for the archive: it comes with `kind: "review"`, so that somebody reads it again.
+
+`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` gives the proposals, the oldest first; `status` can also be `snoozed`, `accepted` or `rejected`. `measured_since` is the first day with something injected or cited, or `null`. A project has 500 open proposals at most.
+
+`POST /v1/projects/{project_id}/review/{id}` decides, with `{"action": "accept"}`, `{"action": "reject"}` or `{"action": "snooze", "snooze_days": 30}` (1 to 365):
+
+| Decision | Effect |
+|---|---|
+| `accept` of `kind: "archive"` | Archives the memory |
+| `accept` of `kind: "review"` | It is still good: it is not proposed again for twice the term |
+| `snooze` | It comes back after those days, if nobody has used it |
+| `reject` | It is not proposed again for twice the term |
+
+To repeat the same decision answers the same. A 409 `review_conflict` says that somebody decided something else before; a 409 `review_stale`, that the memory was validated or used in the meantime, and it was not archived. An unknown, foreign, withdrawn or erased ID gives the same 404.
+
+**Permissions.** To decide, archive and take out you need `validate`; to see the queue, `validate` and `read`. The level `write` of an application connected with Google includes `validate`, so **an agent connected like that can archive**. Every decision stays in the audit with its author.
+
+**Older clients.** kairos-mem keeps its own copy, so an archived memory is still found on that machine.
 
 ## List the projects without counting
 

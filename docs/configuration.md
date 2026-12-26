@@ -162,7 +162,7 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 | Variables | Service |
 |---|---|
 | Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | All those of the server |
-| `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | `memory-api` and `memory-worker` |
+| `MEMORY_ARCHIVE_AFTER_DAYS`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | `memory-api` and `memory-worker` |
 | Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` and `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
@@ -203,6 +203,14 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_REQUEST_TIMEOUT` | `30` seconds (0.1 to 3600) | Deadline of a search. The web entry cuts any request at 45 seconds, so a higher value changes nothing there |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` seconds (0.1 to 3600) | Deadline of the language model. Corpus answers cap it at 180 seconds |
 | `MEMORY_MAX_BODY_BYTES` | `262144` bytes (1024 to 104857600) | Largest HTTP body. It is also the limit of the web entry, so a higher value changes nothing there |
+
+### Archive of unused memories
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_ARCHIVE_AFTER_DAYS` | `180` days (0, or 90 to 365) | Days without being cited or opened after which a memory is proposed for the archive. `0` proposes nothing; people can still archive by hand |
+
+Kairos only proposes, once a day, and only in the projects whose clients send what they inject and cite. A person decides: see [the review queue](integration.md#archive-what-nobody-uses).
 
 ### Jobs of the worker
 

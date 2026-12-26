@@ -93,7 +93,7 @@ While it works, the writes of that project wait up to 2 seconds. After that they
 
 A worker or an API from before 0.10.0 does not know that a text was erased, and can store it again. Do not erase while one is running, for example in the middle of an update. If you go back to 0.9.0 after erasing, do not send again the events of what you erased nor extract again its sources, and repeat the search of step 2 when you return.
 
-Version 0.10.0 erases the text, but it does not know the [usage counts](#what-stays). They go when you update again.
+Version 0.10.0 erases the text, but it does not know the [usage counts](#what-stays), and neither 0.10.0 nor 0.11.0 know the review queue. They go when you update again.
 
 ## What stays
 
@@ -102,6 +102,7 @@ Version 0.10.0 erases the text, but it does not know the [usage counts](#what-st
 - **An erased memory or document is closed**: it accepts no new versions. To write about the same thing, create another one.
 - **The audit**: a row `text.erased` with who, when, which identifiers, how many rows and the reason. It keeps neither the text nor a hash of it. [`prune-tables`](operations-tuning.md#delete-old-data-prune-tables) deletes it after 365 days.
 - **Not the usage counts**: how many times each memory was injected, cited and opened is deleted with it, and what arrives later is not counted. They stay if you erase only an old version of a memory that goes on. `--whole-project` also deletes the receipts of the batches; one that arrives later holds only an identifier and a date, and goes after 90 days.
+- **Not its entry in the [review queue](integration.md#archive-what-nobody-uses)**: it goes with the memory.
 - **Names that somebody chose**: those of sessions, agents and requests. With `--whole-project`, also the settings of the project.
 - **The name, description and filters of a knowledge collection, and the lists of work**, unless you erase the whole project.
 

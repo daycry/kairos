@@ -234,6 +234,9 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_usage_dropped_total` | Aperturas de memorias que no se contaron: se llegó a un límite, o no se pudieron guardar antes de que acabara el día siguiente |
 | `kairos_usage_flush_failures_total` | Veces que falló guardar las aperturas de memorias o limpiar los recuentos antiguos. Lo intenta otra vez a los 30 segundos |
 | `kairos_usage_flush_age_seconds` | Segundos desde la última vez que se guardaron las aperturas de memorias. Por encima de 120 algo va mal; leer y buscar siguen |
+| `kairos_review_last_run_seconds` | Cuánto tardó la última búsqueda diaria de memorias sin uso, en el proyecto donde más tardó |
+| `kairos_review_last_run_proposed` | Memorias que propuso la última búsqueda de cada proyecto, sumadas |
+| `kairos_review_last_run_failed` | Proyectos cuya última búsqueda falló o se interrumpió. Se repite al día siguiente; busca `review_failed` en los registros de `memory-worker` |
 | `kairos_log_format_failures_total` | Líneas de registro que no se pudieron escribir |
 
 En las dos `kairos_http_*`, `route` es la ruta tal como la declara la API (`/v1/jobs/{job_id}`), `mcp` para el MCP interno o `unmatched` si ninguna ruta atiende la petición, también cuando la ruta existe pero no con ese método (405). La dirección real, con sus identificadores, no aparece nunca. Para ver qué rutas van lentas:

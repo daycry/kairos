@@ -6,6 +6,15 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+**This version updates the database to version 23 of the schema.** It adds one column, two tables and three indexes and removes nothing. Stop the services before you migrate. If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
+
+### Added — Archive what nobody uses (memory-learning, T-11)
+
+- **A memory can be archived.** It stays out of the searches, the context, the lists, the map and the counts, and nothing of it is lost: you can take it out at any time.
+- **Kairos proposes what to archive, and a person decides.** Once a day it looks for memories that nobody cited or opened in 180 days, only in the projects that send their use. It never archives by itself, and a validated memory is only proposed to be read again. [How it works](docs/integration.md#archive-what-nobody-uses).
+- **`MEMORY_ARCHIVE_AFTER_DAYS`** changes the term (90 to 365 days) or turns the proposals off (0).
+- **For clients.** `GET /v1/projects/{project_id}/review` and `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` and `/unarchive`; `include_archived` in `/v1/search` and `/v1/context`. An archived memory arrives with `archived: true` and is still `live`. `features.review` in `/v1/auth/me` says whether the server has them.
+
 ## [0.11.0] - 2026-12-26
 
 **Kairos counts which memories are used, and the context can have a limit of tokens.**

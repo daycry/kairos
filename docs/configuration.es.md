@@ -156,7 +156,7 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 | Variables | Servicio |
 |---|---|
 | Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | Todos los del servidor |
-| `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | `memory-api` y `memory-worker` |
+| `MEMORY_ARCHIVE_AFTER_DAYS`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | `memory-api` y `memory-worker` |
 | Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` y `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` y `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
@@ -197,6 +197,14 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | `MEMORY_REQUEST_TIMEOUT` | `30` segundos (0,1 a 3600) | Plazo de una búsqueda. La entrada web corta cualquier petición a los 45 segundos, así que un valor mayor no cambia nada allí |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` segundos (0,1 a 3600) | Plazo del modelo de lenguaje. Las respuestas de corpus lo limitan a 180 segundos como máximo |
 | `MEMORY_MAX_BODY_BYTES` | `262144` bytes (1024 a 104857600) | Tamaño máximo de un cuerpo HTTP. Es también el límite de la entrada web, así que un valor mayor no cambia nada allí |
+
+### Archivo de memorias sin uso
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `MEMORY_ARCHIVE_AFTER_DAYS` | `180` días (0, o de 90 a 365) | Días sin que nadie la cite ni la abra tras los que una memoria se propone para el archivo. `0` no propone nada; se puede seguir archivando a mano |
+
+Kairos solo propone, una vez al día, y solo en los proyectos cuyos clientes envían lo que inyectan y citan. Decide una persona: mira [la cola de revisión](integration.es.md#archivar-lo-que-nadie-usa).
 
 ### Trabajos del worker
 

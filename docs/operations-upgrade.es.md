@@ -166,7 +166,7 @@ La configuración de Google está en [Configuración de Google](configuration.es
 
 ## Qué bloquea cada migración
 
-`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Después, una limpieza corta en otra transacción borra los recuentos de uso de los textos que borraste con la 0.10.0. Si solo falla esa limpieza, el esquema ya está aplicado: repite la misma orden. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
+`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Después, una limpieza corta en otra transacción borra los recuentos de uso y las propuestas de revisión de los textos que borraste con la 0.10.0 o la 0.11.0. Si solo falla esa limpieza, el esquema ya está aplicado: repite la misma orden. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
 
 Mira qué versiones tienes aplicadas:
 
@@ -190,6 +190,7 @@ Solo te afectan las versiones que faltan:
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
 | 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
 | 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
+| 23 | El archivo de memorias y su cola de revisión | Lecturas y escrituras de `memory_items`, y escrituras en `projects`, un instante |
 
 La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
 
@@ -274,6 +275,10 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.11.0
+
+**Las memorias archivadas se vuelven a ver.** La 0.11.0 no conoce el archivo: vuelven a las búsquedas, el contexto, las listas, el mapa y los recuentos, y vuelve a extraer de ellas. No se pierde nada: al actualizar otra vez quedan archivadas como antes, y la cola de revisión sigue donde estaba. Mientras tanto, un programa que envíe `include_archived` recibe un 422, y las rutas del archivo un 404.
 
 ### Volver a la 0.10.0
 
