@@ -54,7 +54,7 @@ Las direcciones que guardaste del menú anterior siguen valiendo: cada una abre 
 
 Cada proyecto es un espacio de memoria con sus propios permisos. Elige uno en la barra lateral, o **Todos los proyectos autorizados**. **Filtrar proyectos** acorta la lista de nombres; no busca dentro del contenido.
 
-Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`. Salen del propio contenido: aparece una cuando guardas una memoria o publicas un documento con ella. Escríbelas siempre igual, porque `Backend` y `backend` son distintas. **Todo el proyecto** quita la categoría. Las categorías se cargan la primera vez que abres un proyecto o el filtro **Categoría y etiquetas**. Si tienes más de 100 proyectos, la barra muestra los 100 primeros y dice cuántos son en total. Las etiquetas son otra cosa: un elemento tiene una categoría y varias etiquetas.
+Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`. Salen del propio contenido: aparece una cuando guardas una memoria o publicas un documento con ella. Escríbelas siempre igual, porque `Backend` y `backend` son distintas. **Todo el proyecto** quita la categoría. Las categorías se cargan la primera vez que despliegas un proyecto o el filtro **Categoría y etiquetas**, o al pulsar **Ver categorías**. Si tienes más de 100 proyectos, la barra muestra los 100 primeros y dice cuántos son en total. Las etiquetas son otra cosa: un elemento tiene una categoría y varias etiquetas.
 
 | Control | Qué abarca |
 |---|---|

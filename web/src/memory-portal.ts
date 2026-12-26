@@ -123,8 +123,10 @@ async function loadProjects(): Promise<void> {
   const result = await api.request<ProjectList>('/v1/projects?view=summary');
   if (!Array.isArray(result.projects)) throw new MemoryApiError(502, 'invalid_response');
   const before = new Map(projects.map(p => [p.id, p.categories])); allProjects = result.truncated ? result.total ?? 0 : 0;
-  categoryRead?.abort(); categoryRead = undefined; categoryState = result.truncated === undefined ? 'read' : 'unread';
+  const waiting = categoryState === 'reading'; categoryRead?.abort(); categoryRead = undefined;
   projects = result.projects.map(p => ({ ...p, categories: p.categories ?? before.get(p.id) }));
+  categoryState = result.truncated === undefined || projects.every(p => p.categories) ? 'read' : 'unread';
+  if (waiting) { if (categoryState === 'read') { drawProjects(); drawCategories(); } else void needCategories(); } // the person had asked for them
 }
 let categoryState: 'unread' | 'reading' | 'read' | 'failed' = 'unread';
 let categoryRead: AbortController | undefined;
@@ -141,8 +143,14 @@ async function needCategories(again = false): Promise<void> {
   } catch { if (signal.aborted) return; categoryState = 'failed'; }
   draw();
 }
+/** Runs when the person unfolds it. `toggle` alone does not tell: it also comes when the page opens it. */
+function whenUnfolded(details: HTMLDetailsElement, run: () => void): void {
+  let pressed = false; details.querySelector('summary')!.addEventListener('click', () => { pressed = true; });
+  details.addEventListener('toggle', () => { if (pressed && details.open) run(); pressed = false; });
+}
 /** What is said in the place of the categories while they are not there. */
 function categoryNote(): HTMLElement[] {
+  if (categoryState === 'unread') return [button('Ver categorías', () => { void needCategories(); }, 'button quiet')];
   if (categoryState === 'reading') return [el('p', 'hint', 'Cargando categorías…')];
   return categoryState === 'failed' ? [el('p', 'hint', 'No se han podido cargar las categorías.'), button('Reintentar', () => { void needCategories(true); }, 'button quiet')] : [];
 }
@@ -189,8 +197,8 @@ function shell(): void {
       const details = el('details', 'project-tree'); details.open = p.id === projectId;
       const summary = el('summary', '', p.title); summary.title = p.id; details.append(summary);
       const choose = button('Todo el proyecto', () => selectProject(p.id), 'project-item'); choose.setAttribute('aria-pressed', String(p.id === projectId && !category)); details.append(choose);
-      for (const cat of p.categories ?? []) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
-      details.append(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
+      for (const cat of p.categories ?? (p.id === projectId && category ? [category] : [])) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
+      if (!p.categories) details.append(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
       projectList.append(details);
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
@@ -220,7 +228,6 @@ function shell(): void {
   main = el('main', 'main'); main.id = 'main'; main.tabIndex = -1;
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
-  if (projectId) void needCategories(); // its tree is unfolded
 }
 /** Draws the list of projects again, as the person had it: what was open, and the button that had the focus. */
 let drawProjects = () => {};
@@ -289,6 +296,8 @@ function renderView(focus = true): void {
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
+  // The list of projects was cut, and the one of the address is not in it: what is drawn is of the others.
+  if (allProjects && !projectId && new URLSearchParams(location.search).get('project')) main.append(el('p', 'callout', `El proyecto de esta dirección no está entre los ${projects.length} que se muestran: ves lo de todos ellos.`));
   if (tabs.length) {
     const nav = el('nav', 'settings-tabs'); nav.setAttribute('aria-label', `Secciones de ${entry.title}`);
     for (const { id, title } of tabs) {
@@ -337,7 +346,7 @@ const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página e
 async function projectsRead(): Promise<Project[] | undefined> {
   const before = actor?.id; await loadIdentity(); await loadProjects();
   if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
-  drawProjects(); if (projectId) void needCategories(); return projects;
+  drawProjects(); drawCategories(); return projects;
 }
 /** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
 async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
@@ -453,8 +462,8 @@ function searchView(contextMode: boolean): void {
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
   const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) }); const note = el('div'); details.append(note);
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
-  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; note.replaceChildren(...categoryNote()); };
-  note.replaceChildren(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
+  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; const held = !!note.querySelector('button') && note.querySelector('button') === document.activeElement; note.replaceChildren(...categoryNote()); if (held) cat.focus(); };
+  note.replaceChildren(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
   const actions = el('div', 'search-actions');

@@ -54,7 +54,7 @@ The addresses you saved from the earlier menu still work: each one opens the pag
 
 Each project is a memory space with its own permissions. Choose one in the side bar, or **Todos los proyectos autorizados** (All the authorised projects). **Filtrar proyectos** (Filter projects) shortens the list of names; it does not look inside the content.
 
-Open a project to see its categories, for example `backend` or `deployment`. They come from the content itself: one appears when you save a memory or publish a document with it. Write them always in the same way, because `Backend` and `backend` are different. **Todo el proyecto** (The whole project) removes the category. The categories are loaded the first time you open a project or the **Categoría y etiquetas** (Category and tags) filter. If you have more than 100 projects, the side bar shows the first 100 and says how many there are in all. Tags are another thing: an item has one category and several tags.
+Open a project to see its categories, for example `backend` or `deployment`. They come from the content itself: one appears when you save a memory or publish a document with it. Write them always in the same way, because `Backend` and `backend` are different. **Todo el proyecto** (The whole project) removes the category. The categories are loaded the first time you unfold a project or the **Categoría y etiquetas** (Category and tags) filter, or when you press **Ver categorías** (See the categories). If you have more than 100 projects, the side bar shows the first 100 and says how many there are in all. Tags are another thing: an item has one category and several tags.
 
 | Control | What it covers |
 |---|---|
