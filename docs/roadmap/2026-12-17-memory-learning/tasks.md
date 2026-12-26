@@ -372,12 +372,12 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 
 ## Fase 2 — Entrega 2: papelera y revisión
 
-**Estado**: borrador · **Estimado**: 284,4h · **Real**: — · **Coste est.**: 14.220 € · **Tokens est.**: 9,39M
+**Estado**: en-progreso · **Estimado**: 284,4h · **Real**: — · **Coste est.**: 14.220 € · **Tokens est.**: 9,39M
 
 ### T-11 — Cola de revisión y archivado, en el servidor (Kairos)
 
 - **Descripción**: Kairos propone archivar lo que nadie usa y revisar lo validado que no se usa. Solo una persona decide. Lo archivado deja de salir en las búsquedas, no pierde nada y vuelve igual.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 96,0h · real —
 - **Tiempo IA (ejec.)**: est. 9,9h · real —
 - **Supervisión**: est. 2,5h (≈25 % IA) · real —
@@ -422,7 +422,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-13 — Papelera: recuperar lo retirado por error (Kairos) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 1 (K-18).** Ver lo retirado de un proyecto y recuperarlo con sus versiones. Nunca enseña ni recupera un texto borrado de forma definitiva. Lleva su propio diseño, su migración (24) y su portal.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 57,6h · real —
 - **Tiempo IA (ejec.)**: est. 5,9h · real —
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
