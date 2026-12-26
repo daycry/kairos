@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 0 | 10 | 0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 1 | 10 | 10.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **0** | **17** | **0%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **1** | **17** | **5.9%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia.
 
@@ -47,7 +47,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 
 ## Fase 1 — Entrega 1: contexto útil y medido
 
-**Estado**: borrador · **Estimado**: 427,2h · **Real**: — · **Coste est.**: 21.360 € · **Tokens est.**: 15,51M
+**Estado**: en-progreso · **Estimado**: 427,2h · **Real**: — · **Coste est.**: 21.360 € · **Tokens est.**: 15,51M
 
 ### T-01 — Medir antes de construir (kairos-mem)
 
@@ -71,7 +71,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-02 — Diseño de lo delicado, revisado antes de programar (Kairos)
 
 - **Descripción**: `design.md` fija el esquema 22 y el 23, cómo se cuenta al leer, qué borra `erase-text`, quién ve y resuelve la cola y la forma exacta del contrato. Lo revisan por separado una lente de seguridad y otra de rendimiento. Hasta que se cierran no se escribe código de T-03, T-04 ni T-11.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 21,6h · real —
 - **Tiempo IA (ejec.)**: est. 2,2h · real —
 - **Supervisión**: est. 0,6h (≈25 % IA) · real —
@@ -81,19 +82,21 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: lectura: las dos revisiones están en este ledger, con cada hallazgo corregido en `design.md` o declarado · lectura: `design.md` responde a cada punto de los criterios
 
 **Criterios de aceptación**
-- [ ] **Esquema.** Tablas, claves e índices de la 22 (uso) y la 23 (cola y archivado), todas aditivas, con cada columna de texto clasificada para el borrado.
-- [ ] **Recuento al leer.** Qué lecturas cuentan y cuáles no, tope de memoria del proceso, qué se pierde si se cae y cuánto tarda el volcado con 10.000 memorias; medido con un prototipo desechable en un PostgreSQL aislado.
-- [ ] **Borrado.** Orden de bloqueos entre `erase-text`, el volcado y la subida, sin interbloqueos, y por qué una señal tardía no vuelve a crear la fila.
-- [ ] **Permisos.** Tabla de acción, permiso y respuesta sin él, para uso, cola y archivado, con credencial de sesión, de clave y de OAuth.
-- [ ] **Contrato.** Confirma o corrige el del plan antes de que `kairos-mem` empiece T-09.
-- [ ] Ninguna de las dos lentes deja un Critical abierto.
+- [x] **Esquema.** Tablas, claves e índices de la 22 (uso) y la 23 (cola y archivado), todas aditivas, con cada columna de texto clasificada para el borrado.
+- [x] **Recuento al leer.** Qué lecturas cuentan y cuáles no, tope de memoria del proceso, qué se pierde si se cae y cuánto tarda el volcado con 10.000 memorias; medido con un prototipo desechable en un PostgreSQL aislado.
+- [x] **Borrado.** Orden de bloqueos entre `erase-text`, el volcado y la subida, sin interbloqueos, y por qué una señal tardía no vuelve a crear la fila.
+- [x] **Permisos.** Tabla de acción, permiso y respuesta sin él, para uso, cola y archivado, con credencial de sesión, de clave y de OAuth.
+- [x] **Contrato.** Confirma o corrige el del plan antes de que `kairos-mem` empiece T-09.
+- [x] Ninguna de las dos lentes deja un Critical abierto.
 
 **Notas**: el diseño de la papelera no está aquí. Va en T-13 con sus propias lentes, para poder quitarla entera. Las horas del capítulo de la cola se cuentan en T-11.
+
+**Evidencia**: `design.md` en `9e81fea`. Dos revisiones independientes, seguridad y rendimiento: 0 Critical, 5 Important y 14 Minor, todos resueltos en el diseño (tabla al final). El borrado real de la 0.10.0 se probó con las tablas nuevas, subidas, correcciones y mantenimiento a la vez: 0 interbloqueos y 0 filas de lo borrado. Límite declarado: con dos lotes bien elegidos se puede fingir que un proyecto se mide; archivar lo decide siempre una credencial con permiso y se deshace. El contrato que vale es el del apartado 4.7; el plan lleva un aviso.
 
 ### T-03 — Contar qué memorias se usan (Kairos)
 
 - **Descripción**: Kairos guarda por memoria y día cuántas veces se inyectó, se citó y se abrió. `kairos-mem` sube las dos primeras por lotes; las aperturas las cuenta el propio servidor. No cambia ningún resultado de búsqueda.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 74,4h · real —
 - **Tiempo IA (ejec.)**: est. 7,7h · real —
 - **Supervisión**: est. 1,9h (≈25 % IA) · real —
@@ -118,7 +121,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
 - **Descripción**: `context` acepta `max_tokens`. Reparte el espacio entre lo reciente, lo validado y lo relevante, y devuelve un índice con lo que cuesta abrir cada memoria. Quien no lo pide recibe exactamente lo de hoy.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 57,6h · real —
 - **Tiempo IA (ejec.)**: est. 6,0h · real —
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
@@ -137,7 +140,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
 - **Descripción**: Hoy el banco mide si se encuentra una memoria, no si sirvió. Un agente simulado y determinista «usa» las memorias esperadas que estén en el texto, y el informe da tokens inyectados, tasa de uso y tokens por memoria útil.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 43,2h · real —
 - **Tiempo IA (ejec.)**: est. 4,4h · real —
 - **Supervisión**: est. 1,1h (≈25 % IA) · real —
