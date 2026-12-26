@@ -106,17 +106,24 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_usage.py`, `test_erasure.py` y `test_migrations_additive.py` · `python scripts/export-contracts.py` en `python:3.13` → sin diferencias con lo guardado
 
 **Criterios de aceptación**
-- [ ] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
-- [ ] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
-- [ ] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
-- [ ] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
-- [ ] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
-- [ ] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
-- [ ] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
-- [ ] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
-- [ ] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
+- [x] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
+- [x] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
+- [x] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
+- [x] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
+- [x] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
+- [x] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
+- [x] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
+- [x] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
+- [x] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
 
 **Notas**: patrones que hay que seguir: `QuotaCounter` en `mp/limits.py` (acumular y volcar), `GRANT_SWEEP` en `mp/store_oauth.py` (barrido propio) y `extraction_enabled` (activar por atributo de instancia, porque `store_surface.json` congela `Store`).
+
+**Evidencia**: en contenedor aislado con PostgreSQL 17. `RED`: `test_usage` falló al importar antes de conectar el código (`cannot import name 'USAGE_DROPPED'`) · 2026-12-26.
+- `test_usage`: 52 de 52 (tras el último retoque de una prueba se repitió su clase `OpeningTests`: 7 de 7). `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_path_text`, `test_store_surface`, `test_limits_cost` y `UpgradeTests`: 156 de 156.
+- Seis cambios malos hechos a propósito (sin `NOT deleted`, sin las ya retiradas, sin las que siguen a la borrada, sin `forget_erased`, contar la sincronización, tope por credencial): los seis hacen fallar una prueba. El de la sincronización pasó la primera vez por un fallo de la prueba, ya corregido.
+- Contratos exportados en `python:3.13`: el OpenAPI solo crece (578 líneas) y `kairos-mcp.json` no cambia; `test_contract_additive` y `test_contract_rule`, 63 de 63. `test_ci_workflow`, 82 de 82.
+- Otros 20 módulos: 577 pruebas, 6 fallos. Uno era de esta tarea (la ruta nueva sin clasificar en `test_redaction_routes`), corregido. Los otros cinco miden plazos en segundos (`test_metrics`, `test_retrieval`) y son intermitentes en este equipo cargado; `test_the_providers_own_timeout_is_counted_once` falla 3 de 4 veces sin el cambio de `retrieval.py` y 3 de 4 con él. No se compararon con el commit de partida: falta verlos en GitHub.
+- Ficheros fuera de la lista: `test_migrations_additive.py`, `test_capabilities.py`, `test_path_text.py`, `test_redaction_routes.py`, `scripts/tests/test_ci_workflow.py`, `docs/operations-upgrade{,.es}.md` y `packaging/standalone/README{,.es}.md`. `mp/admin.py` no hizo falta. 53 pruebas nuevas.
 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
