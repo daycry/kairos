@@ -13,7 +13,7 @@ Kairos publishes state, logs and metrics, but it **sends no alert to anybody**. 
 | `kairos_probe_last_run_timestamp_seconds` | It does not move in three intervals | `memory-probe` is stopped |
 | `kairos_jobs_oldest_pending_seconds` | More than 900 s | `memory-worker` is stopped, or does not reach the database or the embeddings |
 | `kairos_jobs_failed` | It grows | Look up its `code` label in [troubleshooting](operations-troubleshooting.md#failed-jobs) |
-| `kairos_http_requests_total{status="5xx"}` | It grows for several minutes | The API or its database fail; see [503](operations-troubleshooting.md#503-answers) |
+| `kairos_http_requests_total{status="5xx"}` | It grows for several minutes. A client that hangs up counts in `aborted`, not here | The API or its database fail; see [503](operations-troubleshooting.md#503-answers) |
 | `kairos_http_request_seconds` | Its 95th percentile goes above what is usual for you | Slow API: see [connections](operations-tuning.md#database-connections-and-time-limits) |
 | `kairos_jobs_queue_scrape_success` | 0 for 10 minutes | `/metrics` cannot read the database |
 | `kairos_backup_offsite_success` | 0 | The [external copy](operations-backup.md#what-happens-when-it-fails) failed |
@@ -110,7 +110,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_jobs_failed{destination,code}` | Failed jobs still in the table. It goes down when you [prune it](operations-tuning.md#delete-old-data-prune-tables) |
 | `kairos_jobs_queue_scrape_success` | 1 if the last read of the queue worked |
 | `kairos_http_request_seconds{route,method}` | Seconds until the API begins to answer. Of the activity stream and the internal MCP it only measures the start |
-| `kairos_http_requests_total{route,method,status}` | Answers of the API; `status` is the class: `2xx`, `4xx`, `5xx` |
+| `kairos_http_requests_total{route,method,status}` | Answers of the API; `status` is the class (`2xx`, `4xx`, `5xx`), or `aborted` if the client went away before it had sent the whole request |
 | `kairos_retrieval_layer_seconds{layer}` | Duration of each search layer |
 | `kairos_provider_errors_total{provider,code}` | Embedding errors in the searches of the API. Those of the worker are in `kairos_jobs_failed` |
 | `kairos_embedding_wait_seconds`, `kairos_embedding_slots_in_use` | Wait and use of the embedding slots of the API |
@@ -119,7 +119,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_redaction_budget_exceeded_total`, `kairos_redaction_unexpected_errors_total` | Texts that the secret redaction could not review |
 | `kairos_log_format_failures_total` | Log lines that could not be written |
 
-In the two `kairos_http_*`, `route` is the path as the API declares it (`/v1/jobs/{job_id}`), `mcp` for the internal MCP or `unmatched` if no route serves the request. The real address, with its identifiers, never appears. To see which routes are slow:
+In the two `kairos_http_*`, `route` is the path as the API declares it (`/v1/jobs/{job_id}`), `mcp` for the internal MCP or `unmatched` if no route serves the request, also when the path exists but not with that method (405). The real address, with its identifiers, never appears. To see which routes are slow:
 
 ```promql
 histogram_quantile(0.95, sum by (le, route) (rate(kairos_http_request_seconds_bucket[5m])))

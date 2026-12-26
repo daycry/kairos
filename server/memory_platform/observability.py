@@ -222,7 +222,8 @@ LIVE_QUEUE_SQL = ("SELECT state, destination, count(*) AS n, COALESCE(max(EXTRAC
 _QUEUE_CACHE = {'at': None, 'ok': False}
 
 HTTP_METHODS = ('GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE')
-HTTP_CLASSES = ('1xx', '2xx', '3xx', '4xx', '5xx')
+ABORTED = 'aborted'  # the client went away before it had sent the whole request: no answer, and no failure of the API
+HTTP_CLASSES = ('1xx', '2xx', '3xx', '4xx', '5xx', ABORTED)
 # K-15. `route` is the template the application declares (`/v1/jobs/{job_id}`), `mcp` for the mounted one and `unmatched` for what nothing serves: never the URL that was asked, which carries ids and
 # is written by whoever asks. The class of status is only in the counter, so the buckets of the histogram are not multiplied by it.
 HTTP_SECONDS = Histogram('kairos_http_request_seconds', 'Seconds until the answer of the API begins, by declared route and method (the activity stream and the internal MCP then go on)', ['route', 'method'], registry=REGISTRY,
@@ -292,6 +293,11 @@ def record_http(route, method, status, seconds):
     method = closed(method, HTTP_METHODS)
     HTTP_SECONDS.labels(route, method).observe(max(0.0, seconds))
     HTTP_REQUESTS.labels(route, method, closed('%dxx' % (status//100), HTTP_CLASSES)).inc()
+
+
+def record_aborted(mounted, method):
+    """A request its client did not finish sending. It was not routed, and what it lasted is the client's time: it is not in the histogram."""
+    HTTP_REQUESTS.labels(mounted or 'unmatched', closed(method, HTTP_METHODS), ABORTED).inc()
 
 
 def count_provider_error(provider, code):

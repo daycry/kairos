@@ -13,7 +13,7 @@ Kairos publica estado, registros y métricas, pero **no envía avisos a nadie**.
 | `kairos_probe_last_run_timestamp_seconds` | No avanza en tres intervalos | `memory-probe` está parado |
 | `kairos_jobs_oldest_pending_seconds` | Más de 900 s | `memory-worker` está parado o no llega a la base o a los embeddings |
 | `kairos_jobs_failed` | Crece | Mira su etiqueta `code` en [problemas](operations-troubleshooting.es.md#trabajos-fallidos) |
-| `kairos_http_requests_total{status="5xx"}` | Crece durante varios minutos | Falla la API o su base; véase [503](operations-troubleshooting.es.md#respuestas-503) |
+| `kairos_http_requests_total{status="5xx"}` | Crece durante varios minutos. Un cliente que corta cuenta en `aborted`, no aquí | Falla la API o su base; véase [503](operations-troubleshooting.es.md#respuestas-503) |
 | `kairos_http_request_seconds` | Su percentil 95 sube por encima de lo habitual en tu instalación | API lenta: véase [conexiones](operations-tuning.es.md#conexiones-y-plazos-de-la-base) |
 | `kairos_jobs_queue_scrape_success` | 0 durante 10 minutos | `/metrics` no puede leer la base |
 | `kairos_backup_offsite_success` | 0 | La [copia externa](operations-backup.es.md#qué-pasa-cuando-falla) falló |
@@ -110,7 +110,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_jobs_failed{destination,code}` | Trabajos fallidos que siguen en la tabla. Baja al [podarla](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) |
 | `kairos_jobs_queue_scrape_success` | 1 si la última lectura de la cola funcionó |
 | `kairos_http_request_seconds{route,method}` | Segundos hasta que la API empieza a responder. Del flujo de actividad y del MCP interno solo mide el arranque |
-| `kairos_http_requests_total{route,method,status}` | Respuestas de la API; `status` es la clase: `2xx`, `4xx`, `5xx` |
+| `kairos_http_requests_total{route,method,status}` | Respuestas de la API; `status` es la clase (`2xx`, `4xx`, `5xx`), o `aborted` si el cliente se fue antes de terminar de enviar la petición |
 | `kairos_retrieval_layer_seconds{layer}` | Duración de cada capa de la búsqueda |
 | `kairos_provider_errors_total{provider,code}` | Errores de embeddings en las búsquedas de la API. Los del trabajador están en `kairos_jobs_failed` |
 | `kairos_embedding_wait_seconds`, `kairos_embedding_slots_in_use` | Espera y ocupación de los turnos de embeddings de la API |
@@ -119,7 +119,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_redaction_budget_exceeded_total`, `kairos_redaction_unexpected_errors_total` | Textos que la redacción de secretos no pudo revisar |
 | `kairos_log_format_failures_total` | Líneas de registro que no se pudieron escribir |
 
-En las dos `kairos_http_*`, `route` es la ruta tal como la declara la API (`/v1/jobs/{job_id}`), `mcp` para el MCP interno o `unmatched` si ninguna ruta atiende la petición. La dirección real, con sus identificadores, no aparece nunca. Para ver qué rutas van lentas:
+En las dos `kairos_http_*`, `route` es la ruta tal como la declara la API (`/v1/jobs/{job_id}`), `mcp` para el MCP interno o `unmatched` si ninguna ruta atiende la petición, también cuando la ruta existe pero no con ese método (405). La dirección real, con sus identificadores, no aparece nunca. Para ver qué rutas van lentas:
 
 ```promql
 histogram_quantile(0.95, sum by (le, route) (rate(kairos_http_request_seconds_bucket[5m])))

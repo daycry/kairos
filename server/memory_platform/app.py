@@ -212,10 +212,13 @@ def client_address(peer, forwarded, trusted):
 
 BODY_BYTES = 'kairos.body_bytes'  # the key of the ASGI scope where `BodyLimit` leaves the size of the body: the cost of a write (`limits.Limits.cost`)
 
+CLIENT_GONE = 'kairos.client_gone'  # the key where it says that the client left before it had sent the whole request
+
 
 class BodyLimit:
     """413 `body_too_large` above `maximum`, before anything else; then the size of the body in the scope (BODY_BYTES), where `identity()` and the internal MCP read it to charge
-    the request and, for a large write, take a slot of the large-body gate (fix2 of T-68, J1: never here, before the credential is proven)."""
+    the request and, for a large write, take a slot of the large-body gate (fix2 of T-68, J1: never here, before the credential is proven). A client that goes away before its body is
+    whole gets no answer: CLIENT_GONE in the scope tells `request_identity` that it is not a failure of the API."""
 
     def __init__(self, app, maximum):
         self.app, self.maximum = app, maximum
@@ -227,6 +230,7 @@ class BodyLimit:
         while True:
             event = await receive()
             if event['type'] == 'http.disconnect':
+                scope[CLIENT_GONE] = True
                 return
             incoming = event.get('body', b'')
             if len(body)+len(incoming) > self.maximum:
@@ -260,6 +264,7 @@ def public_actor(actor):
     return {k: actor[k] for k in ('id', 'username', 'scopes', 'project_ids') if k in actor}
 
 
+CLIENT_CLOSED = 499  # as nginx writes it: the client closed the connection before the answer. Only for the log and the metrics, nobody receives it
 MOUNT_ROUTES = {'/mcp': 'mcp'}  # closed labels of the mounted sub-applications, for the access log
 
 
@@ -348,7 +353,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
         def access(status):
             route = mounted or getattr(request.scope.get('route'), 'path', None) or 'unmatched'  # a mount's own inner routes are not ours; the template, never the concrete path (ids)
-            observability.record_http(route, request.method, status, time.monotonic()-started)
+            if status == CLIENT_CLOSED:
+                observability.record_aborted(mounted, request.method)
+            else:
+                # A 405 is of no route: with the template, whoever tries every method on every path, without a credential, would create all the series.
+                observability.record_http(mounted or ('unmatched' if status == 405 else route), request.method, status, time.monotonic()-started)
             health = route.startswith('/health/') and status < 500
             observability.log_event('http_request', 'debug' if health else 'info', method=request.method, route=route, status=status,
                                     duration_ms=observability.elapsed_ms(started))
@@ -356,6 +365,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             try:
                 response = await call_next(request)
             except Exception:
+                if request.scope.get(CLIENT_GONE):  # `BodyLimit` gave no answer: there is nobody to read it
+                    access(CLIENT_CLOSED)
+                    return Response(status_code=CLIENT_CLOSED)
                 access(503)
                 raise
             response.headers['X-Request-ID'] = request.state.request_id
