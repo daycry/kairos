@@ -3,6 +3,7 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
+import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -860,6 +861,25 @@ class DependencyAuditTests(unittest.TestCase):
         self.assertIn('### npm web\n\nNothing known.', text)
         self.assertNotIn('not complete', text)
 
+    def test_the_fixes_of_the_same_major_version_go_first_and_the_rest_are_counted(self):
+        def fixed(version, *fixes):
+            package = self.package('x', version, '5', '0')
+            package['vulnerabilities'][0]['affected'][0]['ranges'][0]['events'] = [{'fixed': fix} for fix in fixes]
+            return self.summary({'python x': {'results': [{'packages': [package]}]}})
+        self.assertIn('| x | 4.2.1 | 4.2.9, 4.3.1, 6.0 and 2 more | 5.0 |', fixed('4.2.1', '6.0', '5.2', '4.2.9', '40.1', '4.3.1'))
+        self.assertIn('| 1&#58;2.3 | 1&#58;2.4, 3.0 |', fixed('1:2.3', '3.0', '1:2.4'), 'the epoch of Debian is not the major version')
+        self.assertIn('| unknown | 3.0, 1.0 |', fixed('unknown', '3.0', '1.0'))
+
+    def test_the_text_of_an_advisory_cannot_draw_on_the_summary(self):
+        """The names and the versions come from outside. An HTML entity is only a character for Markdown."""
+        hostile = 'a\\|b\r\n# c\x1b[31m\u202e<img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~'
+        text = self.summary({'python x': {'results': [{'packages': [self.package(hostile, '1', '5', '2')]}]}}, ['<b>npm</b>\x07'])
+        row, = [line for line in text.split('\n') if line.startswith('| a')]
+        self.assertEqual(row.count('|'), 6)
+        self.assertNotRegex(re.sub(r'&#\d+;', '', text.replace('**Not scanned, so this report is not complete:**', '')), r'[\\<>\[\]*_~]|&|https:|[^\x20-\x7e\n—]')
+        name = html.unescape(row.split(' | ')[0])
+        self.assertEqual(name, '| a\\|b  # c [31m <img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~', 'and it is still read as it is')
+
     def test_the_summary_says_what_was_not_looked_at(self):
         self.assertIn('**Not scanned, so this report is not complete:** npm web', self.summary({}, ['npm web']))
         self.assertIn('There is no report', self.summary({}))
@@ -870,16 +890,18 @@ class DependencyAuditTests(unittest.TestCase):
         script = step_script(self.job(), 'Look for known vulnerabilities')
         images = '\n'.join(('python@sha256:' + 'b' * 64, 'python:3.12-slim@sha256:' + 'b' * 64, 'nginx@sha256:' + 'c' * 64))
         fake = f"""git() {{ case "$1" in ls-files) printf 'mcp/requirements.txt\\nserver/requirements-test.txt\\n' ;; grep) echo '{images}' ;; esac; }}
-docker() {{ echo "docker $*" >> asked; }}
+docker() {{ echo "docker $*" >> asked; case "$1 $*" in $BROKEN) return 1 ;; esac; }}
 """
-        for name, codes, missing in (('nothing known', {}, ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, ''),
-                                     ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\nimage nginx cccccccccccc\n')):
+        nginx = 'image nginx cccccccccccc\n'
+        for name, codes, missing, broken in (('nothing known', {}, '', ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, '', ''),
+                                             ('an image that cannot be pulled', {}, 'image python bbbbbbbbbbbb\n', 'pull*python*'), ('an image that cannot be tagged', {}, nginx, 'tag*nginx*'),
+                                             ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\n' + nginx, '')):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
                 scanner = '#!/usr/bin/env bash\necho "scan $*" >> asked\necho "{}"\ncase "${!#}" in\n' + ''.join(f'  {target}) exit {code} ;;\n' for target, code in codes.items()) + 'esac\n'
                 (Path(folder) / 'osv-scanner').write_text(scanner, newline='\n')
                 (Path(folder) / 'osv-scanner').chmod(0o755)
                 (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
-                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix()},
+                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix(), 'BROKEN': broken},
                                         capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = Path(folder) / 'report'

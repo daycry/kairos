@@ -4,13 +4,16 @@ First what has a fix, which is what somebody can act on; of the rest, only the c
 """
 import json
 from pathlib import Path
+import re
 import sys
 
 MOST = 40  # rows of a table
 
 
 def text(value):
-    return str(value).replace('|', '\\|').replace('\n', ' ')
+    """The value as plain text. It comes from outside: what is not printable is a space, and what could be Markdown or HTML is an entity, which is only a character."""
+    printable = ''.join(character if character.isprintable() else ' ' for character in str(value))
+    return re.sub(r'[^\w .,/+-]|_', lambda match: f'&#{ord(match[0])};', printable)
 
 
 def same(name):
@@ -28,6 +31,16 @@ def fixes(package, vulnerabilities):
             for span in affected.get('ranges') or []:
                 found += [event['fixed'] for event in span.get('events') or [] if event.get('fixed') and span.get('type') != 'GIT']
     return list(dict.fromkeys(found))
+
+
+def major(version):
+    return re.match(r'(?:\d+:)?v?(\d*)', version)[1]  # without the epoch of a Debian package
+
+
+def nearest(version, versions):
+    """Three of the versions, first the ones of the same major version, which are the easy step; and how many are left out."""
+    first = sorted(versions, key=lambda fixed: major(fixed) != major(version))
+    return text(', '.join(first[:3])) + (f' and {len(first) - 3} more' if len(first) > 3 else '')
 
 
 def severity(group):
@@ -54,19 +67,19 @@ def summary(folder):
     lines = ['## Known vulnerabilities', '', 'It blocks nothing. The detail is in the `dependency-audit` artifact.', '']
     missing = Path(folder) / 'not-scanned.txt'
     if missing.is_file():
-        lines += ['**Not scanned, so this report is not complete:** ' + ', '.join(missing.read_text(encoding='utf-8').splitlines()), '']
+        lines += ['**Not scanned, so this report is not complete:** ' + text(', '.join(missing.read_text(encoding='utf-8').splitlines())), '']
     reports = sorted(Path(folder).glob('*.json'))
     if not reports:
         lines += ['**There is no report:** the scan did not run.', '']
     for file in reports:
         found = rows(json.loads(file.read_text(encoding='utf-8')))
         fixable = [row for row in found if row[4]]
-        lines += [f'### {file.stem}', '', f'{len(found)} vulnerable packages, {len(fixable)} with a fix.' if found else 'Nothing known.', '']
+        lines += [f'### {text(file.stem)}', '', f'{len(found)} vulnerable packages, {len(fixable)} with a fix.' if found else 'Nothing known.', '']
         if fixable:
             lines += ['| Package | Version | Fixed in | CVSS | Advisories |', '|---|---|---|---|---|']
             for level, name, version, ids, versions in fixable[:MOST]:
                 more = f' and {len(ids) - 3} more' if len(ids) > 3 else ''
-                lines.append(f'| {text(name)} | {text(version)} | {text(", ".join(versions[:3]))} | {level or "—"} | {text(", ".join(ids[:3]))}{more} |')
+                lines.append(f'| {text(name)} | {text(version)} | {nearest(version, versions)} | {level or "—"} | {text(", ".join(ids[:3]))}{more} |')
             if len(fixable) > MOST:
                 lines.append(f'\n{len(fixable) - MOST} more in the artifact.')
             lines.append('')

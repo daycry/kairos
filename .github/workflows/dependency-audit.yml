@@ -65,9 +65,12 @@ jobs:
           for image in $images; do
             name="${image%%[:@]*}"
             local_tag="kairos-base/$name:$(cut -c 1-12 <<< "${image##*:}")"
-            docker pull --quiet "$image"
-            docker tag "$image" "$local_tag"
-            scan "image $(tr / - <<< "$name") ${local_tag##*:}" image --format json "$local_tag"
+            title="image $(tr / - <<< "$name") ${local_tag##*:}"
+            if docker pull --quiet "$image" && docker tag "$image" "$local_tag"; then
+              scan "$title" image --format json "$local_tag"
+            else
+              echo "$title" >> report/not-scanned.txt
+            fi
           done
       - name: Summary
         if: always()
