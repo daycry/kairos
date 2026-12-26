@@ -128,6 +128,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **fix1**, tras las dos revisiones (0 Critical, 1 Important, 11 Minor). I-1: un recibo que llega entre dos `--whole-project` ya no esconde unas estadísticas sin refrescar; repetir da `nothing_to_erase` y no añade auditoría. El cierre avisa al volcado y a la limpieza en marcha, que terminan con su lote. Guías: parar siempre los servicios antes de migrar, y cuánto se guardan los recuentos.
 - Pruebas del fix1: `test_usage`, 58 de 58 tres veces seguidas; las dos pasadas anteriores fallaron por dos pruebas mal escritas, corregidas. `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_redaction_routes` y `test_path_text`: 141 de 141. Contratos: 63 de 63. Documentación y `test_ci_workflow`: sin fallos. Ocho cambios malos a propósito: los ocho hacen fallar una prueba.
 - `test_auth_cache` no corre aquí (falta `pglast`): el mismo recorrido, repetido aparte, daba los tres nombres del error y ahora ninguno. 59 pruebas nuevas en total.
+- **fix2**, tras la segunda revisión: repetir un borrado refresca siempre todas las estadísticas de su tipo; al cerrar, el log dice cuántas cuentas quedaron sin guardar; guías y CHANGELOG corregidos. `test_erasure` 56 de 56, `test_usage` 59 de 59, documentación y `test_ci_workflow` sin fallos; dos cambios malos a propósito, detectados. 4 pruebas nuevas más.
 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 

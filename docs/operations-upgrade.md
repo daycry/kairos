@@ -186,7 +186,7 @@ Only the missing versions affect you:
 | 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
 | 17 | Ownership offers of a project | `projects`, for an instant |
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
-| 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`, for an instant |
+| 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
 | 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
 
 The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.

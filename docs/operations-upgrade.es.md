@@ -186,7 +186,7 @@ Solo te afectan las versiones que faltan:
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
-| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`, un instante |
+| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
 | 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
 
 La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
