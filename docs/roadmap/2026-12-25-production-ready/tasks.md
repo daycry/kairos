@@ -165,7 +165,7 @@
 **Criterios de aceptación**
 - [x] Se ejecutan en GitHub con los límites por defecto y sin fallos.
 
-**Evidencia**: `b991a64`. `e2e.yml` en verde en la PR de `feat/pr-ci` (`ab72960`). **Criterio ajustado:** los dos límites por minuto se multiplican por 30 solo en el arnés, porque todas las pruebas comparten una dirección; los demás son los de serie; suite completa de GitHub en verde sobre `2ccc303`.
+**Evidencia**: `b991a64`. `e2e.yml` en verde en la PR de `feat/pr-ci` (`ab72960`). Con el portal nuevo fallaron 13 pruebas que no se habían puesto al día; corregidas en `8e7742f`, 47/47 en GitHub. **Criterio ajustado:** los dos límites por minuto se multiplican por 30 solo en el arnés, porque todas las pruebas comparten una dirección; los demás son los de serie; suite completa de GitHub en verde sobre `2ccc303`.
 
 ### T-13 — Una sola CI por cambio (K-16)
 
@@ -254,7 +254,9 @@
 
 **Criterios de aceptación**
 - [ ] Sin Critical ni Important abiertos; CI en verde.
-- [ ] Instalación nueva y actualización desde la 0.9.0 sin perder datos.
+- [x] Instalación nueva y actualización desde la 0.9.0 sin perder datos.
+
+**Evidencia**: revisión del conjunto sin Critical; sus tres Important eran avisos de las guías y este ledger, corregidos en `eabfe32`. Ensayo del paquete en contenedores aislados: instalación nueva, 0.9.0 con datos copiada con `kairos-backup`, restaurada al lado y actualizada (comparación fila a fila: solo cambian el contador diario de escrituras y las tres columnas nuevas), borrado de una memoria y un documento sin rastro en ninguna tabla, vuelta a la 0.9.0 y otra vez a la 0.10.0. Cero fallos.
 
 ### T-20 — Publicar Kairos 0.10.0
 
