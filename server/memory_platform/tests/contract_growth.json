@@ -8,6 +8,8 @@
     {"rule": "G4", "tool": "get_observations", "path": ["outputSchema", "properties", "items"], "note": "Live observations in the structured answer."},
     {"rule": "G4", "tool": "get_observations", "path": ["outputSchema", "properties", "states"], "note": "Optional state in request order."},
     {"rule": "G2", "tool": ["search", "context"], "path": ["inputSchema", "properties", "semantic_budget_ms"], "note": "Optional semantic budget (phase 6 of the retrieval initiative)."},
+    {"rule": "G2", "tool": "context", "path": ["inputSchema", "properties", "max_tokens"], "note": "Optional token budget of the whole answer (memory-learning T-04, CA-25)."},
+    {"rule": "G6", "tool": "context", "path": ["x-kairos-endpoint", "args", "max_tokens"], "note": "Forward the budget in the POST body."},
     {"rule": "G2", "tool": "search", "path": ["inputSchema", "properties", "abstain"], "note": "Optional abstention of C-05 (Iniciativa 3, M-01)."},
     {"rule": "G2", "tool": "*", "path": ["inputSchema", "$defs", "Payload", "properties", "structured"], "note": "Optional `payload.structured` of C-05, in every tool that embeds the event schema."},
     {"rule": "G6", "tool": "*", "path": ["x-kairos-endpoint"], "note": "Where each tool lives in `/v1` (C-02, CA-04)."},

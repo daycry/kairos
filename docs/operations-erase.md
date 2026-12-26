@@ -93,12 +93,15 @@ While it works, the writes of that project wait up to 2 seconds. After that they
 
 A worker or an API from before 0.10.0 does not know that a text was erased, and can store it again. Do not erase while one is running, for example in the middle of an update. If you go back to 0.9.0 after erasing, do not send again the events of what you erased nor extract again its sources, and repeat the search of step 2 when you return.
 
+Version 0.10.0 erases the text, but it does not know the [usage counts](#what-stays). They go when you update again.
+
 ## What stays
 
 - **The identifiers**: of the project, the memory, its versions, the event, the session and the agent, with their dates. In place of the text there is a notice: «Texto borrado / Text erased».
 - **The identifier of the event**, so that a program that sends it again does not store it again. It gets a normal receipt with `erased: true`. `prune-tables` never deletes these events.
 - **An erased memory or document is closed**: it accepts no new versions. To write about the same thing, create another one.
 - **The audit**: a row `text.erased` with who, when, which identifiers, how many rows and the reason. It keeps neither the text nor a hash of it. [`prune-tables`](operations-tuning.md#delete-old-data-prune-tables) deletes it after 365 days.
+- **Not the usage counts**: how many times each memory was injected, cited and opened is deleted with it, and what arrives later is not counted. They stay if you erase only an old version of a memory that goes on. `--whole-project` also deletes the receipts of the batches; one that arrives later holds only an identifier and a date, and goes after 90 days.
 - **Names that somebody chose**: those of sessions, agents and requests. With `--whole-project`, also the settings of the project.
 - **The name, description and filters of a knowledge collection, and the lists of work**, unless you erase the whole project.
 
@@ -108,7 +111,7 @@ Kairos cannot erase these places. Check them one by one:
 
 - **Earlier backups**, including `kairos-before-*`, the external copies and the copies of volumes. Delete them, or let them expire. A copy that was being made during the erasure also has it. **If you restore one, the text comes back**: repeat the erasure. Keep the answer of the command outside Kairos, because the restored audit will not have it.
 - **What a restore left behind**: the volumes of the earlier project of the quick package, and in the advanced deployment the databases `agent_memory_before` and `memory_restore_*`. [Discard them](operations-backup.md#discard-a-restore) when you no longer need them.
-- **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well.
+- **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well. From `kairos-mem` 1.11.0, the machines of the other people in the project may also keep a short copy of what the team validated. Each machine replaces that copy the next time it syncs the project completely. A machine that never syncs again keeps it until that person signs out of `kairos-mem`.
 - **What an agent already read**: its conversation, its files and the logs of its provider.
 - **Files made from Kairos**, such as the result of `content-manifest` or what somebody copied.
 - **The log of PostgreSQL**, if a write failed and the error quoted the row.

@@ -12,7 +12,7 @@ import { connectEntry, connectPage, devicePage, requestInAddress } from './conne
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
-import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
+import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, SearchInput, SearchResult, ContextBudget, ContextGroup, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
@@ -56,7 +56,7 @@ let content: HTMLElement;
 const activityCursors = new Map<string, string>();
 /** What is written in «Buscar», shared with «Contexto». It never goes to the address: a question may be private. */
 interface Place { project?: string; filter?: string }
-interface Draft { q: string; layers: Layer[]; category: string; tags: string }
+interface Draft { q: string; layers: Layer[]; category: string; tags: string; /** Tokens of the context; none is the whole texts. */ budget: string }
 let draft: Draft | undefined;
 let keepDraft: (() => void) | undefined;
 let refreshLiveMemory: ((manual?: boolean) => Promise<boolean>) | undefined;
@@ -86,7 +86,7 @@ async function loadIdentity(): Promise<void> {
 }
 /** One set of tools for the only card of a memory, opened from any view. */
 function memoryTools(): MemoryTools {
-  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce,
+  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage,
     correct: (memory, saved) => memoryDialog(memory, false, saved),
     openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
     changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
@@ -451,7 +451,8 @@ function categoryChoices(asked: string): [string, string][] {
   const known = new Set(inView().flatMap(p => p.categories ?? [])); if (asked) known.add(asked);
   return [['', 'Todas las categorías'], ...[...known].sort((a, b) => a.localeCompare(b, 'es')).map((name): [string, string] => [name, name])];
 }
-function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '' }; }
+function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '', budget: '' }; }
+const budgets: [string, string][] = [['', 'Textos enteros, hasta 12.000 caracteres'], ...[1000, 2000, 4000, 8000].map((size): [string, string] => [String(size), `Hasta ${size.toLocaleString('es')} tokens`])];
 function searchView(contextMode: boolean): void {
   const kept = draft ?? emptyDraft();
   const form = el('form', 'search-panel panel'); const searchLine = el('div', 'search-line');
@@ -462,19 +463,20 @@ function searchView(contextMode: boolean): void {
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
   const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) }); const note = el('div'); details.append(note);
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
+  const budget = contextMode && capabilities.features?.usage ? field(form, 'Cuánto puede ocupar', { name: 'budget', value: kept.budget, choices: budgets, hint: 'Con un límite recibes una lista corta de lo reciente, lo validado y lo relevante. El agente abre en Kairos lo que necesite.' }) : undefined;
   drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; const held = !!note.querySelector('button') && note.querySelector('button') === document.activeElement; note.replaceChildren(...categoryNote()); if (held) cat.focus(); };
   note.replaceChildren(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
   details.open = !!kept.tags;
-  keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
+  keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget }; };
   const actions = el('div', 'search-actions');
-  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
+  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
   const result = el('section', 'results'); result.setAttribute('aria-label', 'Resultados de recuperación'); content.append(form, result);
   const start = () => contextMode ? empty(result, 'Prepara la tarea con lo que ya sabes', 'Describe lo que vas a hacer y Kairos reúne en un texto las decisiones, los errores conocidos y sus fuentes.')
     : empty(result, 'Busca en tu conocimiento', 'Busca memoria, documentos y hechos. Cada resultado conserva su origen y su estado de validación.');
   start();
   let searchController: AbortController | undefined; let request = 0;
   controller.signal.addEventListener('abort', () => searchController?.abort(), { once: true });
-  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 });
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20, ...(budget?.value ? { max_tokens: Number(budget.value) } : {}) });
   const run = async (input = asked()) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
@@ -482,10 +484,11 @@ function searchView(contextMode: boolean): void {
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
     go.disabled = true;
     try {
-      const response = await api.request<SearchResult | ContextResult>(contextMode ? '/v1/context' : '/v1/search', 'POST', contextMode ? { ...input, max_chars: 12000 } : input, signal);
+      const response = await api.request<SearchResult | ContextResult>(contextMode ? '/v1/context' : '/v1/search', 'POST', contextMode && !input.max_tokens ? { ...input, max_chars: 12000 } : input, signal);
       if (signal.aborted || requestId !== request) return;
       if (!Array.isArray(response.items)) throw new MemoryApiError(502, 'invalid_response');
-      result.replaceChildren(); const summary = el('div', 'results-heading'); summary.append(el('h2', '', contextMode ? 'Contexto para tu tarea' : 'Fuentes recuperadas'), el('span', 'result-count', `${response.items.length} resultados recibidos`)); result.append(summary);
+      const shared = contextMode ? (response as ContextResult).budget : undefined;
+      result.replaceChildren(); const summary = el('div', 'results-heading'); summary.append(el('h2', '', contextMode ? 'Contexto para tu tarea' : 'Fuentes recuperadas')); if (!shared) summary.append(el('span', 'result-count', `${response.items.length} resultados recibidos`)); result.append(summary);
       backendStatus(result, response.backends, response.partial);
       if (contextMode) {
         const responseContext = response as ContextResult;
@@ -494,25 +497,33 @@ function searchView(contextMode: boolean): void {
           const { said, about } = contextWarning(warning); const line = el('p', '', said); if (about) line.append(isolated(response.items.find(hit => hit.ref === about)?.title || about)); advice.append(line);
         }
         result.append(advice);
-        if (responseContext.context) result.append(contextText(responseContext.context));
+        if (responseContext.context) result.append(contextText(responseContext.context, shared ? budgetSaid(shared, !!responseContext.truncated) : []));
       }
-      if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
+      if (shared ? !(response as ContextResult).context : !response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
       else for (const hit of response.items) result.append(hitCard(hit));
-      announce(`${response.items.length} resultados${response.partial ? '. Hay capas no disponibles.' : '.'}`);
+      announce(`${shared ? `Contexto preparado: unos ${shared.estimated_tokens.toLocaleString('es')} tokens` : `${response.items.length} resultados`}${response.partial ? '. Hay capas no disponibles.' : '.'}`);
     } catch (e) { if (!signal.aborted) failure(result, e, () => run(input)); }
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
   refreshView = async () => { if (request) await run(); return true; };
 }
+const groupNames: [ContextGroup, string][] = [['recent', 'Reciente'], ['validated', 'Validado'], ['relevant', 'Relevante para tu tarea']];
+/** The limit is of the whole answer that an agent receives; what is copied here is only its text, which is what the groups share. */
+function budgetSaid({ max_tokens: most, estimated_tokens: taken, split }: ContextBudget, cut: boolean): HTMLElement[] {
+  const size = (tokens: number) => tokens.toLocaleString('es'); const shares = el('ul', 'evidence');
+  for (const [group, name] of groupNames) { const { items, tokens } = split[group]; shares.append(el('li', '', `${name}: ${items ? `${size(items)} (unos ${size(tokens)} tokens)` : 'nada'}`)); }
+  const text = groupNames.reduce((sum, [group]) => sum + split[group].tokens, 0);
+  return [el('p', '', `Con los avisos que recibe un agente, la respuesta entera ocupa unos ${size(taken)} tokens de los ${size(most)} que has elegido. Lo que copias aquí son unos ${size(text)}:`), shares, ...(cut ? [el('p', 'callout', 'No ha cabido todo. Elige más espacio o concreta más la tarea.')] : [])];
+}
 /** The text to take to an agent. The browser gives the clipboard only to a page with HTTPS or of the same computer: without it, the text is left selected. */
-function contextText(value: string): HTMLElement {
+function contextText(value: string, about: HTMLElement[]): HTMLElement {
   const box = el('section', 'context-text panel'); const words = el('pre', 'prose', value); const said = el('p', 'form-status'); said.setAttribute('role', 'status');
   const copy = button('Copiar', async () => {
     try { await navigator.clipboard.writeText(value); said.textContent = 'Contexto copiado.'; }
     catch { getSelection()?.selectAllChildren(words); said.textContent = 'No se ha podido copiar solo. El texto está seleccionado: usa Copiar en tu navegador.'; }
   }, 'button primary'); copy.setAttribute('aria-label', 'Copiar el contexto');
-  const heading = el('div', 'results-heading'); heading.append(el('h3', '', 'Contexto recuperado'), copy); box.append(heading, said, words); return box;
+  const heading = el('div', 'results-heading'); heading.append(el('h3', '', 'Contexto recuperado'), copy); box.append(heading, said, ...about, words); return box;
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');

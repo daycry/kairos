@@ -7,7 +7,8 @@ SCHEMA = """
 -- erased-marks (schema version 21)
 -- When the text of an event, a memory or a document was erased for good. NULL: never. Additive: three nullable columns without a default, so no table is rewritten; a previous release ignores them.
 -- `memory_items.erased_at` and `documents.erased_at` also close the resource: no version, extraction or publication writes in it again.
--- LAST on purpose: the ACCESS EXCLUSIVE locks on three large tables are held to the COMMIT of the whole migration and nothing slow may follow. Skipped once applied: a repeated `admin migrate` takes no lock.
+-- After every earlier version, on purpose: the ACCESS EXCLUSIVE locks on three large tables are held to the COMMIT of the whole migration. When version 22 is pending too, its index of `memory_items`
+-- is built under them, so coming from version 20 or earlier the readings wait as well. Skipped once applied: a repeated `admin migrate` takes no lock.
 SET LOCAL lock_timeout = '5s';
 DO $erasedmarks$
 BEGIN
@@ -25,7 +26,7 @@ $erasedmarks$;
 
 
 def migrate_erased_marks(connection):
-    """Version 21, after every other one. The caller owns the transaction and the advisory lock of the migration."""
+    """Version 21, after every earlier one. The caller owns the transaction and the advisory lock of the migration."""
     connection.execute(SCHEMA)
 
 
@@ -43,6 +44,7 @@ PROJECT_ONLY = {
     'projects': ('title',), 'agent_corpora': ('name', 'description', 'filters'), 'audit_events': ('resource_id',),
     'agent_work_lists': ('name', 'canonical_hash', 'state'), 'agent_work_entries': ('list_name', 'request_hash', 'fields', 'receipt'),
     'team_work_lists': ('name', 'canonical_hash', 'state', 'updated_credential'), 'team_work_entries': ('list_name', 'request_hash', 'fields', 'receipt'),
+    'usage_batches': ('event_id',),
 }
 COLUMNS = {
     'memory_items': {'project_id': FIXED, 'id': FIXED, 'canonical_hash': HASH, 'event_type': FIXED, 'payload': TEXT, 'session_id': NAME, 'agent_id': NAME, 'superseded_by': FIXED,
@@ -67,6 +69,8 @@ COLUMNS = {
     'agent_work_entries': {'project_id': FIXED, 'actor_id': FIXED, 'list_name': TEXT, 'request_id': NAME, 'request_hash': HASH, 'fields': TEXT, 'receipt': TEXT},
     'team_work_lists': {'project_id': FIXED, 'name': TEXT, 'canonical_hash': HASH, 'state': TEXT, 'updated_by': FIXED, 'updated_credential': TEXT},
     'team_work_entries': {'project_id': FIXED, 'actor_id': FIXED, 'list_name': TEXT, 'request_id': NAME, 'request_hash': HASH, 'fields': TEXT, 'receipt': TEXT},
+    'item_usage': {'project_id': FIXED, 'item_id': FIXED},
+    'usage_batches': {'project_id': FIXED, 'event_id': NAME},
     'audit_events': {'actor_id': FIXED, 'action': FIXED, 'project_id': FIXED, 'resource_id': TEXT},  # the audit of a work list names it
     'actors': {'id': ACCOUNT, 'username': ACCOUNT, 'password_hash': ACCOUNT},
     'actor_identities': {'issuer': ACCOUNT, 'subject': ACCOUNT, 'actor_id': ACCOUNT, 'email': ACCOUNT},

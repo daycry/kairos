@@ -2241,5 +2241,97 @@
         "partial": false
       }
     }
-  ]
+  ],
+  "usage": {
+    "budget_1000": {
+      "answer_tokens": 70733,
+      "answer_tokens_per_useful": 982.4,
+      "answered_rate": 1.0,
+      "injected": 641,
+      "injected_tokens": 40321,
+      "max_tokens": 1000,
+      "missed": [],
+      "mrr": 0.488889,
+      "questions": 72,
+      "recall@5": 0.986111,
+      "tokens_per_useful": 560.01,
+      "usage_rate": 0.112324,
+      "used": 72
+    },
+    "budget_2000": {
+      "answer_tokens": 142870,
+      "answer_tokens_per_useful": 1984.31,
+      "answered_rate": 1.0,
+      "injected": 1730,
+      "injected_tokens": 111730,
+      "max_tokens": 2000,
+      "missed": [],
+      "mrr": 0.065919,
+      "questions": 72,
+      "recall@5": 0.0,
+      "tokens_per_useful": 1551.81,
+      "usage_rate": 0.041618,
+      "used": 72
+    },
+    "budget_4000": {
+      "answer_tokens": 269349,
+      "answer_tokens_per_useful": 3740.96,
+      "answered_rate": 1.0,
+      "injected": 2050,
+      "injected_tokens": 237020,
+      "max_tokens": 4000,
+      "missed": [],
+      "mrr": 0.051105,
+      "questions": 72,
+      "recall@5": 0.0,
+      "tokens_per_useful": 3291.94,
+      "usage_rate": 0.035122,
+      "used": 72
+    },
+    "budget_800": {
+      "answer_tokens": 56345,
+      "answer_tokens_per_useful": 782.57,
+      "answered_rate": 1.0,
+      "injected": 393,
+      "injected_tokens": 26073,
+      "max_tokens": 800,
+      "missed": [],
+      "mrr": 0.484259,
+      "questions": 72,
+      "recall@5": 0.986111,
+      "tokens_per_useful": 362.12,
+      "usage_rate": 0.183206,
+      "used": 72
+    },
+    "budget_8000": {
+      "answer_tokens": 272760,
+      "answer_tokens_per_useful": 3788.33,
+      "answered_rate": 1.0,
+      "injected": 2050,
+      "injected_tokens": 240373,
+      "max_tokens": 8000,
+      "missed": [],
+      "mrr": 0.051105,
+      "questions": 72,
+      "recall@5": 0.0,
+      "tokens_per_useful": 3338.51,
+      "usage_rate": 0.035122,
+      "used": 72
+    },
+    "no_budget": {
+      "answer_tokens": 652877,
+      "answer_tokens_per_useful": 9067.74,
+      "answered_rate": 1.0,
+      "injected": 720,
+      "injected_tokens": 225753,
+      "max_tokens": null,
+      "missed": [],
+      "mrr": 0.971528,
+      "questions": 72,
+      "recall@5": 1.0,
+      "tokens_per_useful": 3135.46,
+      "usage_rate": 0.1,
+      "used": 72
+    }
+  }
 }

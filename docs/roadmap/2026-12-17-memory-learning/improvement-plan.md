@@ -1,5 +1,5 @@
 ---
-design: n/a               # lo produce T-02 (design.md)
+design: design.md         # manda sobre el contrato de este plan (ver su apartado 4.6)
 test-plan: test-plan.md
 generacion:
   inicio: 2026-12-26T07:31:32Z
@@ -175,11 +175,11 @@ Los rellenan T-01, T-05 y T-10.
 
 | Medida | Valor | Fecha y tarea |
 |---|---|---|
-| Sesiones con alguna cita | pendiente | T-01 |
-| Sesiones con alguna apertura | pendiente | T-01 |
-| Error del estimador, español e inglés | pendiente | T-01 |
-| Tasa de uso y tokens por memoria útil, simulados | pendiente | T-05 |
-| p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | pendiente | T-10 |
+| Sesiones con alguna cita | **Sin medir para `kairos-mem`**: ninguna de las sesiones guardadas del equipo del usuario tenía su contexto. Con la memoria propia de custom-agents, 2 de 9, provisional y sin valor para decidir (menos de 30, y las 2 son de repositorios donde esos ids son el tema). T-09 se hace como está escrita, para que mida ella; la entrega 3 no se decide todavía | 2026-12-26, T-01 |
+| Sesiones con alguna apertura | Sin medir para `kairos-mem`, por lo mismo. Con custom-agents, 1 de 9 | 2026-12-26, T-01 |
+| Error del estimador, español e inglés | `caracteres / 4` se queda corto siempre: −42 % de media en español (peor −54 %) y −27 % en inglés (peor −51 %), con 8 textos sintéticos por idioma. Se cumple la fila «más de un 20 %»: el divisor pasa a 2, que en líneas de índice da −8 % y −2 %. Falta medirlo con las líneas reales de Kairos | 2026-12-26, T-01 |
+| Tasa de uso y tokens por memoria útil, simulados | Con 2 caracteres por token. Sin presupuesto: 72 útiles de 720 nombradas (0,1) y 9.068 tokens de respuesta por memoria útil. Con 1.000: 72 de 641 (0,11) y 982. En una sonda con 20 validadas, 1.000 no pierde ninguna de las 72 y 800 pierde 2. Recomendado: 1.000 | 2026-12-26, T-05 |
+| p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | **Sin certificar**: el equipo estaba tan cargado que la 0.10.0 contra sí misma ya difería un 20 % y un 24 %. Con llamadas gemelas (800 por versión y serie, 4.000 memorias, `12636e6`): `search` +1,5 % [−5,8, +9,1]; `context` +7,9 % [0,0, +12,4] en una serie y −6,1 % [−9,8, −0,6] en otra; `get_observations` +0,5 % [−5,8, +9,6]. Sin indicio de que empeore. Falta repetirlo con el equipo libre | 2026-12-26, T-10 |
 
 ---
 
@@ -222,6 +222,8 @@ Los rellenan T-01, T-05 y T-10.
 ## Contrato entre Kairos y kairos-mem
 
 Es la propuesta que T-02 confirma o corrige. Una vez cerrada, `kairos-mem` la adopta con el commit y el hash, como hasta ahora.
+
+> **Corregido en el diseño (2026-12-26).** Hay diez cambios sobre lo que sigue, en [`design.md`](design.md#46-qué-cambia-del-contrato-del-plan), y manda el [contrato exacto](design.md#47-contrato-exacto) de ese documento.
 
 ### Cómo sabe el cliente qué admite el servidor
 

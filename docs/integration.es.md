@@ -75,9 +75,40 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 | `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
+| `max_tokens` (solo `context`) | sin valor | Tokens que puede ocupar la respuesta entera, un entero de 800 a 8000. Cambia la forma de la respuesta: mira [contexto con presupuesto de tokens](#contexto-con-presupuesto-de-tokens) |
 | `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
 
 `semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
+
+#### Contexto con presupuesto de tokens
+
+Sin `max_tokens`, `context` responde como siempre. Con él recibes un índice de lo que merece la pena abrir, y la respuesta entera cabe. Recomendamos 1000:
+
+```json
+{"project_ids": ["mi-proyecto"], "q": "orden de los bloqueos", "max_tokens": 1000}
+```
+
+Cada memoria es una línea de `context`, con su referencia, su título (hasta 100 caracteres), su fecha, su estado y lo que cuesta, más o menos, su contenido:
+
+```
+[episodic:mi-proyecto:6f1d…:3] Orden de bloqueos del borrado · 2026-12-20 · validated · ~120 tokens
+[documental:mi-proyecto:9b2c…:2] Guía de despliegue · documento · ~900 tokens
+```
+
+Un documento pone `documento` y no lleva fecha ni estado. Un hecho de la capa `temporal` pone `hecho`. Abre los que necesites con `details`.
+
+| Grupo | Qué trae | Cupo |
+|---|---|---|
+| `recent` | Las 20 memorias más nuevas de cada proyecto, buscadas entre las 2.000 últimas (con más de cinco proyectos, 10.000 repartidas entre ellos) | 20 % |
+| `validated` | Las 20 validadas más nuevas de cada proyecto, por antiguas que sean | 30 % |
+| `relevant` | Los resultados de la búsqueda, hasta `limit` | 50 % |
+
+- **Todo grupo con algo que decir tiene al menos una línea**, salvo que lo suyo ya salga en otro grupo o que `max_chars` sea demasiado pequeño. Lo que un grupo no usa pasa a los otros, y lo que sobra al final se llena con extractos de hasta 300 caracteres, en una línea sangrada bajo la memoria. Las líneas van en el orden de la tabla y una memoria sale una sola vez.
+- **Los filtros valen en los tres grupos:** permisos, `categories`, `tags` y `exclude_categories`. Las capturas técnicas (`agent-activity`) quedan fuera salvo que las pidas en `categories`. Sin la capa `episodic` en `layers` no hay `recent` ni `validated`.
+- **`budget`** da `max_tokens`, `estimated_tokens`, `chars_per_token` y `split`, con los `items` y `tokens` de cada grupo. `items` va vacío, `backends` solo da el `status` y el `reason` de cada capa, y `truncated: true` dice que algo de los tres grupos no cupo. No avisa de lo que los grupos no llegaron a traer: más de 20 memorias por proyecto, las recientes de fuera de su ventana o los resultados por encima de `limit`.
+- **La estimación** son los caracteres de la respuesta entre `chars_per_token`, hoy 2. No es la cuenta de un modelo: medidas contra el recuento real de uno, líneas como estas gastan entre 1,85 caracteres por token (español) y 1,97 (inglés), así que de media la cifra real es un 8 % y un 2 % mayor; la prosa gasta menos tokens de los estimados. Las referencias propias de Kairos están sin medir. Mide el texto de la herramienta MCP, la forma más larga; `/v1` envía lo mismo sin sangría. El MCP repite la respuesta en `structuredContent`, que no se cuenta: usa una de las dos.
+- **`max_chars` sigue limitando `context`** si lo bajas. Su valor por defecto, 16.000 caracteres, basta para cualquier `max_tokens`.
+- **Con una versión anterior por medio.** Un servidor 0.10.0 rechaza `max_tokens` con 422 `invalid_request`. Un kairos-mcp anterior lo ignora y da la respuesta de siempre: si no hay `budget`, nadie lo aplicó.
 
 **Captura automática propia.** Antes de guardar un evento automático, llama a `capture_policy(project_id)` y respeta el techo local y el remoto. Después de una entrega incierta, `event_status(event_id, project_id)` requiere lectura y escritura actuales y puede confirmar `{found: false, event_id, project_id}`. Solo esa ausencia confirmada permite repetir el evento exacto; un error MCP no es ausencia. La forma `event_status(event_id)` conserva su contrato.
 
@@ -156,7 +187,7 @@ Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en
 
 ## Conectar con kairos-mcp
 
-kairos-mcp (servicio `memory-mcp`, versión 0.10.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
+kairos-mcp (servicio `memory-mcp`, versión 0.11.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
 
 - **Credencial.** Solo `Authorization: Bearer <clave>`. Sin cabecera, con otro esquema o con una clave que el servidor rechaza, recibes HTTP 401 con `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errores.** Un fallo de herramienta es un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. Una caída, un plazo agotado (30 s por petición) o un 5xx dan `Memory service temporarily unavailable`. Un cuerpo de más de 262144 bytes es un 413 `body_too_large`.
@@ -308,7 +339,7 @@ En MCP llega el mensaje, por ejemplo `Error executing tool remember: Serialized 
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
-`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.10.0 sigue ahí y se retirará en la 1.0.0.
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.11.0 sigue ahí y se retirará en la 1.0.0.
 
 - **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
 - **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.

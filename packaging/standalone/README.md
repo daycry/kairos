@@ -55,17 +55,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Offline installation with the ZIP
 
-[**Download Kairos 0.10.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+[**Download Kairos 0.11.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
 In [GitHub Releases](https://github.com/daycry/kairos/releases/latest), open **Assets** and choose the ZIP that ends in `-linux-amd64.zip`. The **Source code** files contain only the source. Download also the `.sha256` file of the same version to verify the ZIP before you extract it.
 
 On Linux, save both files together and run this command from the download folder.
 
 ```sh
-sha256sum -c kairos-0.10.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.11.0-linux-amd64.zip.sha256
 ```
 
-In PowerShell, compare the result of `Get-FileHash .\kairos-0.10.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
+In PowerShell, compare the result of `Get-FileHash .\kairos-0.11.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
 
 Extract the ZIP into a new folder and choose one of the two ways below. For local use you do not need to set variables or install Python, Ollama or another model. Search and agents work without a connection; to sign in to the portal, the server and the browser must reach Google.
 
@@ -87,6 +87,22 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 2. Open **Stacks → Add stack → Upload**, use the name `kairos` and upload `compose.yaml`. Use the local images, without forcing new downloads. You can load `variables.env`, or give only the values you want to change.
 3. Press **Deploy the stack**. The jobs `prepare` and `memory-migrate` end with code 0. It is normal that the other services wait for the assistant. The `seal` job waits for it too, and ends with code 0 when the setup finishes.
 4. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`. Follow the steps of the [first access](#first-access).
+
+## Update from 0.10.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+
+Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 22 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again.
+
+### Go back to 0.10.0
+
+Start the Compose file of 0.10.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-compose.yaml) with that name:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.10.0.yaml up -d
+```
+
+With the ZIP, run it in the folder of 0.10.0 without `-f kairos-compose-0.10.0.yaml`. With Portainer, put the 0.10.0 file back in the stack. You lose nothing. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. **If you erased a text for good**, read first [what happens to it when you go back](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md#with-an-earlier-version-of-kairos).
 
 ## Update from 0.9.0
 
@@ -175,7 +191,7 @@ If a program of yours creates or rotates keys with `POST /v1/keys`, [change it b
 The portal can take two or three minutes to come back. People and agents enter as before.
 
 - **With the offline ZIP**, extract the new version into another folder and copy your `.env` there. In step 1 run `docker image load -i images.tar` in it, in step 2 leave out `--compose` and its file, and in step 3 use the same command without `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back.
-- **With Portainer**, update the stack with the new Compose file.
+- **With Portainer**, after the copy and **before you update the stack**, stop `memory-web`, `memory-mcp`, `memory-api` and `memory-worker` in **Containers**, and leave `memory-postgres` running. If they go on, the migration waits for their requests and can fail. Then update the stack with the new Compose file: it starts them again.
 
 ### Go back to 0.6.0
 

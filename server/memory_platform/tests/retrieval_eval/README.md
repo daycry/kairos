@@ -34,6 +34,11 @@ It is a separate gate (`docker build --target retrieval-eval`), not part of the 
   It resolves `MEMORY_DSN` like libpq and refuses to run unless it equals `MEMORY_TEST_DSN` and points to
   `127.0.0.1:55432/memory_test` (no `service`, no redirecting query parameters). It validates the dataset on load.
 - `default_abstention.py` (identity-oauth T-03, CA-07): recall@1/5/10 and MRR of `search` and `context` with the abstention by default off and on (the request never says `abstain`; `MEMORY_ABSTAIN_DEFAULT` decides), correct and false abstention, and the report query of Social Scheduler (`Pinterest permisos`). The run adds it to the report (`default_abstention`) and prints a flat line `DEFAULT_ABSTENTION_RESULT {json}` with `recall_drops` per tool. It measures; the decision is applied in T-10.
+- `simulated_agent.py` (memory-learning T-05, CA-19): does the context serve? For each question, a deterministic rule reads the text of `context` and uses the expected memory only if the
+  text names it. The report (`usage`) gives recall@5, MRR, injected tokens (2 characters per token, measured in T-01), `usage_rate` (used / injected), `answered_rate` (expected memories that
+  reached the agent) and tokens per useful memory, without a budget and with `max_tokens` 800 (the minimum), 1000, 2000, 4000 and 8000 (the ones the portal offers). To compare them use `answer_tokens`, the whole answer: `injected_tokens` is only its text, and without a budget
+  the answer repeats the excerpts. `missed` lists the questions whose memory did not arrive. The corpus has no validated memories, so a real project has less room for the relevant. It is not a real model: it does not say whether one would cite the memory or answer well. The gate fails when either rate loses more than
+  `max_usage_drop_points` (10) over `usage` in `baseline.json` (CA-20). A new token budget is one entry in `BUDGETS` and its row in the baseline.
 - `test_metrics.py`: hand-computed metric cases and gate/DSN/determinism checks, part of the regular suite.
 
 Run from the repository root: `PYTHONPATH=server python -m memory_platform.tests.retrieval_eval.check_dataset server/memory_platform/tests/retrieval_eval/dataset-v1.jsonl server/memory_platform/tests/retrieval_eval/dataset-v1-negatives.jsonl`

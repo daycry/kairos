@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -89,8 +89,10 @@ python scripts/deploy-memory.py
 Y aplícalo:
 
 ```sh
-python scripts/deploy-memory.py --apply --verify-key-file /ruta-privada/clave-de-lectura
+python scripts/deploy-memory.py --apply --stop-services-before-migrate --verify-key-file /ruta-privada/clave-de-lectura
 ```
+
+Esta versión pide `--stop-services-before-migrate`: mira [qué bloquea cada migración](#qué-bloquea-cada-migración).
 
 Kairos no tiene contraseñas, así que el script no puede abrir una sesión para comprobarse. Con `--verify-key-file` consulta `/mcp/`, el catálogo de herramientas, los documentos y sus hashes. Sin esa opción solo comprueba que los servicios responden y escribe `mcp_checked: false` en el informe.
 
@@ -99,6 +101,8 @@ Espera a la línea final. `Kairos deployment verified.` significa que ha termina
 Si detrás de esa línea sale un `WARNING` que dice `nobody can sign in to the portal` (nadie puede entrar en el portal), no es un fallo y el código de salida sigue siendo 0: la actualización ha terminado bien, pero falta configurar la entrada con Google. El aviso nombra lo que falta. Si tu servidor es solo para agentes, puedes ignorarlo.
 
 Después, haz la [comprobación funcional](operations.es.md#comprobar-una-instalación).
+
+Si importas muchas memorias de golpe, `context` con `max_tokens` puede tardar unos segundos hasta que PostgreSQL actualice solo sus estadísticas; `docker compose exec memory-postgres psql -U memory -d agent_memory -c "ANALYZE memory.memory_items"` lo adelanta.
 
 ### Qué hace cada fase
 
@@ -112,7 +116,7 @@ Después, haz la [comprobación funcional](operations.es.md#comprobar-una-instal
 | `inspect` | Lee el estado y el manifiesto del contenido | `--backup-timeout` (3.600 s) para el manifiesto |
 | `backup` | Hace la copia `/backups/kairos-before-<fecha>.dump` y comprueba su huella | `--backup-timeout` |
 | `verify_backup` | Solo con `--verify-backup`: restaura la copia en un PostgreSQL temporal y la compara | `--backup-timeout` |
-| `migrate` | Aplica el esquema en una sola transacción | 3.600 s |
+| `migrate` | Aplica el esquema en una sola transacción, y después una limpieza corta | 3.600 s |
 | `bootstrap` | Prepara lo mínimo; no repite el alta en una instalación existente | 120 s |
 | `backfill` | Para `memory-worker` y encola los fragmentos que falten | 1.800 s |
 | `start` | Recrea los servicios y espera a que estén sanos | 90 s de espera por la salud |
@@ -162,7 +166,7 @@ La configuración de Google está en [Configuración de Google](configuration.es
 
 ## Qué bloquea cada migración
 
-`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
+`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Después, una limpieza corta en otra transacción borra los recuentos de uso de los textos que borraste con la 0.10.0. Si solo falla esa limpieza, el esquema ya está aplicado: repite la misma orden. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
 
 Mira qué versiones tienes aplicadas:
 
@@ -184,24 +188,30 @@ Solo te afectan las versiones que faltan:
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
-| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`, un instante |
+| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
+| 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20 y la 21 van las últimas.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 
 - Versión 8, 768 dimensiones: 54 s con 20.000 vectores y 114 s con 50.000.
 - Versión 9: 87 s con 20.000 documentos y 20.000 notas.
 - Versión 16: de 2 a 14 s por índice con 1 a 2 millones de filas.
-- Una migración repetida, sin versiones pendientes: décimas de segundo.
+- Versión 22: de 1 a 4 s con 400.000 memorias.
+- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, de 7 a 14 segundos en una máquina ocupada: cada vez busca recuentos de memorias borradas.
 
-En una instalación grande, para los servicios antes de migrar:
+Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
+
+**Para actualizar a esta versión, hay que parar los servicios antes de migrar, sea cual sea el tamaño de la instalación:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
 El portal seguirá abierto, pero devolverá errores de la API hasta la fase `start`. **Si el despliegue se detiene antes de `start`, los servicios quedan parados**: el mensaje final dice cómo arrancarlos.
+
+Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar-desde-la-060).
 
 ### Espacio y memoria para migrar
 
@@ -223,7 +233,7 @@ La versión 14 sustituye los nombres guardados en `login_attempts` por resúmene
 
 ### Si la migración falla
 
-**La migración espera como mucho 5 segundos por cada bloqueo.** Si otra sesión usa una tabla que necesita, falla entera, no cambia nada y basta con repetirla. La causa más habitual es una copia en curso: `pg_dump` mantiene sus bloqueos de lectura hasta que termina. También ocurre con una sesión de `psql` olvidada con una transacción abierta.
+**La migración espera como mucho 5 segundos por cada bloqueo.** Si otra sesión usa una tabla que necesita, falla entera, no cambia nada y basta con repetirla. Si lo que falla es la limpieza final, el esquema ya está aplicado y también basta con repetirla. La causa más habitual es una copia en curso: `pg_dump` mantiene sus bloqueos de lectura hasta que termina. También ocurre con una sesión de `psql` olvidada con una transacción abierta.
 
 1. Mira qué está conectado:
 
@@ -232,7 +242,7 @@ La versión 14 sustituye los nombres guardados en `login_attempts` por resúmene
    ```
 
 2. Espera a que termine la copia o cierra tu sesión.
-3. Repite `python scripts/deploy-memory.py --apply`. Hará otra copia antes de migrar.
+3. Repite `python scripts/deploy-memory.py --apply --stop-services-before-migrate`. Hará otra copia antes de migrar.
 
 **Si `migrate` agota sus 3.600 s**, el script para y retira su contenedor, y PostgreSQL deshace la transacción. Si Docker no contesta, el informe lo anota en `unreaped_containers`. Entonces comprueba con `docker ps` que ese contenedor ya no existe, y con la consulta anterior que no queda ninguna migración, antes de repetir.
 
@@ -264,6 +274,10 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.10.0
+
+No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Mientras tanto, un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) por `/v1`, y la respuesta entera, sin el límite, por `/mcp/`. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
 
 ### Volver a la 0.9.0
 

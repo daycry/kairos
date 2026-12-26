@@ -54,9 +54,10 @@ PARAMETERS = {'note': canonical(NOTE), 'blank': BLANK, 'state': canonical(EMPTY_
 
 
 class Step:
-    """Rows of `table` (alias `t`) that still hold something (`where`) and what is done with them: `change` is the SET of an UPDATE, or None to delete them. `before` runs first."""
-    def __init__(self, table, where, change=None, before=None):
-        self.table, self.name, self.where, self.before = table, f'memory.{table}', where, before
+    """Rows of `table` (alias `t`) that still hold something (`where`) and what is done with them: `change` is the SET of an UPDATE, or None to delete them. `before` runs first.
+    `may_arrive`: rows without any text that nothing stops meanwhile: they go with the rest, but alone they are not a reason to erase (`_counts`)."""
+    def __init__(self, table, where, change=None, before=None, may_arrive=False):
+        self.table, self.name, self.where, self.before, self.may_arrive = table, f'memory.{table}', where, before, may_arrive
         self.sql = f'DELETE FROM memory.{table} t WHERE {where}' if change is None else f'UPDATE memory.{table} t SET {change} WHERE {where}'
         self.count = f'SELECT count(*) AS n FROM memory.{table} t WHERE {where}'
         self.analyze, self.holds_rows = f'ANALYZE memory.{table}', f'SELECT 1 FROM memory.{table} LIMIT 1'
@@ -172,11 +173,12 @@ def _work_steps():
 
 
 STEPS = {
-    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False),
+    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False) + [Step('item_usage', 't.project_id=%(project)s AND t.item_id=ANY(%(unused)s)')],
     'document': _derived_steps('document', False) + _document_steps(False),
     'project': (_corpus_steps(True) + _derived_steps('item', True) + _memory_steps(True) + _document_steps(True) + _work_steps() + [
         Step('audit_events', "t.project_id=%(project)s AND t.resource_id IS NOT NULL AND (t.action LIKE 'work.%%' OR t.action LIKE 'team.work.%%' OR t.action='corpus.answer.reserved')", 'resource_id=NULL'),
-        Step('projects', 't.id=%(project)s AND t.title<>t.id', 'title=t.id')]),
+        Step('projects', 't.id=%(project)s AND t.title<>t.id', 'title=t.id'),
+        Step('item_usage', 't.project_id=%(project)s'), Step('usage_batches', 't.project_id=%(project)s', may_arrive=True)]),
 }
 
 
@@ -265,13 +267,15 @@ def _plan(c, target):
         raise NotFound()
     reached = _closure(c, project, item, version)
     history = {found: _versions(c, project, found) for found in reached}
-    current = {found['id']: found for found in c.execute('SELECT id,version,parent_item_id,parent_version FROM memory.memory_items WHERE project_id=%s AND id=ANY(%s)', (project, list(reached))).fetchall()}
+    current = {found['id']: found for found in c.execute('SELECT id,version,deleted,parent_item_id,parent_version FROM memory.memory_items WHERE project_id=%s AND id=ANY(%s)', (project, list(reached))).fetchall()}
     withdrawn = sorted(found for found, versions in reached.items() if current[found]['version'] in versions)
     following = {found for found, row in current.items() if row['parent_version'] in reached.get(row['parent_item_id'], ())}  # they follow an erased version of their source
     pairs = sorted((found, number) for found, versions in reached.items() for number in versions)
     sources = sorted({(current[found]['parent_item_id'], row['source']) for found in reached for row in history[found] if row['version'] in reached[found] and row['source'] is not None})
     plan['touched'] = sorted({*reached, *([row['parent_item_id']] if row['parent_item_id'] else [])})
     plan['values'].update(items=[found for found, _ in pairs], versions=[number for _, number in pairs], withdrawn=withdrawn, closed=[item] if item in withdrawn else [], derived=sorted(reached),
+                          # Whose use goes: what this withdraws and what was withdrawn before (that is a version of its own, which this does not reach). An old version of what goes on takes nothing.
+                          unused=sorted(found for found, row in current.items() if row['deleted'] or found in withdrawn or found in following),
                           emptied=[found for found in sorted(reached) if {row['version'] for row in history[found]} <= reached[found]],
                           sources=[found for found, _ in sources], source_versions=[number for _, number in sources],
                           pending=any(not history[found] or any(not row['erased'] and row['version'] in reached[found] for row in history[found]) for found in reached))
@@ -285,7 +289,9 @@ def _counts(c, plan):
     found = {}
     for step in STEPS[plan['steps']]:
         found[step.table] = found.get(step.table, 0) + c.execute(step.count, plan['values']).fetchone()['n']
-    return found
+    arriving = {step.table for step in STEPS[plan['steps']] if step.may_arrive}
+    # With only those there is nothing to erase: the same command again has to end.
+    return found if any(n for table, n in found.items() if table not in arriving) else dict.fromkeys(found, 0)
 
 
 def _event_ids(c, plan):
@@ -419,15 +425,15 @@ SAMPLES = """SELECT 1 FROM pg_catalog.pg_stats s WHERE s.schemaname='memory' AND
     AND ((s.tablename=%(name)s AND s.attname=ANY(%(columns)s)) OR s.tablename IN (SELECT k.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class k ON k.oid=i.indexrelid WHERE i.indrelid=%(table)s::regclass)) LIMIT 1"""
 
 
-def _refresh_statistics(store, steps):
+def _refresh_statistics(store, kind):
     """The planner of PostgreSQL keeps samples of the columns, whole short texts among them, until the next ANALYZE. After the COMMIT: whatever happens here, the text is erased. It says `failed` when a
-    table could not be done; the same command again, with nothing left to erase, does all of them."""
+    table could not be done, and the same command again finishes it: it always does all the tables of its kind, because what it finds then says nothing of what was pending."""
     failed = []
 
     def warned(notice):
         failed.append(step.table)
         observability.log_event('erase_statistics_failed', 'warning', reason=step.table)
-    for step in {step.table: step for step in steps}.values():
+    for step in {step.table: step for step in STEPS[kind]}.values():
         try:
             with store.transaction() as c:
                 c.execute("SELECT set_config('lock_timeout',%s,true)", (STATISTICS_TIMEOUT,))
@@ -456,8 +462,7 @@ def erase(store, target, actor, reason):
                 raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
         except (errors.LockNotAvailable, errors.QueryCanceled):  # the second: another erasure of the project got tired of this one
             raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
-    steps = [step for step in STEPS[target['kind']] if step.table in report['rows'] or not report['rows']]
-    return {**report, 'statistics': _refresh_statistics(store, steps)}
+    return {**report, 'statistics': _refresh_statistics(store, target['kind'])}
 
 
 def _erase(store, target, actor, reason):

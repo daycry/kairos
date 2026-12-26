@@ -94,11 +94,11 @@ NOT_ACCESS = {
         'kairos_query_corpus', 'kairos_corpus', 'memory_document_status', 'kairos_event_status', 'memory_document_manifest', 'kairos_observation_context',
         'kairos_get_observations', 'kairos_observation_search', 'memory_get_policy', 'kairos_team_brief', 'kairos_team_search', 'kairos_team_work_read',
         'kairos_work_state_read', 'kairos_rules', 'memory_search', 'memory_sessions', 'memory_stats', 'memory_timeline', 'kairos_tool_uses',
-        'kairos_overview', 'kairos_session_summary', 'kairos_note_versions', 'kairos_queue'),
+        'kairos_overview', 'kairos_session_summary', 'kairos_note_versions', 'kairos_queue', 'kairos_project_usage', 'kairos_note_usage'),
     'the writes of memory and of the capture policy of a project, decided per project by the resolver (`_require`); they change no access': (
         'memory_ingest_event', 'memory_retry_job', 'kairos_observation_add', 'kairos_observation_event', 'kairos_build_corpus', 'kairos_corpus_answer',
         'kairos_prime_corpus', 'kairos_rebuild_corpus', 'memory_publish_document', 'memory_delete_document', 'memory_put_policy', 'kairos_extraction_reprocess', 'kairos_team_work_write',
-        'kairos_work_state_write', 'kairos_work_state_archive', 'kairos_team_work_archive'),
+        'kairos_work_state_write', 'kairos_work_state_archive', 'kairos_team_work_archive', 'kairos_usage_record'),
     'the text generation of the instance: only the global administrator with a session (`_global_admin`); it changes no access (CA-76)': (
         'kairos_generation', 'kairos_generation_request', 'kairos_generation_cancel'),
 }
@@ -256,7 +256,7 @@ PROJECTS = {
 }
 QUOTA = {'project administrator': {'used': 0, 'limit': 10}, 'user': {'used': 0, 'limit': 10}}  # the administrator has no quota and a key creates no project
 
-FEATURES = {'observation_state': True, 'tool_profiles': ['agent'], 'version': 1, 'server_extraction': False, 'fact_predicates': 1}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
+FEATURES = {'observation_state': True, 'tool_profiles': ['agent'], 'version': 1, 'server_extraction': False, 'fact_predicates': 1, 'usage': True}  # T-86 (CA-71): the same for everyone; `projects` only has the ones of the credential
 
 
 class CapabilitiesTests(CapabilitiesFixture):

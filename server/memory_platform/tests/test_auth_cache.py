@@ -565,7 +565,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('erasure.py', 'resolve'): 'operator command (admin erase-text): finds what the command names (T-15)', ('erasure.py', 'rehearse'): 'operator command (admin erase-text): counts in a READ ONLY transaction (T-15)',
-        ('erasure.py', '_refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables it changed, after `_erase` proved who asked (T-15)',
+        ('erasure.py', '_refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables of what it erases, after `_erase` proved who asked (T-15)',
         ('erasure.py', '_short_waits'): 'operator command (admin erase-text): looks at who waits for the erasure and cancels that statement (T-15)', ('erasure.py', 'look'): 'the thread of `_short_waits` (T-15)',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
@@ -581,6 +581,9 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
+        ('usage.py', '_save'): 'the loop of this process: it saves the counts of openings that a reading already authorized (T-03 of memory-learning)',
+        ('usage.py', '_sweep'): 'the daily cleaning of old receipts and counts, in the same loop: no actor (T-03 of memory-learning)',
+        ('usage.py', 'forget_erased'): 'the end of `admin migrate`: deletes the use of what was erased, no request actor (T-03 of memory-learning)',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in

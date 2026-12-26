@@ -1,4 +1,5 @@
 """Strict request and response types matching the reviewed API contract."""
+from datetime import date
 from typing import Any, Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator
@@ -153,6 +154,56 @@ class ObservationIds(Model):
     include_content: bool = True
     ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=200)]], Field(min_length=1, max_length=100)]
 
+class UsageItem(Model):
+    """How many times a memory was used in one UTC day since the last batch. At least one count is above 0."""
+    item_id: Annotated[str, Field(min_length=1, max_length=200, description='The identifier exactly as Kairos gives it: another way of writing it, such as a UUID in capitals, is ignored.')]
+    day: date
+    injected: Annotated[int, Field(ge=0, le=100, description='Times it was put in the context of an agent.')] = 0
+    cited: Annotated[int, Field(ge=0, le=100, description='Times an agent used it in its answer.')] = 0
+    opened: Annotated[int, Field(ge=0, le=100, description='Times it was opened in the client. What is opened through Kairos is already counted.')] = 0
+
+    @model_validator(mode='after')
+    def counted(self):
+        if not (self.injected or self.cited or self.opened):
+            raise ValueError('at least one count must be above 0')
+        return self
+
+class UsageBatch(Model):
+    """`POST /v1/projects/{project_id}/usage`: each memory and day once. Send the same `event_id` again to repeat it: it counts once."""
+    event_id: UUID
+    items: Annotated[list[UsageItem], Field(min_length=1, max_length=200)]
+
+    @model_validator(mode='after')
+    def distinct(self):
+        if len({(item.item_id, item.day) for item in self.items}) != len(self.items):
+            raise ValueError('a memory and day can only be once in a batch')
+        return self
+
+class UsageReceipt(Model):
+    """`accepted` and `ignored` add up to the items of the batch, or are both 0 for a repeated one."""
+    event_id: str
+    accepted: int
+    ignored: int = Field(description='Memories that do not exist, are withdrawn or erased or belong to another project, and days out of the last 30 or after tomorrow; it does not say which.')
+    duplicate: bool
+
+class ProjectUsage(Model):
+    project_id: str
+    days: int
+    measured_since: date | None = Field(description='First day with something injected or cited. null: nobody measures this project yet.')
+    injected: int
+    cited: int
+    opened: int
+    items_used: int = Field(description='Memories cited or opened in those days.')
+    rate: float | None = Field(description='Cited divided by injected, 1 at most; null without injections.')
+
+class ItemUsage(Model):
+    item_id: str
+    measured_since: date | None = Field(description='First day it was injected or cited; null if never.')
+    injected: int
+    cited: int
+    opened: int
+    last_used_at: date | None = Field(description='Last day it was cited or opened; null if never.')
+
 class CorpusPrime(Model):
     fresh: bool = False
 
@@ -239,6 +290,7 @@ class Features(Model):
     projects: dict[str, ProjectFeatures] | None = None
     tool_profiles: Annotated[list[str], Field(default_factory=list, description='Values of the `X-Kairos-Tool-Profile` header that shorten the '
                              '`tools/list` of the MCP; absent in older servers. Ignore the values you do not know.')]
+    usage: bool | None = Field(default=None, description='The server counts how the memories are used (`/v1/projects/{project_id}/usage`); absent in older servers.')
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
@@ -588,6 +640,8 @@ class Details(Model):
     refs: Annotated[list[Annotated[str, Field(max_length=4000)]], Field(max_length=20, min_length=1)]
     max_chars: Annotated[int, Field(ge=100, le=32000)] = 16000
 
+ContextTokens = Annotated[int, Field(strict=True, ge=800, le=8000, description='Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`')]
+
 class Context(Model):
     match_mode: Literal['all','any'] = 'all'
     exclude_categories: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)] = []
@@ -598,6 +652,7 @@ class Context(Model):
     layers: Annotated[list[Literal['episodic', 'documental', 'temporal']], Field(max_length=3)] | None = None
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     max_chars: Annotated[int, Field(ge=100, le=32000)] = 16000
+    max_tokens: ContextTokens | None = None
     categories: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)] | None = None
     tags: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=64)] | None = None
 

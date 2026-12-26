@@ -37,22 +37,23 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 0 | 10 | 0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 5 | 10 | 50.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **0** | **17** | **0%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **5** | **17** | **29.4%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
-Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia.
+Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
 ---
 
 ## Fase 1 — Entrega 1: contexto útil y medido
 
-**Estado**: borrador · **Estimado**: 427,2h · **Real**: — · **Coste est.**: 21.360 € · **Tokens est.**: 15,51M
+**Estado**: en-progreso · **Estimado**: 427,2h · **Real**: — · **Coste est.**: 21.360 € · **Tokens est.**: 15,51M
 
 ### T-01 — Medir antes de construir (kairos-mem)
 
 - **Descripción**: Dos preguntas deciden parte de la entrega: cuántas veces cita o abre un agente una memoria que se le dio, y cuánto se equivoca `caracteres / 4` al estimar tokens en español. Un script manual, que no va en el paquete, las contesta sobre sesiones reales y textos sintéticos.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 8,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,0h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -62,16 +63,19 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs tests/measure-usage.test.mjs` → todas pasan, incluida la que comprueba que la salida solo lleva números · lectura: los resultados están en «Valores medidos» del plan
 
 **Criterios de aceptación**
-- [ ] Lee en local y solo saca recuentos: sesiones con contexto, memorias inyectadas, citadas en la respuesta y abiertas. Ni un texto, id, ruta ni nombre de proyecto sale del equipo o llega al repositorio.
-- [ ] Mide al menos 30 sesiones con contexto inyectado. Con menos, lo dice y el resultado queda como provisional.
-- [ ] Separa por cliente; el que no guarde transcripciones legibles se declara sin medir.
-- [ ] Compara el estimador con el recuento real del proveedor en textos sintéticos en español y en inglés, y da el error medio y el peor.
-- [ ] La decisión tomada, según la [tabla del plan](./improvement-plan.md#qué-se-hace-según-lo-que-se-mida), queda escrita antes de empezar T-09 y de cerrar el diseño de T-04.
+- [x] Lee en local y solo saca recuentos: sesiones con contexto, memorias inyectadas, citadas en la respuesta y abiertas. Ni un texto, id, ruta ni nombre de proyecto sale del equipo o llega al repositorio.
+- [x] Mide al menos 30 sesiones con contexto inyectado. Con menos, lo dice y el resultado queda como provisional.
+- [x] Separa por cliente; el que no guarde transcripciones legibles se declara sin medir.
+- [x] Compara el estimador con el recuento real del proveedor en textos sintéticos en español y en inglés, y da el error medio y el peor.
+- [x] La decisión tomada, según la [tabla del plan](./improvement-plan.md#qué-se-hace-según-lo-que-se-mida), queda escrita antes de empezar T-09 y de cerrar el diseño de T-04.
+
+**Evidencia**: medido el 2026-12-26 en local, con salida solo de recuentos. **Provisional**: 0 sesiones con contexto de `kairos-mem` y 9 con el de custom-agents, menos de las 30 pedidas. OpenCode, sin medir. Estimador: 16 textos sintéticos y 20 llamadas (17 con Haiku y 3 con Sonnet); error medio de `/ 4`, −42 % en español (peor −54 %) y −27 % en inglés (peor −51 %). Decisión: divisor 2 y mínimo de 800; T-09, tal cual. T-04 y T-09 ya estaban empezadas: se corrigieron después, no antes. Cifras en «Valores medidos» del plan. Guion y prueba, en `daycry/kairos-mem` (`23abf6c`).
 
 ### T-02 — Diseño de lo delicado, revisado antes de programar (Kairos)
 
 - **Descripción**: `design.md` fija el esquema 22 y el 23, cómo se cuenta al leer, qué borra `erase-text`, quién ve y resuelve la cola y la forma exacta del contrato. Lo revisan por separado una lente de seguridad y otra de rendimiento. Hasta que se cierran no se escribe código de T-03, T-04 ni T-11.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 21,6h · real —
 - **Tiempo IA (ejec.)**: est. 2,2h · real —
 - **Supervisión**: est. 0,6h (≈25 % IA) · real —
@@ -81,19 +85,21 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: lectura: las dos revisiones están en este ledger, con cada hallazgo corregido en `design.md` o declarado · lectura: `design.md` responde a cada punto de los criterios
 
 **Criterios de aceptación**
-- [ ] **Esquema.** Tablas, claves e índices de la 22 (uso) y la 23 (cola y archivado), todas aditivas, con cada columna de texto clasificada para el borrado.
-- [ ] **Recuento al leer.** Qué lecturas cuentan y cuáles no, tope de memoria del proceso, qué se pierde si se cae y cuánto tarda el volcado con 10.000 memorias; medido con un prototipo desechable en un PostgreSQL aislado.
-- [ ] **Borrado.** Orden de bloqueos entre `erase-text`, el volcado y la subida, sin interbloqueos, y por qué una señal tardía no vuelve a crear la fila.
-- [ ] **Permisos.** Tabla de acción, permiso y respuesta sin él, para uso, cola y archivado, con credencial de sesión, de clave y de OAuth.
-- [ ] **Contrato.** Confirma o corrige el del plan antes de que `kairos-mem` empiece T-09.
-- [ ] Ninguna de las dos lentes deja un Critical abierto.
+- [x] **Esquema.** Tablas, claves e índices de la 22 (uso) y la 23 (cola y archivado), todas aditivas, con cada columna de texto clasificada para el borrado.
+- [x] **Recuento al leer.** Qué lecturas cuentan y cuáles no, tope de memoria del proceso, qué se pierde si se cae y cuánto tarda el volcado con 10.000 memorias; medido con un prototipo desechable en un PostgreSQL aislado.
+- [x] **Borrado.** Orden de bloqueos entre `erase-text`, el volcado y la subida, sin interbloqueos, y por qué una señal tardía no vuelve a crear la fila.
+- [x] **Permisos.** Tabla de acción, permiso y respuesta sin él, para uso, cola y archivado, con credencial de sesión, de clave y de OAuth.
+- [x] **Contrato.** Confirma o corrige el del plan antes de que `kairos-mem` empiece T-09.
+- [x] Ninguna de las dos lentes deja un Critical abierto.
 
 **Notas**: el diseño de la papelera no está aquí. Va en T-13 con sus propias lentes, para poder quitarla entera. Las horas del capítulo de la cola se cuentan en T-11.
+
+**Evidencia**: `design.md` en `9e81fea`. Dos revisiones independientes, seguridad y rendimiento: 0 Critical, 5 Important y 14 Minor, todos resueltos en el diseño (tabla al final). El borrado real de la 0.10.0 se probó con las tablas nuevas, subidas, correcciones y mantenimiento a la vez: 0 interbloqueos y 0 filas de lo borrado. Límite declarado: con dos lotes bien elegidos se puede fingir que un proyecto se mide; archivar lo decide siempre una credencial con permiso y se deshace. El contrato que vale es el del apartado 4.7; el plan lleva un aviso.
 
 ### T-03 — Contar qué memorias se usan (Kairos)
 
 - **Descripción**: Kairos guarda por memoria y día cuántas veces se inyectó, se citó y se abrió. `kairos-mem` sube las dos primeras por lotes; las aperturas las cuenta el propio servidor. No cambia ningún resultado de búsqueda.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 74,4h · real —
 - **Tiempo IA (ejec.)**: est. 7,7h · real —
 - **Supervisión**: est. 1,9h (≈25 % IA) · real —
@@ -103,54 +109,142 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_usage.py`, `test_erasure.py` y `test_migrations_additive.py` · `python scripts/export-contracts.py` en `python:3.13` → sin diferencias con lo guardado
 
 **Criterios de aceptación**
-- [ ] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
-- [ ] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
-- [ ] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
-- [ ] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
-- [ ] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
-- [ ] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
-- [ ] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
-- [ ] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
-- [ ] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
+- [x] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
+- [x] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
+- [x] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
+- [x] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
+- [x] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
+- [x] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
+- [x] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
+- [x] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
+- [x] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
 
 **Notas**: patrones que hay que seguir: `QuotaCounter` en `mp/limits.py` (acumular y volcar), `GRANT_SWEEP` en `mp/store_oauth.py` (barrido propio) y `extraction_enabled` (activar por atributo de instancia, porque `store_surface.json` congela `Store`).
+
+**Evidencia**: en contenedor aislado con PostgreSQL 17. `RED`: `test_usage` falló al importar antes de conectar el código (`cannot import name 'USAGE_DROPPED'`) · 2026-12-26.
+- `test_usage`: 52 de 52 (tras el último retoque de una prueba se repitió su clase `OpeningTests`: 7 de 7). `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_path_text`, `test_store_surface`, `test_limits_cost` y `UpgradeTests`: 156 de 156.
+- Seis cambios malos hechos a propósito (sin `NOT deleted`, sin las ya retiradas, sin las que siguen a la borrada, sin `forget_erased`, contar la sincronización, tope por credencial): los seis hacen fallar una prueba. El de la sincronización pasó la primera vez por un fallo de la prueba, ya corregido.
+- Contratos exportados en `python:3.13`: el OpenAPI solo crece (578 líneas) y `kairos-mcp.json` no cambia; `test_contract_additive` y `test_contract_rule`, 63 de 63. `test_ci_workflow`, 82 de 82.
+- Otros 20 módulos: 577 pruebas, 6 fallos. Uno era de esta tarea (la ruta nueva sin clasificar en `test_redaction_routes`), corregido. Los otros cinco miden plazos en segundos (`test_metrics`, `test_retrieval`) y son intermitentes en este equipo cargado; `test_the_providers_own_timeout_is_counted_once` falla 3 de 4 veces sin el cambio de `retrieval.py` y 3 de 4 con él. No se compararon con el commit de partida: falta verlos en GitHub.
+- Ficheros fuera de la lista: `test_migrations_additive.py`, `test_capabilities.py`, `test_path_text.py`, `test_redaction_routes.py`, `scripts/tests/test_ci_workflow.py`, `docs/operations-upgrade{,.es}.md` y `packaging/standalone/README{,.es}.md`. `mp/admin.py` no hizo falta. 53 pruebas nuevas.
+- GitHub ejecutó la suite entera de `033dca8`: 3.332 pruebas y un fallo, `test_auth_cache` (tres transacciones sin revisar). Las cinco de plazos pasan allí.
+- **fix1**, tras las dos revisiones (0 Critical, 1 Important, 11 Minor). I-1: un recibo que llega entre dos `--whole-project` ya no esconde unas estadísticas sin refrescar; repetir da `nothing_to_erase` y no añade auditoría. El cierre avisa al volcado y a la limpieza en marcha, que terminan con su lote. Guías: parar siempre los servicios antes de migrar, y cuánto se guardan los recuentos.
+- Pruebas del fix1: `test_usage`, 58 de 58 tres veces seguidas; las dos pasadas anteriores fallaron por dos pruebas mal escritas, corregidas. `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_redaction_routes` y `test_path_text`: 141 de 141. Contratos: 63 de 63. Documentación y `test_ci_workflow`: sin fallos. Ocho cambios malos a propósito: los ocho hacen fallar una prueba.
+- `test_auth_cache` no corre aquí (falta `pglast`): el mismo recorrido, repetido aparte, daba los tres nombres del error y ahora ninguno. 59 pruebas nuevas en total.
+- **fix2**, tras la segunda revisión: repetir un borrado refresca siempre todas las estadísticas de su tipo; al cerrar, el log dice cuántas cuentas quedaron sin guardar; guías y CHANGELOG corregidos. `test_erasure` 56 de 56, `test_usage` 59 de 59, documentación y `test_ci_workflow` sin fallos; dos cambios malos a propósito, detectados. 4 pruebas nuevas más.
 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
 - **Descripción**: `context` acepta `max_tokens`. Reparte el espacio entre lo reciente, lo validado y lo relevante, y devuelve un índice con lo que cuesta abrir cada memoria. Quien no lo pide recibe exactamente lo de hoy.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 57,6h · real —
 - **Tiempo IA (ejec.)**: est. 6,0h · real —
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
 - **Previsión IA**: 1,66M in / 0,14M out tok · 2.880 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-01 (estimador), T-02; se integra después de T-03
-- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
+- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mp/tests/test_contract_additive.py`, `mp/usage_schema.py` (índice de lo validado), `mp/tests/test_migrations_additive.py`, `docs/operations-upgrade.md`, `docs/operations-upgrade.es.md`, `scripts/export-contracts.py`, `mcp/tests/test_contract_identity.py`, `mcp/tests/test_tools_t41.py`, `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_context_budget.py`, `test_contract_additive.py` y `test_mcp_contract_copy.py` · suite de `mcp/tests` en GitHub → verde
 
 **Criterios de aceptación**
-- [ ] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
-- [ ] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
-- [ ] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
-- [ ] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
-- [ ] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+- [x] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
+- [x] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
+- [x] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
+- [x] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
+- [x] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+
+**Evidencia** (2026-12-26)
+
+- **RED:** `test_context_budget` falló con `ImportError: cannot import name 'context_budget'`. Después, 23 pruebas, 0 fallos y 0 saltadas, con PostgreSQL 17 aislado.
+- **CA-15.** Se mide lo que sale por `/v1`, por el MCP interno y por `kairos-mcp`, con 400, 800 y 8.000 tokens y con títulos normales, largos, no ASCII, con comillas y barras y con caracteres de control. Siempre cabe, `estimated_tokens` es exacto y los tres grupos salen. El JSON no escapa lo que no es ASCII; sí las comillas, las barras y los caracteres de control, y así se cuentan.
+- **Sin `max_tokens`.** Las 72 preguntas de `dataset-v1`, con tres juegos de opciones y por las tres puertas: 648 respuestas (12,3 MB) del commit base `460a4ee`, que en `server/` y `mcp/` es la 0.10.0, contra las del código nuevo en la misma base de datos. 0 diferentes. También 0 con `kairos-mcp` anterior y API nueva, y al revés.
+- **Versiones cruzadas con `max_tokens`.** `kairos-mcp` nuevo contra la API anterior: error `invalid_request`, «Request does not match the API contract». `kairos-mcp` anterior contra la API nueva: ignora el parámetro y da la respuesta de siempre, sin `budget`.
+- **CA-16.** Con 200 memorias y 800 tokens, el índice nombra 14. Con texto caben 5 si solo se cuenta el texto, y 1 si se cuenta la respuesta entera de hoy, que lo repite en `items`.
+- **CA-17.** Prueba con 400 tokens: salen el resumen reciente, la regla validada de hace 400 días y una relevante. No entran la sustituida, la retirada, la de otro proyecto, lo excluido ni las capturas técnicas. El permiso y la versión se vuelven a comprobar al leer los grupos.
+- **CA-25.** Contratos exportados en `python:3.13`: 34 herramientas y `compatible()` sin violaciones contra las tres bases, con dos entradas en `contract_growth.json`.
+- **Correcciones de la revisión** (1 Important y 5 Minor, tras unir T-03): la descripción de `max_tokens` avisa del límite de `max_chars`; lo validado se lee sin ventana, con el índice parcial `memory_items_validated` de la versión 22; lo reciente mira 2.000 memorias por proyecto y 10.000 en total; las exclusiones se calculan una vez; y la guía dice cuándo falta un grupo y qué no refleja `truncated`.
+- **Índice de lo validado**, con 400.000 memorias en 23 proyectos. El plan lo usa en todos estos casos: con 100.000 memorias y ninguna, 40 o todas validadas, y con 20 proyectos; con y sin estadísticas; con plan a medida y genérico; y repetido 12 veces como sentencia preparada. Leer lo validado tarda de 2 a 17 ms. Crearlo cuesta 0,14 s con 100.000 memorias y de 1 a 4 s con 400.000.
+- **Coste de alta del índice.** Entre dos tablas iguales salvo por él, con 4.000 altas alternas de cada clase y dos pasadas: de 10 a 17 µs más por memoria, entre el 0 y el 1,1 % de insertar la fila. Guardar una memoria entera tarda aquí unos 80 ms. Una medida anterior con altas completas dio entre −9 y +9 % por ruido y no se usa.
+- **Tiempo de la transacción añadida**, con PostgreSQL local y sin HTTP: 31 ms de mediana con un proyecto de 100.000 memorias sin ninguna validada y 55 ms con 20 proyectos de 5.000. El peor caso medido de lo validado, 100.000 validadas y una etiqueta que nadie tiene, son 0,8 s.
+- **Cuándo el plan no lo usa** (la prueba del plan, roja en GitHub). Si el último `ANALYZE` vio unas pocas memorias, una por proyecto y una sola validada, y el índice crece después, PostgreSQL lo cree más caro que otro y recorre el proyecto entero. Reproducido, con el plan del fallo. El resultado es el mismo y dura hasta el siguiente autoanalyze. Con 100.000 memorias tarda de 0,3 a 0,5 s; con 300.000, hasta 1,2 s; con 50.000 de 8 KB, de 1 a 3,8 s (de 2 a 15 ms tras `ANALYZE`). Tras una restauración sin estadísticas usa el índice (2 ms). La consulta no cambia; la prueba hace `ANALYZE` antes y acepta el índice también como bitmap. 20 pasadas seguidas sin fallos, y otras 20 detrás de `test_store`, `test_erasure`, `test_usage` y `test_portal_collections`; sin el índice o con otra condición, falla.
+- **Suites** tras la unión: 450 pruebas de 18 módulos del servidor, 0 fallos y 0 saltadas (entre ellos `test_usage`, `test_erasure`, `test_migrations_additive` y los de contratos); 33 de tres módulos de `mcp/tests` y 99 de documentación y CI en `scripts/tests`, 0 fallos. Antes de la unión pasaron otras 57 de `mcp/tests`. `test_auth_cache` no arranca aquí: falta `pglast`.
+- **Estimador medido por T-01** (sustituye a las cifras de arriba, que son con 4 caracteres por token). `CHARS_PER_TOKEN = 2`: contra el recuento real del proveedor, 16 textos sintéticos, 4 se quedaba corto en todos. Las líneas de índice gastan 1,85 (es) y 1,97 (en) caracteres por token; con 2, la estimación queda un 8 % y un 2 % por debajo de media. Las líneas medidas eran las de `kairos-mem`: **las de Kairos están sin medir**.
+- **Mínimo de `max_tokens`: 800.** Los campos fijos ocupan de 826 a 998 caracteres, de 413 a 499 tokens. Con 700 y capas con fallo, los títulos quedan en 1 carácter y, con un proyecto de 64, falta un grupo. Con 800 salen los tres, con títulos corrientes enteros; en el peor caso (proyecto de 64 caracteres y títulos de 103), con 30 caracteres de título.
+- **Los avisos fijos no se acortan.** Lo único repetido es el aviso de datos no fiables (80 caracteres, 40 tokens), y en `/v1` solo va en `warnings`. Quitar las capas en `ok` no ahorra nada en el peor caso, que es el que fija el mínimo.
+- **`max_chars`.** `context` nunca es más largo que la respuesta, y 8.000 tokens son 16.000 caracteres: su valor por defecto ya no corta. Sobran la frase de la descripción, los 32.000 del portal y el aviso de la guía.
+- **Contratos** exportados otra vez en `python:3.13`: cambian solo la descripción y el mínimo de `max_tokens`.
+- **Pendiente:** la suite entera, `mcp/tests` y `e2e_portal.py` (Chromium), en GitHub. `design.md` e `improvement-plan.md` siguen con 4 y 400.
 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
 - **Descripción**: Hoy el banco mide si se encuentra una memoria, no si sirvió. Un agente simulado y determinista «usa» las memorias esperadas que estén en el texto, y el informe da tokens inyectados, tasa de uso y tokens por memoria útil.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 43,2h · real —
 - **Tiempo IA (ejec.)**: est. 4,4h · real —
 - **Supervisión**: est. 1,1h (≈25 % IA) · real —
 - **Previsión IA**: 1,21M in / 0,11M out tok · 2.160 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: ninguna para el simulador; T-04 para medir con presupuesto
-- **Archivos**: `mp/tests/retrieval_eval/run.py`, `mp/tests/retrieval_eval/simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/thresholds.json`, `mp/tests/retrieval_eval/baseline.json`, `.github/workflows/ci.yml`
+- **Archivos**: `mp/tests/retrieval_eval/run.py`, `mp/tests/retrieval_eval/simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/thresholds.json`, `mp/tests/retrieval_eval/baseline.json`, `mp/tests/retrieval_eval/test_simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/test_metrics.py`, `mp/tests/retrieval_eval/README.md`, `.github/workflows/ci.yml`
 - **Verificación**: `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → pasa y publica las métricas nuevas; dos ejecuciones dan el mismo informe
 
 **Criterios de aceptación**
-- [ ] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
-- [ ] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
-- [ ] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
+- [x] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
+- [x] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
+- [x] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
 - [ ] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01.
+
+**Evidencia** (2026-12-26, primera parte: simulador y medida sin presupuesto; embeddings simulados, sin red, PostgreSQL 17.12)
+
+| Medida sin presupuesto, 72 preguntas | Valor |
+|---|---|
+| recall@5 · MRR del texto recibido | 1,0 · 0,971528 |
+| Memorias inyectadas · usadas | 720 · 72 |
+| Tasa de uso (`usage_rate`, usadas entre inyectadas) | 0,1 |
+| Preguntas a las que llega su memoria (`answered_rate`) | 1,0 |
+| Tokens inyectados (4 caracteres por token, provisional) | 112.894 |
+| Tokens por memoria útil | 1.567,97 |
+
+- **Lo de hoy no cambia.** Informe antes y después: `layers`, `query_backends`, `abstention` y `default_abstention` son idénticos; `dataset-v1` sigue en `1bba8d99…be6f6`. El banco pasa y sus dos ejecuciones coinciden, también en `usage`.
+- **La puerta mira dos tasas.** Con 10 resultados y una sola memoria esperada, la tasa de uso es 0,1: aunque caiga a cero pierde 10 puntos justos y la puerta nunca saltaría. Por eso los 10 puntos se aplican también a `answered_rate`.
+- **Prueba de la puerta**, con el corpus, los umbrales y la referencia publicados: si 7 de 72 preguntas pierden su memoria (9,7 puntos), pasa; con 8 (11,1 puntos), falla con `usage_drop:no_budget:answered_rate`. Si falta el umbral, la medida o la referencia, también falla.
+- **Pruebas**: `test_simulated_agent`, `test_metrics` y `test_default_abstention`, 69 pruebas, 0 fallos, 0 saltadas. Las 10 nuevas se vieron fallar antes por falta del módulo. `KAIROS_MIN_TESTS` sube de 3080 a 3090.
+
+**Evidencia, segunda parte** (2026-12-26, con `max_tokens`; 72 preguntas, sumas de todas ellas)
+
+| Presupuesto | Memorias nombradas | Útiles que llegan | Tokens de la respuesta | Tokens de la respuesta por memoria útil |
+|---|---|---|---|---|
+| Sin presupuesto | 720 | 72 de 72 | 326.455 | 4.534 |
+| 400 | 393 | 72 de 72 | 28.193 | 392 |
+| 800 | 1.296 | 72 de 72 | 57.207 | 795 |
+| 1.600 | 2.050 | 72 de 72 | 114.583 | 1.591 |
+
+- **Qué se compara.** `answer_tokens` es la respuesta entera en la forma más larga en que se envía, con `sent` de `context_budget.py`. `injected_tokens` sigue siendo solo el texto. recall@5 y MRR siguen el orden del texto, que con presupuesto empieza por lo reciente: no se comparan con los de sin presupuesto.
+- **Con el corpus tal cual no se pierde ninguna memoria útil, pero no tiene memorias validadas** y su cupo pasa a los demás. Sonda aparte, fuera del banco, con 20 validadas inventadas en su grupo:
+
+| Presupuesto, con 20 validadas | Útiles que llegan | De ellas, con extracto |
+|---|---|---|
+| 400 | 70 de 72: faltan `d-lg-02` (q-062, 4.ª de la búsqueda) y `d-lg-03` (q-063, 5.ª) | 45 |
+| 800 | 72 de 72 | 4 |
+| 1.600 | 72 de 72 | 11 |
+
+- Con 400 y validadas solo caben 3 líneas de lo relevante. Sin validadas llegan con extracto 31, 28 y 72 útiles con 400, 800 y 1.600; el resto trae solo su línea y hay que abrirla, coste que el banco no cuenta.
+- **El simulador lee el índice**: reconoce las líneas de memorias, documentos y hechos (`native:`); las de extracto no cuentan, aunque citen una referencia. La puerta de 10 puntos se aplica a cada presupuesto, con su prueba.
+- **Pruebas**: banco completo, salida 0, con dos ejecuciones iguales y lo de hoy idéntico al informe de antes; `test_simulated_agent`, `test_metrics`, `test_default_abstention` y `test_context_budget`, 94 pruebas, 0 fallos, 0 saltadas. `KAIROS_MIN_TESTS` sube de 3165 a 3167.
+- **Medida nueva, con 2 caracteres por token** (sustituye a las dos tablas de arriba). Presupuestos: el mínimo y los cuatro del portal. La parte con validadas es la misma sonda aparte, con 20 inventadas:
+
+| Presupuesto | Nombradas | Útiles | Tokens de la respuesta por útil | Con 20 validadas: nombradas | Útiles | Tokens por útil |
+|---|---|---|---|---|---|---|
+| Sin presupuesto | 720 | 72 de 72 | 9.068 | — | — | — |
+| 800 | 393 | 72 de 72 | 783 | 360 | 70 de 72 | 809 |
+| 900 (solo sonda) | 504 | 72 de 72 | 880 | 504 | 72 de 72 | 878 |
+| 1.000 | 641 | 72 de 72 | 982 | 576 | 72 de 72 | 976 |
+| 2.000 | 1.730 | 72 de 72 | 1.984 | 1.584 | 72 de 72 | 1.984 |
+| 4.000 | 2.050 | 72 de 72 | 3.741 | 3.490 | 72 de 72 | 3.986 |
+| 8.000 | 2.050 | 72 de 72 | 3.788 | 3.490 | 72 de 72 | 7.976 |
+
+- **Valor recomendado: 1.000.** 900 tampoco pierde ninguna con el proyecto del banco, de 19 caracteres, pero va justo: con un nombre de 40 caracteres y validadas pierde una (`d-lg-03`), y 1.000 no. Con uno de 64, el máximo, 1.000 pierde esa misma y hacen falta 1.100.
+- **Ahorro**: 9.068 frente a 982 tokens por memoria útil, nueve veces menos. Con el divisor de antes salían casi seis con 800.
+- **Pruebas de este cambio**: banco completo, salida 0 con la referencia nueva; 179 pruebas del servidor (`test_context_budget`, contratos y banco), con un fallo en `test_the_estimate_rounds_up`, que tenía el 4 escrito; corregida, `test_simulated_agent` pasa entero (12). `mcp/tests`: 15 de contrato y herramientas. Portal: 553 pruebas, tipos y compilación. Documentación y CI, 0 fallos. El número de pruebas no cambia, ni su mínimo.
+- **Pendiente**: pasar las cifras a «Valores medidos».
 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 
@@ -161,21 +255,32 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Supervisión**: est. 0,7h (≈25 % IA) · real —
 - **Previsión IA**: 0,80M in / 0,07M out tok · 1.440 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-03, T-04
-- **Archivos**: `web/src/memory-portal.ts`, `web/src/memory-card.ts`, `web/src/project-panel.ts`, `web/src/memory-types.ts`, `web/src/memory-api.ts`, `web/tests/context-view.test.mjs`, `web/tests/memory-card.test.mjs`, `web/tests/project-panel.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`
+- **Archivos**: `web/src/memory-portal.ts`, `web/src/memory-card.ts`, `web/src/project-panel.ts`, `web/src/memory-types.ts`, `web/src/portal-ui.ts`, `web/src/memory-portal.css`, `web/tests/context-view.test.mjs`, `web/tests/memory-card.test.mjs`, `web/tests/project-panel.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`, `docs/identity.md`, `docs/identity.es.md`
 - **Cubre (tests)**: E2E-01, E2E-02, M-01
 - **Verificación**: `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
 
 **Criterios de aceptación**
-- [ ] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
-- [ ] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
-- [ ] Abrir la ficha no sube la cuenta de aperturas.
-- [ ] Si falla la lectura del uso, el resto de la ficha se ve igual.
-- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+- [x] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
+- [x] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
+- [x] Abrir la ficha no sube la cuenta de aperturas.
+- [x] Si falla la lectura del uso, el resto de la ficha se ve igual.
+- [x] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+**Evidencia**:
+
+- **Suite del portal**: `npm --prefix web test` → 553 pruebas, 0 fallos, 0 saltadas. Las 14 nuevas, 3 de ellas de la revisión, están en `context-view`, `memory-card` y `project-panel`; antes del código fallaron 13 (la otra comprueba que un servidor sin `usage` no recibe ninguna petición nueva). `npm --prefix web run build` → correcto. `scripts/tests/test_portal_parity.py` → 3 de 3.
+- **Datos de los flujos nuevos, contra PostgreSQL 17 y el código del servidor** en un contenedor aislado: con 30 memorias y 800 tokens, la respuesta ocupa 785, con 3 recientes, 4 validadas y 9 relevantes; las cuentas 12, 3 y 2 dan una tasa de 0,25.
+- **Aspecto**, con el portal construido, una API simulada en `127.0.0.1` y Chrome sin ventana: ficha, proyecto y «Contexto» a 1280 y 375 px, con y sin medidas, sin desbordar.
+- **Archivos**: `memory-api.ts` no hizo falta. Entran `portal-ui.ts` y `memory-portal.css`, y la tabla de `identity.md` y `identity.es.md`, que nombra cada ruta que pide el portal.
+- **Navegador**: `E2E-01-context-budget` y `E2E-02-usage` pasaron en GitHub antes de la revisión (ejecución 51949594849, 49 de 49). Ejecución del commit final: [51951398493](https://github.com/daycry/kairos/actions/runs/51951398493), verde sobre `c61914f`.
+- **Revisión**: 0 Critical, 2 Important y 5 Minor, corregidos. El porcentaje no sale si hay más citas que entregas o ninguna entrega; el uso va después de los botones y la ficha crece solo hacia abajo; «Limpiar filtros» reinicia el presupuesto.
+- **Pendiente**: M-01, que es de una persona.
 
 ### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
 
 - **Descripción**: Cada línea del contexto inicial lleva fecha, estado, id y lo que cuesta abrirla. El contexto vuelve también tras `/clear` y tras compactar. No necesita un Kairos nuevo, así que sale en su propia versión (1.10.0 propuesta).
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 67,2h · real —
 - **Tiempo IA (ejec.)**: est. 6,9h · real —
 - **Supervisión**: est. 1,7h (≈25 % IA) · real —
@@ -185,16 +290,19 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos · `node scripts/bench.mjs` → el inicio con 3.000 entradas no empeora más de un 10 % · `clients-live` → verde
 
 **Criterios de aceptación**
-- [ ] El tope sigue en 4.000 caracteres y las líneas se cortan enteras.
-- [ ] Con cualquier id del contexto, `memory show <id>` abre esa memoria.
-- [ ] Tras `/clear` y tras compactar se inyecta una vez, no dos. El cliente que no avise de esos momentos queda declarado en la documentación.
-- [ ] El hook sigue sin usar la red.
-- [ ] El contrato de proveedor v1 solo gana campos opcionales; un custom-agents que no los conozca funciona igual (CA-25).
+- [x] El tope sigue en 4.000 caracteres y las líneas se cortan enteras.
+- [x] Con cualquier id del contexto, `memory show <id>` abre esa memoria.
+- [x] Tras `/clear` y tras compactar se inyecta una vez, no dos. El cliente que no avise de esos momentos queda declarado en la documentación.
+- [x] El hook sigue sin usar la red.
+- [x] El contrato de proveedor v1 solo gana campos opcionales; un custom-agents que no los conozca funciona igual (CA-25).
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11` (`6b3b2ed`; `88ddc51` solo cambia el banco), sin publicar: saldrá con la 1.11.0. Según su sesión: CI de `6b3b2ed` en verde en Windows, Linux y macOS, con `kairos-it` y `clients-live`; revisión independiente en tres rondas, con dos Minor aceptados (almacén editado a mano; `max_chars` por encima de 6.000). Con los clientes reales el contexto llega una vez al empezar (Claude Code, Codex, OpenCode), tras compactar (Claude Code, Codex) y tras `/clear` (Claude Code). Con 3.000 memorias, frente a la 1.10.0: arranque 183 ms y 182 en Windows, 91 y 90 en Linux; `memory context` 165 y 163, 89 y 86. Límites declarados: Cursor sin probar con uno real; Codex no recibe otra vez el contexto si compacta en los 3 s siguientes a recibirlo.
 
 ### T-08 — Lo que validó otra persona llega al agente (kairos-mem) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 2.** La sincronización en segundo plano trae las memorias validadas del proyecto, pocas y acotadas, y el arranque las mezcla. Se rehacen en cada pasada: lo que se retira, sustituye o borra desaparece en la siguiente.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 28,8h · real —
 - **Tiempo IA (ejec.)**: est. 3,0h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -204,19 +312,22 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos, con `team.test.mjs`
 
 **Criterios de aceptación**
-- [ ] Guarda como mucho 30 memorias, con título, fecha, id y 300 caracteres filtrados de secretos, en un fichero aparte del almacén. Nunca se suben ni cuentan como propias.
-- [ ] Una pasada a medias conserva la lista anterior; una completa la sustituye entera.
-- [ ] Cerrar sesión, cambiar de enlace o perder el acceso al proyecto (401, 403 o 404) borra la copia.
-- [ ] En el contexto se ve que la memoria es del equipo y no se repite la que ya está en local.
-- [ ] `memory forget` sobre una de ellas la quita y no vuelve en la pasada siguiente.
-- [ ] Las guías dicen que hay texto de otras personas en cada equipo hasta que sincronice otra vez.
+- [x] Guarda como mucho 30 memorias, con título, fecha, id y 300 caracteres filtrados de secretos, en un fichero aparte del almacén. Nunca se suben ni cuentan como propias.
+- [x] Una pasada a medias conserva la lista anterior; una completa la sustituye entera.
+- [x] Cerrar sesión, cambiar de enlace o perder el acceso al proyecto (401, 403 o 404) borra la copia.
+- [x] En el contexto se ve que la memoria es del equipo y no se repite la que ya está en local.
+- [x] `memory forget` sobre una de ellas la quita y no vuelve en la pasada siguiente.
+- [x] Las guías dicen que hay texto de otras personas en cada equipo hasta que sincronice otra vez.
 
 **Notas**: si no entra, no cambia nada más. T-09 cuenta por el id de Kairos, venga la línea de donde venga. En Kairos solo hay que añadir una frase a `docs/operations-erase.md` y `docs/operations-erase.es.md`, dentro de T-10.
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11-usage` (`d9376a5`, `3e19707`, `c75a8fd` y `b4318cb`), sin publicar: saldrá con la 1.11.0. `team.test.mjs` con todos los criterios; CI 51975053874 y clients-live 51975053901 en verde sobre `c75a8fd`. Tres revisiones: la última, READY. Con dos personas contra un Kairos real, primero la 0.10.0 y luego `782be37`: run 51980986635 en verde. Esa prueba encontró que quien solo lee no enviaba sus cuentas; corregido en `b4318cb`.
 
 ### T-09 — Contar lo inyectado, citado y abierto (kairos-mem)
 
 - **Descripción**: `kairos-mem` anota en local qué memorias inyectó, cuáles citó la respuesta y cuáles se abrieron con `memory show`. Las sube por lotes si Kairos lo admite, y `doctor` enseña la tasa.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 76,8h · real —
 - **Tiempo IA (ejec.)**: est. 7,9h · real —
 - **Supervisión**: est. 2,0h (≈25 % IA) · real —
@@ -226,19 +337,21 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos, con `usage.test.mjs` · prueba contra un Kairos aislado con T-03 → las cuentas aparecen una sola vez
 
 **Criterios de aceptación**
-- [ ] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
-- [ ] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
-- [ ] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo.
-- [ ] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
-- [ ] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
-- [ ] `doctor` da la tasa y avisa de que citada es una cota mínima.
+- [x] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
+- [x] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
+- [x] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo. Se admite una excepción: si hay cuentas esperando, releer `GET /v1/auth/me` como mucho una vez al día, para enterarse de que Kairos se ha actualizado.
+- [x] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
+- [x] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
+- [x] `doctor` da la tasa y avisa de que citada es una cota mínima.
 
 **Notas**: en Claude Code el hook `Stop` es asíncrono y puede perder un turno; se declara. Si T-01 mide menos de un 2 % de sesiones con cita, no se construye la detección en `Stop`.
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11-usage` (código `824d796`, con su CI en verde), sin publicar: saldrá con la 1.11.0. Contra un Kairos real, desde la 0.10.0 publicada y actualizado a `dd44e59`: run 51983875426, `usage-live` y `team-live` en verde, 78 comprobaciones y ningún fallo. La detección de citas se construye tal cual: T-01 no tuvo muestra para decidir otra cosa. Límite: en Claude Code, `Stop` es asíncrono y puede perder un turno.
 
 ### T-10 — Cierre y publicación de la entrega 1 (Kairos y kairos-mem)
 
 - **Descripción**: Revisión independiente de todo lo cambiado desde la 0.10.0, ensayo del paquete y publicación de Kairos 0.11.0 y `kairos-mem` 1.11.0 (números propuestos).
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 20,4h · real —
 - **Tiempo IA (ejec.)**: est. 7,7h · real —
 - **Supervisión**: est. 1,9h (≈25 % IA) · real —

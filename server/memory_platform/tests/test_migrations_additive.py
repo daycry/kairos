@@ -20,7 +20,7 @@ ALTER_UNSAFE = re.compile(r'\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE
 # SQL kept in a literal (`EXECUTE 'DROP ...'`, `c.execute('DELETE FROM ...')`) is still SQL.
 LITERAL_SQL = re.compile(r'(?:^|;)\s*TRUNCATE\b|\b(?:DROP\s+(?:TABLE|INDEX|COLUMN|SCHEMA|DATABASE|VIEW|CONSTRAINT|TYPE|EXTENSION|TRIGGER|FUNCTION)|DELETE\s+FROM|ALTER\s+TABLE)\b', re.IGNORECASE)
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py')
+MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py')
 # The only DELETEs allowed in the Python modules above: runtime replacement of the rows of ONE corpus (bounded by `corpus_id`), not a migration step.
 ALLOWED_DELETES = {'agent_store.py': {'DELETE FROM memory.agent_corpus_entries WHERE corpus_id=%s', 'DELETE FROM memory.agent_corpus_queries WHERE corpus_id=%s'}}
 
@@ -72,11 +72,16 @@ STRONG = {'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiv
 
 
 def sections():
-    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py'))
+    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py'))
+
+
+def latest_version():
+    """The last schema version that the migrations register, read from them: a test that means «the current one» does not write its number."""
+    return max(int(version) for version in re.findall(r'INSERT INTO memory\.schema_versions\(version\) VALUES ?\((\d+)\)', sections()))
 
 
 def section_tags():
-    """The tag of every `DO $tag$ ... $tag$;` block of `schema.sql` and `erasure_schema.py`, read from the file: a section added by a later version is measured without anybody listing it here."""
+    """The tag of every `DO $tag$ ... $tag$;` block of `sections()`, read from the files: a section added by a later version is measured without anybody listing it here."""
     tags = re.findall(r'^DO \$(\w+)\$', sections(), re.MULTILINE)
     assert len(tags) == len(set(tags)) and {'pgvector', 'fts', 'chunks', 'failedjobs', 'queueindexes', 'jobqueue'} <= set(tags), tags
     return tags
@@ -519,7 +524,7 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             after = catalog_snapshot(c)
             self.assertEqual(additive_violations(before, after), [])
-            self.assertEqual(self.tables(c), tables_before | self.V16_TABLES, 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05')
+            self.assertEqual(self.tables(c), tables_before | self.V16_TABLES | set(self.V22_COLUMNS), 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05 and version 22 its two')
             assert_contiguous_versions(self, c, 18)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
             key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
@@ -747,6 +752,32 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             self.assertEqual(len(c.execute(marks).fetchall()), 3)
 
+    V22_COLUMNS = {'item_usage': {'project_id', 'item_id', 'day', 'injected', 'cited', 'opened'}, 'usage_batches': {'project_id', 'event_id', 'received_at'}}
+    V22_INDEXES = {'item_usage_pkey', 'item_usage_measured', 'usage_batches_pkey'}
+    V22_VALIDATED = ("CREATE INDEX memory_items_validated ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) "
+                     "WHERE ((NOT deleted) AND (superseded_by IS NULL) AND ((payload ->> 'validation_status'::text) = 'validated'::text))")
+
+    def test_version_22_adds_two_tables_and_an_index_once_and_takes_no_strong_lock_behind_its_guard(self):
+        self.seed_release_041()
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual({table: set(self.columns(c, table)) for table in self.V22_COLUMNS}, self.V22_COLUMNS)
+            self.assertEqual(c.execute("SELECT count(*) FROM pg_constraint WHERE conrelid IN ('memory.item_usage'::regclass,'memory.usage_batches'::regclass) AND contype='f' AND confdeltype='c'").fetchone()[0], 2)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=22').fetchone()[0], 1)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'itemusage').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'itemusage', guarded=False).get('item_usage', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        for index in ('item_usage_measured', 'memory_items_validated'):
+            with self.psycopg.connect(self.dsn) as c:
+                c.execute('DROP INDEX memory.' + index)
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                self.assertEqual(catalog_snapshot(c), first, index)
+
     def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
         store = Store(self.dsn)
         store.migrate()
@@ -767,7 +798,7 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             assert_contiguous_versions(self, c, 20)
             before['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
-            before['versions'] = before['versions'] | {20, 21}  # version 21 finds its columns there and only registers itself
+            before['versions'] = before['versions'] | set(range(20, latest_version() + 1))  # the ones after it find their pieces there and only register themselves
             self.assertEqual(self.full_catalog(c), before)
             for table, rows in kept.items():
                 now = [row for (row,) in c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall()]
@@ -885,7 +916,7 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19, 20, 21}  # version 14 only updates data
+        expected['versions'] = before['versions'] | set(range(13, latest_version() + 1))  # version 14 only updates data
         for table in ('events', 'memory_items', 'documents'):
             expected['columns'][(table, 'erased_at')] = ('timestamp with time zone', 'YES', None)
         expected['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
@@ -902,10 +933,12 @@ class AccessSchemaTests(unittest.TestCase):
         for key, definition in self.V16_INDEXES.items():
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
-        expected['tables'] = before['tables'] | self.V16_TABLES
-        new_columns = {k: v for k, v in after['columns'].items() if k[0] in self.V16_TABLES}
-        new_indexes = {k: v for k, v in after['indexes'].items() if k[0] in self.V16_TABLES}
-        new_constraints = {k: v for k, v in after['constraints'].items() if k[0].removeprefix('memory.') in self.V16_TABLES}
+        expected['indexes'][('memory_items', 'memory_items_validated')] = self.V22_VALIDATED
+        added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS}
+        expected['tables'] = before['tables'] | set(added)
+        new_columns = {k: v for k, v in after['columns'].items() if k[0] in added}
+        new_indexes = {k: v for k, v in after['indexes'].items() if k[0] in added}
+        new_constraints = {k: v for k, v in after['constraints'].items() if k[0].removeprefix('memory.') in added}
         old = copy.deepcopy(after)
         old['columns'] = {k: v for k, v in after['columns'].items() if k not in new_columns}
         old['indexes'] = {k: v for k, v in after['indexes'].items() if k not in new_indexes}
@@ -916,8 +949,8 @@ class AccessSchemaTests(unittest.TestCase):
         for key, value in before['constraints'].items():
             self.assertEqual(old['constraints'].get(key), value, 'an existing constraint is not changed')
         self.assertEqual({k[1] for k in old['constraints'] if k not in before['constraints']}, {'api_keys_kind_check', 'projects_owner_actor_id_fkey', 'projects_offer_to_fkey', 'projects_offer_by_fkey'}, 'the only new constraints of old tables')
-        self.assertEqual({t: {n for (tt, n) in new_columns if tt == t} for t in self.V16_TABLES}, self.V16_NEW_TABLE_COLUMNS)
-        self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES)
+        self.assertEqual({t: {n for (tt, n) in new_columns if tt == t} for t in added}, added)
+        self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES | self.V22_INDEXES)
         self.assertFalse([k for k in after['indexes'] if k[0] == 'sessions' and k not in before['indexes']], 'T-02 did not admit the index of sessions')
 
     def test_the_catalog_has_exactly_the_columns_and_indexes_of_dc6(self):

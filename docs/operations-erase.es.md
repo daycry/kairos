@@ -93,12 +93,15 @@ Mientras trabaja, las escrituras de ese proyecto esperan como mucho 2 segundos. 
 
 Un worker o una API anteriores a la 0.10.0 no saben que un texto se borró y pueden volver a guardarlo. No borres mientras haya uno en marcha, por ejemplo a mitad de una actualización. Si vuelves a la 0.9.0 después de borrar, no reenvíes los eventos de lo borrado ni extraigas otra vez sus orígenes, y repite la búsqueda del paso 2 cuando regreses.
 
+La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserva). Se van al actualizar otra vez.
+
 ## Qué se conserva
 
 - **Los identificadores**: del proyecto, la memoria, sus versiones, el evento, la sesión y el agente, con sus fechas. En lugar del texto hay un aviso: «Texto borrado / Text erased».
 - **El identificador del evento**, para que un programa que lo reenvíe no vuelva a guardarlo. Recibe un recibo normal con `erased: true`. `prune-tables` nunca borra estos eventos.
 - **Una memoria o un documento borrados quedan cerrados**: no admiten versiones nuevas. Para escribir de lo mismo, crea otra.
 - **La auditoría**: una fila `text.erased` con quién, cuándo, qué identificadores, cuántas filas y el motivo. No guarda el texto ni un hash suyo. [`prune-tables`](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) la borra a los 365 días.
+- **Los recuentos de uso, no**: cuántas veces se inyectó, citó y abrió cada memoria se borra con ella, y lo que llegue después no cuenta. Se quedan si solo borras una versión antigua de una memoria que sigue. `--whole-project` borra también los recibos de los lotes; uno que llegue después solo tiene un identificador y una fecha, y se va a los 90 días.
 - **Los nombres que alguien eligió**: los de sesiones, agentes y peticiones. Con `--whole-project`, también los ajustes del proyecto.
 - **El nombre, la descripción y los filtros de una colección de conocimiento, y las listas de trabajo**, salvo que borres el proyecto entero.
 
@@ -108,7 +111,7 @@ Kairos no puede borrar estos sitios. Revísalos uno a uno:
 
 - **Las copias de seguridad anteriores**, incluidas las `kairos-before-*`, las externas y las copias de volúmenes. Bórralas o deja que caduquen. Una copia que se estuviera haciendo durante el borrado también lo tiene. **Si restauras una, el texto vuelve**: repite el borrado. Guarda la respuesta de la orden fuera de Kairos, porque la auditoría restaurada no la tendrá.
 - **Lo que dejó una restauración**: los volúmenes del proyecto anterior del paquete rápido y, en el despliegue avanzado, las bases `agent_memory_before` y `memory_restore_*`. [Descártalos](operations-backup.es.md#descartar-una-restauración) cuando ya no te hagan falta.
-- **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí.
+- **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí. Desde `kairos-mem` 1.11.0, los equipos de las demás personas del proyecto pueden guardar también una copia corta de lo que validó el equipo. Cada equipo sustituye esa copia la próxima vez que sincroniza el proyecto entero. Un equipo que no vuelve a sincronizar la conserva hasta que esa persona cierra la sesión de `kairos-mem`.
 - **Lo que un agente ya leyó**: su conversación, sus ficheros y los registros de su proveedor.
 - **Los ficheros hechos a partir de Kairos**, como el resultado de `content-manifest` o lo que alguien copió.
 - **El registro de PostgreSQL**, si una escritura falló y el error citó la fila.

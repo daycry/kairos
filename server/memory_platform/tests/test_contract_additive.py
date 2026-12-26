@@ -171,7 +171,7 @@ class ContractAdditiveTests(unittest.TestCase):
 
     def test_every_tool_keeps_its_exact_contract_except_what_the_registry_declares(self):
         # Exact comparison (not only "additive"): a key that restricts the input (`maximum`, `additionalProperties`, `minLength`, `dependentRequired`...) would pass an additive rule and still break callers.
-        # The tools are compared by `compatible(..., 'mcp', registry)`: whatever they gain (the optional `semantic_budget_ms` of `search` and `context`, `abstain`, `payload.structured`, `x-kairos-endpoint`)
+        # The tools are compared by `compatible(..., 'mcp', registry)`: whatever they gain (the optional `semantic_budget_ms` of `search` and `context`, `abstain`, `max_tokens`, `payload.structured`, `x-kairos-endpoint`)
         # is an entry of `contract_growth.json`.
         before = {tool['name']: tool for tool in self.base['kairos-mcp.json']['tools']}
         after = {tool['name']: tool for tool in self.exported['kairos-mcp.json']['tools']}
@@ -179,8 +179,8 @@ class ContractAdditiveTests(unittest.TestCase):
         self.assertEqual(compatible(self.base['kairos-mcp.json'], self.exported['kairos-mcp.json'], 'mcp', REGISTRY), [])
         for name in BUDGET_TOOLS:
             schema = after[name]['inputSchema']
-            self.assertEqual(set(schema['properties']) - set(before[name]['inputSchema']['properties']), {'semantic_budget_ms'} | ({'abstain'} if name == 'search' else set()), name)
-            self.assertNotIn('semantic_budget_ms', schema.get('required', []), name)
+            self.assertEqual(set(schema['properties']) - set(before[name]['inputSchema']['properties']), {'semantic_budget_ms', 'abstain' if name == 'search' else 'max_tokens'}, name)
+            self.assertFalse({'semantic_budget_ms', 'max_tokens'} & set(schema.get('required', [])), name)
         self.assertIs(after['search']['inputSchema']['properties']['semantic']['default'], True)  # the existing default is not touched
 
     def test_structured_is_an_optional_object_in_every_tool_that_embeds_the_event(self):

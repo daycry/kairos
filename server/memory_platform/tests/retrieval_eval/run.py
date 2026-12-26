@@ -41,7 +41,7 @@ LIBPQ_REDIRECT_ENV = ('PGHOSTADDR', 'PGHOST', 'PGPORT', 'PGDATABASE', 'PGSERVICE
 PROVIDER_ENV, OLLAMA_URL_ENV = 'MEMORY_RETRIEVAL_EVAL_PROVIDER', 'MEMORY_RETRIEVAL_EVAL_OLLAMA_URL'
 DEPLOYED_OLLAMA_HOSTS = ('ollama', 'host.docker.internal', 'gateway.docker.internal')  # the compose proxy and the host's Ollama (by name): the deployed installation
 FAKE_LABEL = 'fake-hashed-words-and-char-ngrams'
-STRUCTURAL_KEYS = ('query_backends', 'dataset', 'dataset_sha256', 'product_database_accessed', 'embedding_provider', 'model', 'limit', 'layers', 'negatives_sha256', 'abstention')
+STRUCTURAL_KEYS = ('query_backends', 'dataset', 'dataset_sha256', 'product_database_accessed', 'embedding_provider', 'model', 'limit', 'layers', 'negatives_sha256', 'abstention', 'usage')
 NEGATIVES_MINIMUM = 20  # the gate refuses to measure abstention over fewer questions without an answer (CA-26)
 
 
@@ -248,6 +248,30 @@ def evaluate_abstention(report, thresholds):
         failures.append({'check': 'abstention_correct', 'value': measured.get('correct_abstention', 0), 'required': config['min_correct_rate']})
     if isinstance(config.get('max_false_rate'), (int, float)) and measured.get('false_abstention', 1) > config['max_false_rate']:
         failures.append({'check': 'abstention_false', 'value': measured.get('false_abstention', 1), 'required': config['max_false_rate']})
+    return failures
+
+
+def evaluate_usage(report, thresholds, baseline):
+    """Failed checks of what the simulated agent uses (CA-20; empty = they pass): neither rate of a budget may lose more than ``max_usage_drop_points`` over the baseline.
+
+    ``usage_rate`` alone would not do: with one useful memory among 10 results it is 0.1 (measured), so it can never lose more than 10 points. ``answered_rate`` goes from 0 to 1.
+    A missing threshold, measurement or reference fails, never passes silently.
+    """
+    allowed = thresholds.get('max_usage_drop_points')
+    if allowed is None:
+        return [{'check': 'threshold_missing:max_usage_drop_points', 'value': None, 'required': 'maximum loss of the usage rates, in points (CA-20)'}]
+    measured, reference = report.get('usage') or {}, (baseline or {}).get('usage') or {}
+    if not measured and not reference:
+        return [{'check': 'usage_missing', 'value': None, 'required': 'what the simulated agent uses, with its reference in the baseline'}]
+    failures = []
+    for name in sorted({*measured, *reference}):
+        if name not in measured or name not in reference:
+            failures.append({'check': ('usage_baseline_missing:' if name in measured else 'usage_missing:') + name, 'value': None, 'required': 'a measurement and its reference in the baseline'})
+            continue
+        for metric in ('usage_rate', 'answered_rate'):
+            drop = round((reference[name][metric] - measured[name][metric]) * 100, 4)
+            if drop > allowed:
+                failures.append({'check': 'usage_drop:%s:%s' % (name, metric), 'value': measured[name][metric], 'drop_points': drop, 'allowed_drop_points': allowed})
     return failures
 
 
@@ -561,15 +585,17 @@ def build_report(dsn, test_dsn, dataset_path, negatives_path=None, thresholds=No
     async def go():
         await _index(store, project, provider, settings)
         layers, query_backends = await _measure(store, actor, project, ids, questions, provider, settings)
-        from memory_platform.tests.retrieval_eval import default_abstention as da
+        from memory_platform.retrieval import Retrieval
+        from memory_platform.tests.retrieval_eval import default_abstention as da, simulated_agent
+        usage = await simulated_agent.measure_budgets(Retrieval(store, settings, provider), actor, project, ids, questions)
         measured = await _measure_abstention(store, actor, project, questions, negatives, provider, settings, threshold)
-        return layers, query_backends, measured, await da.measure_default_abstention(actor, project, ids, questions, negatives, da.retrievals_for(store, settings, provider, threshold))
-    layers, query_backends, abstention, default_abstention = asyncio.run(go())
+        return layers, query_backends, usage, measured, await da.measure_default_abstention(actor, project, ids, questions, negatives, da.retrievals_for(store, settings, provider, threshold))
+    layers, query_backends, usage, abstention, default_abstention = asyncio.run(go())
     abstention['simulated'] = label == FAKE_LABEL
     return {'dataset': Path(dataset_path).stem, 'dataset_sha256': digest, 'negatives_sha256': negatives_digest, 'product_database_accessed': False,
             'embedding_provider': label, 'model': settings.embedding_model, 'limit': LIMIT,
             'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'layers': layers, 'query_backends': query_backends, 'abstention': abstention,
-            'default_abstention': default_abstention}
+            'default_abstention': default_abstention, 'usage': usage}
 
 
 def run(report_path=None, dataset=None, thresholds=None, baseline=None, dsn=None, test_dsn=None, negatives=None):
@@ -585,7 +611,7 @@ def run(report_path=None, dataset=None, thresholds=None, baseline=None, dsn=None
     real = first.get('embedding_provider') != FAKE_LABEL
     second = None if real else build_report(dsn, test_dsn, dataset, negatives, thresholds)
     deterministic = None if real else all(first[k] == second[k] for k in STRUCTURAL_KEYS)
-    failures = evaluate_gate(first, thresholds, baseline_report) + evaluate_abstention(first, thresholds)
+    failures = evaluate_gate(first, thresholds, baseline_report) + evaluate_abstention(first, thresholds) + evaluate_usage(first, thresholds, baseline_report)
     if deterministic is False:
         failures.append({'check': 'determinism', 'value': 'reports differ between two runs', 'required': 'identical'})
     first.update(network_observation())  # observed once, outside the determinism comparison

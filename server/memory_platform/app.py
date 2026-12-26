@@ -22,7 +22,7 @@ from . import observability
 from . import routes_identity
 from . import schemas
 from .auth import Auth, save_write_quota
-from . import generation, limits, store_jobs
+from . import generation, limits, store_jobs, usage
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure, refused_text
 from .store import Store
@@ -129,6 +129,17 @@ def password_removed():
 # How `memory-api` is served (`python -m memory_platform.app`; the end-to-end tests run the same). One process (the Prometheus registry lives in it), our own JSON access line
 # instead of uvicorn's, and uvicorn's own proxy headers OFF: it would otherwise rewrite the address of the client from `X-Forwarded-For` for peers in FORWARDED_ALLOW_IPS
 # (127.0.0.1 by default), and MEMORY_TRUSTED_PROXIES must be the only authority on who the client is (CA-14).
+USAGE_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'The credential does not read this project'},
+    404: {'model': m.Error, 'description': 'No such project for this credential'},
+}
+USAGE_BATCH_ERRORS = {
+    **USAGE_ERRORS,
+    403: {'model': m.Error, 'description': 'The credential does not read this project, or it is a session: only a key or a connected application sends the use'},
+    503: {'model': m.Error, 'description': 'store_busy: somebody holds one of the memories and nothing was counted; send the same batch again',
+          'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
+}
 GENERATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description': 'Only the global administrator, with a session and, to change something, its CSRF token; never a key'}}
 GENERATION_REQUEST_ERRORS = {
     **GENERATION_ERRORS,
@@ -306,6 +317,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                     await asyncio.wait_for(stop.wait(), limits.QUOTA_SAVE_RETRY)
                 except TimeoutError:
                     await asyncio.to_thread(quota.flush)
+                    await asyncio.to_thread(store.usage.flush)
 
         try:
             async with counted_lifespan(application):
@@ -314,11 +326,13 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                     yield
                 finally:
                     stop.set()
+                    store.usage.stop()
                     await flusher
         finally:
             if owned_retrieval:
                 retrieval.close()
             await asyncio.to_thread(application.state.limits.close)
+            await asyncio.to_thread(store.usage.close)
     app.router.lifespan_context = save_counts
     if owned_pool:
         previous_lifespan = app.router.lifespan_context
@@ -335,6 +349,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     app.state.settings = settings
     # The limits of this process (DC-2, DC-3; CA-17): `identity()` below and the internal MCP charge the same object, one bucket per credential for both doors.
     app.state.limits = limits.Limits(settings, save=lambda key_id, day, used: save_write_quota(store, key_id, day, used))
+    store.usage = usage.UsageCounter(store)  # the readings count the memories they open; `save_counts` saves them
     store.projects_per_user = settings.projects_per_user  # the quota of `create_project` (DC-04)
     store.invite_ttl = settings.invite_ttl  # the life of an invitation (DC-03)
     proxies = trusted_proxies(getattr(settings, 'trusted_proxies', ()) or ())
@@ -491,6 +506,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def metrics_response():
         observability.refresh_queue_depth(store)
+        observability.USAGE_FLUSH_AGE.set(store.usage.age())
         return Response(observability.render_metrics(), media_type=observability.METRICS_CONTENT_TYPE)
 
     # Not part of the published API contract (include_in_schema=False). A single uvicorn process serves it, so the default in-process registry is enough.
@@ -932,6 +948,19 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                            409: GENERATION_REQUEST_ERRORS[409]})
     def generation_cancel(request_id: str, actor=Depends(identity)):
         return generation.cancel(store, settings, actor, request_id)
+
+    @app.post('/v1/projects/{project_id}/usage', operation_id='kairos_usage_record', response_model=m.UsageReceipt, responses=USAGE_BATCH_ERRORS)
+    def record_usage(project_id: str, payload: m.UsageBatch, actor=Depends(identity)):
+        return usage.record(store, actor, project_id, payload)
+
+    @app.get('/v1/projects/{project_id}/usage', operation_id='kairos_project_usage', response_model=m.ProjectUsage, responses=USAGE_ERRORS)
+    def project_usage(project_id: str, days: Annotated[int, Query(ge=1, le=180, description='UTC days, today included.')] = 30, actor=Depends(identity)):
+        return usage.of_project(store, actor, project_id, days)
+
+    @app.get('/v1/notes/{item_id}/usage', operation_id='kairos_note_usage', response_model=m.ItemUsage,
+             responses={**USAGE_ERRORS, 404: {'model': m.Error, 'description': 'No such project for this credential, or no such live memory in it'}})
+    def note_usage(item_id: str, project_id: str, actor=Depends(identity)):
+        return usage.of_item(store, actor, project_id, canonical_id(item_id))
 
     from .routes_overview import add_overview_routes
     add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)

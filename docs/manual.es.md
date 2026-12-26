@@ -126,6 +126,8 @@ Un resultado vacío no demuestra que el conocimiento no exista. Revisa el proyec
 
 **Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente: **Copiar** lo lleva al portapapeles. Si el navegador no lo permite, como en una dirección sin HTTPS, el texto queda seleccionado para que lo copies tú. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
 
+**Cuánto puede ocupar** pone un límite: 1000 (el que recomendamos), 2000, 4000 u 8000 tokens. En lugar de textos enteros recibes una lista corta, con una línea por memoria, de lo **reciente**, lo **validado** y lo **relevante** para tu tarea. El agente abre en Kairos lo que necesite. La página dice cuántos tokens ocupa la respuesta entera, con los avisos que recibe un agente; cuántos ocupa lo que copias, que es menos, y cómo se reparten; y si algo no ha cabido. Son estimaciones.
+
 ### Preguntar
 
 Un modelo de lenguaje responde con citas, solo a partir de las memorias que selecciones. El servidor necesita tener las respuestas activadas ([Salud](#salud)), y tú necesitas `write`.
@@ -171,6 +173,15 @@ Notas, aprendizajes, correcciones y resúmenes de sesión vigentes. **Validació
 - Su estado, tipo, versión, categoría y etiquetas, y su contenido y evidencia.
 - **Origen**: el agente, la sesión, las fechas y la fuente. La fuente es texto, nunca un enlace: cópiala si te fías.
 - **Historial**: sus versiones anteriores, a cuál sustituye y cuál la sustituye.
+- **Uso**: cuánto les sirve a los agentes, para decidir si la conservas o la corriges.
+
+| Uso | Qué cuenta |
+|---|---|
+| Entregada | Veces que un agente la recibió en su contexto |
+| Citada | Veces que la nombró en su respuesta. Es un mínimo: puede usarla sin nombrarla |
+| Abierta | Veces que pidió el texto entero. Lo que abres en el portal no cuenta |
+
+Lo entregado y lo citado lo envía el programa del agente. De lo abierto, Kairos cuenta las veces que se le pide, una por credencial y día; el programa del agente puede sumar las suyas. **Aún sin medir** quiere decir que ningún programa ha enviado entregas ni citas de esa memoria, no que nadie la use.
 
 | Estado | Cómo interpretarlo |
 |---|---|
@@ -270,6 +281,8 @@ Solo ves las páginas que te sirven. Con un proyecto elegido en la barra lateral
 | Contenido completo (`full`) | También el contenido entero. Pide tu consentimiento explícito, y cada cliente tiene que aceptarlo también |
 
 **Conservar hechos y relaciones de los nuevos eventos** los dibuja en el mapa. Si el servidor no extrae hechos por su cuenta, la página lo dice. Si algo se quedó sin extraer, **Extraer ahora** lo hace.
+
+**Uso de la memoria** resume los últimos 30 días del proyecto elegido: qué porcentaje suponen las citas sobre las entregas, y cuántas memorias distintas citaron o abrieron los agentes. El porcentaje es un mínimo, no una nota de calidad. No sale si no consta ninguna entrega o si hay más citas que entregas: un agente también cita lo que encuentra buscando. Si dice **Aún sin medir**, ningún programa ha enviado entregas ni citas.
 
 Cambiar la política no borra nada ni instala nada en los agentes. Si no administras el proyecto, ves qué se guarda, tu propio acceso y **Salir del proyecto**.
 

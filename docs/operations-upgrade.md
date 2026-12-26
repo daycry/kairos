@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -89,8 +89,10 @@ python scripts/deploy-memory.py
 And apply it:
 
 ```sh
-python scripts/deploy-memory.py --apply --verify-key-file /private-path/read-key
+python scripts/deploy-memory.py --apply --stop-services-before-migrate --verify-key-file /private-path/read-key
 ```
+
+This version asks for `--stop-services-before-migrate`: see [what each migration blocks](#what-each-migration-blocks).
 
 Kairos has no passwords, so the script cannot open a session to check itself. With `--verify-key-file` it queries `/mcp/`, the tool catalogue, the documents and their hashes. Without that option it only checks that the services answer and writes `mcp_checked: false` in the report.
 
@@ -99,6 +101,8 @@ Wait for the final line. `Kairos deployment verified.` means that it ended well.
 A `WARNING` after that line saying that `nobody can sign in to the portal` is not a failure, and the exit code is still 0: the update ended well, but the sign-in with Google is not set up. It names what is missing. If only agents use your server, you can ignore it.
 
 Then run the [functional check](operations.md#check-an-installation).
+
+If you import many memories at once, `context` with `max_tokens` can take a few seconds until PostgreSQL updates its statistics by itself; `docker compose exec memory-postgres psql -U memory -d agent_memory -c "ANALYZE memory.memory_items"` does it sooner.
 
 ### What each phase does
 
@@ -112,7 +116,7 @@ Then run the [functional check](operations.md#check-an-installation).
 | `inspect` | Reads the state and the content manifest | `--backup-timeout` (3,600 s) for the manifest |
 | `backup` | Makes the copy `/backups/kairos-before-<date>.dump` and checks its hash | `--backup-timeout` |
 | `verify_backup` | Only with `--verify-backup`: restores the copy into a temporary PostgreSQL and compares it | `--backup-timeout` |
-| `migrate` | Applies the schema in a single transaction | 3,600 s |
+| `migrate` | Applies the schema in a single transaction, and then a short cleaning | 3,600 s |
 | `bootstrap` | Prepares the minimum; it does not repeat the set-up of an existing installation | 120 s |
 | `backfill` | Stops `memory-worker` and queues the missing fragments | 1,800 s |
 | `start` | Recreates the services and waits until they are healthy | 90 s waiting for health |
@@ -162,7 +166,7 @@ The Google configuration is in [Google setup](configuration.md#google-setup-in-m
 
 ## What each migration blocks
 
-`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
+`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts of the texts that you erased with 0.10.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
 
 See which versions you have applied:
 
@@ -184,24 +188,30 @@ Only the missing versions affect you:
 | 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
 | 17 | Ownership offers of a project | `projects`, for an instant |
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
-| 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`, for an instant |
+| 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
+| 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
 
-The table follows the order in which they are applied: 18 and 19 go before 16, and 20 and 21 go last.
+The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 
 - Version 8, 768 dimensions: 54 s with 20,000 vectors and 114 s with 50,000.
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
-- A repeated migration with no pending versions: tenths of a second.
+- Version 22: 1 to 4 s with 400,000 memories.
+- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, from 7 to 14 seconds on a busy machine: each time, it looks for counts of erased memories.
 
-In a large installation, stop the services before migrating:
+An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
+
+**To update to this version, always stop the services before migrating, whatever the size of the installation:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
 The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
+
+This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
 
 ### Space and memory to migrate
 
@@ -223,7 +233,7 @@ Version 14 replaces the names stored in `login_attempts` with SHA-256 digests th
 
 ### If the migration fails
 
-**The migration waits at most 5 seconds for each lock.** If another session is using a table that it needs, it fails as a whole, changes nothing, and you only have to repeat it. The most common cause is a copy in progress: `pg_dump` keeps its read locks until it ends. A forgotten `psql` session with an open transaction does the same.
+**The migration waits at most 5 seconds for each lock.** If another session is using a table that it needs, it fails as a whole, changes nothing, and you only have to repeat it. If what fails is the final cleaning, the schema is already applied, and you repeat it just the same. The most common cause is a copy in progress: `pg_dump` keeps its read locks until it ends. A forgotten `psql` session with an open transaction does the same.
 
 1. See what is connected:
 
@@ -232,7 +242,7 @@ Version 14 replaces the names stored in `login_attempts` with SHA-256 digests th
    ```
 
 2. Wait until the copy ends, or close your session.
-3. Repeat `python scripts/deploy-memory.py --apply`. It makes another copy before migrating.
+3. Repeat `python scripts/deploy-memory.py --apply --stop-services-before-migrate`. It makes another copy before migrating.
 
 **If `migrate` uses up its 3,600 s**, the script stops and removes its container, and PostgreSQL undoes the transaction. If Docker does not answer, the report records it in `unreaped_containers`. In that case, before you repeat, check with `docker ps` that the container is gone, and with the query above that no migration is left.
 
@@ -264,6 +274,10 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.10.0
+
+Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget) from `/v1`, and the whole answer, without the limit, from `/mcp/`. If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
 
 ### Go back to 0.9.0
 
