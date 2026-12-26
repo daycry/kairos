@@ -584,6 +584,9 @@ class EveryTransactionTests(unittest.TestCase):
         ('usage.py', '_save'): 'the loop of this process: it saves the counts of openings that a reading already authorized (T-03 of memory-learning)',
         ('usage.py', '_sweep'): 'the daily cleaning of old receipts and counts, in the same loop: no actor (T-03 of memory-learning)',
         ('usage.py', 'forget_erased'): 'the end of `admin migrate`: deletes the use of what was erased, no request actor (T-03 of memory-learning)',
+        ('review.py', 'run'): 'the daily look of the worker: which projects are due, no actor (T-11 of memory-learning)',
+        ('review.py', '_project'): 'the same: it takes a project for today and writes how it went, no actor (T-11 of memory-learning)',
+        ('review.py', '_propose'): 'the same: it writes the proposals, and archives nothing (T-11 of memory-learning)',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in

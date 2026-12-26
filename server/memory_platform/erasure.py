@@ -173,12 +173,12 @@ def _work_steps():
 
 
 STEPS = {
-    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False) + [Step('item_usage', 't.project_id=%(project)s AND t.item_id=ANY(%(unused)s)')],
+    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False) + [Step(table, 't.project_id=%(project)s AND t.item_id=ANY(%(unused)s)') for table in ('item_usage', 'review_queue')],
     'document': _derived_steps('document', False) + _document_steps(False),
     'project': (_corpus_steps(True) + _derived_steps('item', True) + _memory_steps(True) + _document_steps(True) + _work_steps() + [
         Step('audit_events', "t.project_id=%(project)s AND t.resource_id IS NOT NULL AND (t.action LIKE 'work.%%' OR t.action LIKE 'team.work.%%' OR t.action='corpus.answer.reserved')", 'resource_id=NULL'),
         Step('projects', 't.id=%(project)s AND t.title<>t.id', 'title=t.id'),
-        Step('item_usage', 't.project_id=%(project)s'), Step('usage_batches', 't.project_id=%(project)s', may_arrive=True)]),
+        Step('item_usage', 't.project_id=%(project)s'), Step('review_queue', 't.project_id=%(project)s'), Step('usage_batches', 't.project_id=%(project)s', may_arrive=True)]),
 }
 
 

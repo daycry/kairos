@@ -311,8 +311,9 @@ None is required for local use. With Docker Compose, copy `variables.env` to `.e
 | `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, that of `MEMORY_LEASE_SECONDS` | Attempts and waits of the jobs |
 | `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` in the API and `30000` in the worker | Connections with the database and their deadlines |
 | `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | When a connection that stopped answering is dropped |
+| `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Days without use after which a memory is proposed for the archive, from 90 to 365; `0` proposes nothing |
 
-The defaults of the last eight rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here. A value out of its [range](https://github.com/daycry/kairos/blob/main/docs/configuration.md#process-options) stops the service, and its log names the variable.
+The defaults of the last nine rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here, and `MEMORY_ARCHIVE_AFTER_DAYS` does nothing up to 0.11.0. A value out of its [range](https://github.com/daycry/kairos/blob/main/docs/configuration.md#process-options) stops the service, and its log names the variable.
 
 The three `MEMORY_OAUTH_*` are explained in [OAuth applications](https://github.com/daycry/kairos/blob/main/docs/configuration.md#oauth-applications). For example, for Cursor add this line to `.env`:
 
