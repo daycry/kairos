@@ -6,6 +6,21 @@ El servidor y kairos-mcp están en la versión 0.10.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
+**Kairos cuenta qué memorias se usan, y el contexto puede tener un tope de tokens.** Esta versión lleva la base de datos a la versión 22 del esquema: añade dos tablas y un índice y no quita nada. Para los servicios antes de migrar. [Cómo actualizar](docs/operations-upgrade.es.md).
+
+### Added — Saber qué memorias se usan (memory-learning, T-03, T-06)
+
+- **Cada memoria dice cuántas veces se entregó a un agente, se citó y se abrió**, en su ficha y en `GET /v1/notes/{item_id}/usage`. «Proyecto › Captura» enseña los últimos 30 días del proyecto, también en `GET /v1/projects/{project_id}/usage`.
+- **Solo se guardan identificadores, días y números**: nunca un texto, una pregunta ni quién la usó. Los recibos se guardan 90 días y las cuentas, 400.
+- **Kairos cuenta solo lo que un agente abre; el cliente envía lo que entregó y lo que se citó.** Hasta que se conecte un cliente que lo envíe, el portal dice «Aún sin medir» y no 0 %. Lo citado es un mínimo: un agente puede usar una memoria sin nombrarla.
+- **Borrar una memoria borra sus cuentas**, y un cliente que las envíe después no las devuelve.
+
+### Added — Contexto con un tope de tokens (memory-learning, T-04, T-05, T-06)
+
+- **`max_tokens` (de 400 a 8000) en `POST /v1/context` y en la herramienta `context`.** La respuesta es una lista corta con lo reciente, lo validado y lo relevante para la tarea, y dice cómo se repartió el espacio. El agente abre lo que necesite. Sin `max_tokens`, la respuesta es la de antes.
+- **«Contexto» tiene «Cuánto puede ocupar»**, enseña el reparto y dice si algo no cupo.
+- **Recomendamos 800.** En el banco de 72 preguntas siguen llegando todas las memorias útiles, y la respuesta ocupa casi seis veces menos tokens que sin tope. Lo que un agente gasta después al abrir memorias no está en esa cifra.
+
 ## [0.10.0] - 2026-12-26
 
 **Un texto se puede borrar de verdad, el paquete rápido se copia y se restaura con una orden, y un webhook te avisa cuando algo se para.** El portal pide menos y carga menos.
