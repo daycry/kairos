@@ -13,7 +13,7 @@ CHARS_PER_TOKEN = 4  # PROVISIONAL until T-01 calibrates it, also with the lines
 TECHNICAL = 'agent-activity'  # the lifecycle of the client, never knowledge
 PER_PROJECT = 20
 RECENT_WINDOW = 2000  # the newest memories of each project looked at for PER_PROJECT that pass the filters; the scan stops when it has them
-VALIDATED_WINDOW = 2000  # in total, shared by the projects: it is read whole when few are validated
+RECENT_TOTAL = 10000  # the same for all the projects together: with more than five, each one has less
 TITLE_CHARS = 100
 SHORTER_TITLES = (TITLE_CHARS, 60, 30, 1)
 EXCERPT_CHARS = 300
@@ -22,12 +22,15 @@ SENT = ('recent', 'validated', 'relevant')  # in the order in which they are wri
 
 FILTERS = "(%(categories)s::text[] IS NULL OR f.category=ANY(%(categories)s)) AND (%(tags)s::text[] IS NULL OR f.tags ?| %(tags)s) AND NOT (coalesce(f.category,'')=ANY(%(excluded)s::text[]))"
 FIELDS = "AS f(title text,category text,tags jsonb,content text,validation_status text)"
+# Written as in the index `memory_items_validated` (schema version 22), which gives them in order: no window hides an old rule behind newer memories.
+VALIDATED = "AND i.payload->>'validation_status'='validated'"
 NEWEST = f"""SELECT r.* FROM unnest(%(projects)s::text[]) AS p(id) CROSS JOIN LATERAL (
         SELECT p.id AS project_id,w.id,w.version,w.occurred_at,f.title,f.validation_status,length(f.content) AS size,left(f.content,1000) AS excerpt
-        FROM (SELECT i.id,i.version,i.occurred_at,i.payload FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL
+        FROM (SELECT i.id,i.version,i.occurred_at,i.payload FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL {{only}}
               ORDER BY i.occurred_at DESC,i.id DESC LIMIT %(window)s) w CROSS JOIN LATERAL jsonb_to_record(w.payload) {FIELDS}
-        WHERE (NOT %(validated)s OR f.validation_status='validated') AND {FILTERS}
+        WHERE {FILTERS}
         ORDER BY w.occurred_at DESC,w.id DESC LIMIT %(limit)s) r ORDER BY r.occurred_at DESC,r.project_id,r.id"""
+RECENT_SQL, VALIDATED_SQL = NEWEST.format(only=''), NEWEST.format(only=VALIDATED)
 FOUND = f"""SELECT 'item' AS kind,i.project_id,i.id,i.version,i.occurred_at,length(f.content) AS size FROM unnest(%(projects)s::text[],%(items)s::text[]) AS w(project_id,id)
         JOIN memory.memory_items i ON i.project_id=w.project_id AND i.id=w.id CROSS JOIN LATERAL jsonb_to_record(i.payload) {FIELDS}
         WHERE NOT i.deleted AND i.superseded_by IS NULL AND {FILTERS}
@@ -42,16 +45,16 @@ def exclusions(request):
 
 
 def groups(store, actor, request, hits):
-    """`{group: [row, ...]}` for the search `request` and its `hits`: permissions, filters, versions and withdrawals are checked again here, for the three."""
+    """`{group: [row, ...]}` for the search `request`, which already has the `exclusions`, and its `hits`: permissions, filters, versions and withdrawals are checked again here, for the three."""
     projects = list(dict.fromkeys(request.project_ids))
-    filters = {'categories': request.categories or None, 'tags': request.tags or None, 'excluded': exclusions(request)}
+    filters = {'categories': request.categories or None, 'tags': request.tags or None, 'excluded': request.exclude_categories}
     newest = {'projects': projects, 'limit': PER_PROJECT, **filters}
     with store.transaction() as c:
         require_each(store, c, actor, projects, 'read')
         recent, validated = [], []
         if request.layers is None or 'episodic' in request.layers:
-            recent = c.execute(NEWEST, {**newest, 'window': RECENT_WINDOW, 'validated': False}).fetchall()
-            validated = c.execute(NEWEST, {**newest, 'window': VALIDATED_WINDOW // len(projects), 'validated': True}).fetchall()
+            recent = c.execute(RECENT_SQL, {**newest, 'window': min(RECENT_WINDOW, RECENT_TOTAL // len(projects))}).fetchall()
+            validated = c.execute(VALIDATED_SQL, {**newest, 'window': None}).fetchall()
         current = c.execute(FOUND, {**filters, 'projects': [hit['project_id'] for hit in hits], 'items': [hit['item_id'] for hit in hits]}).fetchall() if hits else []
     current = {(value['kind'], value['project_id'], value['id'], value['version']): value for value in current}
     relevant = []

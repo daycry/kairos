@@ -754,8 +754,10 @@ class AccessSchemaTests(unittest.TestCase):
 
     V22_COLUMNS = {'item_usage': {'project_id', 'item_id', 'day', 'injected', 'cited', 'opened'}, 'usage_batches': {'project_id', 'event_id', 'received_at'}}
     V22_INDEXES = {'item_usage_pkey', 'item_usage_measured', 'usage_batches_pkey'}
+    V22_VALIDATED = ("CREATE INDEX memory_items_validated ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) "
+                     "WHERE ((NOT deleted) AND (superseded_by IS NULL) AND ((payload ->> 'validation_status'::text) = 'validated'::text))")
 
-    def test_version_22_adds_two_tables_once_and_takes_no_strong_lock_behind_its_guard(self):
+    def test_version_22_adds_two_tables_and_an_index_once_and_takes_no_strong_lock_behind_its_guard(self):
         self.seed_release_041()
         store = Store(self.dsn)
         store.migrate()
@@ -769,11 +771,12 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=22').fetchone()[0], 1)
         self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'itemusage').items() if m & STRONG}, {})
         self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'itemusage', guarded=False).get('item_usage', set()) & STRONG, 'the measure must see the lock of the section without its guard')
-        with self.psycopg.connect(self.dsn) as c:
-            c.execute('DROP INDEX memory.item_usage_measured')
-        store.migrate()
-        with self.psycopg.connect(self.dsn) as c:
-            self.assertEqual(catalog_snapshot(c), first)
+        for index in ('item_usage_measured', 'memory_items_validated'):
+            with self.psycopg.connect(self.dsn) as c:
+                c.execute('DROP INDEX memory.' + index)
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                self.assertEqual(catalog_snapshot(c), first, index)
 
     def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
         store = Store(self.dsn)
@@ -930,6 +933,7 @@ class AccessSchemaTests(unittest.TestCase):
         for key, definition in self.V16_INDEXES.items():
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
+        expected['indexes'][('memory_items', 'memory_items_validated')] = self.V22_VALIDATED
         added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS}
         expected['tables'] = before['tables'] | set(added)
         new_columns = {k: v for k, v in after['columns'].items() if k[0] in added}

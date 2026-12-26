@@ -8,7 +8,7 @@ import math
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 from memory_platform import context_budget, models as m
 from memory_platform.agent_tools import untrusted
@@ -355,18 +355,39 @@ class DoorTests(unittest.TestCase):
         self.withdraw(value)
         self.assertEqual(context_budget.groups(self.store, self.admin, request, hits), {'recent': [], 'validated': [], 'relevant': []})
 
-    def test_one_more_transaction_and_a_window_shared_by_the_projects(self):
-        rule = self.remember('Regla antigua', days=50, status='validated')
-        for number in range(4):
-            self.remember('Relleno %d' % number, days=number)
-        request, store = m.Search(project_ids=[self.pid, self.project()], q=''), CountingStore(self.store.dsn)
-        self.assertEqual(context_budget.VALIDATED_WINDOW, 2000)
-        self.addCleanup(setattr, context_budget, 'VALIDATED_WINDOW', 2000)
-        context_budget.VALIDATED_WINDOW = 10
-        self.assertEqual([entry['key'][2] for entry in context_budget.groups(store, self.admin, request, [])['validated']], [rule['item_id']])
-        context_budget.VALIDATED_WINDOW = 8
-        self.assertEqual(context_budget.groups(store, self.admin, request, [])['validated'], [], 'four for each of the two projects')
-        self.assertEqual(store.transactions, 2)
+    def bury(self, rows):
+        """`rows` technical captures, all newer than anything `remember` leaves."""
+        with self.store.transaction() as c:
+            c.execute("""INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector)
+                SELECT %s,gen_random_uuid()::text,1,repeat('a',64),'note',jsonb_build_object('title','Captura '||g,'content','x','category','agent-activity','validation_status','observed'),
+                's','a','2026-12-25T00:00:00Z'::timestamptz+g*interval '1 second',false,to_tsvector('simple','x') FROM generate_series(1,%s) g""", (self.pid, rows))
+
+    def test_a_validated_rule_is_found_behind_any_number_of_newer_captures_in_one_more_transaction(self):
+        rule = self.remember('Regla antigua', days=400, status='validated')
+        self.remember('Regla de otra categoría', days=1, status='validated', category='borrador')
+        self.bury(2100)
+        request, store = m.Search(project_ids=[self.pid, self.project()], q='', exclude_categories=['agent-activity', 'borrador']), CountingStore(self.store.dsn)
+        found = context_budget.groups(store, self.admin, request, [])
+        self.assertEqual([entry['key'][2] for entry in found['validated']], [rule['item_id']])
+        self.assertEqual(store.transactions, 1)
+        self.assertIn(rule['item_id'], self.ask(max_tokens=400)['context'])
+
+    def test_the_validated_are_read_through_their_index_and_the_recent_through_a_window(self):
+        self.remember('Regla antigua', days=400, status='validated')
+        self.bury(3000)
+        values = {'projects': [self.pid], 'limit': 20, 'categories': None, 'tags': None, 'excluded': ['agent-activity'], 'window': None}
+        with self.store.transaction() as c:
+            for mode in ('force_custom_plan', 'force_generic_plan'):
+                c.execute('SET LOCAL plan_cache_mode=' + mode)
+                plan = ' '.join(line['QUERY PLAN'] for line in c.execute('EXPLAIN ' + context_budget.VALIDATED_SQL, values, prepare=True))
+                self.assertIn('using memory_items_validated', plan, mode)
+        for projects, window in ((1, 2000), (5, 2000), (20, 500)):
+            sent = []
+            store = MagicMock()
+            store.transaction.return_value.__enter__ = lambda _: Mock(execute=lambda sql, values: sent.append((sql, values)) or Mock(fetchall=lambda: []))
+            store.transaction.return_value.__exit__ = lambda *_: False
+            context_budget.groups(store, {}, m.Search(project_ids=['p%d' % number for number in range(projects)], q=''), [])
+            self.assertEqual([values['window'] for sql, values in sent], [window, None])
 
     def test_a_secret_never_reaches_the_index(self):
         secret = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'
