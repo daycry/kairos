@@ -585,7 +585,8 @@ It also protects `<private>` blocks, PEM private keys, `PGP PRIVATE KEY BLOCK` b
 - A YAML list under a secret name is redacted item by item, and the dashes stay.
 - A name with Markdown marks, in bold, italics or a code span, is read as the name without them, even if they close after the colon (`**password**: value`, `**password:** value`). The next line, code blocks, quotes (`>`) and lists (`-`, `*`, `+`, `•`, `1.`, `1)`) after the name are read too. The mark or the bullet right before the value can end up inside `[REDACTADO]`.
 - The anchor (`&a`) and the tag (`!t`) of YAML can be on lines of their own between the name and the value, with comments and blank lines between them.
-- A line under a name that is itself a field (`user: ana`) is not the value of that name. A word that only starts a sentence (`` `token`: the value of… ``) is not one either.
+- A line under a name that is itself a field (`user: ana`) is not the value of that name. A word that only starts a sentence (`` `token`: the value of… ``) is not one either, nor is the type of a field (`` `token`: string, required ``; `optional`, `boolean` and other words of a closed list) if it is the whole value up to the next punctuation mark.
+- Under a title that ends in a name (`**Create a token:**`) come its steps: in numbered lists or lists with `*`, code blocks and the next line, the lines with three plain words or more and nothing that looks like a value stay. The others are redacted.
 - A placeholder such as `${PW}` stays only if it is the whole value.
 
 <a id="límites-conocidos-de-la-redacción"></a>
@@ -603,6 +604,12 @@ When it does not understand a text, the redaction refuses it, hides it or remove
 - Markdown without a separator next to the name: a row of a table (`| password | value |`), a heading with the value under it, `**password** - value`, `**password (prod):** value`, and prose.
 - Markdown: a name in a code span that ends in `=` (`` `password=` value ``), a name in quotes inside the bold with the colon inside too (`**"password:"** "value"`), and the next lines of a code block or a string that starts indented under `*name:*` and goes on without the indentation.
 - Names of two words, such as `**API key:** value`, unless the [entropy](#contextual-entropy) of the value gives it away.
+- Markdown: a JSON key with the marks inside its quotes, zero-width spaces next to the marks, and bullets other than the ones listed above.
+- A code block under a name whose first line is a field: in the rest, only the names it contains are read.
+- A value that starts with `&` is read as an anchor of YAML.
+- A sentence of three plain words or more under a title that ends in a name: it is taken for text.
+- Too much: the first word of a description that is neither in the list of types nor in the one of words that start a sentence is redacted, and so are the steps of one or two words under a title. A publication with such a case is refused.
+- Cost: a text dense with names with format takes several times as long as the same text without them, up to some ten seconds of processor time for 240 KB. It grows in proportion to the size and is not refused for it.
 - Names with escaped quotes in raw text (`[\"NAME\"] =`).
 - A YAML value written as a comment without a space (`#value`) between the name and its items, or an item indented with a tab that falls to the left of the name.
 

@@ -9,7 +9,7 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 ### Cambiado
 
 - **El filtro de secretos lee también los nombres con formato de Markdown** (negrita, cursiva, código) y las listas, citas y bloques de código de Markdown bajo un nombre, y los valores bajo las anclas y etiquetas YAML de un nombre. Las reglas y sus límites están en [Configuración](docs/configuration.es.md#redacción-de-secretos).
-- **El filtro de secretos tarda menos con textos largos** en los que muchos nombres comparten lo que los sigue. El resultado es el mismo.
+- **Cambia lo que tarda el filtro de secretos con textos largos.** Los que tienen nombres que comparten lo que los sigue tardan menos, y algunos que superaban el límite de trabajo ahora se aceptan. Los llenos de nombres con formato tardan más.
 
 ## [0.9.0] - 2026-12-25
 
