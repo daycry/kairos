@@ -23,6 +23,7 @@ This is the entry to the operations guide: what to look at, what to do and where
 | <a id="rotación-de-logs-y-hostdockerinternal-en-linux"></a><a id="servidor-sin-modelo-de-lenguaje-y-proxy-de-ollama"></a>Connect to my Ollama | [Connect to Ollama](operations-tuning.md#connect-to-ollama) |
 | <a id="medir-la-calidad-de-recuperación-retrieval-eval"></a>Measure the quality of the search | [`retrieval-eval`](operations-tuning.md#measure-retrieval-quality-retrieval-eval) |
 | <a id="diagnosticar-los-429-de-trabajo"></a><a id="el-worker-sin-base-de-datos-y-los-trabajos-agotados"></a><a id="recuperar-operaciones-de-memoria"></a>Understand an error or a warning | [Troubleshooting](operations-troubleshooting.md) |
+| Erase a secret or somebody's data that was stored by mistake | [Erase a text for good](operations-erase.md) |
 | <a id="redacción-en-rutas-de-escritura"></a>Know which text is stored and which is hidden | [Redaction](operations-troubleshooting.md#redaction-on-write-routes) |
 | Change the model that writes text | Quick package: [change it after the setup](../packaging/standalone/README.md#change-it-after-the-setup). Advanced: [server without a language model](configuration.md#server-without-a-language-model) |
 | Set up Google, the public address or the way out to Google | [Google setup](configuration.md#google-setup-in-memory-api) and [way out](operations-access.md#way-out-to-google) |
@@ -43,6 +44,8 @@ This is the entry to the operations guide: what to look at, what to do and where
 Do not mix them: each installation has its own volumes. Unless it says otherwise, this guide describes the advanced deployment, and its commands run from the root of the repository with the `.env` prepared.
 
 ## Operate the quick package
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
 If you only downloaded the Compose file, add `-f kairos-compose.yaml` after `docker compose -p kairos`.
 
@@ -104,7 +107,7 @@ The audit keeps who asked for each change and when it was applied (`generation.r
 | `ollama` | Proxy to your Ollama server |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Prepare the schema, the first user and the folder of the copies, and end |
 | `memory-admin` | Console of the operator. It runs command by command |
-| `memory-backup`, `memory-probe` | Optional: external copy and probe |
+| `memory-backup`, `memory-probe`, `memory-alerts` | Optional: external copy, probe and alerts |
 
 The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173` set `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1`, and register the new return address in your Google client ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
 

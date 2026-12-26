@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -122,7 +122,7 @@ Un fallo detiene las fases siguientes. El resultado y la ruta de la copia (`back
 
 El script no importa fuentes ni cambia políticas de captura, modelos o puertos. Si el contenido cambia mientras lo compara, pide conciliarlo en vez de dar por bueno el despliegue.
 
-`memory-probe` y `memory-backup` son opcionales. Si estaban en marcha, el despliegue los recrea con la imagen nueva (`probe_recreated`, `backup_recreated`). Si no puede saber con qué ficheros Compose se crearon, no los toca, lo anota (`probe_recreate_skipped`, `backup_recreate_skipped`) y escribe la orden que debes ejecutar.
+`memory-probe`, `memory-backup` y `memory-alerts` son opcionales. Si estaban en marcha, el despliegue los recrea con la imagen nueva (`probe_recreated`, `backup_recreated`, `alerts_recreated`). Si no puede saber con qué ficheros Compose se crearon, no los toca, lo anota (`probe_recreate_skipped`, `backup_recreate_skipped`, `alerts_recreate_skipped`) y escribe la orden que debes ejecutar.
 
 ### Opciones
 
@@ -183,8 +183,10 @@ Solo te afectan las versiones que faltan:
 | 19 | Índice de los trabajos fallidos que se pueden reintentar | Escrituras en `jobs` |
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
+| 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
+| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20 y la 21 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 
@@ -262,6 +264,22 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 | `already_at_previous`, código de salida **5** | Ya estabas en la versión anterior. No cambió nada |
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
+
+### Volver a la 0.9.0
+
+La versión 0.9.0 no tiene [avisos por webhook](operations-monitoring.es.md#avisos-por-webhook). Si `memory-alerts` estaba en marcha, `--rollback` lo para, lo dice y lo anota en el informe (`alerts_stopped`): **nadie recibe avisos** hasta que vuelvas a actualizar. La actualización no lo arranca; hazlo tú:
+
+```sh
+docker compose --profile alerts up -d memory-alerts
+```
+
+Con la variante privada, añade sus dos `-f`. La copia y la sonda de la 0.9.0 no escriben cómo terminan, así que hasta que termine la siguiente el portal y los avisos pueden decir que van con retraso.
+
+**Si borraste un texto de verdad**, lee antes de volver [qué hace con él una versión anterior](operations-erase.es.md#con-una-versión-anterior-de-kairos).
+
+### Volver a la 0.7.0
+
+La 0.7.0 no conoce las listas de trabajo archivadas, así que las vuelve a enseñar con las demás. No se pierde nada. Al actualizar otra vez vuelven a quedar archivadas, también las que editaste en la 0.7.0: búscalas en **Trabajo**, con el estado **Archivadas**.
 
 ### Volver a la 0.6.0
 

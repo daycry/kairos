@@ -302,7 +302,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Crear un token de CI | `POST /v1/keys` | Sesión con `admin` en cada proyecto (`tokens.ci`) | — |
 | Rotar clave | `POST /v1/keys/{key_id}/rotate` | Sesión del titular o de la administración general, con `admin` en cada proyecto | — |
 | Revocar una aplicación, un token o una clave | `DELETE /v1/keys/{key_id}` | Titular o administración de sus proyectos | — |
-| Ver proyectos | `GET /v1/projects` | Proyectos visibles | — |
+| Ver proyectos (`?view=summary`, sin recuentos) | `GET /v1/projects` | Proyectos visibles | — |
 | Crear proyecto | `POST /v1/projects` | `projects.create` | — |
 | Consultar política | `GET /v1/projects/{project_id}/policy` | Lectura (el portal la muestra al administrar) | — |
 | Guardar política | `PUT /v1/projects/{project_id}/policy` | Administración del proyecto | — |
@@ -329,11 +329,11 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Ver sesiones de trabajo | `GET /v1/sessions` | Lectura | — |
 | Ver qué hizo una sesión | `GET /v1/sessions/{session_id}/summary` | Lectura | — |
 | Ver historial | `GET /v1/history` | Lectura | — |
-| Seguir actividad | `GET /v1/activity` | Lectura | — |
+| Seguir actividad (`?start=now`, solo lo nuevo) | `GET /v1/activity` | Lectura | — |
 | Consultar actividad | `GET /v1/activity-log` | Lectura | — |
 | Consultar operaciones | `GET /v1/jobs` | Lectura | — |
 | Reintentar una operación | `POST /v1/jobs/{job_id}/retry` | Escritura | — |
-| Ver la cola y sus procesos | `GET /v1/queue` | Administración general, con sesión | — |
+| Ver la cola, sus procesos y cómo terminaron la última copia programada y la última sonda | `GET /v1/queue` | Administración general, con sesión | — |
 | Ver los documentos vigentes | `GET /v1/projects/{project_id}/manifest` | Lectura | — |
 | Publicar documento | `POST /v1/projects/{project_id}/documents` | Publicación y validación | — |
 | Retirar documento | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publicación y, para documentos validados, validación | — |

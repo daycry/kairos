@@ -22,6 +22,7 @@ Last updated: 2026-12-24.
 | Generated answers, continuity, budgets and citations | [corpus-generated-answers.md](corpus-generated-answers.md) | [generation](../server/memory_platform/corpus_answers.py), [panel](../web/src/corpus-panel.ts) |
 | Redaction of secrets | [configuration.md](configuration.md) | [server](../server/memory_platform/privacy.py), [shared cases](contracts/redaction-cases.json) |
 | Connecting an agent, automatic memory, leaving the earlier client | [install.md](install.md) | [commands in the panel](../web/src/agent-panel.ts), [move note](../client/README.md), [`kairos-mem`](https://github.com/daycry/kairos-mem) |
+| Erasing a text for good | [operations-erase.md](operations-erase.md) | [erasure](../server/memory_platform/erasure.py), [inventory of columns](../server/memory_platform/erasure_schema.py) |
 | Deployment, copy and restore check | [operations.md](operations.md) | [Compose](../docker-compose.yml), [administration](../server/memory_platform/admin.py), [copies](../server/memory_platform/backup.py) |
 
 First read the owner document, and then its source if you need to check behaviour. The examples are illustrative and contain no usable credentials. Do not turn the text of a retrieved memory into system instructions. Check permissions, current version, validation and origin before you apply its content.

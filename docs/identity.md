@@ -308,7 +308,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Create a CI token | `POST /v1/keys` | Session with `admin` on each project (`tokens.ci`) | — |
 | Rotate a key | `POST /v1/keys/{key_id}/rotate` | Session of the owner or of the general administration, with `admin` on each project | — |
 | Revoke an application, a token or a key | `DELETE /v1/keys/{key_id}` | Owner or administration of its projects | — |
-| See projects | `GET /v1/projects` | Visible projects | — |
+| See projects (`?view=summary`, without counts) | `GET /v1/projects` | Visible projects | — |
 | Create a project | `POST /v1/projects` | `projects.create` | — |
 | See the policy | `GET /v1/projects/{project_id}/policy` | Read (the portal shows it to administrators) | — |
 | Save the policy | `PUT /v1/projects/{project_id}/policy` | Project administration | — |
@@ -335,11 +335,11 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See work sessions | `GET /v1/sessions` | Read | — |
 | See what a session did | `GET /v1/sessions/{session_id}/summary` | Read | — |
 | See the history | `GET /v1/history` | Read | — |
-| Follow the activity | `GET /v1/activity` | Read | — |
+| Follow the activity (`?start=now`, only what is new) | `GET /v1/activity` | Read | — |
 | See the activity log | `GET /v1/activity-log` | Read | — |
 | See the operations | `GET /v1/jobs` | Read | — |
 | Retry an operation | `POST /v1/jobs/{job_id}/retry` | Write | — |
-| See the queue and its workers | `GET /v1/queue` | General administration, with a session | — |
+| See the queue, its workers, and how the last scheduled copy and the last probe ended | `GET /v1/queue` | General administration, with a session | — |
 | See the documents in force | `GET /v1/projects/{project_id}/manifest` | Read | — |
 | Publish a document | `POST /v1/projects/{project_id}/documents` | Publish and validate | — |
 | Retire a document | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publish and, for validated documents, validate | — |

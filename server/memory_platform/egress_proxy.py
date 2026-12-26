@@ -21,6 +21,20 @@ def allowed_hosts(value):
     return hosts
 
 
+def configured(environ):
+    """The hosts of the sign-in, which have to be right, and the one of the alerts, which is optional: if it is not one host name, it is left out and Google goes on."""
+    hosts, alerts = allowed_hosts(environ['MEMORY_EGRESS_ALLOW']), environ.get('MEMORY_EGRESS_ALERT_HOST', '').strip()
+    if alerts:
+        try:
+            more = allowed_hosts(alerts)
+            if len(more) != 1 or ',' in alerts:
+                raise ValueError
+            hosts |= more
+        except ValueError:
+            LOG.warning('MEMORY_ALERT_WEBHOOK_HOST is not one host name and is ignored: the alerts have no way out')
+    return hosts
+
+
 async def connect(host):
     answers = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     addresses = [ipaddress.ip_address(row[4][0]) for row in answers]
@@ -98,7 +112,7 @@ class Proxy:
 
 
 async def main():
-    proxy = Proxy(allowed_hosts(os.environ['MEMORY_EGRESS_ALLOW']))
+    proxy = Proxy(configured(os.environ))
     async with await asyncio.start_server(proxy.handle, 'oidc-listener', 3128, limit=8192) as server:
         await server.serve_forever()
 

@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 import uuid
@@ -10,7 +12,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import routes_overview, store_graph
+from memory_platform import operation_status, routes_overview, store_graph
 from memory_platform.errors import Forbidden
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -652,3 +654,14 @@ class QueueHealthTests(OverviewFixture):
         self.assertEqual([(row['worker_id'], row['running'], row['lease_expired']) for row in found['workers']], [('worker-a', 2, False), ('worker-b', 1, True)])
         self.assertEqual(datetime.fromisoformat(found['workers'][0]['lease_until']), now+timedelta(minutes=9))
         self.assertIs(found['idle_workers_visible'], False)
+        self.assertEqual({kind: check['state'] for kind, check in found['checks'].items()}, {'backup': 'not_scheduled', 'probe': 'not_scheduled'}, 'an installation that repeats neither')
+
+    def test_the_last_copy_and_the_last_probe_are_for_a_general_administrator(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, MEMORY_STATUS_DIR=folder):
+            operation_status.started('backup', 86400, 2*86400+3600)
+            operation_status.finished('backup', False, 'backup_offsite_failed')
+            operation_status.finished('probe', True)
+            found = self.get('/v1/queue', self.session('root-user'))['checks']
+            self.assertEqual((found['backup']['state'], found['backup']['code'], found['backup']['interval_seconds'], found['backup']['last_success_at']), ('failed', 'backup_offsite_failed', 86400, None))
+            self.assertLess(abs(datetime.now(timezone.utc)-datetime.fromisoformat(found['backup']['last_run_at'])), timedelta(minutes=1))
+            self.assertEqual((found['probe']['state'], found['probe']['code']), ('ok', None))

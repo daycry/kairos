@@ -108,8 +108,8 @@ class Retrieval:
 
     async def _scope(self, actor, ids):
         # Complete all authorization before scheduling even one provider.
-        for pid in ids:
-            await self._read(self.store.require_permission, actor, pid, 'read')
+        if ids:
+            await self._read(self.store.require_permission, actor, ids, 'read')
 
     async def _documental(self, actor, request, read):
         values = await read(self.store.search_documents, actor, request.project_ids, request.q,

@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -122,7 +122,7 @@ A failure stops the phases that follow. The result and the path of the copy (`ba
 
 The script does not import sources and does not change capture policies, models or ports. If the content changes while it compares it, it asks you to reconcile it instead of approving the deployment.
 
-`memory-probe` and `memory-backup` are optional. If they were running, the deployment recreates them with the new image (`probe_recreated`, `backup_recreated`). If it cannot tell which Compose files created them, it leaves them alone, records it (`probe_recreate_skipped`, `backup_recreate_skipped`) and prints the command that you must run.
+`memory-probe`, `memory-backup` and `memory-alerts` are optional. If they were running, the deployment recreates them with the new image (`probe_recreated`, `backup_recreated`, `alerts_recreated`). If it cannot tell which Compose files created them, it leaves them alone, records it (`probe_recreate_skipped`, `backup_recreate_skipped`, `alerts_recreate_skipped`) and prints the command that you must run.
 
 ### Options
 
@@ -183,8 +183,10 @@ Only the missing versions affect you:
 | 19 | Index of the failed jobs that can be retried | Writes to `jobs` |
 | 16 | Identities, invitations and four indexes | Writes to `memory_items` and `jobs`; at the end, also `api_keys` and `projects` |
 | 17 | Ownership offers of a project | `projects`, for an instant |
+| 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
+| 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`, for an instant |
 
-The table follows the order in which they are applied: 18 and 19 go before 16.
+The table follows the order in which they are applied: 18 and 19 go before 16, and 20 and 21 go last.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 
@@ -262,6 +264,22 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.9.0
+
+Version 0.9.0 has no [alerts by webhook](operations-monitoring.md#alerts-by-webhook). If `memory-alerts` was running, `--rollback` stops it, says so and records it in the report (`alerts_stopped`): **nobody is told of a failure** until you update again. The update does not start it; do it yourself:
+
+```sh
+docker compose --profile alerts up -d memory-alerts
+```
+
+With the private override, add its two `-f`. The copy and the probe of 0.9.0 do not write how they ended, so until the next one ends the portal and the alerts may say that they are late.
+
+**If you erased a text for good**, read before you go back [what an earlier version does with it](operations-erase.md#with-an-earlier-version-of-kairos).
+
+### Go back to 0.7.0
+
+Version 0.7.0 does not know the archived work lists, so it shows them again with the others. Nothing is lost. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived).
 
 ### Go back to 0.6.0
 

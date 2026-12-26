@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import json
 import math
 
+from .auth_scope import invalidate_auth
 from .errors import CaptureDisabled, Conflict, MemoryError, NotFound
 from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
@@ -211,6 +212,8 @@ class AgentStore:
             self._lock(c, actor, project)
             old = c.execute('SELECT * FROM memory.agent_work_entries WHERE project_id=%s AND actor_id=%s AND request_id=%s', (project, actor['id'], request_id)).fetchone()
             if old:
+                if old['receipt'].get('erased'):  # `admin erase-text` emptied the project: a retry is accepted and not stored
+                    return old['receipt']
                 if old['request_hash'] != request_hash:
                     raise Conflict('request_id was already used with different fields')
                 return old['receipt']
@@ -319,6 +322,11 @@ class AgentStore:
             self.store._require(c, actor, project, 'write')
             self.store._require(c, actor, project, 'read')
             self._lock(c, actor, project)
+            # A collection copies the hashes of the memories it reads: as an ingestion does, it waits for a project that is being erased (`admin erase-text`), so it never copies one that is going away.
+            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR SHARE', (project,))
+            invalidate_auth(c)  # the waits may have been for a revocation (CWE-367)
+            self.store._require(c, actor, project, 'write')
+            self.store._require(c, actor, project, 'read')
             entries = self._select(c, project, filters)
             truncated = len(entries) > filters['limit']
             entries = entries[:filters['limit']]
@@ -341,6 +349,9 @@ class AgentStore:
         if not isinstance(force, bool):
             invalid('force must be boolean')
         with self.store.transaction() as c:
+            self.store._require(c, actor, project, 'write')
+            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR SHARE', (project,))  # as in `build_corpus`
+            invalidate_auth(c)
             self.store._require(c, actor, project, 'write')
             row = self._corpus(c, actor, project, name)
             if expected_version is not None and expected_version != row['version']:
@@ -452,7 +463,8 @@ class AgentStore:
                     if row['validation_status'] is None:
                         row['validation_status'] = 'observed'
                     states[row['id']] = {'state': state, **{key: row[key] for key in
-                        ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')}}
+                        ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')},
+                        **({'erased': True} if row.get('erased') else {})}  # only when an administrator erased the text of the CURRENT version; a withdrawn memory says nothing new
                 result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
                 rows = [row for row in rows if states[row['id']]['state'] == 'live'] if include_content else []
             result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
@@ -490,7 +502,7 @@ def _resolve_state_dates(c, project, rows):
 OBSERVATION_STATES = """
 SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
        CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
-       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by,
+       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by, i.payload->'erased'='true'::jsonb AS erased,
        i.parent_item_id, i.parent_version, e.created_at AS event_at,
        CASE WHEN jsonb_typeof(i.payload->'provenance'->'parent_version')='number' THEN i.payload->'provenance'->'parent_version' END AS extracted_from,
        GREATEST(e.created_at, correction.changed_at) AS updated_at

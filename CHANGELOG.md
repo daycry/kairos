@@ -2,9 +2,61 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.9.0.
+The server and kairos-mcp are at version 0.10.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.10.0.
 
 ## [Unreleased]
+
+## [0.10.0] - 2026-12-26
+
+**A text can be erased for good, the quick package is copied and restored with one command, and a webhook tells you when something stops.** The portal asks for less and loads less.
+
+**This version updates the database to version 21 of the schema.** It adds three columns and removes nothing. Do not erase texts while a worker or an API of 0.9.0 is running: they do not know that a text was erased and can store it again. [How to erase a text](docs/operations-erase.md) and [how to update](packaging/standalone/README.md#update-from-090).
+
+### Added — Erase a text for good (production-ready, T-15)
+
+- **`memory-admin erase-text`** erases the text of a memory, one of its versions, an event, a document or a whole project, with everything Kairos made from it. Without `--confirm` it only shows what it would erase. It also refreshes the statistics in which PostgreSQL keeps samples of the text.
+- **What a person changed in an extracted memory is named and not erased**, except with `--whole-project`. A version that only validated it, with the same text, is erased too.
+- **Earlier backups and the machines with kairos-mem keep the text.** [The guide](docs/operations-erase.md) says where to look and in what order.
+- **For clients.** An erased event that is sent again gets its receipt with `erased: true` and nothing is stored. `get_observations` with `include_state` returns `erased: true` when the current version was erased. Both fields are optional. [What a client does with its own copy](docs/integration.md).
+
+### Added — Copy and restore the quick package (production-ready, T-17)
+
+- **One command copies it and another restores it.** `kairos-backup.ps1` (Windows) and `kairos-backup.sh` (Linux and macOS) need only Docker. They check first that Docker can write in the folder, stop Kairos, copy its six volumes, compare them and start it again, also after a failure or Ctrl+C.
+- **`restore` never writes in a volume that exists.** It restores next to it, with another project name, and at the end it shows how to go back to the Kairos that was running.
+- They come in the ZIP and in the release. [Copy the quick package](docs/operations-backup.md#copy-the-quick-package).
+
+### Added — Alerts and metrics (production-ready, T-05 and T-16)
+
+- **Alerts by webhook.** The optional service `memory-alerts` tells an address of yours when the database is down, the queue is stuck, a scheduled backup or the probe fails, is late or does not start, or their state cannot be read, and when it is over. Failures that are short but keep coming back are told too. It is off by default, it is for the advanced deployment, and it never sends the text of a memory. [Set it up](docs/operations-monitoring.md#alerts-by-webhook).
+- **“Diagnóstico › Salud” shows how the last scheduled backup and the last probe ended.**
+- **`/metrics` publishes the latency and the answers of the API** by route, method and class of status. A client that hangs up before it finishes sending counts as `aborted`, not as a failure.
+
+### Changed — Portal (production-ready, T-06 to T-10)
+
+- **A new memory needs only a title and a text.** The technical fields are folded under “Avanzado” with defaults, among them a session for each person and day. The memory it corrects is chosen with a search, so somebody who can only write can no longer name it by hand.
+- **“Contexto” has a “Copiar” button**, and the category is chosen from the known ones.
+- **“Desde tu última visita” starts at your previous visit**, kept in the browser for each account.
+- **A read refused by a limit is tried again once by itself** when the wait ends, with a countdown.
+- **It opens with a light list of projects**, loads the categories only when you ask to see them, and says when there are more than 100 projects.
+- **It follows the activity from the moment it loads**, without going through the history of the project. A hidden tab lets its stream go after 10 seconds and goes on from where it was when you come back.
+
+### Changed — Server (production-ready, T-01 to T-05 and T-15)
+
+- **`GET /v1/activity` accepts `start=now`**: a new page follows a project from that moment, without receiving its whole history again.
+- **`GET /v1/projects?view=summary`** lists the projects without counting their memories, and says when there are more than 100.
+- **Searching over many projects no longer checks the permissions project by project**, in documents and vectors either.
+- **With `match_mode=any`, a query of only signs, emoji or spaces no longer returns the whole memory.**
+- **While a text is being erased, the writes of that project wait up to 2 seconds** and then get a 503 `store_timeout` to repeat.
+- **Version 21 of the schema** adds three columns that can be null. `prune-tables` never deletes the identifiers of the erased events.
+
+### Changed — Releases (production-ready, T-11 to T-14)
+
+- **Images are tested before they are published.** The release workflow runs the integration test on the images of the ZIP and uploads them only if it passes; then it checks that the registry holds those same images.
+
+### Changed — Filter of secrets (production-ready, T-18)
+
+- **The filter of secrets also reads names with Markdown format** (bold, italics, a code span) and the Markdown lists, quotes and code blocks under a name, and the values under the YAML anchors and tags of a name. The rules and their limits are in [Configuration](docs/configuration.md#redaction-of-secrets).
+- **The time that the filter of secrets takes on long texts changes.** Those with names that share what follows them take less, and some that went over the work limit are now accepted. Those full of names with format take more.
 
 ## [0.9.0] - 2026-12-25
 

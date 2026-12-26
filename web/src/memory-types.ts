@@ -86,6 +86,8 @@ export interface KeyOwner { id: string; username: string }
 export interface ApiKey { id: string; name: string; kind?: KeyKind; client_id?: string | null; client_name?: string | null; owner?: KeyOwner; prefix?: string; project_ids: string[]; scopes: Scope[]; revoked_at?: string | null; created_at?: string | null; expires_at?: string | null; last_used_at?: string | null }
 /** A key just made or rotated: the token is shown once and never stored. */
 export interface IssuedKey { id: string; name: string; kind?: KeyKind; token: string; project_ids: string[]; scopes: Scope[]; expires_at?: string | null; previous_id?: string; previous_expires_at?: string }
+/** `GET /v1/projects?view=summary`: without categories or counts. A server that does not know `view` gives the full list, and neither `total` nor `truncated`. */
+export interface ProjectList { projects: Project[]; total?: number; truncated?: boolean }
 export interface Project { id: string; title: string; categories?: string[]; capture_mode?: string; counts?: { notes: number; documents: number; sessions: number; jobs: number } }
 export interface Policy { capture_mode: 'off' | 'summary' | 'full'; temporal_projection: boolean }
 /** `GET /v1/projects/{id}/capture-policy`. `disabled_jobs`: the extractions that stopped because the server does not extract. */
@@ -123,7 +125,7 @@ export interface OverviewProject {
 /** Something the person can act on. The server may add kinds and actions: what is not known is left out. */
 export interface Attention { kind: string; action: string; project_id?: string; credential_id?: string; name?: string; count?: number; capped?: boolean; expires_at?: string; last_used_at?: string }
 /** `GET /v1/overview`: all Inicio needs, in one answer. */
-export interface Overview { projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
+export interface Overview { /** Where `activity` starts. */ since: string; projects: OverviewProject[]; projects_truncated: boolean; attention: Attention[]; attention_more: Record<string, number> }
 export interface MemoryEvent {
   event_id: string; project_id: string; session_id: string; agent_id: string;
   event_type: string; occurred_at: string; item_id: string; version: number; payload: Payload;
@@ -148,9 +150,14 @@ export interface SessionSummary {
   touched: { kind: 'initiative' | 'task' | 'artifact' | (string & {}); name: string; memories: number }[];
   documents: { document_id: string; title: string; version: number; ref: string; memories: number }[]; truncated: boolean;
 }
+/** How the last scheduled copy or the last probe ended. `not_scheduled` is not a failure: the installation does not repeat it. */
+export interface ScheduledCheck {
+  state: 'not_scheduled' | 'waiting' | 'ok' | 'failed' | 'late' | 'unknown' | (string & {}); code?: string | null; interval_seconds?: number | null; last_run_at?: string | null; last_success_at?: string | null;
+}
 /** `GET /v1/queue`: a worker without a job leaves no trace, so only the busy ones come. */
 export interface QueueHealth {
   generated_at: string; depth: { state: string; destination: string; count: number }[]; oldest_pending_at?: string | null;
   failed: { destination: string; error_code?: string | null; count: number }[];
   workers: { worker_id?: string | null; running: number; lease_until?: string | null; lease_expired: boolean }[]; idle_workers_visible: boolean;
+  checks?: { backup: ScheduledCheck; probe: ScheduledCheck } | null;
 }

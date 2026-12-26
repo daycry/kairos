@@ -1,7 +1,7 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { mountGenerationPanel } from './generation-panel.ts';
 import { mountList } from './list-panel.ts';
-import type { Project, QueueHealth, Row } from './memory-types.ts';
+import type { Project, QueueHealth, Row, ScheduledCheck } from './memory-types.ts';
 import { badge, button, date, el, empty, formatError, list, panel, payload, statusName, text } from './portal-ui.ts';
 import { destinationName, errorCause, eventName, operationName } from './server-names.ts';
 import { deliveryCard } from './sessions-panel.ts';
@@ -54,7 +54,22 @@ function eventCard(raw: Row): HTMLElement {
   card.append(detail); return card;
 }
 
-/** The queue of jobs and its workers (A9), and below it the text generation of the instance. */
+const unscheduled = { backup: 'Esta instalación no hace copias programadas. Las que se hacen a mano no aparecen aquí.', probe: 'Esta instalación no tiene la sonda en marcha.' };
+/** What is said of a copy or of the probe (T-16): the state in a sentence, and the dates that explain it. */
+function checkSentences(check: ScheduledCheck, kind: 'backup' | 'probe'): string[] {
+  const good = check.last_success_at ? `La última que terminó bien es del ${date(check.last_success_at)}.` : 'Ninguna ha terminado bien.';
+  switch (check.state) {
+    case 'not_scheduled': return [unscheduled[kind]];
+    case 'waiting': return ['Está programada y todavía no ha terminado la primera.'];
+    case 'ok': return [`Terminó bien: ${date(check.last_run_at)}.`];
+    case 'failed': return [`Falló: ${date(check.last_run_at)}${check.code ? ` (${check.code})` : ''}.`, good];
+    case 'late': return [`Va con retraso: ${check.last_run_at ? `la última terminó el ${date(check.last_run_at)}` : 'no ha terminado ninguna'} y ya debería haber otra. Comprueba que el servicio está en marcha.`, good];
+    case 'unknown': return ['No se pudo leer cómo terminó.'];
+    default: return [`Estado: ${check.state}.`];
+  }
+}
+
+/** The queue of jobs and its workers (A9), the last copy and the last probe (T-16), and below them the text generation of the instance. */
 export function mountHealth({ target, api, signal }: Pick<DiagnosticsPanel, 'target' | 'api' | 'signal'>): void {
   const box = panel('Cola de trabajos', 'Lo que espera, lo que ha fallado y quién lo está haciendo ahora.'); const area = el('div'); area.setAttribute('aria-live', 'polite');
   let generation = 0;
@@ -70,6 +85,10 @@ export function mountHealth({ target, api, signal }: Pick<DiagnosticsPanel, 'tar
       section('Fallos', queue.failed.map(row => `${destinationName(row.destination)} · ${row.error_code ? errorCause(row.error_code) : 'sin código'}: ${row.count}`), 'Sin fallos pendientes.');
       section('Procesos con trabajo', queue.workers.map(row => `${row.worker_id ?? 'Sin identificar'}: ${row.running} en curso${row.lease_expired ? ' · plazo vencido' : row.lease_until ? ` · hasta ${date(row.lease_until)}` : ''}`), 'Ningún proceso tiene trabajo ahora.');
       if (!queue.idle_workers_visible) area.append(el('p', 'hint', 'Un proceso sin trabajo no aparece en la lista: que falte no significa que esté parado.'));
+      if (queue.checks) {
+        area.append(el('h2', '', 'Copias y sonda'));
+        for (const [kind, title] of [['backup', 'Última copia programada'], ['probe', 'Última sonda de ida y vuelta']] as const) area.append(el('h3', '', title), ...checkSentences(queue.checks[kind], kind).map(said => el('p', '', said)));
+      }
     } catch (error) { if (!signal.aborted && current === generation) { area.replaceChildren(); empty(area, 'No se pudo comprobar la cola', formatError(error)); } }
   };
   function section(title: string, items: string[], nothing: string): void {

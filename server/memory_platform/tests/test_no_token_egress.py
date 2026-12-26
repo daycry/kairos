@@ -247,6 +247,7 @@ OUTGOING = {
     'oidc.py': ['http.get(url)',  # the discovery document and the keys of Google: nothing is said
                 "http.post(document['token_endpoint'], data={'grant_type': 'authorization_code', 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect_uri, 'client_id': client_id, 'client_secret': client_secret})"],  # to Google, what is of Google
     'oauth_clients.py': ["http.get(url, headers={'Accept': 'application/json'})"],  # the document of a client: its address is the identifier, which is public
+    'alerts.py': ['http.post(settings.url, content=content, headers=headers)'],  # to the webhook of the operator, a notice of closed words (test_alerts.py)
 }
 # The only client of kairos-mcp and everything done with it: the credential goes to a path of `/v1` that the contract names, in one place.
 OUTGOING_MCP = {

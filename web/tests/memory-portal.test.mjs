@@ -27,7 +27,7 @@ function clock() {
     },
   };
 }
-test('a rate-limited search shows the reason and waits to offer another request', async () => {
+test('a rate-limited search shows the reason, waits and asks for it again', async () => {
   const time = clock();
   let requests = 0;
   const app = await portal({ time, route: '?view=search&tab=context', handler: path => path === '/v1/context' && ++requests === 1
@@ -43,8 +43,8 @@ test('a rate-limited search shows the reason and waits to offer another request'
   assert.equal(requests, 1);
   assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar')?.disabled, true);
   await time.advance(1);
-  await app.click('Volver a intentar');
   assert.equal(requests, 2);
+  assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar'), undefined);
 });
 
 test('a 429 at startup keeps the identity retry visible until its deadline', async () => {
@@ -53,7 +53,7 @@ test('a 429 at startup keeps the identity retry visible until its deadline', asy
   const app = await portal({ time, handler: path => path === '/v1/auth/me' && ++identity === 1
     ? new Response(JSON.stringify({ error: { code: 'rate_limited' } }), { status: 429, headers: { 'Retry-After': '4' } })
     : undefined });
-  assert.match(app.mount.textContent, /Vuelve a intentarlo en 4 s\./);
+  assert.match(app.mount.textContent, /Se volverá a intentar solo\..*Quedan 4 s\./);
   assert.equal(app.find(n => n.tagName === 'button' && n.textContent === 'Entrar con Google'), undefined);
   const retry = app.find(n => n.tagName === 'button' && n.textContent === 'Volver a intentar');
   assert.equal(retry?.disabled, true);
@@ -61,8 +61,6 @@ test('a 429 at startup keeps the identity retry visible until its deadline', asy
   assert.equal(identity, 1);
   assert.equal(retry.disabled, true);
   await time.advance(1);
-  assert.equal(retry.disabled, false);
-  await app.click('Volver a intentar');
   assert.equal(identity, 2);
   assert.equal(app.calls.filter(c => c.path === '/v1/projects').length, 1);
 });
@@ -437,5 +435,22 @@ test('Salud says what waits, what failed and who is working, and what it cannot 
     workers: [{ worker_id: 'w-1', running: 1, lease_until: '2026-12-24T10:05:00Z', lease_expired: true }], idle_workers_visible: false } });
   for (const said of [/Pendiente · graph: 7/, /Búsqueda por significado · timeout: 2/, /w-1: 1 en curso · plazo vencido/, /más antiguo espera desde/, /no significa que esté parado/]) assert.match(app.mount.textContent, said);
   assert.match(app.mount.textContent, /Generación de texto/); assert.match(app.mount.textContent, /llm-x/);
+  assert.doesNotMatch(app.mount.textContent, /Copias y sonda/, 'a server from before does not say it');
   broken = true; await app.click('Comprobar ahora'); assert.match(app.mount.textContent, /No se pudo comprobar la cola/); assert.doesNotMatch(app.mount.textContent, /graph: 7/); assert.match(app.mount.textContent, /llm-x/, 'one block that fails leaves the other');
+});
+
+test('Salud says how the last copy and the last probe ended, and an installation without them has not failed', async () => {
+  const at = { last_run_at: '2026-12-24T10:00:00Z', last_success_at: '2026-12-23T10:00:00Z' }; const none = { state: 'not_scheduled', code: null, interval_seconds: null, last_run_at: null, last_success_at: null };
+  let checks;
+  const app = await portal({ route: '?view=diagnostics&tab=health', handler: path => path !== '/v1/queue' ? undefined : { generated_at: '2026-12-24T10:00:00Z', depth: [], failed: [], workers: [], idle_workers_visible: false, checks } });
+  const said = async (backup, probe = none) => { checks = { backup, probe }; await app.click('Comprobar ahora'); return app.mount.textContent.replace(/\s+/g, ' '); };
+  let shown = await said(none);
+  assert.match(shown, /Copias y sonda/); assert.match(shown, /no hace copias programadas/); assert.match(shown, /no tiene la sonda en marcha/); assert.doesNotMatch(shown, /falló|retraso/);
+  shown = await said({ ...none, ...at, state: 'ok', interval_seconds: 86400 }, { ...none, state: 'waiting', interval_seconds: 300 });
+  assert.match(shown, /Terminó bien/); assert.match(shown, /24 dic 2026/); assert.match(shown, /todavía no ha terminado la primera/);
+  shown = await said({ ...none, ...at, state: 'failed', code: 'backup_offsite_failed' }, { ...none, last_run_at: at.last_run_at, state: 'failed', code: 'timeout' });
+  assert.match(shown, /Falló/); assert.match(shown, /backup_offsite_failed/); assert.match(shown, /La última que terminó bien/); assert.match(shown, /23 dic 2026/); assert.match(shown, /Ninguna ha terminado bien/);
+  shown = await said({ ...none, ...at, state: 'late', interval_seconds: 86400 }, { ...none, state: 'unknown' });
+  assert.match(shown, /Va con retraso/); assert.match(shown, /No se pudo leer/);
+  assert.match(await said({ ...none, state: 'another' }), /another/, 'a state of a newer server is shown as it comes');
 });

@@ -71,7 +71,7 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 
 | Campo | Por defecto | Efecto |
 |---|---|---|
-| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna |
+| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos, emoji o espacios) no encuentra nada por texto; solo la consulta vacía lista |
 | `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
@@ -82,6 +82,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 **Captura automática propia.** Antes de guardar un evento automático, llama a `capture_policy(project_id)` y respeta el techo local y el remoto. Después de una entrega incierta, `event_status(event_id, project_id)` requiere lectura y escritura actuales y puede confirmar `{found: false, event_id, project_id}`. Solo esa ausencia confirmada permite repetir el evento exacto; un error MCP no es ausencia. La forma `event_status(event_id)` conserva su contrato.
 
 El cliente añade `capture: {mode, hook_event, fingerprint}` al evento automático. `fingerprint` es el SHA-256 del JSON canónico de `{project, runtime, session, event, payload}`: claves ordenadas recursivamente, UTF-8, sin espacios y con los campos realmente enviados del payload. El servidor comprueba esa identidad antes de aplicar valores por defecto y privacidad, y devuelve `capture_hash` en el recibo. No fabriques este campo para notas manuales. Una captura nueva `full` exige que la política actual la permita; un reintento idéntico ya aceptado conserva su recibo. El servidor no puede descubrir una transcripción disfrazada de nota manual.
+
+**Un texto que un administrador borró.** Si vuelves a enviar su evento, con el mismo contenido o con otro, recibes el recibo con `erased: true` y no se guarda nada: `{"event_id", "item_id", "version", "status": "accepted", "jobs": […], "erased": true}`, más el `capture_hash` de lo que enviaste si lleva `capture`. Trátalo como entregado y no lo reenvíes. Borra tu copia solo si es el texto que sabes que subiste como esa versión. Si es distinto, o no puedes saberlo, pregunta a la persona: Kairos no lo guardó. `erased` en un recibo se refiere a **la versión de ese recibo**: la memoria puede seguir con otra posterior. Para saber si se borró la versión actual, consulta su [estado](#estado-de-las-observaciones-por-id). Una versión nueva de esa memoria recibe un 409 `conflict`, y leerla, un 404 `not_found`. Más en [borrar un texto de verdad](operations-erase.es.md).
 
 ### Estado de cada capa: `backends`, `partial` y `degraded`
 
@@ -139,6 +141,7 @@ Consulta `GET /v1/auth/me`. Si falta `capabilities.features.observation_state` o
 Los campos de cada estado dependen de su valor:
 
 - `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
+- `erased: true` aparece solo si un administrador [borró de verdad](operations-erase.es.md) el texto de la versión **actual**. El estado es entonces `deleted`. En cualquier otro caso el campo no está: tampoco si la versión borrada es antigua o si la memoria solo se retiró. Antes de borrar tu copia, sigue la regla de [un texto que un administrador borró](#herramientas-disponibles): puede tener una edición que Kairos nunca tuvo.
 - `{"id":"...","state":"unknown"}` indica que el ID no está en el proyecto accesible. Un ID de otro proyecto da el mismo resultado.
 
 `updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.
@@ -153,7 +156,7 @@ Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en
 
 ## Conectar con kairos-mcp
 
-kairos-mcp (servicio `memory-mcp`, versión 0.9.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
+kairos-mcp (servicio `memory-mcp`, versión 0.10.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
 
 - **Credencial.** Solo `Authorization: Bearer <clave>`. Sin cabecera, con otro esquema o con una clave que el servidor rechaza, recibes HTTP 401 con `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errores.** Un fallo de herramienta es un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. Una caída, un plazo agotado (30 s por petición) o un 5xx dan `Memory service temporarily unavailable`. Un cuerpo de más de 262144 bytes es un 413 `body_too_large`.
@@ -305,7 +308,7 @@ En MCP llega el mensaje, por ejemplo `Error executing tool remember: Serialized 
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
-`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.9.0 sigue ahí y se retirará en la 1.0.0.
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.10.0 sigue ahí y se retirará en la 1.0.0.
 
 - **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
 - **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.
@@ -501,3 +504,17 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 - El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
 - Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.
+
+## Listar los proyectos sin contar
+
+`GET /v1/projects` da cada proyecto visible con `counts` y `categories`: para calcularlos recorre todas sus memorias. Si solo necesitas saber qué proyectos hay, pide `GET /v1/projects?view=summary`: cada uno trae `id`, `title`, `capture_mode` y `temporal_projection`, y no se lee ninguna memoria.
+
+Las dos formas dan 100 proyectos como máximo. Solo el resumen lo dice: `total` es cuántos ve la credencial y `truncated` es `true` si falta alguno.
+
+## Seguir la actividad de un proyecto
+
+`GET /v1/activity?project_id={id}` es un flujo de eventos del servidor (SSE). Dura 25 s como máximo: cuando termina, o si se corta, conecta de nuevo con el `id` del último marco en `Last-Event-ID` o en `cursor`, y sigue desde ahí. Sin cursor empieza por el primer evento del proyecto.
+
+Para recibir solo lo nuevo, añade `start=now`. El primer marco es entonces `event: ready`, con un cursor en su `id` y `{"last_at": "<fecha>"}` como datos; guarda ese cursor como cualquier otro. `last_at` es la fecha del último evento ya registrado, o `null` si no hay ninguno: si es posterior a la lectura de tu página, vuelve a leerla. Un evento que se estaba guardando cuando conectaste llega después de `ready`. Con cursor, `start` no tiene efecto.
+
+El orden es la hora en que se escribió cada evento. Si dos eventos se guardan a la vez y el posterior se confirma antes, el flujo puede dejar fuera el otro: úsalo como aviso de que algo ha cambiado, no como copia completa. La lista completa está en `GET /v1/history`.

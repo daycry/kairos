@@ -95,10 +95,12 @@ print(json.dumps(refused))
 ISOLATED_PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deployment-status.json', 'deployment-status.tmp', LOCK_FILE)
 VOLUMES = (DEFAULT_PROJECT + '_memory-postgres-data', DEFAULT_PROJECT + '_memory-backups')
 SERVICES = ('memory-egress', 'memory-api', 'memory-worker', 'memory-mcp', 'memory-web')
-OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
+OPERATOR_SERVICES = (('memory-probe', 'probe', 'probe_recreated'), ('memory-backup', 'backup', 'backup_recreated'), ('memory-alerts', 'alerts', 'alerts_recreated'))  # (service, profile, report key): opt-in services of the `operator` image
+ALERTS_MODULE = "import importlib.util as u; print('yes' if u.find_spec('memory_platform.alerts') else 'no')"  # asked of the operator image before memory-alerts is recreated with it
 REHEARSAL_PORTAL_SUBNET = '10.245.238.0/28'
 PORTAL_PROBE_IP = '198.51.100.40'  # TEST-NET-2. Only sent by the host verifier.
 NEW_NETWORKS = ('mcp', 'portal-api', 'portal-edge', 'oidc-egress')  # networks that an installation made before this release does not have yet: the start creates them, a missing one is not an error
+NEW_VOLUMES = ('memory-status',)  # the same for a volume: only the result of the last copy and probe and the alerts that were sent, so a deployment neither asks for it nor copies it
 BACKFILL_TIMEOUT_SECONDS = 1800  # queues jobs in short transactions; the worker does the embedding after `start`
 BACKFILL_REPORT_KEYS = ('status', 'reason', 'enqueued', 'derived', 'failed', 'pending', 'remaining', 'batches', 'embedding_filled', 'stale_marked')  # counts only, never anything else
 STUB_SERVICE, STUB_PORT, STUB_DIMENSIONS = 'embed-stub', 11434, 768  # the simulated embedding provider of an isolated rehearsal (T-71, T-72); 768 = nomic-embed-text, the vector index
@@ -530,7 +532,7 @@ def check_isolation_names(project, compose_text):
     """No generated image tag, volume or network may equal anything docker-compose.yml fixes for the installed project."""
     fixed = set(re.findall(r'^\s+image:\s*(\S+)', compose_text, re.M)) | set(re.findall(r'name:\s*(knowledge-graphs_\S+?)[,}\s]', compose_text))
     generated = {isolated_image(project, name) for name in ('postgres', 'api', 'worker', 'web', 'operator', 'mcp')}
-    generated |= {project + suffix for suffix in ('_inference', '_webui', '_mcp', '_memory-postgres-data', '_memory-backups')}
+    generated |= {project + suffix for suffix in ('_inference', '_webui', '_mcp', '_memory-postgres-data', '_memory-backups', '_memory-status')}
     if fixed & generated:
         raise DeploymentError('A generated rehearsal name collides with an installed one; choose another --project-name')
 
@@ -604,6 +606,7 @@ services:
   memory-admin: {{image: {image('operator')}}}
   memory-backup: {{image: {image('operator')}}}
   memory-probe: {{image: {image('operator')}}}
+  memory-alerts: {{image: {image('operator')}}}
 {stub}networks:
   inference: {{name: {project}_inference}}
   webui: {{name: {project}_webui}}
@@ -618,6 +621,7 @@ services:
 volumes:
   memory-postgres-data: {{name: {project}_memory-postgres-data}}
   memory-backups: {{name: {project}_memory-backups}}
+  memory-status: {{name: {project}_memory-status}}
 """
 
 
@@ -971,7 +975,7 @@ class Deployment:
         return result.stdout.strip()
 
     def refresh_operator_services(self):
-        """The services that share the `operator` image and are opt-in (profiles `probe` and `backup`) are not named by the `up` of a deployment or of a rollback: one that is running would go on
+        """The services that share the `operator` image and are opt-in (profiles `probe`, `backup` and `alerts`) are not named by the `up` of a deployment or of a rollback: one that is running would go on
         with the image of the other release. Each one that is running is recreated, without waiting for its healthcheck (`memory-probe` has a start period of 120 s); one that is not running is not
         started. `memory-backup` is recreated even in the middle of a copy: its SIGTERM (`stop_grace_period` 60 s) removes the partial copy and the next cycle makes it again, so nothing half
         written is ever kept. A failure of the listing is not a failure of the deployment (these services are not part of what it verifies), a failure of the recreation is."""
@@ -983,6 +987,13 @@ class Deployment:
             return
         for service, profile, key in OPERATOR_SERVICES:
             if service not in running:
+                continue
+            if service == 'memory-alerts' and self.probe(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'python', self.image('operator'), '-c', ALERTS_MODULE]) == 'no':
+                # a rollback to a version from before the alerts: recreated, the container would start again for ever
+                self.run(self.compose + ['--profile', profile, 'stop', service])
+                self.report['alerts_stopped'] = 'the version that runs now has no alerts'
+                print('Kairos: memory-alerts was stopped: the version that runs now has no alerts. NOBODY is told of a failure until you update again and start it: '
+                      + shlex.join(self.compose + ['--profile', profile, 'up', '-d', service]), file=sys.stderr, flush=True)
                 continue
             files, reason = self.recorded_compose_files(service)
             if reason:
@@ -1008,11 +1019,11 @@ class Deployment:
 
     def recorded_compose_files(self, service):
         """The Compose files the container of `service` was created with (label `com.docker.compose.project.config_files` of its container, asked of the project only and leaving out the one-off
-        containers of `compose run`), as `(files, '')` when every one is ours: `docker-compose.yml`, `docker-compose.backup-rclone.yml` (the egress network of an `rclone:` destination) and, in a
+        containers of `compose run`), as `(files, '')` when every one is ours: `docker-compose.yml`, `docker-compose.backup-rclone.yml` (the egress network of an `rclone:` destination), `docker-compose.alert-private.yml` (the one of a private webhook) and, in a
         rehearsal, the override this deployment wrote, which is then mandatory: without it the container is not the rehearsal's and recreating it would use the installation image and volumes. Anything
         else gives `(names, reason)` with the names of the label exactly as it lists them (all of them, ours and not, in order), or `(None, reason)` when there is no reliable label (empty, unreadable,
         or more than one different one): recreating with the files of `self.compose` would silently drop what the container was created with."""
-        allowed = [self.root / 'docker-compose.yml', self.root / 'docker-compose.backup-rclone.yml'] + ([self.private / 'compose.override.yml'] if self.isolated else [])
+        allowed = [self.root / 'docker-compose.yml', self.root / 'docker-compose.backup-rclone.yml', self.root / 'docker-compose.alert-private.yml'] + ([self.private / 'compose.override.yml'] if self.isolated else [])
         known = {os.path.normcase(str(path.resolve())): str(path) for path in allowed}
         try:
             label = self.run(['docker', 'ps', '-a', '--filter', 'label=com.docker.compose.project=' + self.project, '--filter', 'label=com.docker.compose.oneoff=False',
@@ -1521,7 +1532,7 @@ class Deployment:
         effective = decode_json(self.run(self.compose + ['config', '--format', 'json']))
         if Path(effective['secrets']['memory_postgres']['file']).resolve() != (self.secret_dir / 'postgres_password').resolve():
             raise DeploymentError('Compose resolves a different secret directory')
-        if {value.get('name') for value in effective['volumes'].values()} != set(self.volumes):
+        if {value.get('name') for value in effective['volumes'].values()} - {self.project + '_' + name for name in NEW_VOLUMES} != set(self.volumes):
             raise DeploymentError('Compose resolves different data volumes')
         environment = effective.get('services', {}).get('memory-api', {}).get('environment', {})
         self.warn_stale_google_mount(google_secret)

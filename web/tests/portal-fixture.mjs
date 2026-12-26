@@ -11,17 +11,19 @@ export const leaving = app => { const event = Object.defineProperty(new Event('b
 export const permits = scopes => ['publish', 'read', 'validate', 'write'].filter(scope => scopes.includes(scope) || scopes.includes('admin'));
 export const admin = { actions: [...session.actions, 'projects.create', 'users.list', 'users.manage'], delegate: allowed, delegate_keys: allowed };
 
-export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time } = {}) {
-  const { document, body, globals } = createDom();
+export async function portal({ loggedIn = true, username = 'Ana', scopes = ['read', 'write', 'admin', 'publish', 'validate'], capabilities = admin, route = '?view=search', hash = '', pathname = '/portal.html', visited = [], handler, time, store, hidden = false } = {}) {
+  const { document, body, globals } = createDom(); document.hidden = hidden;
   const mount = document.createElement('div'); mount.id = 'memory-app'; body.append(mount);
   const calls = []; const addresses = []; let pushes = 0; const location = { search: route, hash, pathname, origin: 'http://localhost:5173', assign(url) { visited.push(url); } };
   const streams = [];
   const actor = { id: 'ana-id', username, scopes, project_ids: ['alpha'] };
   const fetch = async (url, options) => {
-    const path = url.replace('/memory-api', ''); const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body });
-    const custom = await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
+    // A test that does not answer `?view=summary` is a server that ignores the parameter.
+    const asked = url.replace('/memory-api', ''); const summary = asked === '/v1/projects?view=summary'; const path = summary ? '/v1/projects' : asked;
+    const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body, summary });
+    const custom = (summary ? await handler?.(asked, body, options) : undefined) ?? await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
     if (path.startsWith('/v1/activity?')) {
-      const source = activityFixture(url, options); streams.push(source); return source.response;
+      const source = activityFixture(url, options); source.response.headers.set('Date', new (time?.Date ?? Date)().toUTCString()); streams.push(source); return source.response;
     }
     if (path === '/v1/auth/me') return new Response(JSON.stringify(loggedIn ? { actor, csrf_token: 'csrf', capabilities: { projects: { alpha: { permissions: permits(scopes) } }, ...capabilities } } : { error: { code: 'unauthorized' } }), { status: loggedIn ? 200 : 401 });
     if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));
@@ -31,7 +33,7 @@ export async function portal({ loggedIn = true, username = 'Ana', scopes = ['rea
   // What the page keeps in the browser or writes to its console, by whatever name it reaches them.
   const kept = []; const written = [];
   const storage = () => new Proxy({ getItem: () => null, setItem: (...entry) => kept.push(entry), removeItem() {} }, { set: (_, ...entry) => kept.push(entry.slice(0, 2)) });
-  const stores = { localStorage: storage(), sessionStorage: storage() };
+  const stores = { localStorage: store ?? storage(), sessionStorage: storage() };
   const written_to = new Proxy(console, { get: () => (...values) => written.push(values) });
   const window = Object.assign(new EventTarget(), stores, { console: written_to });
   // The steps of the browser: each one with its address and what the page wrote in it. Going to one tells the page later, as the browser does.

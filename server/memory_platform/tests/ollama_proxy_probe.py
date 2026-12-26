@@ -73,7 +73,7 @@ def override(project: str, secrets_dir: str, allow_chat: str = '0') -> dict:
             'stub': {'image': STUB_IMAGE, 'entrypoint': ['python', '-c', STUB], 'networks': ['inference'], 'restart': 'no'},
         },
         'networks': {'inference': {'name': project + '_inference'}, 'webui': {'name': project + '_webui'}, 'mcp': {'name': project + '_mcp'}},
-        'volumes': {'memory-postgres-data': {'name': project + '_postgres'}, 'memory-backups': {'name': project + '_backups'}},
+        'volumes': {'memory-postgres-data': {'name': project + '_postgres'}, 'memory-backups': {'name': project + '_backups'}, 'memory-status': {'name': project + '_status'}},
         'secrets': {name: {'file': secrets_dir + '/' + name} for name in ('postgres_password', 'dsn', 'bootstrap_password')},
     }
 

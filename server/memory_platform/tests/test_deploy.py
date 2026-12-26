@@ -54,6 +54,29 @@ class DeploymentTests(unittest.TestCase):
             run.assert_not_called()
             self.assertNotIn('synthetic-secret', str(caught.exception))
 
+    def test_an_installation_from_before_the_alerts_gets_their_volume_and_no_other_one(self):
+        """T-16: `memory-status` does not exist yet when an installation is updated, and the data volumes are still the ones of the installation."""
+        import yaml
+        written = {volume['name'] for volume in yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text(encoding='utf-8'))['volumes'].values()}
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir()
+            for name in ('postgres_password', 'dsn'):
+                (directory / name).write_bytes(b'synthetic')
+            args = arguments()
+            args.secret_dir = str(directory)
+            instance = deploy.Deployment(args, root)
+            self.assertEqual(written - set(instance.volumes), {'knowledge-graphs_memory-status'})
+            for names, refused in ((written, False), (written | {'another_memory-status'}, True), (written - {instance.volumes[0]}, True)):
+                effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'volumes': {name: {'name': name} for name in names}}
+                with self.subTest(names=sorted(names)), patch.object(instance, 'run', return_value=json.dumps(effective)):
+                    if refused:
+                        with self.assertRaisesRegex(deploy.DeploymentError, 'data volumes'):
+                            instance.prepare()
+                    else:
+                        instance.prepare()
+
     def test_compose_matches_recorded_network_hashes_without_recreating_shared_networks(self):
         import yaml
         networks = yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text())['networks']
@@ -385,6 +408,33 @@ class BackfillPhaseTests(unittest.TestCase):
         self.assertNotIn('--wait', command)
         self.assertTrue(instance.report.get('backup_recreated'))
         self.assertTrue(instance.report.get('probe_recreated'))
+
+    def alerts(self, **options):
+        from memory_platform.tests.test_deploy_isolation import IsolatedDeploymentTests
+        instance, commands = IsolatedDeploymentTests('migrate_run').migrate_run(alerts_running=True, **options)
+        about = [command for command in commands if command[-1] == 'memory-alerts']
+        return instance.report, [command for command in about if 'up' in command], [command for command in about if 'stop' in command]
+
+    def test_memory_alerts_is_recreated_and_an_image_without_it_stops_it(self):
+        """T-16: `--rollback` to 0.9.0 brings an image that has no `memory_platform.alerts`: recreated, it would start again for ever and nobody would be told of anything."""
+        report, up, stop = self.alerts()
+        self.assertEqual((len(up), stop, report.get('alerts_recreated')), (1, [], True))
+        for label in (None, lambda root: '/other/compose.yml'):  # and it is stopped too when its Compose files are not known
+            with self.subTest(label=label):
+                report, up, stop = self.alerts(alerts_module='no', **({'config_files': {'memory-alerts': label}} if label else {}))
+                self.assertEqual((up, len(stop)), ([], 1))
+                self.assertIn('--profile', stop[0])
+                self.assertNotIn('alerts_recreated', report)
+                self.assertIn('has no alerts', report['alerts_stopped'])
+        report, up, stop = self.alerts(alerts_module=None)
+        self.assertEqual((len(up), stop), (1, []), 'an answer that did not come is not a no')
+        self.assertNotIn('command_failure', report)
+
+    def test_memory_alerts_keeps_the_override_of_its_private_network(self):
+        label = lambda root: ','.join([str(root / 'docker-compose.yml'), str(root / 'docker-compose.alert-private.yml'), str(rehearsal_override(root))])
+        report, up, _ = self.alerts(config_files={'memory-alerts': label})
+        self.assertEqual([Path(up[0][n + 1]).name for n, part in enumerate(up[0]) if part == '-f'], ['docker-compose.yml', 'docker-compose.alert-private.yml', 'compose.override.yml'])
+        self.assertTrue(report.get('alerts_recreated'))
 
     def recreation(self, label, backup_running=True, project='kairos-rehearsal'):
         """The `memory-backup` of an apply whose container was created with the Compose files `label` (a function of the root: `None` leaves the label empty, an Exception makes the question fail)."""

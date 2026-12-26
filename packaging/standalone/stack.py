@@ -38,6 +38,8 @@ def stack(model, dimensions):
             service.pop(field, None)
         service.update(image=TAGS.get(key, TAGS['api']), pull_policy='never')
         services[name] = service
+    # The package has no `memory-alerts`: its proxy opens for no webhook.
+    services['memory-egress']['environment'].pop('MEMORY_EGRESS_ALERT_HOST')
     process = defaults(base['x-process'])
     services['prepare'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
                                user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],
@@ -69,7 +71,8 @@ def stack(model, dimensions):
         env = service['environment']
         for field in ('MEMORY_PROJECT_MAP_FILE', 'MEMORY_LLM_MODEL',
                       'MEMORY_ALLOWED_ORIGINS', 'MEMORY_COOKIE_SECURE', 'MEMORY_EXTRACT_ENABLED', 'MEMORY_CORPUS_ANSWER',
-                      'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE'):
+                      'MEMORY_PUBLIC_URL', 'MEMORY_OIDC_GOOGLE_CLIENT_ID', 'MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE',
+                      'MEMORY_STATUS_DIR'):  # no scheduled copies or probe here
             env.pop(field, None)
         env.update(MEMORY_DSN_FILE='/database/dsn', MEMORY_EMBEDDING_MODEL=model,
                    MEMORY_VECTOR_INDEXES=f'{model}:{dimensions}', MEMORY_EMBED_BATCH='4',

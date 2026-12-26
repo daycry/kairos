@@ -39,6 +39,17 @@ PER_MINUTE = ('rate_limit_per_minute', 'rate_limit_identity_per_minute')
 PATIENCE = 20_000  # ms an assertion waits: entering with Google takes more than the 5 s of Playwright on a loaded machine
 GOOGLE = None  # the simulated provider of the fixture (`oidc_stub.GoogleStub`), set by `main`
 
+# What a form says. The search of a memory inside it has a message of its own.
+SAID = '.form-status:not(.memory-picker *)'
+
+
+def only_the_visits(page):
+    """The browser keeps nothing but two dates for each account: when it was last here, and when the visit before ended (T-08)."""
+    kept = page.evaluate('Object.entries(localStorage)')
+    assert all(re.fullmatch(r'kairos:visit:[0-9a-f-]{36}', key) for key, _ in kept), kept
+    assert all(set(value) <= {'seen', 'before'} and all(type(date) is int for date in value.values()) for value in (json.loads(text) for _, text in kept)), kept
+
+
 def harness_limits():
     return {name: value * PACE if name in PER_MINUTE else value for name, value in config.limit_settings({}).items()}
 
@@ -161,7 +172,7 @@ def run_browser(store,admin):
             login(page)
             assert all('SECRETO B' not in x for x in [page.locator('body').inner_text()])
             assert context.cookies()[0]['httpOnly']
-            assert page.evaluate('Object.keys(localStorage)') == []
+            only_the_visits(page)
             assert not any('memory-map-' in url or '3d-force' in url for url in requests)
             assert context.request.post(BASE+'/memory-api/v1/search',data={'project_ids':['project-a'],'q':''}).status==403
             me=context.request.get(BASE+'/memory-api/v1/auth/me').json()
@@ -253,11 +264,12 @@ def run_browser(store,admin):
             assert d.get_by_label('Proyecto',exact=True).evaluate('(s)=>s.tagName')=='SELECT'
             d.get_by_label('Título',exact=True).fill('Prueba <b>literal</b> ñ, memoria')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('Evidencia sintética sin secretos. Persistencia después de recarga.')
+            unfold_advanced(d)
             d.get_by_label('Sesión de origen',exact=True).fill('qa-session')
             d.get_by_label('Etiquetas',exact=True).fill('coma, conservada\nUnicode ñ')
             d.get_by_label('Categoría',exact=True).fill('Arquitectura')
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.locator('.form-status')).to_contain_text('Recibido')
+            expect(d.locator(SAID)).to_contain_text('Recibido')
             page.keyboard.press('Escape')
             expect(d).not_to_be_visible()
             page.locator('[data-view=memory]').click()
@@ -273,12 +285,13 @@ def run_browser(store,admin):
             expect(d).to_contain_text('Captura desactivada')
             d.get_by_label('Título',exact=True).fill('Nota que no debe transmitirse')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('No guardar con captura off')
+            unfold_advanced(d)
             d.get_by_label('Sesión de origen',exact=True).fill('off-session')
             submitted=[]
             listener=lambda request:submitted.append(request.url) if request.url.endswith('/v1/events') else None
             page.on('request',listener)
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.locator('.form-status')).to_contain_text('captura está desactivada')
+            expect(d.locator(SAID)).to_contain_text('captura está desactivada')
             assert submitted==[]
             page.remove_listener('request',listener)
             page.keyboard.press('Escape')
@@ -291,17 +304,21 @@ def run_browser(store,admin):
             page.goto(BASE+'/portal.html?project=project-a&view=memory')
             page.get_by_role('button',name='Nueva memoria',exact=False).click()
             d=page.get_by_role('dialog')
-            d.get_by_label('Tipo de memoria',exact=True).select_option('correction')
             d.get_by_label('Título',exact=True).fill('Corrección vigente QA')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('La regla vigente usa leases.')
+            unfold_advanced(d)
+            d.get_by_label('Tipo de memoria',exact=True).select_option('correction')
             d.get_by_label('Sesión de origen',exact=True).fill('qa-correction')
             d.get_by_label('Problema observado',exact=True).fill('Regla antigua incompleta')
             d.get_by_label('Corrección o decisión',exact=True).fill('Usar leases')
             d.get_by_label('Evidencia',exact=True).fill('fixture://correction')
-            d.get_by_label('Elemento que corrige (opcional)',exact=True).fill(original['item_id'])
+            d.get_by_label('Memoria que corrige (opcional)',exact=True).fill('Aprendizaje anterior QA')
+            d.get_by_role('button',name='Buscar memoria',exact=True).click()
+            d.get_by_role('button',name='Aprendizaje anterior QA',exact=True).click()
+            assert d.locator('input[name=supersedes]').input_value()==original['item_id']
             assert 'validated' not in d.get_by_label('Estado de validación',exact=True).evaluate('(s)=>Array.from(s.options).map(o=>o.value)')
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
-            expect(d.locator('.form-status')).to_contain_text('Recibido')
+            expect(d.locator(SAID)).to_contain_text('Recibido')
             page.keyboard.press('Escape')
             page.reload()
             current=page.get_by_role('article').filter(has=page.get_by_role('heading',name='Corrección vigente QA',exact=True))
@@ -444,7 +461,7 @@ def run_browser(store,admin):
             page.goto(BASE+'/app/')
             expect(page.get_by_role('heading',name='Pendiente de ti',exact=True)).to_be_visible()
             assert 'Privado Beta' not in page.locator('body').inner_text()
-            assert page.evaluate('Object.keys(localStorage)') == []
+            only_the_visits(page)
             page.get_by_label('¿Qué necesitas saber?',exact=True).fill('fencing')
             page.keyboard.press('Enter')
             expect(page.get_by_label('¿Qué necesitas resolver?',exact=True)).to_have_value('fencing')
@@ -641,10 +658,11 @@ def run_feature_views(store, admin):
             page.get_by_role('button', name='Nueva regla', exact=True).click()
             page.get_by_label('Título', exact=True).fill('Asterion rule: "sí", árbol 🌳')
             page.get_by_label('Contenido y contexto aplicable', exact=True).fill('Text <script>must stay text</script>')
+            unfold_advanced(page.locator('.memory-form'))
             page.get_by_label('Sesión de origen', exact=True).fill('asterion-rules')
             page.get_by_role('button', name='Guardar memoria', exact=True).click()
             # The receipt stays in the dialog; the announcement gives way to the one of the list, read again behind it.
-            expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido · Versión 1')
+            expect(page.get_by_role('dialog').locator(SAID)).to_contain_text('Recibido · Versión 1')
             page.get_by_role('button', name='Cerrar', exact=True).click()
             page.get_by_role('button', name='Actualizar', exact=True).click()
             expect(page.get_by_role('heading', name='Asterion rule: "sí", árbol 🌳', exact=True)).to_be_visible()
@@ -709,6 +727,14 @@ def type_field(field, value):
     tab_to(field)
     field.page.keyboard.press('Control+a')
     field.page.keyboard.type(value)
+
+
+def unfold_advanced(form):
+    """The technical fields of a new memory are folded, with a value each."""
+    advanced = form.locator('.form-advanced')
+    expect(advanced).not_to_have_attribute('open', '')
+    activate(advanced.locator('summary'))
+    expect(advanced).to_have_attribute('open', '')
 
 
 def toggle(field):
@@ -934,9 +960,10 @@ def sharing_flow(page, other, _client):
     form = other.locator('.memory-form')
     type_field(form.get_by_label('Título', exact=True), 'Acuerdo del equipo')
     type_field(form.get_by_label('Contenido y contexto aplicable', exact=True), 'Lo que decide el nuevo propietario')
+    unfold_advanced(form)
     type_field(form.get_by_label('Sesión de origen', exact=True), 'qa-shared')
     activate(button(form, 'Guardar memoria'))
-    expect(other.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+    expect(other.get_by_role('dialog').locator(SAID)).to_contain_text('Recibido')
     activate(button(other.get_by_role('dialog'), 'Cerrar'))
     activate(page.locator('[data-view=memory]'))
     expect(page.get_by_role('button', name='Acuerdo del equipo', exact=True)).to_be_visible()
@@ -1768,7 +1795,7 @@ def conflict_flow(page, other, store, admin):
     type_field(mine.get_by_label('Título', exact=True), 'Tamaño de cada tanda')
     type_field(mine.get_by_label('Categoría', exact=True), 'Rendimiento')
     activate(button(mine, 'Guardar siguiente versión'))
-    said = page.get_by_role('dialog').last.locator('.form-status')
+    said = page.get_by_role('dialog').last.locator(SAID)
     for text in ('Se guardó la versión 2 mientras escribías', 'si guardas, será la 3', 'Lo que no habías tocado se ha puesto al día: Contenido', 'mira los campos que cambiasteis los dos'):
         expect(said).to_contain_text(text)
     expect(mine.get_by_label('Contenido y contexto aplicable', exact=True)).to_have_value('Tandas de 50')
@@ -1954,6 +1981,7 @@ def two_pages_flow(page, other, store, admin):
     def write(tab, title):
         activate(tab.get_by_role('button', name='Nueva memoria'))
         form = tab.locator('.memory-form')
+        unfold_advanced(form)
         for label, value in (('Título', title), ('Contenido y contexto aplicable', 'Escrito en una de las dos'), ('Sesión de origen', 'qa-pages')):
             type_field(form.get_by_label(label, exact=True), value)
         return form
@@ -1969,12 +1997,12 @@ def two_pages_flow(page, other, store, admin):
     try:
         second.goto(home)
         expect(second.get_by_role('button', name='Nueva memoria')).to_be_visible()
-        status = page.get_by_role('dialog').locator('.form-status')
+        status = page.get_by_role('dialog').locator(SAID)
         activate(button(form, 'Guardar memoria'))
         expect(status).to_contain_text('Recibido')
         form = write(second, 'Desde la segunda')
         activate(button(form, 'Guardar memoria'))
-        expect(second.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+        expect(second.get_by_role('dialog').locator(SAID)).to_contain_text('Recibido')
     finally:
         second.close()  # a page behind another one cannot be photographed
     assert written() == ['Desde la primera', 'Desde la segunda'], 'each one once'
@@ -2029,7 +2057,7 @@ def back_flow(page, _other, store, admin):
     text = page.locator('.memory-form').get_by_label('Contenido y contexto aplicable', exact=True)
     type_field(text, 'Texto que no quiero perder')
     page.evaluate('history.back()')
-    expect(dialogs.last.locator('.form-status')).to_contain_text('Tienes algo sin guardar')
+    expect(dialogs.last.locator(SAID)).to_contain_text('Tienes algo sin guardar')
     expect(text).to_have_value('Texto que no quiero perder')
     expect(at('memory')).to_have_count(1)
     expect(page).to_have_url(re.compile(r'[?&]view=memory\b'))  # the portal puts it back a moment later
@@ -2061,7 +2089,7 @@ def held_history_flow(page, _other, store, admin):
     type_field(title, 'A medias')
     for steps in ('history.go(-1)', 'history.go(1)', 'history.go(-2)', 'history.back(); history.back()', 'history.forward()'):
         page.evaluate(steps)
-        expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Tienes algo sin guardar')
+        expect(page.get_by_role('dialog').locator(SAID)).to_contain_text('Tienes algo sin guardar')
         page.wait_for_timeout(700)
         assert place() == here, (steps, place(), here)
         expect(title).to_have_value('A medias')
@@ -2092,10 +2120,11 @@ def lost_answers_flow(page, _other, store, admin):
     page.route('**/memory-api/v1/events', done_and_lost)
     activate(page.get_by_role('button', name='Nueva memoria'))
     form = page.locator('.memory-form')
+    unfold_advanced(form)
     for label, value in (('Título', 'Guardada sin respuesta'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-lost')):
         type_field(form.get_by_label(label, exact=True), value)
     activate(button(form, 'Guardar memoria'))
-    said = page.get_by_role('dialog').locator('.form-status')
+    said = page.get_by_role('dialog').locator(SAID)
     expect(said).to_contain_text('Memoria guardada, aunque su respuesta no llegó', timeout=15000)
     snapshot(page, 'E2E-11-lost-answer')
     activate(button(page.get_by_role('dialog'), 'Cerrar'))
@@ -2145,10 +2174,11 @@ def own_change_flow(page, _other, store, admin):
     expect(bar).to_contain_text('Actividad en vivo conectada')
     activate(page.get_by_role('button', name='Nueva memoria'))
     form = page.locator('.memory-form')
+    unfold_advanced(form)
     for label, value in (('Título', 'Escrita por mí'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-own')):
         type_field(form.get_by_label(label, exact=True), value)
     activate(button(form, 'Guardar memoria'))
-    expect(page.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
+    expect(page.get_by_role('dialog').locator(SAID)).to_contain_text('Recibido')
     activate(button(page.get_by_role('dialog'), 'Cerrar'))
     page.wait_for_timeout(6000)  # the server looks for what is new every two seconds
     expect(news).to_have_text('')

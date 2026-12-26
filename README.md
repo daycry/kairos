@@ -63,7 +63,7 @@ flowchart LR
 
 ## Quick start
 
-You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.9.0.
+You need Docker Engine 28+ and Compose 2.33.1+ on Linux x86-64, or Docker Desktop with Linux x86-64 containers. These steps are for a **new** installation of the published version, 0.10.0.
 
 Save [kairos-compose.yaml](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) in an empty folder, open a terminal there and run:
 
@@ -81,7 +81,7 @@ The Compose file pins its five images by digest, downloads them from `ghcr.io/da
 Other ways to install:
 
 - **Portainer Standalone:** create a stack named `kairos` with **Upload** and the same file. [Steps](docs/server-install.md#portainer-standalone).
-- **Without a connection:** [ZIP of Kairos 0.9.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
+- **Without a connection:** [ZIP of Kairos 0.10.0 for Linux x86-64, 420 MB](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) ([SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256)). [Steps](docs/server-install.md#offline-installation-with-the-zip).
 - **From the repository, with your own Ollama:** [advanced deployment](docs/server-install.md#advanced-deployment-from-the-repository), also on a [VPS with HestiaCP](docs/server-install-hestia.md).
 
 ## Connect Claude Code, Codex or OpenCode
@@ -183,7 +183,7 @@ python scripts/deploy-memory.py
 python scripts/deploy-memory.py --apply
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.9.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.10.0, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
 **Quick install.** From 0.6.0, copy the volumes, replace the Compose file and start it. [Steps](docs/server-install.md#update-from-060). From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 
@@ -191,7 +191,7 @@ Read the [changelog](CHANGELOG.md) before any update.
 
 ## Backups
 
-- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). The exact commands are in [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). They contain credentials: protect the copy. Never use `down -v`.
+- **Quick install.** `sh kairos-backup.sh copy`, or `kairos-backup.ps1` on Windows, stops the stack, copies its six volumes **together**, compares the copy and starts it again. `restore` restores next to what you have. The script comes in the ZIP and in the [latest release](https://github.com/daycry/kairos/releases/latest): [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). The copy contains credentials: protect it. Never use `down -v`.
 - **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.

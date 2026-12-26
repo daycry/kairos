@@ -83,7 +83,7 @@ La entrada con Google termina siempre en `MEMORY_PUBLIC_URL`, así que ese orige
 
 **Sin Google nadie entra en el portal.** La API arranca igual, pero si falta el origen, el identificador o un secreto válido, **Entrar con Google** responde 503 `oidc_not_configured`. Las sesiones abiertas duran hasta su caducidad y las claves de API siguen funcionando.
 
-**Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. El Compose lo configura solo; ver [operaciones](operations-access.es.md#salida-hacia-google).
+**Salida a Internet.** `memory-api` no sale directamente: habla con Google a través de `memory-egress`, un proxy que solo admite `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`, más los hosts que añadas con `MEMORY_OAUTH_CIMD_HOSTS` y `MEMORY_ALERT_WEBHOOK_HOST`. El Compose lo configura solo; ver [operaciones](operations-access.es.md#salida-hacia-google).
 
 ### Metadatos de OAuth
 
@@ -162,7 +162,9 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` y `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
 | `MEMORY_RETENTION_*_DAYS` | `memory-admin` y `memory-backup` |
 | `MEMORY_BACKUP_*` | `memory-backup` |
-| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` y `memory-probe` |
+| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` y `memory-probe`; la última, también `memory-alerts` |
+| `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` y `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
+| `MEMORY_ALERT_WEBHOOK_HOST` | `memory-alerts` y `memory-egress` |
 
 **Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar:
 
@@ -176,7 +178,7 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 
 **Las `MEMORY_BACKUP_*` de `.env` son solo para la copia programada.** `memory-admin` no las recibe: con ellas, una copia hecha a mano fallaría por no tener las claves públicas, o `--prune` conservaría otro número de copias. Para usar una en una copia a mano, dala con `-e`; [cifrar una copia manual](operations-backup.es.md#cifrar-una-copia-manual) tiene la orden completa.
 
-Estas no salen de `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` y `MEMORY_EMBED_ENABLED`, que fija el Compose, y las rutas de la sonda, que son opciones de su orden.
+Estas no salen de `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL`, `MEMORY_EMBED_ENABLED`, `MEMORY_STATUS_DIR`, `MEMORY_ALERT_SECRET_FILE` y `MEMORY_ALERT_PRIVATE`, que fijan los ficheros Compose, y las rutas de la sonda, que son opciones de su orden.
 
 En una orden suelta de `memory-admin`, `-e` manda sobre `.env`:
 
@@ -252,7 +254,7 @@ Protegen el servidor de un cliente que insiste demasiado. Qué debe hacer el cli
 | `MEMORY_LARGE_BODY_CONCURRENCY` | `1` (0 a 1000; `0` lo desactiva) | Escrituras de 32 KiB o más que la API atiende a la vez, entre todas las credenciales. Otra espera hasta 1 segundo y después recibe 429 `rate_limited` con `Retry-After: 2`. No lo subas para ganar rendimiento: la redacción de textos grandes usa toda la CPU del proceso, y un hueco más retrasa las lecturas de los demás |
 | `MEMORY_WRITE_QUOTA_PER_DAY` | `9000` (0 a 2147483647; `0` la desactiva) | Escrituras de una clave por día UTC. No se aplica a las sesiones del portal. Agotada, 429 `quota_exceeded` hasta las 00:00 UTC; las lecturas siguen. Ver [cuota durante la rotación](operations-access.es.md#claves-que-comparten-límite) |
 | `MEMORY_WRITE_QUOTA_BATCH` | `32` (1 a 10000) | Cada cuántas escrituras se guarda la cuenta en la base. También se guarda al agotarse la cuota, cada minuto y en una parada ordenada. Tras una caída brusca pueden perderse hasta las escrituras de un lote |
-| `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad abiertos a la vez por una credencial. El portal abre uno por pestaña con la vista de actividad. Por encima, 429 `too_many_streams` |
+| `MEMORY_STREAMS_PER_CREDENTIAL` | `4` (0 a 10000; `0` lo desactiva) | Flujos de actividad abiertos a la vez por una credencial. El portal abre uno por cada pestaña que se ve y sigue la actividad de un proyecto; una pestaña oculta suelta el suyo a los 10 segundos. Por encima, 429 `too_many_streams` |
 | `MEMORY_STREAMS_PER_USER` | `12` (0 a 10000; `0` lo desactiva) | Lo mismo para un usuario, sumando todas sus sesiones y claves. El límite propio de una clave no lo sube |
 | `MEMORY_STREAMS_MAX` | `50` (0 a 100000; `0` lo desactiva) | Flujos simultáneos en total |
 | `MEMORY_READS_PER_USER` | `3` (0 a 1000; `0` lo desactiva) | Lecturas de un usuario que la API atiende a la vez, sumando todas sus sesiones y claves. Otra espera su turno hasta 12 segundos y después recibe 429 `rate_limited` con `Retry-After: 2`. Nunca pasa de un tercio de `MEMORY_POOL_MAX` menos una, para que un usuario deje siempre conexiones a los demás: para subirlo, sube los dos |
@@ -381,6 +383,21 @@ Escribe una nota de prueba, espera a que se indexe, la busca y la retira. El ser
 
 Los presupuestos de las respuestas generadas no son variables: están en `AnswerLimits`, en `corpus_answers.py`. Consulta [respuestas sobre corpus](corpus-generated-answers.es.md).
 
+### Avisos por webhook (`memory-alerts`)
+
+Apagados por defecto. El servicio opcional `memory-alerts` (perfil `alerts`) avisa de los fallos a un webhook tuyo; cómo arrancarlo y qué envía está en [supervisión](operations-monitoring.es.md#avisos-por-webhook). Una dirección o un host inválidos paran este servicio y ningún otro; sin lo demás sigue, y lo registra. Ni el portal ni la API pueden leer ni cambiar nada de esto.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `MEMORY_ALERT_WEBHOOK_URL` | Vacía: no avisa a nadie | Dirección del webhook, con `https://`, un nombre de host y el puerto 443. Trátala como un secreto: puede llevar un token. No aparece nunca en los registros |
+| `MEMORY_ALERT_WEBHOOK_HOST` | Vacía | El host de esa dirección, como `hooks.example.com`: solo el nombre. Es el único que `memory-egress` añade para los avisos, así que recréalo si lo cambias. Si no es un nombre de host, `memory-egress` lo ignora y lo registra, y la entrada con Google sigue. Vacía con un webhook privado |
+| `MEMORY_ALERT_NAME` | Vacía | Nombre de la instalación en los avisos: como mucho 60 letras, cifras, espacios, puntos, guiones o paréntesis |
+| `MEMORY_ALERT_REMINDER_HOURS` | `24` | Horas entre recordatorios mientras dura el fallo, de 0 a 999. `0`: ninguno |
+| `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | La fija el Compose: es el fichero `alert_webhook_secret` de `MEMORY_SECRETS_DIR`, que tiene que existir. Vacío: sin firma. Los avisos se firman con lo que tenga: usa al menos 16 caracteres |
+| `MEMORY_ALERT_PRIVATE` | Apagada | La pone `docker-compose.alert-private.yml`, para un webhook de tu red privada |
+
+El servicio usa además `MEMORY_QUEUE_STUCK_SECONDS`, de la tabla anterior. `MEMORY_STATUS_DIR` (`/status`, que fija el Compose) es donde `memory-backup` y `memory-probe` escriben cómo han terminado, para los avisos y el portal.
+
 ## Límites de memoria y CPU de los servicios
 
 Cada servicio del Compose tiene dos variables: `MEMORY_<SERVICIO>_MEM_LIMIT` (un tamaño como `512m` o `2g`) y `MEMORY_<SERVICIO>_CPUS` (un decimal como `0.5`). Si un contenedor supera su memoria, Docker lo mata y lo reinicia.
@@ -417,8 +434,10 @@ La columna del VPS es una propuesta para 4 GB de memoria y 2 vCPU. Una instalaci
 | `MEMORY_BACKUP_CPUS` | `0` | `0.5` | |
 | `MEMORY_PROBE_MEM_LIMIT` | `256m` | `256m` | `memory-probe` (perfil `probe`) |
 | `MEMORY_PROBE_CPUS` | `0` | `0.5` | |
+| `MEMORY_ALERTS_MEM_LIMIT` | `128m` | `128m` | `memory-alerts` (perfil `alerts`) |
+| `MEMORY_ALERTS_CPUS` | `0` | `0.5` | |
 
-**Los límites son topes, no reservas.** Docker no aparta esa memoria. En la columna del VPS los servicios de larga duración suman 4,375 GB de topes (3,875 GB sin `memory-backup`), más de lo que tiene el equipo, y es a propósito: los picos no coinciden. En reposo el conjunto ocupa del orden de 1,3 GB, y el peor caso realista ronda los 3,2 GB. En un VPS de 4 GB añade 1-2 GB de *swap* y no lances el relleno de vectores durante un uso intenso. Con menos de 4 GB, haz las copias en otra máquina y no bajes `memory-postgres` de `1536m` ni `memory-worker` de `512m`.
+**Los límites son topes, no reservas.** Docker no aparta esa memoria. En la columna del VPS los servicios de larga duración suman 4,5 GB de topes (4 GB sin `memory-backup`), más de lo que tiene el equipo, y es a propósito: los picos no coinciden. En reposo el conjunto ocupa del orden de 1,3 GB, y el peor caso realista ronda los 3,2 GB. En un VPS de 4 GB añade 1-2 GB de *swap* y no lances el relleno de vectores durante un uso intenso. Con menos de 4 GB, haz las copias en otra máquina y no bajes `memory-postgres` de `1536m` ni `memory-worker` de `512m`.
 
 **Relleno (`memory-postgres` y `memory-worker`).** Si un límite mata a uno de los dos mientras se crean los vectores, el trabajo vuelve a la cola y puede repetirse sin fin. PostgreSQL necesita unos 1,5 GB mientras construye los índices con 256 MB de `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`. Si subes esa variable o `MEMORY_CHUNK_MAX`, sube también estos dos límites.
 
@@ -565,6 +584,10 @@ También se protegen los bloques `<private>`, las claves privadas PEM, los bloqu
 - Lo que no se sabe dónde acaba (una comilla o un `$(` sin cerrar) se redacta hasta el siguiente separador o el final de la línea. Ante la duda se redacta de más.
 - Un nombre seguido de `[` o `{` redacta el valor entero hasta su cierre; si no cierra, hasta el final del texto.
 - Una lista YAML bajo un nombre de secreto se redacta elemento a elemento, conservando los guiones.
+- Un nombre con marcas de Markdown, en negrita, en cursiva o como código, se lee como el nombre sin ellas, aunque se cierren después de los dos puntos (`**password**: valor`, `**password:** valor`). También se leen la línea siguiente, los bloques de código, las citas (`>`) y las listas (`-`, `*`, `+`, `•`, `1.`, `1)`) que siguen al nombre. La marca o la viñeta que va justo delante del valor puede quedar dentro de `[REDACTADO]`.
+- El ancla (`&a`) y la etiqueta (`!t`) de YAML pueden ir en líneas propias entre el nombre y el valor, con comentarios y líneas en blanco entre ellas.
+- Una línea bajo un nombre que es a su vez un campo (`user: ana`) no es el valor de ese nombre. Una palabra que solo inicia una frase (`` `token`: el valor de… ``) tampoco, ni el tipo de un campo (`` `token`: string, required ``; `opcional`, `obligatorio`, `boolean` y otras palabras de una lista cerrada) si es todo el valor hasta el siguiente signo de puntuación.
+- Bajo el título de un procedimiento que acaba en un nombre (`**Create a token:**`, `How to rotate the token:`; empieza por una fórmula o un verbo de una lista cerrada, en inglés o español) van sus pasos: en las listas numeradas o con `*`, los bloques de código y la línea siguiente se conservan las líneas con tres palabras corrientes o más y sin nada que parezca un valor. Las demás se redactan. Cualquier otra palabra delante del nombre es parte de él (`New password:`).
 - Un marcador como `${PW}` se conserva solo si ocupa todo el valor.
 
 ### Límites conocidos de la redacción
@@ -577,6 +600,16 @@ Cuando no entiende un texto, la redacción lo rechaza, lo oculta o borra de más
 - `set` con un nombre en minúsculas (`set password valor`) y la orden escrita `Set`.
 - Las llamadas cuyo valor es una variable, `ENV.store('NOMBRE', valor)` y `os.environ.__setitem__('NOMBRE', valor)`.
 - XML: un elemento `<NOMBRE>` con hijos o comentarios dentro del texto, el que va con comillas escapadas dentro de una cadena, los prefijos compuestos (`<a:b:password>`) y un `value` entre dos atributos `key` o `name`.
+- Markdown sin un separador junto al nombre: una fila de tabla (`| password | valor |`), un encabezado con el valor debajo, `**password** - valor`, `**password (prod):** valor` y la prosa.
+- Markdown: un nombre como código que termina en `=` (`` `password=` valor ``), un nombre entre comillas dentro de la negrita con los dos puntos también dentro (`**"password:"** "valor"`), y las líneas siguientes de un bloque de código o de una cadena que empieza con sangría bajo `*nombre:*` y sigue sin ella.
+- Nombres de dos palabras, como `**API key:** valor`, salvo que los delate la [entropía](#entropía-contextual) del valor.
+- Markdown: una clave JSON que lleva las marcas dentro de sus comillas, espacios de anchura cero junto a las marcas y viñetas distintas de las citadas arriba.
+- Un bloque de código bajo un nombre cuya primera línea es un campo: del resto solo se leen los nombres que contenga.
+- Un valor que empieza por `&` se lee como un ancla de YAML.
+- Una frase de tres palabras corrientes o más bajo el título de un procedimiento: se toma por texto.
+- El tipo de un campo tras un nombre (`**password**: required`): lo que siga en las líneas de debajo, aunque lleve sangría, no se lee como su valor.
+- De más: la primera palabra de una descripción que no está en la lista de tipos ni en la de palabras que inician una frase se redacta, y con ella los pasos de una o dos palabras bajo el título de un procedimiento. Una publicación con un caso así se rechaza.
+- Coste: un texto denso de nombres con formato tarda varias veces lo que el mismo texto sin ellos, hasta unos diez segundos de procesador con 240 KB. Crece en proporción al tamaño y no se rechaza por ello.
 - Nombres con comillas escapadas en texto crudo (`[\"NOMBRE\"] =`).
 - Un valor YAML escrito como comentario sin espacio (`#valor`) entre el nombre y sus elementos, o un elemento con una sangría de tabulador que queda a la izquierda del nombre.
 

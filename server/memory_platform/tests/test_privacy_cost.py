@@ -1382,6 +1382,11 @@ class MarkdownOracleTests(unittest.TestCase):
         # that does not close to the end of the line (fix 13: the value is never cut short of what is not understood).
         # (It is found by its first words, not by its digest: the paragraph is edited with every rule that is added.)
         'paragraph of configuration.md': 'a line of 14 KB of examples of unclosed strings: read to its end',
+        # A name with Markdown format has a value, as the plain name does (`token`: word, **Token**: word): the word after it is hidden.
+        **dict.fromkeys((
+            '38ff82afbf 7471844b41 5b2be8a3af f710ffdd24 bc4015484f 36944cf0d8 a44e97ff0b 4997157e6d d9830cc7ce '
+            'ef7630924d fd7d7e6da5 4aaf3d7abc d1b581c9e4 8c1486fcd1 d4e7113bfe 7374bfe589'
+        ).split(), 'the word after a name with Markdown format is its value'),
     }
     PARAGRAPH = '- **Asignaciones y miembros JSON.** Reconocen nombres como'
 
@@ -2039,6 +2044,25 @@ class WindowTests(unittest.TestCase):
     def test_two_names_with_the_same_block_keep_the_indentation_of_their_own_line(self):
         self.assertEqual(self.redacted('  pwd:\n> # pwd: > # x\n Hunter2\nnext', 'Hunter2'),
                          '  pwd:\n[REDACTADO] # pwd: > # x\n [REDACTADO]\nnext')
+
+    def test_the_names_that_share_a_placeholder_or_a_gap_read_it_once(self):
+        for name, make in {
+            'a placeholder after the properties': lambda size: '&pwd:' * (size // 10) + ' ${' + 'A' * (size // 2) + '}',
+            'a block that is a placeholder': lambda size: 'pwd:|#' * (size // 12) + '\n  ${' + 'A' * (size // 2) + '}',
+            'the blanks after the sign of a block': lambda size: '&pwd:' * (size // 10) + ' |' + ' ' * (size // 2) + '\n  changeme',
+            'the blanks after a dash': lambda size: '&pwd:' * (size // 10) + ' -' + ' ' * (size // 2) + 'changeme',
+            'a placeholder after the properties and a dash': lambda size: '!pwd:' * (size // 10) + ' - ${' + 'A' * (size // 2) + '}',
+            'a placeholder in quotes': lambda size: '&pwd:' * (size // 10) + ' "${' + 'A' * (size // 2) + '}"',
+        }.items():
+            with self.subTest(name=name):
+                text = make(120000)
+                self.assertEqual(_sanitize_text(text), (text, False))
+                started = time.process_time()
+                _sanitize_text(text)
+                self.assertLess(time.process_time() - started, 4)  # 5 s to 28 s when each name reads it
+
+    def test_the_block_of_another_header_is_not_the_one_before(self):
+        self.assertEqual(self.redacted('pwd: |\n  changeme\ntoken: |\n  Hunter2\n', 'Hunter2'), 'pwd: |\n  changeme\ntoken: |\n  [REDACTADO]\n')
 
     def test_the_window_is_4096(self):
         self.assertEqual(privacy._WINDOW, 4096)

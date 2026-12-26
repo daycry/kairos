@@ -71,7 +71,7 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 
 | Field | Default | Effect |
 |---|---|---|
-| `match_mode` | `all` | `all` requires every word; `any`, some of them |
+| `match_mode` | `all` | `all` requires every word; `any`, some of them. With `any`, a query with no words (only signs, emoji or spaces) finds nothing by text; only an empty query lists |
 | `exclude_categories` | empty | Categories you do not want back, for example `agent-activity` (the technical noise of automatic capture) |
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
@@ -82,6 +82,8 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 **Your own automatic capture.** Before you store an automatic event, call `capture_policy(project_id)` and respect the local and the remote ceiling. After an uncertain delivery, `event_status(event_id, project_id)` needs current read and write permissions and can confirm `{found: false, event_id, project_id}`. Only that confirmed absence allows you to repeat the exact event; an MCP error is not an absence. The form `event_status(event_id)` keeps its contract.
 
 The client adds `capture: {mode, hook_event, fingerprint}` to the automatic event. `fingerprint` is the SHA-256 of the canonical JSON of `{project, runtime, session, event, payload}`: keys sorted recursively, UTF-8, no spaces, with the payload fields that are really sent. The server checks that identity before it applies defaults and privacy, and returns `capture_hash` in the receipt. Do not make up this field for manual notes. A new `full` capture needs the current policy to allow it; an identical retry that was already accepted keeps its receipt. The server cannot detect a transcript disguised as a manual note.
+
+**A text that an administrator erased.** If you send its event again, with the same content or another, you get the receipt with `erased: true` and nothing is stored: `{"event_id", "item_id", "version", "status": "accepted", "jobs": […], "erased": true}`, plus the `capture_hash` of what you sent if it carries `capture`. Treat it as delivered and do not send it again. Delete your own copy only if it is the text that you know you uploaded as that version. If it is different, or you cannot tell, ask the person: Kairos did not store it. `erased` in a receipt is about **the version of that receipt**: the memory may go on with a later one. To know whether the current version was erased, ask for its [state](#state-of-observations-by-id). A new version of that memory gets a 409 `conflict`, and reading it a 404 `not_found`. More in [erase a text for good](operations-erase.md).
 
 <a id="estado-de-cada-capa-backends-partial-y-degraded"></a>
 
@@ -141,6 +143,7 @@ Call `GET /v1/auth/me`. If `capabilities.features.observation_state` is missing 
 The fields of each state depend on its value:
 
 - `live`, `superseded` and `deleted` include `id`, `state`, `version`, `validation_status` (`observed` if the payload has none), `superseded_by` (the `item_id` of the replacement or `null`), `deleted` and `updated_at`. Deletion takes priority over replacement.
+- `erased: true` appears only if an administrator [erased for good](operations-erase.md) the text of the **current** version. The state is then `deleted`. In any other case the field is missing: also if the erased version is an old one, or if the memory was only withdrawn. Before you delete your own copy, follow the rule of [a text that an administrator erased](#available-tools): it may have an edit that Kairos never had.
 - `{"id":"...","state":"unknown"}` says that the ID is not in the accessible project. An ID of another project gives the same result.
 
 `updated_at` is the recording date of the event of the current version, a validation or a forgetting included, or that of the correction that replaced it if it is later. In derived memories the change of the original that caused their deletion counts too. Without a history that can be linked it uses `occurred_at`, which can be earlier than the curation.
@@ -157,7 +160,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.9.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.10.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -315,7 +318,7 @@ In MCP you get the message, for example `Error executing tool remember: Serializ
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.9.0 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.10.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
@@ -515,3 +518,17 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - The receiver can decline with `POST /v1/projects/{id}/owner/decline`. Whoever can transfer can cancel with `DELETE /v1/projects/{id}/owner/offer`. Both return 204.
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
+
+## List the projects without counting
+
+`GET /v1/projects` gives each visible project with `counts` and `categories`: to work them out it goes through all its memories. If you only need which projects there are, ask for `GET /v1/projects?view=summary`: each one brings `id`, `title`, `capture_mode` and `temporal_projection`, and no memory is read.
+
+Both forms give at most 100 projects. Only the summary says so: `total` is how many the credential sees and `truncated` is `true` if some are missing.
+
+## Follow the activity of a project
+
+`GET /v1/activity?project_id={id}` is a stream of server-sent events. It lasts at most 25 s: when it ends, or if it is cut, connect again with the `id` of the last frame in `Last-Event-ID` or in `cursor`, and it goes on from there. Without a cursor it begins with the first event of the project.
+
+To receive only what is new, add `start=now`. The first frame is then `event: ready`, with a cursor in its `id` and `{"last_at": "<date>"}` as data; keep that cursor like any other. `last_at` is the date of the last event already recorded, or `null` if there is none: if it is later than the reading of your page, read it again. An event that was being saved when you connected arrives after `ready`. With a cursor, `start` has no effect.
+
+The order is the time at which each event was written. If two events are saved at the same moment and the later one is confirmed first, the stream can leave the other one out: use it as a notice that something changed, not as a complete copy. The complete list is in `GET /v1/history`.

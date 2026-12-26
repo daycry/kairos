@@ -54,7 +54,7 @@ The addresses you saved from the earlier menu still work: each one opens the pag
 
 Each project is a memory space with its own permissions. Choose one in the side bar, or **Todos los proyectos autorizados** (All the authorised projects). **Filtrar proyectos** (Filter projects) shortens the list of names; it does not look inside the content.
 
-Open a project to see its categories, for example `backend` or `deployment`. They come from the content itself: one appears when you save a memory or publish a document with it. Write them always in the same way, because `Backend` and `backend` are different. **Todo el proyecto** (The whole project) removes the category. Tags are another thing: an item has one category and several tags.
+Open a project to see its categories, for example `backend` or `deployment`. They come from the content itself: one appears when you save a memory or publish a document with it. Write them always in the same way, because `Backend` and `backend` are different. **Todo el proyecto** (The whole project) removes the category. The categories are loaded the first time you unfold a project or the **Categoría y etiquetas** (Category and tags) filter, or when you press **Ver categorías** (See the categories). If you have more than 100 projects, the side bar shows the first 100 and says how many there are in all. Tags are another thing: an item has one category and several tags.
 
 | Control | What it covers |
 |---|---|
@@ -64,7 +64,9 @@ Open a project to see its categories, for example `backend` or `deployment`. The
 
 The lists, the search, the map and the work accept up to 20 projects at once. If you have more, choose one.
 
-With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. If the connection drops, press **Reconectar actividad** (Reconnect the activity).
+With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. **Puede haber actividad nueva** (There may be new activity) means that the bar took a while to connect. If the connection drops, press **Reconectar actividad** (Reconnect the activity). A tab you stop looking at gives its activity back after 10 seconds, so that the ones you use have it, and when you come back it goes on from where it was.
+
+If you make too many requests in a row, the server asks you to wait. The lists, the search, the map, the cards and Inicio count down the time that is left and try again by themselves once; if that fails, you decide. What you save is never sent again by itself.
 
 **Back** and **Forward** of the browser close the window you have open and change the page. If something you wrote or chose in it is not saved, you stay: save it, or close the window to discard it. When you leave the portal, the browser asks you if a window still has something not saved, or if something you sent, also from a form of the page, is on its way or not confirmed. What you only wrote in a form of the page, such as **Crear proyecto** (Create a project), is lost without a warning when you change the page or leave.
 
@@ -91,7 +93,7 @@ The portal opens here. It sums up the chosen project, or all of yours. You need 
 - **¿Qué necesitas saber?** (What do you need to know?) searches straight away.
 - **Avisos** (Notices) come with their button. They tell you about failed jobs, results without confirmation, a project with capture off, facts that are kept but not drawn, a token that expires in less than 7 days and a token unused for 45 days.
 - **Pendiente de ti** (Waiting for you) shows the tasks that need an answer and, if you can validate, the memories nobody has validated. **Revisar una a una** (Review one by one) opens them in a row.
-- **Desde tu última visita** (Since your last visit) says what each agent left in 24 hours or 7 days. **Ver sesiones** (See sessions) opens the ones that agent worked in.
+- **Desde tu última visita** (Since your last visit) says what each agent left since you were here. You can also see the last **24 h** or **7 d**. Coming back after more than half an hour is another visit; loading the page again is not. The date is kept in your browser, for each account: in another browser, or if it blocks the data of the sites, it starts with 24 h. **Ver sesiones** (See sessions) opens the ones that agent worked in.
 - **Trabajo en curso** (Work in progress) shows the tasks somebody has started.
 - **Accesos rápidos** (Shortcuts) takes you to prepare context, review the work, see the sessions or connect an agent.
 
@@ -107,7 +109,7 @@ You need `read`. What you write in **Buscar** goes with you to **Contexto**.
 
 1. Write a specific question in **¿Qué necesitas resolver?** (What do you need to solve?). For example: "What must we check before we deploy the backend?".
 2. Choose the layers: **Memoria** (Memory), **Documentos** (Documents) and **Hechos y relaciones** (Facts and relations).
-3. If you want, narrow it in **Categoría y etiquetas** (Category and tags). **Limpiar filtros** (Clear the filters) removes them.
+3. If you want, narrow it in **Categoría y etiquetas** (Category and tags). You choose the category from the ones your projects have. **Limpiar filtros** (Clear the filters) removes them.
 4. Press **Buscar**. You get up to 20 results. Open a title to see the whole record.
 
 What you can expect from the search:
@@ -122,7 +124,7 @@ An empty result does not prove that the knowledge does not exist. Review the pro
 
 ### Contexto (Context)
 
-**Preparar contexto para la tarea** (Prepare context for the task) returns one text of up to 12,000 characters, with the origin of each part, ready to give to an agent. Read its warnings: they say whether a layer did not answer or something did not fit. It is a selection, not a guarantee that everything relevant is there.
+**Preparar contexto para la tarea** (Prepare context for the task) returns one text of up to 12,000 characters, with the origin of each part, ready to give to an agent: **Copiar** (Copy) takes it to the clipboard. If the browser does not allow it, as in an address without HTTPS, the text is left selected for you to copy. Read its warnings: they say whether a layer did not answer or something did not fit. It is a selection, not a guarantee that everything relevant is there.
 
 ### Preguntar (Ask)
 
@@ -177,13 +179,15 @@ Notes, learnings, corrections and session summaries that are current. **Validaci
 | Validado (Validated, `validated`) | A person validated it, with evidence |
 | Sustituido (Replaced, `superseded`) | Look at the version or the correction that replaces it |
 
-**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory) and fill in:
+**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory), check the project that is chosen, write a descriptive title and the content, with the case in which it is useful, and press **Guardar memoria** (Save the memory). Nothing else is needed. If a category is chosen in the side bar, the memory is saved with it; you can change it in **Avanzado** (Advanced).
 
-- The project, the type and a descriptive title.
-- The content, with the case in which it is useful. A learning and a correction also need the problem and the correction.
-- The session it comes from and the agent or author.
+The rest is in **Avanzado** (Advanced), already filled in, in case you want to be precise:
+
+- The type. A learning and a correction also need the problem and the correction.
+- The session it comes from (unless you write another one, yours of today, such as `portal-ana-2026-12-25`) and the agent or author (you).
 - The evidence, one reference per line. The state **Validado** requires it, and the `validate` permission.
-- The category, the tags (one per line) and the reference of origin, if you know them.
+- The category, the tags (one per line) and the reference of origin.
+- **Memoria que corrige** (Memory it corrects). Write something of the earlier memory, press **Buscar memoria** (Find a memory) and choose it. The new one replaces it. You need `read`; if the earlier one is validated, also `validate`.
 
 A good example. Title: "Check the result of a delivery before you retry". Problem: "The connection expired after sending". Correction: "Look up the receipt before you repeat". Evidence: "Reconciliation test". It is easier to reuse than a whole conversation.
 

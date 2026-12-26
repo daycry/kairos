@@ -221,6 +221,14 @@ LIVE_QUEUE_SQL = ("SELECT state, destination, count(*) AS n, COALESCE(max(EXTRAC
                   "FROM memory.jobs WHERE state IN ('pending','running','unknown') GROUP BY state, destination") % (DUE_AT, DUE_AT)  # the live rows only, never the terminal bulk
 _QUEUE_CACHE = {'at': None, 'ok': False}
 
+HTTP_METHODS = ('GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE')
+ABORTED = 'aborted'  # the client went away before it had sent the whole request: no answer, and no failure of the API
+HTTP_CLASSES = ('1xx', '2xx', '3xx', '4xx', '5xx', ABORTED)
+# K-15. `route` is the template the application declares (`/v1/jobs/{job_id}`), `mcp` for the mounted one and `unmatched` for what nothing serves: never the URL that was asked, which carries ids and
+# is written by whoever asks. The class of status is only in the counter, so the buckets of the histogram are not multiplied by it.
+HTTP_SECONDS = Histogram('kairos_http_request_seconds', 'Seconds until the answer of the API begins, by declared route and method (the activity stream and the internal MCP then go on)', ['route', 'method'], registry=REGISTRY,
+                         buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
+HTTP_REQUESTS = Counter('kairos_http_requests', 'Answers of the API, by declared route, method and class of status', ['route', 'method', 'status'], registry=REGISTRY)
 LAYER_SECONDS = Histogram('kairos_retrieval_layer_seconds', 'Latency of each retrieval layer of a search', ['layer'], registry=REGISTRY,
                           buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
 PROVIDER_ERRORS = Counter('kairos_provider_errors', 'Errors of the extraction and embedding providers, by code', ['provider', 'code'], registry=REGISTRY)
@@ -278,6 +286,18 @@ def record_layer(layer, seconds, status=None):
     """One executed retrieval layer: metric and log line (`duration_ms`, `layer`, the request id of the current request)."""
     observe_layer(layer, seconds)
     log_event('retrieval_layer', layer=closed(layer, LAYERS), duration_ms=round(seconds*1000, 1), status=status)
+
+
+def record_http(route, method, status, seconds):
+    """One answer of the API. `route` is the declared template: `app.py` takes it from the route that served the request, never from its URL."""
+    method = closed(method, HTTP_METHODS)
+    HTTP_SECONDS.labels(route, method).observe(max(0.0, seconds))
+    HTTP_REQUESTS.labels(route, method, closed('%dxx' % (status//100), HTTP_CLASSES)).inc()
+
+
+def record_aborted(mounted, method):
+    """A request its client did not finish sending. It was not routed, and what it lasted is the client's time: it is not in the histogram."""
+    HTTP_REQUESTS.labels(mounted or 'unmatched', closed(method, HTTP_METHODS), ABORTED).inc()
 
 
 def count_provider_error(provider, code):
@@ -347,6 +367,23 @@ def oldest_pending_seconds(store):
     """How long the oldest waiting job has waited, in seconds (0.0: none), or None (logged, never raised) when the read failed: the probe compares it with MEMORY_QUEUE_STUCK_SECONDS."""
     rows = _read(store, LIVE_QUEUE_SQL, 'queue_age_unavailable')
     return None if rows is None else oldest_of(rows)
+
+
+def queue_progress(store):
+    """`(waited, done)`: how long the oldest waiting job has waited, and a count that changes when a job ends well (None: it could not be read). None when the queue could not be read. For
+    `memory-alerts`, which asks twice a minute: `done` is what PostgreSQL counts of the writes of `projection_receipts` (`complete_job` writes one), so the table, which has no index by date, is not
+    read. Without `track_counts` there is no count."""
+    waited = oldest_pending_seconds(store)
+    if waited is None:
+        return None
+    rows = _read(store, "SELECT CASE WHEN current_setting('track_counts')::boolean THEN pg_stat_get_tuples_inserted(r) + pg_stat_get_tuples_updated(r) END AS done "
+                        "FROM (SELECT 'memory.projection_receipts'::regclass AS r) AS t", 'queue_progress_unavailable')
+    return waited, rows[0]['done'] if rows else None
+
+
+def database_answers(store):
+    """Whether a new transaction works (the failure is logged, never raised): for `memory-alerts`."""
+    return _read(store, 'SELECT 1 AS up', 'database_unavailable') is not None
 
 
 def refresh_queue_depth(store):

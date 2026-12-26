@@ -190,7 +190,7 @@ Un programa del propio equipo que conecte a `127.0.0.1:5173` puede inventarse la
 
 ## Salida hacia Google
 
-La API llega a Google a través de `memory-egress`, un proxy que solo admite conexiones HTTPS a `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` añade otros nombres exactos, separados por comas, para los [documentos de las aplicaciones OAuth](configuration.es.md#aplicaciones-oauth); está vacía por defecto. Tras un cambio, recrea `memory-api` y `memory-egress`: los dos la leen.
+La API llega a Google a través de `memory-egress`, un proxy que solo admite conexiones HTTPS a `accounts.google.com`, `oauth2.googleapis.com` y `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` añade otros nombres exactos, separados por comas, para los [documentos de las aplicaciones OAuth](configuration.es.md#aplicaciones-oauth); está vacía por defecto. Tras un cambio, recrea `memory-api` y `memory-egress`: los dos la leen. `MEMORY_ALERT_WEBHOOK_HOST` añade el host de los [avisos por webhook](operations-monitoring.es.md#avisos-por-webhook), si los usas.
 
 Si nadie puede entrar y el portal dice que Google no está disponible:
 
@@ -229,5 +229,6 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `member.set`, `member.removed` | El miembro del proyecto y sus permisos antes y después |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Quién recibe el proyecto; al transferir, el dueño anterior y el nuevo |
 | `access.credential` | Con qué clave o sesión se emitió algo, y qué |
+| `text.erased` | Lo que borró [`erase-text`](operations-erase.es.md): identificadores, filas y motivo, nunca el texto |
 
 Nunca contiene claves, enlaces ni sesiones.

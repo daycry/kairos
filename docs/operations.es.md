@@ -23,6 +23,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Conectar con mi Ollama | [Conectar con Ollama](operations-tuning.es.md#conectar-con-ollama) |
 | Medir la calidad de la búsqueda | [`retrieval-eval`](operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) |
 | Entender un error o un aviso | [Resolver problemas](operations-troubleshooting.es.md) |
+| Borrar un secreto o un dato personal que se guardó por error | [Borrar un texto de verdad](operations-erase.es.md) |
 | Saber qué texto se guarda y qué se oculta | [Redacción](operations-troubleshooting.es.md#redacción-en-rutas-de-escritura) |
 | Cambiar el modelo que genera texto | Paquete rápido: [cambiarla después del alta](../packaging/standalone/README.es.md#cambiarla-después-del-alta). Avanzado: [servidor sin modelo de lenguaje](configuration.es.md#servidor-sin-modelo-de-lenguaje) |
 | Configurar Google, la dirección pública o la salida hacia Google | [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api) y [salida](operations-access.es.md#salida-hacia-google) |
@@ -43,6 +44,8 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 No mezcles los dos: cada instalación tiene sus propios volúmenes. Salvo que se diga lo contrario, esta guía describe el despliegue avanzado, y sus órdenes se ejecutan desde la raíz del repositorio con el `.env` preparado.
 
 ## Operar el paquete rápido
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
 Si solo descargaste el Compose, añade `-f kairos-compose.yaml` después de `docker compose -p kairos`.
 
@@ -104,7 +107,7 @@ La auditoría guarda quién pidió cada cambio y cuándo se aplicó (`generation
 | `ollama` | Proxy hacia tu servidor Ollama |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Preparan esquema, primer usuario y carpeta de copias, y terminan |
 | `memory-admin` | Consola del operador. Se ejecuta por órdenes |
-| `memory-backup`, `memory-probe` | Opcionales: copia externa y sonda |
+| `memory-backup`, `memory-probe`, `memory-alerts` | Opcionales: copia externa, sonda y avisos |
 
 Los puertos solo escuchan en el propio equipo. Para entrar desde fuera pon un proxy HTTPS delante de `5173`, define `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` y `MEMORY_COOKIE_SECURE=1` y registra la nueva dirección de retorno en tu cliente de Google ([servidor remoto](server-install.es.md#instalar-en-un-servidor-remoto)). No publiques `8790`.
 

@@ -2,7 +2,7 @@
 
 # kairos-mcp
 
-The MCP server of Kairos (version 0.9.0). It publishes the **34 tools** of the contract [`docs/contracts/kairos-mcp.json`](../docs/contracts/kairos-mcp.json) and turns each call into a `/v1` request of the REST API with **the credential of the caller**. It does not reach the database, keeps no credential of its own, decides no permission and imports no code of the server: it only speaks HTTP with `KAIROS_API_URL`.
+The MCP server of Kairos (version 0.10.0). It publishes the **34 tools** of the contract [`docs/contracts/kairos-mcp.json`](../docs/contracts/kairos-mcp.json) and turns each call into a `/v1` request of the REST API with **the credential of the caller**. It does not reach the database, keeps no credential of its own, decides no permission and imports no code of the server: it only speaks HTTP with `KAIROS_API_URL`.
 
 ```mermaid
 flowchart LR

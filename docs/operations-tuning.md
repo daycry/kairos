@@ -144,7 +144,7 @@ Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one comman
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables
 ```
 
-- Memories, documents, versions and vectors are never touched.
+- Memories, documents, versions and vectors are never touched. To remove a text, use [`erase-text`](operations-erase.md); the identifiers of the events it erased are never pruned.
 - **Think before you turn on `MEMORY_RETENTION_EVENTS_DAYS`.** A deleted event no longer appears in the activity, and if a client sends it again it is treated as new. The age must be well above any resend.
 - `--table` limits the command to one table and can be repeated. `--batch` changes the rows per transaction: 1,000 by default, up to 5,000.
 - If it is interrupted, repeat it: what was deleted stays deleted and there are no half batches. Each run leaves a `retention_prune` row in the audit.
@@ -160,6 +160,7 @@ The portal reads a bounded part of the data. When a cap cuts something, the answ
 | Read | At most | How it says it |
 |---|---|---|
 | Summary (`GET /v1/overview`) | 100 projects. Per project, 500 jobs of each state, 5,000 memories (20,000 in total) and 2,000 events (10,000 in total) | `jobs.capped`, `truncated` and `attention_more` |
+| Projects (`GET /v1/projects`) | The first 100 by `id` | `truncated` and `total`, only with `?view=summary` |
 | Recent lists | 100 per page | `has_more` and `next_cursor` |
 | Lists filtered by validation | 10,000 memories reviewed per page; a page can be empty and still have a next one | `has_more` and `next_cursor` |
 | Sessions, jobs, history and activity filtered by text (`q`, only in the API) | 10,000 rows reviewed per page, the same way | `scan_limited`, `has_more` and `next_cursor` |

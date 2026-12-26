@@ -2,7 +2,7 @@
 
 # Supervisión y alertas
 
-Kairos publica estado, registros y métricas, pero **no envía avisos a nadie**. Conéctalos a tu propio sistema. Esta página es para el despliegue avanzado; el paquete rápido solo tiene los healthchecks y los registros de Docker.
+Kairos publica estado, registros y métricas. Por defecto **no envía avisos a nadie**: activa los [avisos por webhook](#avisos-por-webhook) o conecta esas señales a tu propio sistema. Esta página es para el despliegue avanzado; el paquete rápido solo tiene los healthchecks y los registros de Docker.
 
 ## Qué vigilar
 
@@ -13,6 +13,8 @@ Kairos publica estado, registros y métricas, pero **no envía avisos a nadie**.
 | `kairos_probe_last_run_timestamp_seconds` | No avanza en tres intervalos | `memory-probe` está parado |
 | `kairos_jobs_oldest_pending_seconds` | Más de 900 s | `memory-worker` está parado o no llega a la base o a los embeddings |
 | `kairos_jobs_failed` | Crece | Mira su etiqueta `code` en [problemas](operations-troubleshooting.es.md#trabajos-fallidos) |
+| `kairos_http_requests_total{status="5xx"}` | Crece durante varios minutos. Un cliente que corta cuenta en `aborted`, no aquí | Falla la API o su base; véase [503](operations-troubleshooting.es.md#respuestas-503) |
+| `kairos_http_request_seconds` | Su percentil 95 sube por encima de lo habitual en tu instalación | API lenta: véase [conexiones](operations-tuning.es.md#conexiones-y-plazos-de-la-base) |
 | `kairos_jobs_queue_scrape_success` | 0 durante 10 minutos | `/metrics` no puede leer la base |
 | `kairos_backup_offsite_success` | 0 | La [copia externa](operations-backup.es.md#qué-pasa-cuando-falla) falló |
 | `kairos_backup_offsite_last_run_timestamp_seconds` | No avanza en dos intervalos de copia | `memory-backup` está parado |
@@ -33,6 +35,7 @@ Que `/health/ready` responda no demuestra que Kairos recuerde: un trabajador par
 | `memory-mcp` | `GET /health/live` | 15 s | 5 s | 6 | 90 s |
 | `memory-web` | `GET /health/live` del propio nginx; no llama a la API | 15 s | 5 s | 6 | 90 s |
 | `memory-probe` | El latido del bucle es reciente; margen de arranque de 120 s | 60 s | 5 s | 3 | 180 s |
+| `memory-alerts` | Su bucle miró hace menos de 240 s; margen de arranque de 60 s | 60 s | 5 s | 3 | 180 s |
 | `memory-worker` | No ha pasado el plazo escrito en `/tmp/kairos-worker-heartbeat`; margen de arranque de 60 s | 30 s | 5 s | 3 | 90 s tras el plazo del último latido |
 
 «`unhealthy` tras» es `interval × retries`, más lo que tarde cada comprobación. **Docker no reinicia un contenedor `unhealthy`**: es una señal para ti.
@@ -83,7 +86,120 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Trabajador | Perdió el trabajo o no pudo guardar el resultado. El trabajo se repetirá |
 | `heartbeat_failed`, `heartbeat_file_failed` | Trabajador | No pudo renovar su turno o escribir el latido |
 | `worker_loop_error` | Trabajador | Error no previsto. Espera y sigue |
+| `operation_status_failed` | Copia, sonda | No pudo escribir cómo terminó: el portal y los avisos no se enteran |
+| `erase_statistics_failed`, `erase_watch_failed` | `memory-admin erase-text` | Tras [borrar un texto](operations-erase.es.md), la tabla de `reason` puede conservar muestras; o no se pudo avisar a un cliente que esperaba para que repita |
+| `alert_sent`, `alert_failed` | Avisos | Un aviso, con su tipo en `kind`. Un fallo añade `code`, `status` y cuántos intentos van (`count`) |
+| `alerts_disabled` | Avisos | No hay dirección: no avisa a nadie |
+| `alert_setting_ignored` | Avisos | Un ajuste prescindible no vale (`code`); sigue sin él |
+| `alert_check_unreadable` | Avisos | No puede leer la cola, la copia o la sonda (`reason`). Si dura, avisa |
+| `alert_kind_failed` | Avisos | Lo que sabía de un tipo (`kind`) lo hizo fallar. Empieza ese tipo de nuevo y los demás siguen |
+| `alert_state_unreadable` | Avisos | `alerts.json` está dañado. Lo que ya se avisó puede repetirse |
+| `alerts_standby` | Avisos | Otro proceso ya avisa; este espera |
+| `alert_state_failed` | Avisos | No puede escribir en `memory-status`. Sigue avisando, pero un reinicio puede repetir un aviso |
+| `alerts_turn_failed` | Avisos | Error no previsto. Espera y sigue |
 | `backup_cycle_failed`, `backup_offsite_failed` | Copia | Véanse las [copias](operations-backup.es.md#códigos-de-error) |
+
+## Avisos por webhook
+
+El servicio opcional `memory-alerts` envía un aviso a una dirección tuya cuando algo falla, y otro cuando se acaba. Es un proceso propio: sigue en marcha si caen la API, el trabajador o la base, y un webhook lento no los frena.
+
+| `type` | Cuándo avisa |
+|---|---|
+| `database_down` | PostgreSQL lleva 2 minutos sin contestar |
+| `queue_stuck` | Un trabajo espera más de `MEMORY_QUEUE_STUCK_SECONDS`, ningún trabajo termina bien desde hace 10 minutos y sigue así otros 10. Si terminan trabajos pero la cola no se pone al día, avisa a las 6 horas |
+| `backup_failed` | El último ciclo de `memory-backup` falló, o el servicio se niega a arrancar por un ajuste |
+| `backup_late` | Han pasado más de dos intervalos y una hora sin que termine una copia. Espera 15 minutos más |
+| `probe_failed` | `memory-probe` lleva 10 minutos fallando |
+| `probe_late` | La sonda no ha terminado en tres intervalos. Espera 15 minutos más |
+| `unreadable` | Lleva 15 minutos sin poder leer la cola o el resultado de la copia o de la sonda, o ese resultado tiene una fecha futura o ha desaparecido. Su registro dice cuál (`alert_check_unreadable`) |
+
+La base y la sonda avisan además cuando fallan menos tiempo pero varias veces:
+
+- Tres fallos en una hora, o cinco en 24 horas, por cortos que sean.
+- Dos fallos cortos separados por menos de 5 minutos, si desde el primero pasan más de 2 minutos en la base o 10 en la sonda: un momento sin fallar no reinicia la cuenta.
+
+**Antes de un mantenimiento largo, para `memory-alerts`** con `docker compose --profile alerts stop memory-alerts`, y arráncalo al terminar.
+
+**Usa también la sonda.** La copia y la sonda cuentan solo si usas sus servicios. Sin `memory-probe`, nadie vigila la API, la búsqueda ni los embeddings: este servicio solo mira la base y la cola. Los trabajos que fallan tampoco cuentan como cola atascada; quien lo nota es la sonda.
+
+### Activarlos
+
+1. Escribe en `.env` la dirección y su host:
+
+   ```dotenv
+   MEMORY_ALERT_WEBHOOK_URL=https://hooks.example.com/services/tu-ruta
+   MEMORY_ALERT_WEBHOOK_HOST=hooks.example.com
+   MEMORY_ALERT_NAME=Oficina 1
+   ```
+
+2. Crea el fichero `alert_webhook_secret` en `MEMORY_SECRETS_DIR`, junto a los demás y con los mismos permisos. Déjalo vacío si no quieres firma.
+3. Envía una prueba y, cuando llegue, arranca el servicio:
+
+   ```sh
+   docker compose up -d memory-egress
+   docker compose --profile alerts run --rm --no-deps memory-alerts test
+   docker compose --profile alerts up -d memory-alerts
+   ```
+
+La prueba imprime `"status": "sent"`, y `signed` dice si va firmada. Si falla, sale con `alert_test_failed` y un código: `egress_refused` (el host no está en `MEMORY_ALERT_WEBHOOK_HOST`, falta recrear `memory-egress` o la dirección es privada), `timeout`, `unreachable` o `http_status` con el estado que dio el webhook.
+
+**Webhook en una red privada.** Por defecto solo se admite `https` hacia una dirección pública. Para uno tuyo, dentro de tu red, añade el fichero aparte; admite también `http` y cualquier puerto, y no pasa por `memory-egress`:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts run --rm --no-deps memory-alerts test
+docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts up -d memory-alerts
+```
+
+En este caso deja `MEMORY_ALERT_WEBHOOK_HOST` vacía.
+
+**Quién puede ver la dirección.** Está en `.env` y en el entorno del contenedor, así que quien puede usar Docker en el servidor la ve con `docker inspect`. Esa persona también puede leer tus secretos; desde el portal o la API no se llega a ella.
+
+**La salida es compartida.** `memory-egress` deja salir hacia el host del webhook a todos los servicios que lo usan, así que `memory-api` también podría llegar a él. Solo abre ese nombre exacto, en el puerto 443.
+
+### Qué envía
+
+Un `POST` con un JSON pequeño y nada más: ningún texto de memorias, título, proyecto, usuario, dirección interna ni mensaje de error.
+
+```json
+{"type": "database_down", "state": "firing", "since": "2026-12-26T10:00:00Z", "version": "0.10.0", "text": "Kairos (Oficina 1): the database does not answer, since 2026-12-26T10:00:00Z.", "installation": "Oficina 1"}
+```
+
+`state` es `firing` (falla), `reminder` (recordatorio), `resolved` (se acabó) o `test`. `since` es cuándo empezó el fallo, en UTC. `installation` solo está si pusiste un nombre. Cualquier respuesta de la clase 2xx cuenta como recibida; no se siguen redirecciones.
+
+- **Un aviso por incidente.** Llega un recordatorio cada 24 horas (`MEMORY_ALERT_REMINDER_HOURS`). Se da por acabado tras 5 minutos sin fallar. Si vuelve a fallar antes de una hora, avisa enseguida, y entonces tiene que pasar una hora sin fallar para darse por acabado: así algo que va y viene no te inunda. Tras cinco fallos en 24 horas tienen que pasar 6 horas sin fallar.
+- **Si el webhook no contesta**, lo intenta de nuevo a los 30 s, 1 min, 2 min... hasta una vez por hora. Si el fallo termina mientras tanto, solo recibes el aviso de que se acabó, con la hora en que empezó. Un webhook que no contesta nunca solo se ve en el registro (`alert_failed`).
+- **Un reinicio no repite nada**: lo enviado se guarda en el volumen `memory-status`. Con dos procesos, solo uno envía. Si el servicio muere justo entre enviar y anotarlo, ese aviso puede llegar dos veces.
+- **Con la base caída** solo se avisa de la base: la cola y la sonda esperan.
+
+**Slack** acepta el aviso tal cual en un webhook entrante: enseña `text`. **Microsoft Teams** pide una tarjeta adaptable, así que necesita un flujo que reciba el JSON y escriba `text` en el canal. Para cualquier otro, lee los campos.
+
+**Firma.** Con un secreto, cada aviso lleva `X-Kairos-Timestamp` y `X-Kairos-Signature`. La segunda es `sha256=` y el HMAC-SHA256, en hexadecimal, de la marca de tiempo, un punto y el cuerpo tal como llega. Compárala en tiempo constante y rechaza las marcas antiguas.
+
+### Si dejas de usar la copia o la sonda
+
+Parar `memory-backup` o `memory-probe` para siempre parece un retraso, y borrar su fichero de `memory-status` parece una pérdida. Díselo a Kairos, con `backup` o `probe`:
+
+```sh
+docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
+```
+
+### Qué no puede ver
+
+`docker compose ps` tiene que mostrar `memory-alerts` en `healthy`. Si un ajuste esencial está mal (la dirección o su host), se reinicia sin parar y no avisa a nadie. Un error en el nombre, el recordatorio o el secreto no lo para. Registra `alert_setting_ignored` y sigue; `test` sí lo rechaza:
+
+- Un nombre o un recordatorio inválidos: sigue sin nombre, o recuerda cada 24 horas.
+- Un secreto de menos de 16 caracteres: firma con él igualmente. Cámbialo por uno más largo.
+- Un secreto que no se puede leer: los avisos salen sin firma y el contenedor aparece `unhealthy` hasta que lo arregles y lo recrees.
+
+Una copia que termina bien no avisa aunque haya fallado la poda de filas antiguas que la acompaña (`--prune-tables`). Eso solo se ve en la salida de `memory-backup`.
+
+Tampoco aparece una copia o una sonda que nunca ha llegado a arrancar porque Docker no puede crear su contenedor: no hay con qué compararla. Comprueba los dos servicios al activarlos.
+
+Si cae la máquina entera, Docker o su salida a Internet, nadie avisa. Vigila también la dirección pública desde fuera. Tampoco mira el espacio libre del disco ni los certificados.
+
+### En el portal
+
+**Diagnóstico › Salud** enseña a un administrador general cuándo terminaron la última copia programada y la última sonda, si fueron bien y si van con retraso. Una instalación sin esos servicios lo dice, y no es un fallo. Las copias hechas a mano no aparecen.
 
 ## Métricas
 
@@ -107,6 +223,8 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_jobs_oldest_pending_seconds` | Segundos que espera el trabajo más antiguo que ya podía correr; 0 con la cola vacía |
 | `kairos_jobs_failed{destination,code}` | Trabajos fallidos que siguen en la tabla. Baja al [podarla](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) |
 | `kairos_jobs_queue_scrape_success` | 1 si la última lectura de la cola funcionó |
+| `kairos_http_request_seconds{route,method}` | Segundos hasta que la API empieza a responder. Del flujo de actividad y del MCP interno solo mide el arranque |
+| `kairos_http_requests_total{route,method,status}` | Respuestas de la API; `status` es la clase (`2xx`, `4xx`, `5xx`), o `aborted` si el cliente se fue antes de terminar de enviar la petición |
 | `kairos_retrieval_layer_seconds{layer}` | Duración de cada capa de la búsqueda |
 | `kairos_provider_errors_total{provider,code}` | Errores de embeddings en las búsquedas de la API. Los del trabajador están en `kairos_jobs_failed` |
 | `kairos_embedding_wait_seconds`, `kairos_embedding_slots_in_use` | Espera y ocupación de los turnos de embeddings de la API |
@@ -114,6 +232,12 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_login_user_failures_total` | Accesos con Google rechazados por Kairos |
 | `kairos_redaction_budget_exceeded_total`, `kairos_redaction_unexpected_errors_total` | Textos que la redacción de secretos no pudo revisar |
 | `kairos_log_format_failures_total` | Líneas de registro que no se pudieron escribir |
+
+En las dos `kairos_http_*`, `route` es la ruta tal como la declara la API (`/v1/jobs/{job_id}`), `mcp` para el MCP interno o `unmatched` si ninguna ruta atiende la petición, también cuando la ruta existe pero no con ese método (405). La dirección real, con sus identificadores, no aparece nunca. Para ver qué rutas van lentas:
+
+```promql
+histogram_quantile(0.95, sum by (le, route) (rate(kairos_http_request_seconds_bucket[5m])))
+```
 
 Los datos de la cola se leen de la base con una caché de 10 s. Los contadores viven en la memoria de la API y vuelven a 0 al reiniciar. `memory-worker` no sirve métricas por HTTP: míralo por la cola y por sus registros.
 

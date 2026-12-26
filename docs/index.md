@@ -4,7 +4,7 @@
 
 Last updated: 2026-12-24.
 
-[**Download the Compose file**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.9.0 · Linux x86-64 · 420 MB ZIP](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+[**Download the Compose file**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.10.0 · Linux x86-64 · 420 MB ZIP](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
 **First installation?** Follow the [quick way for Docker or Portainer](server-install.md). If you already have a server, go straight to [connect your agent](install.md).
 
@@ -38,7 +38,7 @@ It describes the implementation in this repository: 34 server MCP tools, central
 
 | Component | Version | How it is distributed |
 |---|---|---|
-| Server, portal and `kairos-mcp` | 0.9.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose file with the images on `ghcr.io/daycry/kairos`, and offline ZIP |
+| Server, portal and `kairos-mcp` | 0.10.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose file with the images on `ghcr.io/daycry/kairos`, and offline ZIP |
 | `kairos-mem` plugin | Its own | [Its own repository](https://github.com/daycry/kairos-mem) |
 
 The `main` branch and the development branches can be ahead of the published version; the [changelog](../CHANGELOG.md) says what belongs to each one. Check the real list of tools of your server: a prepared build does not change a container that is already running. A receipt, a unit test or a health check do not prove, each on its own, a full integration with a real client.

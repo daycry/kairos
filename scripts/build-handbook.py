@@ -15,7 +15,7 @@ PAGES = {'index.md': 'index.html', 'README.md': 'documentacion.html', 'RAG-INDEX
          'operations.md': 'operaciones.html', 'operations-upgrade.md': 'operaciones-actualizar.html',
          'operations-backup.md': 'operaciones-copias.html', 'operations-monitoring.md': 'operaciones-supervision.html',
          'operations-access.md': 'operaciones-acceso.html', 'operations-tuning.md': 'operaciones-ajuste.html',
-         'operations-troubleshooting.md': 'operaciones-problemas.html', 'architecture.md': 'arquitectura.html',
+         'operations-troubleshooting.md': 'operaciones-problemas.html', 'operations-erase.md': 'operaciones-borrar.html', 'architecture.md': 'arquitectura.html',
          'extended-workflows.md': 'observaciones-equipo.html', 'corpus-generated-answers.md': 'consultas-corpus.html',
          'server-install.md': 'servidor-desde-cero.html', 'configuration.md': 'configuracion.html'}
 LANGUAGE_LINE = re.compile(r'\A\[English\]\([^)]*\) · \*\*Español\*\*\n+')  # first line of every Spanish page: the handbook has one language

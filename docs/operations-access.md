@@ -190,7 +190,7 @@ A program on the host itself that connects to `127.0.0.1:5173` can make up the h
 
 ## Way out to Google
 
-The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas, for the [documents of OAuth applications](configuration.md#oauth-applications); it is empty by default. After a change, recreate `memory-api` and `memory-egress`: both read it.
+The API reaches Google through `memory-egress`, a proxy that only accepts HTTPS connections to `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. `MEMORY_OAUTH_CIMD_HOSTS` adds other exact names, separated by commas, for the [documents of OAuth applications](configuration.md#oauth-applications); it is empty by default. After a change, recreate `memory-api` and `memory-egress`: both read it. `MEMORY_ALERT_WEBHOOK_HOST` adds the host of the [alerts by webhook](operations-monitoring.md#alerts-by-webhook), if you use them.
 
 If nobody can enter and the portal says that Google is not available:
 
@@ -229,5 +229,6 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `member.set`, `member.removed` | The member of the project and their permissions before and after |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Who receives the project; in a transfer, the old owner and the new one |
 | `access.credential` | With which key or session something was issued, and what |
+| `text.erased` | What [`erase-text`](operations-erase.md) erased: identifiers, rows and reason, never the text |
 
 It never contains keys, links or sessions.

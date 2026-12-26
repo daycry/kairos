@@ -11,10 +11,11 @@ GOOGLE = {'accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'}
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def assert_boundary(test, config, cimd=()):
+def assert_boundary(test, config, cimd=(), alerts=''):
     services = config['services']
     networks = config['networks']
     test.assertIs(networks['inference'].get('internal', False), True, 'inference must be internal')
+    test.assertIs(networks['oidc-egress'].get('internal'), True, 'internal OIDC')  # first: memory-alerts only has internal networks, so without this it would also be another service with a way out
     for name, service in services.items():
         if 'network_mode' in service:
             test.assertIn(service['network_mode'], {'none'}, f'{name} uses network_mode')
@@ -27,10 +28,9 @@ def assert_boundary(test, config, cimd=()):
                      {'ollama', 'memory-api', 'memory-worker'}, 'inference membership')
     test.assertEqual({name for name, service in services.items() if 'egress' in (service.get('networks') or {})},
                      {'ollama', 'memory-egress'}, 'egress membership')
-    test.assertIs(networks['oidc-egress'].get('internal'), True, 'internal OIDC')
     test.assertFalse(networks['egress'].get('internal'), 'outbound network')
     test.assertEqual({name for name, service in services.items() if 'oidc-egress' in (service.get('networks') or {})},
-                     {'memory-api', 'memory-egress'}, 'OIDC membership')
+                     {'memory-api', 'memory-egress', 'memory-alerts'}, 'OIDC membership')
     test.assertEqual({net for net in services['memory-api']['networks'] if not networks[net].get('internal')},
                      {'webui'}, 'API external networks')
     proxy = services['memory-egress']
@@ -40,6 +40,8 @@ def assert_boundary(test, config, cimd=()):
     test.assertEqual(proxy['entrypoint'], ['python', '-m', 'memory_platform.egress_proxy'])
     test.assertEqual(services['memory-api']['environment']['MEMORY_EGRESS_PROXY'], 'http://memory-egress:3128')
     test.assertEqual(set(proxy['environment']['MEMORY_EGRESS_ALLOW'].split(',')), GOOGLE.union(cimd), 'proxy hosts')
+    test.assertEqual(proxy['environment']['MEMORY_EGRESS_ALERT_HOST'], alerts, 'alert host')
+    test.assertEqual(set(services['memory-alerts']['networks']), {'memory-data', 'oidc-egress'}, 'alert networks')
     for name, service in services.items():
         for port in service.get('ports', []):
             test.assertEqual(port.get('host_ip'), '127.0.0.1', f'{name} publishes beyond loopback')
@@ -110,8 +112,14 @@ class ComposeSecurityTests(unittest.TestCase):
         self.environment.update(MEMORY_OAUTH_CIMD_HOSTS='one.invalid,two.invalid', MEMORY_EGRESS_ALLOW='other.invalid')
         assert_boundary(self, self.rendered(self.example), ('one.invalid', 'two.invalid'))
 
+    def test_the_host_of_the_alerts_is_apart(self):
+        self.environment.update(MEMORY_ALERT_WEBHOOK_HOST='hooks.invalid', MEMORY_ALERT_WEBHOOK_URL='https://hooks.invalid/synthetic-token')
+        config = self.rendered(self.example)
+        assert_boundary(self, config, alerts='hooks.invalid')
+        self.assertEqual([name for name, service in config['services'].items() if 'synthetic-token' in json.dumps(service)], ['memory-alerts'])
+
     def test_oidc_mutants(self):
-        for guard in ('internal OIDC', 'OIDC membership', 'proxy networks', 'proxy ports', 'proxy hosts'):
+        for guard in ('internal OIDC', 'OIDC membership', 'proxy networks', 'proxy ports', 'alert host', 'alert networks', 'proxy hosts'):
             with self.subTest(guard=guard):
                 config = self.rendered(self.example)
                 proxy = config['services']['memory-egress']
@@ -123,6 +131,10 @@ class ComposeSecurityTests(unittest.TestCase):
                     proxy['networks']['memory-data'] = None
                 elif guard == 'proxy ports':
                     proxy['ports'] = [{'host_ip': '127.0.0.1'}]
+                elif guard == 'alert host':
+                    proxy['environment']['MEMORY_EGRESS_ALERT_HOST'] = 'other.invalid'
+                elif guard == 'alert networks':
+                    del config['services']['memory-alerts']['networks']['memory-data']
                 else:
                     proxy['environment']['MEMORY_EGRESS_ALLOW'] += ',other.invalid'
                 with self.assertRaisesRegex(AssertionError, guard):

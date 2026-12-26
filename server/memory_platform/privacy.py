@@ -10,6 +10,7 @@ from bisect import bisect_left
 from heapq import merge
 from operator import itemgetter
 import re
+import sys
 import json
 import functools
 import inspect
@@ -96,6 +97,7 @@ _SPN = _SP + r'\r\n'
 _SECRET_NAME=re.compile(r'^_auth$|(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|credentials?|api_?key|access_?key(?:_id)?|secret_access_key|access_token|client_secret|private_key|connection_string|authorization|cookie|dsn)$|^pgpassword$',re.IGNORECASE | re.ASCII)
 _NAME_INITIAL = frozenset(_SCHEME_LETTERS + '_')
 _NAME_CHARS = _NAME_INITIAL | frozenset('0123456789.-')
+_NAME_LETTERS = ''.join(sorted(_NAME_CHARS))
 _FLAG_ASSIGNMENT = re.compile(
     r'(?<![^ \t\r\n\f\v"\';({=])(?P<dash>--?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{2,127})'
     r'(?:(?P<equals>=)|[ \t]+(?=[^=\s]))', re.ASCII,
@@ -1840,6 +1842,28 @@ class _Scan:
         self._heredocs = None
         self._words = _Finder(_YAML_WORD_END, text)
         self._properties = (0, 0)
+        self._last = {}
+
+    def last(self, function, *place):
+        """function(text, *place), remembering its last answer: the names that share what follows them (`&pwd:&pwd: v`) read it once."""
+        known = self._last.get(function)
+        if known is None or known[0] != place:
+            known = self._last[function] = place, function(self.text, *place)
+        return known[1]
+
+    def clean_placeholder(self, place, position, unclosed):
+        """_clean_placeholder, remembering its last answer at each place that a value can start: after the properties, after a dash."""
+        known = self._last.get(place)
+        if known is None or known[0] != position:
+            known = self._last[place] = position, _clean_placeholder(self.text, position, self, unclosed)
+        return known[1]
+
+    def quote_end(self, opener, unclosed):
+        """_assignment_quote_end, remembering its last answer."""
+        known = self._last.get('quote')
+        if known is None or known[0] != opener.span():
+            known = self._last['quote'] = opener.span(), _assignment_quote_end(self.text, opener, unclosed)
+        return known[1]
 
     def line_limit(self, position):
         """Where the line that holds position ends, or the window after it if that is first."""
@@ -1865,6 +1889,18 @@ class _Scan:
             self._heredocs = _heredoc_spans(self.text) if '<<' in self.text else []
         index = bisect_left(self._heredocs, (position + 1,)) - 1
         return index >= 0 and self._heredocs[index][0] <= position < self._heredocs[index][1] + 1
+
+
+def _safe_span(text, start, end):
+    return bool(_SAFE_VALUE.fullmatch(text[start:end]))
+
+
+def _same_line_item(text, position):
+    return _YAML_SAME_LINE_ITEM.match(text, position)
+
+
+def _value_quote(text, position):
+    return _ASSIGNMENT_QUOTE.match(text, position)
 
 
 def _assignments(text):
@@ -2036,12 +2072,12 @@ def _assignments(text):
         yaml = separator == ':'
         if yaml and (properties_end := scan.yaml_properties(begin)):
             begin = properties_end
-            if _clean_placeholder(text, begin, scan, unclosed):
+            if scan.clean_placeholder('properties', begin, unclosed):
                 continue
         block = blocks(match_start, begin) if yaml else None
         if block:
             body, end = block
-            if not _SAFE_VALUE.fullmatch(text[body:end]):
+            if not scan.last(_safe_span, body, end):
                 parts.extend([text[position:body], REDACTED])
                 position = end
                 changed = True
@@ -2076,14 +2112,14 @@ def _assignments(text):
             parts.append(text[position:block_end])
             position = block_end
             continue
-        if yaml and (dash := _YAML_SAME_LINE_ITEM.match(text, begin)) and not broken:
+        if yaml and (dash := scan.last(_same_line_item, begin)) and not broken:
             # A dash and a space after the name start an item value on the same line.
             begin = dash.end()
-            if _clean_placeholder(text, begin, scan, unclosed):
+            if scan.clean_placeholder('dash', begin, unclosed):
                 continue
-        quote = _ASSIGNMENT_QUOTE.match(text, begin)
+        quote = scan.last(_value_quote, begin)
         if quote:
-            end = _assignment_quote_end(text, quote, unclosed)
+            end = scan.quote_end(quote, unclosed)
             if end < 0:
                 if separator != '=>':
                     raise MemoryError('invalid_secret_assignment','Secret assignments must have balanced quotes',422)
@@ -2184,7 +2220,7 @@ def _assignments(text):
                         if end - begin >= _WINDOW:
                             end = _SET_REST.match(text, end).end()
                 plain = (begin, end)
-        if end <= begin or _SAFE_VALUE.fullmatch(text[begin:end]):
+        if end <= begin or scan.last(_safe_span, begin, end):
             continue
         if quote and pass_name and text[begin:end].lower() in ('true', 'false'):
             continue
@@ -2352,11 +2388,14 @@ class _YamlBlocks:
         self.name = self.line = 0  # the last name asked for, and where its line starts
         self.indent = _YAML_INDENT.match(text).end()  # of that line
         self.header, self.found = None, {}
+        self.start, self.block = None, None  # the last position asked for, and its header
 
     def __call__(self, name, start):
         """The span of the block that opens at start for the name at name, or None."""
         text = self.text
-        block = _YAML_BLOCK.match(text, start)
+        if start != self.start:
+            self.start, self.block = start, _YAML_BLOCK.match(text, start)
+        block = self.block
         if not block:
             return None
         header = block.end()
@@ -2837,7 +2876,7 @@ def _json_clean(value, nesting, budget, budget_only, *, redact_keys=False):
             if secret_after is not None:
                 _sanitize_text(item, nesting, budget, budget_only=True)
                 changed = True
-                clean = _sanitize_text(item[:secret_after] + REDACTED)[0]
+                clean = _scan_text(item[:secret_after] + REDACTED, 0, None, False, stabilize=True, redact_keys=True)[0]
                 _open_in_redacted(item[secret_after:])
                 return clean
             clean, redacted = _sanitize_text(item, nesting, budget, budget_only=budget_only, redact_keys=redact_keys)
@@ -2935,9 +2974,640 @@ def _stable_json_text(text, original_bytes, budget):
 _JOINED_QUOTE = re.compile(r"""\[(?:REDACTADO|REDACTED|PRIVADO)\]["'`]+(?=[^ \t\r\n\f\v,;&|}\]])""")
 
 
+# --- Names with Markdown format -------------------------------------------------------------------------------------------------
+# `**password:** v`, `` `pwd`: v ``, a Markdown list under a name, and a value below the lines of its YAML anchors and tags are read by a
+# pass of their own, after all the rules above are done with the text. It only replaces pieces of their output with the marker, so it
+# cannot bring back anything that they removed: what it reads wrong is a marker too many or one missing. It never refuses a text.
+_MARK_CHARS = frozenset('*_`')
+# A name with what closes after it, its separator and the blanks after it: each run of letters is read once.
+_MARKED_NAME = re.compile(
+    r'(?<![' + re.escape(_NAME_LETTERS) + r'])(?P<name>[' + re.escape(_NAME_LETTERS) + r']{3,}+)(?P<close>[*_`"\']*+)[' + _SP
+    + r']*+(?P<sign>=>|::?|\+?=(?!=)|[\uff1d\uff1a\ufe66])[' + _SP + r']*+')
+_MARKS_AFTER = re.compile(r'[' + _SP + r''']*(?P<marks>["']?[*_`]{1,8})(?=''' + r'[' + _SPN + r']|\Z)')
+# The first bullet or quote mark of the lines under a name. The rules above take it for the value.
+_BULLET = r'(?:[-*+\u2022]|[0-9]{1,3}[.)])'
+_LEAD_BELOW = re.compile(r'[' + _SP + r']*[\r\n][' + _SPN + r']*(?P<lead>>|' + _BULLET + r')(?=[' + _SP + r'])')
+_MARKER_AHEAD = re.compile(r'[' + _SPN + r']*(?P<marker>' + re.escape(REDACTED) + r')\)?(?=[' + _SPN + r']|\Z)')
+_MARK_OPENS = {'*': re.compile(r'(?<!\*)\*++(?=\S)'), '`': re.compile(r'(?<!`)`++(?=\S)'), '_': re.compile(r'(?<![A-Za-z0-9_])_++(?=\S)')}
+_MARK_REACH = 200  # how far before a name, on its line, the marks that close after it can open: `**The admin password:** v`
+_NAME_REACH = 128
+_PLACE_REACH = 64
+_LINE_ENDS = re.compile(r'\r\n?|\n')
+_DELIMITER = re.compile(r'[<>()\[\]{}|\\`$\r\n]|---|\*/|/\*')  # what can open or close something many lines away
+_LINES_NEAR = 12  # how many lines around a change are read again before the whole text
+_MARKED_AHEAD = frozenset('*_`"\'\r\n')  # what a name without marks needs after it for this pass to read it; `&`, `!`, `#` and a marker too
+_GAP = re.compile(r'[ \t\r\n]*')
+_COMMENTS = re.compile(r'#[^\r\n]*+(?:[ \t\r\n]++(?:#[^\r\n]*+)?)*+')
+_BLANKS = re.compile(r'[' + _SP + r']*')
+_QUOTE_MARKS = re.compile(r'(?:[' + _SP + r']*+>)*+')
+_LINES_BELOW = re.compile(r'(?:[' + _SP + r']*+(?:\r\n?|\n)(?:[' + _SP + r']*+>)*+)++[' + _SP + r']*+')
+_ITEM_BULLET = re.compile(_BULLET + r'(?:[' + _SP + r']+|(?=[\r\n]|\Z))')
+_FENCE = re.compile(r'(?:```+|~~~+)[^`\r\n]*(?=[\r\n]|\Z)')
+_FENCE_END = re.compile(r'[\r\n][' + _SP + r'>]*(?:```|~~~)')
+_BLOCK_SIGN = re.compile(r'[|>][0-9+-]{0,2}[' + _SP + r']*(?=[\r\n])')
+# A line under a name that is itself a field (`user: bob`, `**API key:** v`, `KEY = v`, `DB_HOST=x`) is not the value of that name. Its
+# words are plain ones: with a digit or mixed case they look more like a secret than like a name.
+_FIELD_WORD = r'(?:[A-Z]{1,24}|[A-Z]?[a-z]{1,24})'
+_FIELD_BELOW = re.compile(
+    r'''[*_`"']{0,4}''' + _FIELD_WORD + r'(?:[_. -]' + _FIELD_WORD + r'''){0,4}(?:[*_`"']{0,4}[ \t]{0,4}(?:::?|\uff1a)(?=[\s*_`]|\Z)'''
+    r'''|[*_`"']{0,4}[ \t]{1,4}=>?[ \t])|[A-Z]{1,24}(?:_[A-Z]{1,24}){0,4}=(?=[^\s=])''')
+_FIELD_HERE = re.compile(r'''[*_`"']{0,4}(?P<name>[A-Za-z_][A-Za-z0-9_.-]{1,63})[*_`"']{0,4}[ \t]{0,4}(?:::?(?=[\s*_`]|\Z)|=(?=[^=]))''')
+_MARKED_QUOTED = {'"': re.compile(r'"((?:[^"\\]|\\.){0,4096})"', re.DOTALL), "'": re.compile(r"'((?:[^'\\]|\\.){0,4096})'", re.DOTALL)}
+_MARK_RUN = re.compile(r'[*_`]{1,8}')
+# A word up to a blank, with the strings and the substitutions glued to it. A quote or a backtick that ends the word closes something outside.
+_MARKED_WORD = re.compile(
+    r'''(?:[^\s"'`\\$]+|\\[^\r\n]|\$\([^()\r\n]{0,256}\)|[$\\]|(?!["'`]{1,4}[*_]{0,3}[,;.:!?)\]}>]{0,4}(?:\s|\Z))'''
+    r'''(?:"[^"\r\n]{0,4096}"|'[^'\r\n]{0,4096}'|`[^`\r\n]{0,4096}`|["'`]))++''')
+_MARKED_TEXT = '*_`>+&!\u20220123456789'  # a text without any of these has nothing for this pass
+_JSON_LITERAL = re.compile(r'(?<!\\)"[^"\\]*+(?:\\.[^"\\]*+)*+"')
+_MARKER_FOLLOWS = frozenset(_ASCII_SPACE + ',;)&}]<>"\'')  # what _ASSIGNMENT_PLACEHOLDER takes after a marker
+_MARKED_TAIL = ',;)]}*`'
+_WORD_ENDS = re.compile(r'''[\s,;.:!?)\]}>"'*_`]|\Z''')
+_ALPHANUMERIC = re.compile(r'[^\W_]')
+# After a name that only calls for the entropy of its value: what Markdown puts before it, on the line of the name or on the next one with text.
+_ENTROPY_VALUE_AHEAD = re.compile(  # possessive: a run of blanks is read once
+    r'(?:[' + _SPN + r'>]*+(?:```+|~~~+)[^`\r\n]*[\r\n])?[' + _SPN + r'>]*+(?:(?:' + _BULLET + r'|[|>][0-9+-]{0,2})[' + _SPN + r']++)?'
+    r'''[*_`"'(\[<]{0,8}+[''' + _SP + r''']*+(?P<value>[A-Za-z0-9+/_=%-]++)''')
+_AUTH_SCHEMES = _LINE_SCHEMES | frozenset(('basic', 'bearer', 'token', 'negotiate', 'apikey'))
+# `` `token`: the value that...``: a word that only joins others, with more text after it, starts a sentence.
+_SENTENCE_WORDS = frozenset((
+    'a an and any are as at be but by can credential each every followed for from has have how if in is it its may must never no not of '
+    'on only or our returns same see session should signed stored that the these this those to was we were what when where which while '
+    'who will with without you your '
+    'al cada como con credencial cuando de debe del devuelve donde el en es esa ese eso esta estas este esto estos firmada firmado '
+    'guardada guardado hay la las le les lo los ni nunca o para pero por porque puede que se seguida seguidas seguido seguidos sesi\u00f3n '
+    'si sin solo son su sus un una unas unos y ya').split())
+# `` `token`: string, required``: the type of a field, or whether it can be left out, is not its value.
+_TYPE_WORD = (r'(?:string|str|text|integer|int|number|boolean|bool|object|array|uuid|date|datetime|null|none|required|optional|nullable'
+              r'|cadena|texto|entero|n[u\u00fa]mero|booleano|objeto|lista|fecha|nulo|obligatori[oa]|opcional|requerid[oa])')
+_TYPE_VALUE = re.compile(
+    r'''[*_`"'(\[<]{0,3}''' + _TYPE_WORD + r'''(?:[*_`"' ,/|]{1,4}''' + _TYPE_WORD + r''')*+[*_`"')\]>]{0,3}(?=[''' + _SP
+    + r''']*(?:[,;.:|)\]}]{1,3}(?:\s|\Z)|[\r\n]|\Z)|[''' + _SP + r''']+(?:\(|[\u2013\u2014-][''' + _SP + r''']))''', re.IGNORECASE)
+# Under the title of a procedure (`**Create a token:**`, `How to rotate the token:`) come its steps: a line with three plain words or more,
+# and nothing that looks like a value, is text. Any other words before the name are part of it (`New password:`), and all its lines are values.
+_PROCEDURE = re.compile(
+    r'(?:[' + _SP + r'>#*_`"\'(]++|' + _BULLET + r'(?=[' + _SP + r']))*+(?:(?:how|steps)[ ]to[ ][^\W\d_]+|(?:pasos[ ]para|c[o\u00f3]mo)[ ][^\W\d_]+'
+    r'|create|creating|generate|generating|rotate|rotating|change|changing|renew|renewing|revoke|revoking|obtain|obtaining|request|requesting'
+    r'|crear|creaci[o\u00f3]n|generar|rotar|cambiar|renovar|revocar|obtener|solicitar|pedir)'
+    r'(?:[ ][*_`"\']{0,3}[^\W\d_]{1,24}){0,5}[ ][*_`"\']{0,4}', re.IGNORECASE)
+_TEXT_WORD = re.compile(r'''["'(*_`]{0,3}(?:[^\W\d_][^\W\d_A-Z]{0,23}|[A-Z]{2,12})(?:['\u2019-][^\W\d_A-Z]{1,24}){0,3}["')*_`,;.:!?]{0,4}''')
+_FENCE_LINE = re.compile(r'(?:```|~~~)[a-z]{0,12}')
+_OPAQUE_WORD = re.compile(r'(?=[^\s/]{0,64}?[0-9])(?=[^\s/]{0,64}?[A-Za-z])[^\s/]{6}|(?=[A-Za-z]{0,64}?[a-z][A-Z])[A-Za-z]{8}')
+_VALUE_WORD = re.compile(  # as above, or shorter, or a number, or with a sign that a word does not have
+    _OPAQUE_WORD.pattern + r'|[0-9]{4}|(?=[^\s/]{0,64}?[0-9])(?=[^\s/]{0,64}?[A-Za-z])[^\s/]{5}|[^\W_][$!#%^&*~=+?]{1,8}[^\W_]'
+    r'|(?=\S{0,64}?[0-9])(?=\S{0,64}?[a-z])(?=\S{0,64}?[A-Z])\S{5}')
+
+
+@functools.lru_cache(maxsize=512)
+def _marked_kind(name):
+    """Whether the name is that of a secret (True), only calls for the entropy of its value (False) or neither (None)."""
+    plain = name.strip('_')
+    if (_secret_name(_normalize_name(name)) or _secret_name(_normalize_name(plain))
+            or (name.startswith('__') and _secret_name('_' + plain))):  # `_` around `_auth`
+        return True
+    return False if _ENTROPY_NAME.fullmatch(plain) else None
+
+
+class _MarkedLines(_YamlLines):
+    """The bounds that the names of the pass share: those of the lines, the fences and the properties of YAML on the lines below a name."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.fences = _Finder(_FENCE_END, text)
+        self.comment = (0, 0)
+        self.runs = {}  # the last run of properties, read without leads and with them
+        self.columns = {}
+        self.title = (-1, False)
+        self.breaks = [found.start() for found in _YAML_BREAK.finditer(text)]
+
+    def line_start(self, position):
+        index = bisect_left(self.breaks, position)
+        return self.breaks[index - 1] + 1 if index else 0
+
+    def line_end(self, position):
+        index = bisect_left(self.breaks, position)
+        return self.breaks[index] if index < len(self.breaks) else len(self.text)
+
+    def after_gap(self, position):
+        """Where the text after the blanks, the line breaks and the comments at position starts."""
+        text = self.text
+        content = _GAP.match(text, position).end()
+        if text.startswith('#', content) and content and text[content - 1] in ' \t\r\n':
+            if not self.comment[0] <= content < self.comment[1]:
+                self.comment = content, _COMMENTS.match(text, content).end()
+            return self.comment[1]
+        return content
+
+    def place(self, kind, start, position):
+        """What stands at position (`&` a property, `#` a comment, `-` a dash) and what is before it, on its line and after start."""
+        before = self.text[max(start, position - _PLACE_REACH):position]
+        return kind + before[max(before.rfind('\n'), before.rfind('\r')) + 1:]
+
+    def run_at(self, first, leads):
+        """Where the run of anchors and tags from first on starts and ends."""
+        run = self.runs.get(bool(leads))
+        if run is not None and run[0] <= first < run[1]:
+            return run
+        text, end = self.text, first
+        while end < len(text):
+            if text[end] in '&!':
+                word = self.words(end + 1)
+                if not word or word[0] not in ' \t\r\n' or text[word.start() - 1] == ';':  # `&nbsp;` is an entity of HTML
+                    break
+                end = word.start()
+            elif not leads or not text.startswith(REDACTED, end):
+                break
+            elif end == first or (place := self.place('&', first, end)) in leads and place[1:].strip():  # it follows another one
+                end += len(REDACTED)
+            elif self.place('#', first, end) in leads:
+                end = self.line_end(end)
+            else:
+                break
+            end = self.after_gap(end)
+        run = self.runs[bool(leads)] = first, end
+        return run
+
+    def add_leads(self, first, value, leads):
+        """What the rules above can take for the value in the run from first to value: a property, a comment or the dash of an item."""
+        text, end = self.text, first
+        while end < value:
+            leads[self.place('&', first, end)] = '&'
+            end = self.words(end + 1).start()
+            content = _BLANKS.match(text, end).end()
+            if text.startswith('#', content):
+                leads[self.place('#', first, content)] = '#'
+            end = self.after_gap(end)
+        if _ITEM_BULLET.match(text, value):
+            leads[self.place('-', first, value)] = '-'
+
+    def properties(self, position, leads=()):
+        """Where the value of a name is, after the anchors and tags that follow position, if a line ends before it.
+        Otherwise None. In the output of the rules above, a marker can stand for one of them or for a comment (leads)."""
+        first = self.after_gap(position)
+        if not self.text.startswith(('&', '!'), first) and not (
+                leads and self.text.startswith(REDACTED, first) and self.place('&', position, first) in leads):
+            return None
+        end = self.run_at(first, leads)[1]
+        return end if first < end < len(self.text) and self.line_end(position) < end else None
+
+    def indentation(self, position):
+        """The indentation of the content of the line of position, which is not after it."""
+        line = self.line_start(position)
+        key = -position if self.text.startswith('>', position) else line  # the sign of a block, not a quote mark
+        if key not in self.columns:
+            self.columns[key] = _line_content(self.text, line, position)[1]
+        return self.columns[key]
+
+    def below(self, start, value):
+        """Whether value, on a line below the name at start, can be its value: it is more indented, as in YAML, or an item of a list, or it
+        does not look like a word of the next paragraph."""
+        if _OPAQUE_WORD.match(self.text, value):
+            return True
+        head, column = self.indentation(start), self.indentation(value)
+        return column > head or column == head and _ITEM_BULLET.match(self.text, value) is not None
+
+    def step(self, start, first, last):
+        """Whether the line is one of the steps under a title that ends in the name at start (`How to rotate the token:`)."""
+        if not _plain_line(self.text, first, last):
+            return False
+        if self.title[0] != start:
+            self.title = start, _titled(self.text, start, self)
+        return self.title[1]
+
+
+def _marked_names(text, lines, leads, wanted):
+    """The names that the pass reads: (where the name starts, whether it is that of a secret or only calls for the entropy of the value,
+    where its value starts, whether its marks are closed, where the value after its properties starts, the marker after it, whether a
+    marker can stand for one of its properties). If they are wanted, it adds the leads of the text to leads."""
+    marked = REDACTED in text
+    known = None
+    for found in _MARKED_NAME.finditer(text):
+        name, close, sign = found.groups()
+        begin = found.end()
+        ahead = text[begin:begin + 1]
+        if not ahead:
+            continue
+        if name[-1] == '_':
+            name = name.rstrip('_')
+            close = '_' + close
+        marks = _MARK_CHARS.intersection(close) if close else ()
+        marker = marked and (ahead == '[' or ahead in '\r\n') and _MARKER_AHEAD.match(text, begin) or None
+        if not marks and ahead not in _MARKED_AHEAD and not marker and (ahead not in '&!#' or sign != ':'):
+            continue
+        name = name[-_NAME_REACH:]
+        if len(name) < 3 or len(close) > 8 or (secret := _marked_kind(name)) is None:
+            continue
+        start = found.end('name') - len(name) - (len(found['name']) - len(found['name'].rstrip('_')) if close[:1] == '_' else 0)
+        after = _MARKS_AFTER.match(text, begin) if ahead in '*_`"\'' else None
+        if after and '`' in after['marks'] and sign[-1] == '=':
+            after = None  # a code span that ends in `NAME=` names it, without a value
+        value = None
+        hidden = False  # whether a marker stands for one of the properties or for a comment after them
+        if sign == ':' and (ahead in '&!#\r\n' or marker):
+            value = lines.properties(begin)
+            if marked:
+                first = lines.after_gap(begin)
+                hidden = text.startswith(REDACTED, lines.run_at(first, ())[1] if text[first:first + 1] in '&!' else first)
+            if value and secret and not lines.below(start, value):
+                value = None
+        if marks or after:
+            window = text[max(0, start - _MARK_REACH):start + len(name) - len(name.lstrip('_')) + 1]
+            window = window[max(window.rfind('\n'), window.rfind('\r')) + 1:]
+            opened = {mark for mark, pattern in _MARK_OPENS.items() if mark in window and pattern.search(window)}
+            if after and not opened.issuperset(after['marks'].strip('"\'')):
+                after = None
+            marks = marks and opened.issuperset(marks)
+        if wanted and value:
+            run = lines.runs[False]
+            leads[lines.place('&', begin, lines.after_gap(begin))] = '&'
+            if run is not known:
+                known = run
+                lines.add_leads(run[0], value, leads)
+        if wanted and after:
+            leads.setdefault(text[start:after.start('marks')], after['marks'])
+        elif wanted and ahead in '\r\n' and (below := _LEAD_BELOW.match(text, begin)):
+            leads.setdefault(text[start:below.start('lead')], below['lead'])
+        if marks or after or value or marker or hidden:
+            yield start, secret, after.end() if after else begin, bool(marks or after), value, marker, hidden
+
+
+def _line_after(text, start, position):
+    """Where the line of position starts, for a position on a later line than start."""
+    return max(text.rfind('\n', start, position), text.rfind('\r', start, position)) + 1
+
+
+def _line_content(text, line, stop=sys.maxsize):
+    """Where the content of the line starts, after its quote marks (`> `), and its indentation after them. It is not after stop."""
+    quoted = _QUOTE_MARKS.match(text, line, stop).end()
+    content = _BLANKS.match(text, quoted, stop).end()
+    return content, content - quoted - (line < quoted < content)  # the blank after a quote mark is part of it
+
+
+def _plain_line(text, start, end):
+    """Whether the line is text: three plain words or more, and no word that looks like a value; or a fence."""
+    if _FENCE_LINE.fullmatch(text, start, end):
+        return True
+    words = text[start:end].split()
+    return (len(words) > 2 and sum(1 for word in words if _TEXT_WORD.fullmatch(word)) > 2
+            and not any(len(word) > 64 or _VALUE_WORD.search(word) for word in words))
+
+
+def _titled(text, start, lines):
+    """Whether the name at start ends the title of a procedure, as in `How to rotate the token:`."""
+    line = lines.line_start(start)
+    return start - line <= _MARK_REACH and _PROCEDURE.fullmatch(text, line, start) is not None
+
+
+def _marked_list(text, content, indent, least, kind, end_of_line, step):
+    """The items of a Markdown list whose first item has its content at content: their spans, with their more indented lines. An item
+    can be less indented than the first one, down to least."""
+    spans = []
+    skipped = 0
+    field = None  # whether the current item is a field, not a value
+    while True:
+        line_end = end_of_line(content)
+        if content < line_end:
+            if field is None:
+                field = bool(_FIELD_BELOW.match(text, content))
+            if field:
+                skipped += 1
+            elif not _safe_span(text, content, line_end) and not step(content, line_end):
+                spans.append((content, line_end))
+        while True:
+            if line_end >= len(text) or skipped > 64:
+                return spans
+            line = line_end + (2 if text.startswith('\r\n', line_end) else 1)
+            content, column = _line_content(text, line)
+            line_end = end_of_line(content)
+            if content < line_end:
+                break
+        bullet = _ITEM_BULLET.match(text, content)
+        if bullet and least <= column <= indent and bullet[0].strip()[-1] == kind:
+            content, field = bullet.end(), None
+        elif column <= indent:
+            return spans
+
+
+def _marked_block(text, line_end, indent, end_of_line):
+    """The lines under line_end that are more indented than indent, as one span."""
+    begin = end = None
+    while line_end < len(text):
+        line = line_end + (2 if text.startswith('\r\n', line_end) else 1)
+        if begin is None and text[line:line + 1].isalnum():
+            break  # without indentation
+        content, column = _line_content(text, line)
+        line_end = end_of_line(content)
+        if content < line_end:
+            if column <= indent:
+                break
+            begin, end = content if begin is None else begin, line_end
+    return [(begin, end)] if begin is not None else []
+
+
+def _starts_line(text, start):
+    """Whether only blanks and marks come before the name at start on its line, as in a YAML text."""
+    head = text[max(0, start - 72):start].rstrip('*_`"\'').rstrip(' \t')
+    return head[-1:] in ('', '\r', '\n') and (bool(head) or start <= 72)
+
+
+def _marked_value(text, start, position, lead, value, lines):
+    """The spans of the value of a secret name with Markdown format, and where the first of them ends, with its quotes or marks. lead:
+    what the marker before position stands for; value: where it is after its properties, on a line below."""
+    end_of_line = lines.line_end
+    content = _BLANKS.match(text, position).end()
+    below = lead is not None and lead[0] not in '*_`' or lead in ('*',) and text[start:position].find('\n') >= 0
+    if content == len(text):
+        return [], content
+    item = least = None
+    if below:
+        if lead != '>':
+            item = lead[-1]
+            indent = _line_content(text, _line_after(text, start, position))[1]
+        elif bullet := _ITEM_BULLET.match(text, content):
+            item, indent, content = bullet[0].strip()[-1], content - position, bullet.end()
+    elif value or text[content] in '\r\n':
+        head, head_indent = _line_content(text, lines.line_start(start))
+        sign = _NOT_BLANK.search(text, value or content)
+        if sign and _BLOCK_SIGN.match(text, sign.start()):
+            if spans := _marked_block(text, end_of_line(sign.start()), head_indent, end_of_line):
+                return spans, spans[0][1]
+        content = value or _LINES_BELOW.match(text, content).end()
+        if content == len(text):
+            return [], content
+        below = True
+        indent = _line_content(text, _line_after(text, start, content))[1]
+        if bullet := _ITEM_BULLET.match(text, content):
+            least = head_indent + bool(_ITEM_BULLET.match(text, head))
+            if indent < least:
+                return [], content  # the next item of the list that the name is in
+            item, content = bullet[0].strip()[-1], bullet.end()
+    if item:
+        step = functools.partial(lines.step, start)
+        spans = _marked_list(text, content, indent, indent if least is None else least, item, end_of_line, step)
+        return spans, spans[0][1] if spans else content
+    if text[content] in '`~' and (fence := _FENCE.match(text, content)):
+        closing = lines.fences(fence.end())
+        end = closing.start() if closing else len(text)
+        begin = _LINES_BELOW.match(text, fence.end())
+        begin = begin.end() if begin else end
+        if begin >= end or _FIELD_BELOW.match(text, begin):
+            return [], fence.end()
+        if _titled(text, start, lines):
+            spans = []
+            while begin < end:
+                stop = min(end, end_of_line(begin))
+                if begin < stop and not _safe_span(text, begin, stop) and not _plain_line(text, begin, stop):
+                    spans.append((begin, stop))
+                begin = _LINES_BELOW.match(text, stop).end() if stop < end else end
+            return spans, end
+        return ([] if _safe_span(text, begin, end) else [(begin, end)]), end
+    if not below and _BLOCK_SIGN.match(text, content):
+        spans = _marked_block(text, end_of_line(content), _line_content(text, lines.line_start(start))[1], end_of_line)
+        return spans, spans[0][1] if spans else content
+    if below:
+        if _FIELD_BELOW.match(text, content) or lines.step(start, content, end_of_line(content)):
+            return [], content
+    elif (field := _FIELD_HERE.match(text, content)) and (
+            _secret_name(_normalize_name(field['name'])) or _ENTROPY_NAME.fullmatch(field['name'])):
+        return [], content
+    for _ in range(3):
+        first = text[content]
+        if types := _TYPE_VALUE.match(text, content):
+            return [], types.end()
+        placeholder = _ASSIGNMENT_PLACEHOLDER.match(text, content) if first in '[$' else None
+        if placeholder and text[placeholder.end():placeholder.end() + 1] not in ('"', "'"):
+            return [], placeholder.end()
+        begin = end = outer = None
+        if first in _NAME_QUOTES:
+            if quoted := _MARKED_QUOTED[first].match(text, content):
+                begin, end, outer = *quoted.span(1), quoted.end()
+            else:
+                begin, outer = content, end_of_line(content)
+                end = outer
+        elif first in _MARK_CHARS:
+            run = _MARK_RUN.match(text, content)[0]
+            closing = text.find(run, content + len(run), min(end_of_line(content), content + _WINDOW))
+            if closing > 0 and text[content + len(run):closing].strip():
+                begin, end, outer = content + len(run), closing, closing + len(run)
+        elif first in '[{' and not _MARKER_OPEN.match(text, content) and not text.startswith(PRIVATE, content):
+            begin, end = content, _container_end(text, content)
+            outer = end
+            if glued := _MARKED_WORD.match(text, end):
+                end = outer = glued.end()
+        if begin is not None and _WORD_ENDS.match(text, outer):
+            while begin < end and text[begin] in _ASCII_SPACE:
+                begin += 1
+            while begin < end and text[end - 1] in _ASCII_SPACE:
+                end -= 1
+        else:
+            word = _MARKED_WORD.match(text, content)
+            begin, end = word.span() if word else (content, content + 1)
+            joined = first in '&!' or first in '0123456789' and _ITEM_BULLET.match(text, content)
+            if joined and (named := _MARKED_WORD.match(text, _BLANKS.match(text, end).end())):
+                end = named.end()  # an anchor or a tag of YAML, or a number (`1. v`), and the value
+            if text[begin:end].lower() in _AUTH_SCHEMES:
+                end = end_of_line(content)
+            if _safe_span(text, begin, end):
+                return [], end
+            while end > begin and text[end - 1] in _MARKED_TAIL and not text.endswith((REDACTED, PRIVATE), begin, end):
+                end -= 1
+            outer = end
+        if end > begin and (_ALPHANUMERIC.search(text, begin, end) or end - begin > 3):
+            break
+        # A sign alone (`**password:** - v`, `= v`, `-> v`) is not the value: what follows it is.
+        following = _BLANKS.match(text, max(end, content + 1)).end()
+        if below or following >= len(text) or text[following] in '\r\n':
+            return [], content
+        content = following
+    else:
+        return [], content
+    value = text[begin:end]
+    if _SAFE_VALUE.fullmatch(value) or value == PRIVATE:
+        return [], outer
+    if value.lower() in _SENTENCE_WORDS:
+        more = _BLANKS.match(text, outer).end()
+        if more > outer and more < len(text) and text[more] not in '\r\n':
+            return [], outer
+    spans = [(begin, end)]
+    if _starts_line(text, start):
+        # The lines under it that are more indented go on with the value, unless they hold a list or fields of their own.
+        indent = _line_content(text, lines.line_start(start))[1]
+        spans += [(first, last) for first, last in _marked_block(text, end_of_line(outer), indent, end_of_line)
+                  if not _ITEM_BULLET.match(text, first) and not _FIELD_BELOW.match(text, first)
+                  and not _safe_span(text, first, last)]
+    return spans, outer
+
+
+def _marked_spans(text, names, leads, lines):
+    """What the names of the pass leave in text, the output of the other rules. leads: those of the text that they read."""
+    position = 0
+    shared = {}
+    for start, secret, begin, marked, value, marker, hidden in names:
+        if start < position:
+            continue
+        lead = leads.get(text[start:marker.start('marker')]) if marker and leads else None
+        if hidden and leads and (value := lines.properties(begin, leads) or value) and secret and not lines.below(start, value):
+            value = None
+        if (value and leads and text.startswith(REDACTED, value)
+                and lines.place('-', lines.run_at(lines.after_gap(begin), leads)[0], value) in leads):
+            begin, marker, lead, value = value + len(REDACTED), value, '-', None
+        elif lead:
+            begin, marker = marker.end(), marker.start('marker')
+            if (value := lines.properties(begin, leads)) and secret and not lines.below(start, value):
+                value = None
+        elif marker and not value:
+            continue  # the value is a marker already
+        elif marked or value:
+            marker = None
+        else:
+            continue
+        if shared.get(secret) == (value or begin):
+            continue  # another name of the same line had the same value after its properties
+        shared[secret] = value or begin
+        if text.startswith(REDACTED, value or begin) and _ASSIGNMENT_PLACEHOLDER.match(text, value or begin):
+            continue
+        if not secret:
+            token = _ENTROPY_VALUE_AHEAD.match(text, value or begin)
+            if token and (_entropy_score(token['value']) or 0) >= ENTROPY_FRACTION:
+                yield token.span('value')
+                position = token.end()
+            continue
+        spans, end = _marked_value(text, start, begin, lead, value, lines)
+        if (marker is not None and spans and lead[0] in '*_`' and not _YAML_BREAK.search(text, marker, spans[0][0])
+                and (end == len(text) or text[end] in _MARKER_FOLLOWS)):
+            spans[0] = marker, end  # the marks after the separator are already a marker: one is enough
+        for span in spans:
+            yield span
+            position = span[1]
+
+
+def _json_literals(text):
+    """The strings of a JSON text, as they are written, or None if it is not one."""
+    if not _JSON_TEXT_START.match(text):
+        return None
+    try:
+        json.loads(text, parse_int=_json_integer)
+    except (ValueError, RecursionError):
+        return None
+    return _JSON_LITERAL.finditer(text)
+
+
+def _json_string(value):
+    """The string of a JSON text, as it is or with escapes if it holds half of a surrogate pair, which UTF-8 cannot carry."""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return json.dumps(value)
+    return json.dumps(value, ensure_ascii=False)
+
+
+class _MarkedText:
+    """A text with its names for the pass, read once, and its leads. The strings of a JSON text are read one by one, decoded, and one
+    without a value to hide stays as it is written."""
+
+    def __init__(self, text, wanted=True, leads=None, depth=0):
+        self.text = text
+        self.leads = {} if leads is None else leads
+        self.changed = []  # where the markers of hide are in its result, for a text that is not JSON
+        self.local = True  # whether what they replaced cannot delimit anything for the rules that read far from it
+        literals = _json_literals(text) if depth < 8 else None
+        self.strings = None
+        if literals is None:
+            self.lines = _MarkedLines(text)
+            self.names = list(_marked_names(text, self.lines, self.leads, wanted))
+        else:
+            self.strings = [(literal.span(), _MarkedText(json.loads(literal[0]), wanted, self.leads, depth + 1)) for literal in literals]
+
+    def hide(self, leads):
+        """The text with the values of its names hidden. leads: those of the text that the rules above read."""
+        text = self.text
+        if self.strings is None:
+            if not self.names:
+                return text
+            spans = list(_marked_spans(text, self.names, leads if REDACTED in text else (), self.lines))
+            moved = 0
+            self.changed = []
+            self.local = '<<' not in text and all(_inert(text[start:end]) for start, end in spans)
+            for start, end in spans:
+                self.changed.append(start + moved)
+                moved += len(REDACTED) - (end - start)
+            return _redact_spans(text, spans)
+        parts, position = [], 0
+        for (start, end), string in self.strings:
+            clean = string.hide(leads)
+            if clean != string.text:
+                parts.extend((text[position:start], _json_string(clean)))
+                position = end
+        return ''.join(parts) + text[position:] if parts else text
+
+
+def _inert(piece):
+    """Whether the piece opens or closes nothing: no bracket, no tag, no line, and its quotes in pairs."""
+    piece = piece.replace(REDACTED, '')
+    return (_DELIMITER.search(piece) is None and piece.count('"') % 2 == 0 and piece.count("'") % 2 == 0)
+
+
+def _stable_near(text, places):
+    """Whether the other rules leave the lines around the places as they are. False if those lines are most of the text."""
+    chunks = []
+    lines = [0, *(found.end() for found in _LINE_ENDS.finditer(text)), len(text)]
+    for place in places:
+        if chunks and place < chunks[-1][1]:
+            continue
+        line = bisect_left(lines, place + 1) - 1
+        start, end = lines[max(0, line - _LINES_NEAR)], lines[min(line + _LINES_NEAR + 1, len(lines) - 1)]
+        if chunks and start <= chunks[-1][1]:
+            chunks[-1][1] = end
+        else:
+            chunks.append([start, end])
+    if 2 * sum(end - start for start, end in chunks) > len(text):
+        return False
+    try:
+        return not any(_rescan(_scan_text, text[start:end], 0, None, False, redact_keys=True)[1] for start, end in chunks)
+    except MemoryError:
+        return False
+
+
+def _redact_marked(text, source, redact_keys):
+    """The pass over text, what the other rules made of source, until a scan leaves it as it is."""
+    if not any(mark in source for mark in _MARKED_TEXT):
+        return text
+
+    def hidden(text, source):
+        read = _MarkedText(text, REDACTED in text)
+        if REDACTED not in text or text == source:
+            return read.hide(read.leads), read
+        updated = read.hide(_MarkedText(source).leads)
+        return updated if updated != text else read.hide(read.leads), read  # what a second scan of the output reads
+
+    updated, read = hidden(text, source)
+    if updated == text:
+        return text
+    work = _WORK.set(None)  # each scan of the output has the budget of a text: this pass does not take from the first scan
+    try:
+        for _ in range(3):
+            previous = updated
+            if read.strings is not None or not read.local or not _stable_near(previous, read.changed):
+                try:
+                    updated = _rescan(_scan_text, previous, 0, None, False, stabilize=True, redact_keys=redact_keys)[0]
+                except MemoryError:
+                    return REDACTED
+            text = updated
+            updated, read = hidden(text, previous)
+            if updated == text:
+                break
+    finally:
+        _WORK.reset(work)
+    return updated  # after the last turn too: it only has more markers than a text that the other rules leave as it is
+
+
 def _sanitize_text(text, nesting=0, budget=None, *, budget_only=False, redact_keys=True, tokens_checked=False):
-    return _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys,
-                      tokens_checked=tokens_checked)
+    updated, redacted = _scan_text(text, nesting, budget, budget_only, stabilize=True, redact_keys=redact_keys,
+                                   tokens_checked=tokens_checked)
+    if nesting or budget_only:
+        return updated, redacted  # a string of a JSON text: the pass of the names with Markdown format reads the whole of it at the end
+    result = _redact_marked(updated, text, redact_keys)
+    return result, redacted or result != updated
 
 
 def _scan_text(text, nesting, budget, budget_only, **options):

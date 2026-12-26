@@ -14,6 +14,7 @@ REVIEWED = {
     ('store_access.py', 'AND k.project_ids=jsonb_build_array(p.id) AND NOT a.is_admin AND a.password_hash=%s'): 'is it the service of kairos-it?',
     ('store_access.py', "SELECT k.id,k.name,a.username AS owner,a.password_hash=%s AS service FROM memory.api_keys k JOIN memory.actors a ON a.id=k.actor_id WHERE k.kind='legacy"): 'is it a key of a service, for `revoke-legacy-keys`?',
     ('probe.py', 'SELECT id,is_admin,disabled,password_hash FROM memory.actors WHERE username=%s'): 'is it the service of the probe?',
+    ('erasure_schema.py', 'password_hash'): 'the inventory of columns of `erase-text` only names it, as not its business (T-15)',
     ('probe.py', 'password_hash'): 'the comparison with the marker of the service',
 }
 HASHING = re.compile(r'\b(scrypt|pbkdf2_hmac|bcrypt|argon2|getpass)\b')

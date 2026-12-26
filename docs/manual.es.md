@@ -54,7 +54,7 @@ Las direcciones que guardaste del menú anterior siguen valiendo: cada una abre 
 
 Cada proyecto es un espacio de memoria con sus propios permisos. Elige uno en la barra lateral, o **Todos los proyectos autorizados**. **Filtrar proyectos** acorta la lista de nombres; no busca dentro del contenido.
 
-Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`. Salen del propio contenido: aparece una cuando guardas una memoria o publicas un documento con ella. Escríbelas siempre igual, porque `Backend` y `backend` son distintas. **Todo el proyecto** quita la categoría. Las etiquetas son otra cosa: un elemento tiene una categoría y varias etiquetas.
+Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`. Salen del propio contenido: aparece una cuando guardas una memoria o publicas un documento con ella. Escríbelas siempre igual, porque `Backend` y `backend` son distintas. **Todo el proyecto** quita la categoría. Las categorías se cargan la primera vez que despliegas un proyecto o el filtro **Categoría y etiquetas**, o al pulsar **Ver categorías**. Si tienes más de 100 proyectos, la barra muestra los 100 primeros y dice cuántos son en total. Las etiquetas son otra cosa: un elemento tiene una categoría y varias etiquetas.
 
 | Control | Qué abarca |
 |---|---|
@@ -64,7 +64,9 @@ Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`.
 
 Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno.
 
-Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. Si se corta la conexión, pulsa **Reconectar actividad**.
+Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. **Puede haber actividad nueva** quiere decir que la barra ha tardado en conectar. Si se corta la conexión, pulsa **Reconectar actividad**. Una pestaña que dejas de ver suelta la actividad a los 10 segundos, para que la tengan las que usas, y al volver sigue donde estaba.
+
+Si haces demasiadas peticiones seguidas, el servidor pide esperar. Las listas, la búsqueda, el mapa, las fichas e Inicio cuentan el tiempo que queda y lo vuelven a intentar solos una vez; si no sale, decides tú. Lo que guardas nunca se envía otra vez solo.
 
 **Atrás** y **Adelante** del navegador cierran la ventana que tengas abierta y cambian de página. Si en ella hay algo escrito o elegido sin guardar, no te mueves: guárdalo, o cierra la ventana para descartarlo. Al salir del portal, el navegador te pregunta si en una ventana queda algo sin guardar, o si algo que has enviado, también desde un formulario de la página, sigue en camino o sin confirmar. Lo que solo has escrito en un formulario de la página, como **Crear proyecto**, se pierde sin aviso al cambiar de página o al salir.
 
@@ -91,7 +93,7 @@ El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesita
 - **¿Qué necesitas saber?** busca directamente.
 - **Avisos** vienen con su botón. Hablan de trabajos fallidos, resultados sin confirmar, un proyecto con la captura desactivada, hechos que se guardan pero no se dibujan, un token que caduca en menos de 7 días y un token sin usar desde hace 45 días.
 - **Pendiente de ti** enseña las tareas que necesitan una respuesta y, si puedes validar, las memorias que nadie ha validado. **Revisar una a una** las abre seguidas.
-- **Desde tu última visita** dice qué dejó cada agente en 24 horas o 7 días. **Ver sesiones** abre aquellas en las que trabajó ese agente.
+- **Desde tu última visita** dice qué dejó cada agente desde que estuviste aquí. También puedes ver las últimas **24 h** o **7 d**. Volver tras más de media hora cuenta como otra visita; recargar la página, no. La fecha se guarda en tu navegador, para cada cuenta: en otro navegador, o si bloquea los datos de los sitios, empieza por 24 h. **Ver sesiones** abre aquellas en las que trabajó ese agente.
 - **Trabajo en curso** enseña las tareas que alguien ha empezado.
 - **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente.
 
@@ -107,7 +109,7 @@ Necesitas `read`. Lo que escribes en **Buscar** te acompaña a **Contexto**.
 
 1. Escribe una pregunta concreta en **¿Qué necesitas resolver?** Por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?».
 2. Elige las capas: **Memoria**, **Documentos** y **Hechos y relaciones**.
-3. Si quieres, acota en **Categoría y etiquetas**. **Limpiar filtros** los quita.
+3. Si quieres, acota en **Categoría y etiquetas**. La categoría se elige entre las que tienen tus proyectos. **Limpiar filtros** los quita.
 4. Pulsa **Buscar**. Recibes hasta 20 resultados. Abre un título para ver la ficha entera.
 
 Qué puedes esperar de la búsqueda:
@@ -122,7 +124,7 @@ Un resultado vacío no demuestra que el conocimiento no exista. Revisa el proyec
 
 ### Contexto
 
-**Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
+**Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente: **Copiar** lo lleva al portapapeles. Si el navegador no lo permite, como en una dirección sin HTTPS, el texto queda seleccionado para que lo copies tú. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
 
 ### Preguntar
 
@@ -177,13 +179,15 @@ Notas, aprendizajes, correcciones y resúmenes de sesión vigentes. **Validació
 | Validado (`validated`) | Una persona la validó, con evidencia |
 | Sustituido (`superseded`) | Mira la versión o la corrección que la sustituye |
 
-**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria** y completa:
+**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria**, comprueba el proyecto elegido, escribe un título descriptivo y el contenido, con el caso en el que sirve, y pulsa **Guardar memoria**. No hace falta nada más. Si tienes una categoría elegida en la barra lateral, la memoria se guarda con ella; puedes cambiarla en **Avanzado**.
 
-- El proyecto, el tipo y un título descriptivo.
-- El contenido, con el caso en el que sirve. Un aprendizaje y una corrección necesitan además el problema y la corrección.
-- La sesión de origen y el agente o autor.
+El resto está en **Avanzado**, ya relleno, por si quieres precisar:
+
+- El tipo. Un aprendizaje y una corrección necesitan además el problema y la corrección.
+- La sesión de origen (si no pones otra, la tuya de hoy, como `portal-ana-2026-12-25`) y el agente o autor (tú).
 - La evidencia, una referencia por línea. El estado **Validado** la exige, y también el permiso `validate`.
-- La categoría, las etiquetas (una por línea) y la referencia de origen, si las conoces.
+- La categoría, las etiquetas (una por línea) y la referencia de origen.
+- **Memoria que corrige.** Escribe algo de la memoria anterior, pulsa **Buscar memoria** y elígela. La nueva la sustituye. Necesitas `read`; si la anterior está validada, también `validate`.
 
 Un buen ejemplo. Título: «Comprobar el resultado de una entrega antes de reintentar». Problema: «La conexión expiró después de enviar». Corrección: «Consultar el recibo antes de repetir». Evidencia: «Prueba de conciliación». Es más fácil de reutilizar que una conversación entera.
 

@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient
 from pglast import ast as pg, parse_sql  # the parser of PostgreSQL 17 (a dependency of the test image only: server/requirements-test.txt)
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import admin, auth_scope
+from memory_platform import admin, auth_scope, erasure
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.auth_scope import invalidate_auth, savepoint
@@ -432,7 +432,8 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
 
     def test_a_write_to_a_table_that_is_not_spelled_out_fails_unless_it_is_reviewed(self):
         # `sql.SQL('UPDATE memory.{}')`, an f-string or a concatenation can write the permission tables without the literal name: any write whose target is not a plain table fails
-        reviewed = {('admin.py', 'prune_tables'): 'operator retention on a list of tables of its own, direct connection, only expired sessions and finished jobs'}
+        reviewed = {('admin.py', 'prune_tables'): 'operator retention on a list of tables of its own, direct connection, only expired sessions and finished jobs',
+                    ('erasure.py', '__init__'): 'a step of `admin erase-text`: the tables are the ones of `erasure.STEPS`, none of them a permission table (`_erasure_steps`)'}
         composed = {(name, node.name) for name, node, consts in functions()
                     if COMPOSED_WRITE.search(re.sub(r'\s+', ' ', ' '.join(text_of(c, consts) for c in node.body if not (isinstance(c, ast.Expr) and isinstance(c.value, ast.Constant)))))}
         self.assertEqual(sorted(composed - set(reviewed)), [], 'a write whose table is composed at run time: spell it out or review it here')
@@ -563,6 +564,9 @@ class EveryTransactionTests(unittest.TestCase):
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
+        ('erasure.py', 'resolve'): 'operator command (admin erase-text): finds what the command names (T-15)', ('erasure.py', 'rehearse'): 'operator command (admin erase-text): counts in a READ ONLY transaction (T-15)',
+        ('erasure.py', '_refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables it changed, after `_erase` proved who asked (T-15)',
+        ('erasure.py', '_short_waits'): 'operator command (admin erase-text): looks at who waits for the erasure and cancels that statement (T-15)', ('erasure.py', 'look'): 'the thread of `_short_waits` (T-15)',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
@@ -625,7 +629,7 @@ class EveryTransactionTests(unittest.TestCase):
 # ---- who decides an access and who may write the permission tables (CA-38 a, DC-1, design.md O2) ----
 # The resolver: the only code that READS `project_grants`, the permissions of a key (`api_keys`) or `actors.is_admin` to decide whether a request goes on or which rows it sees.
 # Functions are named WITH THEIR CLASS (`Class.method`, `outer.inner`): a homonym in another class, or a second definition of the same name, does not inherit the entry (and is red).
-RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_visible_projects', '_admin_somewhere', '_received_offers', '_may_leave', '_capabilities')} | {
+RESOLVER = {('store_auth.py', '_load_active')} | {('store_auth.py', 'AuthMixin.' + name) for name in ('_active', '_global_admin', '_require', '_delegate', '_describe', '_preload', '_visible_projects', '_admin_somewhere', '_received_offers', '_may_leave', '_capabilities')} | {
     ('auth.py', 'Auth.authenticate_bearer'), ('auth.py', 'Auth.authenticate_session')}
 # The closed list of reads that do NOT decide an access (DC-1). (file, function) -> (tables it may read, only `FOR SHARE` locks?, why it does not decide). Every function is named: no wildcard,
 # and every table named must be read (an entry that no longer reads what it declares is stale).
@@ -694,7 +698,15 @@ def _only_dead_credentials():
     return problems
 
 
+def _erasure_steps():
+    """`admin erase-text` touches no credential and nobody's permissions; of a project, only its title."""
+    steps = [step for steps in erasure.STEPS.values() for step in steps]
+    problems = ['erase-text reaches %s' % step.table for step in steps if step.table in {*WRITE_TABLES, *READ_TABLES}]
+    return problems + ['erase-text writes more than the title of a project: %s' % step.sql for step in steps if step.table == 'projects' and ' SET title=t.id WHERE ' not in step.sql]
+
+
 DYNAMIC_SQL = {
+    ('erasure.py', 'Step.__init__'): (lambda sources: {step.table for steps in erasure.STEPS.values() for step in steps}, set(), 'operator command (admin erase-text): the UPDATE or DELETE of one table of its own list and the count of the same rows', _erasure_steps),
     ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions', 'api_keys'}, 'operator retention over its own list of tables; the restricted ones in it are web_sessions and api_keys, and only dead sessions and dead tokens of applications', _only_dead_credentials),
     ('admin.py', 'inspect_store'): (None, set(), 'operator command: `SELECT count(*)` over every table of the schema, a number per table', None),
     ('backup.py', 'table_digest'): (None, set(), 'operator backup: one SELECT per table of the schema, hashed row by row into a fingerprint; nothing is returned or written', None),
@@ -2029,7 +2041,7 @@ def store_calls(store, actor, pid, other, key_id):
     document = {'document_id': str(uuid.uuid4()), 'version': 1, 'title': 'T', 'content': 'C', 'source': {'uri': 'fixture://d', 'sha256': hashlib.sha256(b'C').hexdigest()},
                 'validation': {'status': 'validated', 'evidence': ['e'], 'validated_by': 't'}}
     return {
-        'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
+        'activity_start': lambda: store.activity_start(actor, pid), 'capabilities': lambda: store.capabilities(actor), 'capture_policy': lambda: store.capture_policy(actor, pid), 'create_ci_token': lambda: store.create_ci_token(actor, {'name': 'n', 'project_ids': [pid], 'scopes': ['read'], 'ttl_days': 90}),
         'create_project': lambda: store.create_project(actor, {'id': project_name(), 'title': 't'}),
         'create_user': lambda: store.create_user(actor, {'username': 'u-' + uuid.uuid4().hex[:10], 'project_ids': [pid], 'scopes': ['read']}),
         'delete_document': lambda: store.delete_document(actor, pid, 'nope', 1), 'document_manifest': lambda: store.document_manifest(actor, pid),
@@ -2041,7 +2053,7 @@ def store_calls(store, actor, pid, other, key_id):
         'list_documents': lambda: store.list_documents(actor, pid), 'list_jobs': lambda: store.list_jobs(actor, pid), 'list_keys': lambda: store.list_keys(actor),
         'list_notes': lambda: store.list_notes(actor, pid), 'list_projects': lambda: store.list_projects(actor), 'list_sessions': lambda: store.list_sessions(actor, pid),
         'list_users': lambda: store.list_users(actor), 'native_history': lambda: store.native_history(actor, pid), 'publish_document': lambda: store.publish_document(actor, pid, document),
-        'reconcile_capture': lambda: store.reconcile_capture(actor, pid, 'nope'), 'require_permission': lambda: store.require_permission(actor, pid, 'read'),
+        'project_summaries': lambda: store.project_summaries(actor), 'reconcile_capture': lambda: store.reconcile_capture(actor, pid, 'nope'), 'require_permission': lambda: store.require_permission(actor, pid, 'read'),
         'retry_job': lambda: store.retry_job(actor, 'nope'), 'revoke_key': lambda: store.revoke_key(actor, key_id), 'search_documents': lambda: store.search_documents(actor, [pid], 'x'),
         'search_items': lambda: store.search_items(actor, [pid], 'x'), 'search_native_facts': lambda: store.search_native_facts(actor, [pid], 'x'),
         'search_vectors': lambda: store.search_vectors(actor, [pid], [0.1, 0.2], 'm'),

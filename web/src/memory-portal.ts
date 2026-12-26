@@ -1,8 +1,10 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, rows, statusName, text, type Sentence } from './portal-ui.ts';
+import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, reason, retryAfterLimit, rows, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
+import { startVisit, stillHere } from './last-visit.ts';
 import { mountMemory } from './memory-panel.ts';
+import { memoryPicker } from './memory-picker.ts';
 import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
 import { answerName, contextWarning, layerName, tagName, typeName } from './server-names.ts';
 import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
@@ -10,7 +12,7 @@ import { connectEntry, connectPage, devicePage, requestInAddress } from './conne
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
-import type { Actor, Capabilities, Project, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
+import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, SearchInput, SearchResult, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
@@ -19,6 +21,8 @@ const api = new MemoryApi();
 const mount = document.querySelector<HTMLDivElement>('#memory-app')!;
 let actor: Actor | undefined;
 let projects: Project[] = [];
+/** How many this person sees, when the server does not give them all. */
+let allProjects = 0;
 let projectId = '';
 let category = '';
 let view: View = 'home';
@@ -89,19 +93,16 @@ function memoryTools(): MemoryTools {
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }
-function failure(target: HTMLElement, error: unknown, retry?: () => void): void {
-  target.replaceChildren(); const box = el('div', 'state error'); box.append(el('strong', '', 'No se pudo cargar'), el('p', '', formatError(error)));
+/** `retry` only reads: after a limit it is called once without anybody pressing the button. */
+function failure(target: HTMLElement, error: unknown, retry?: () => unknown): void {
+  target.replaceChildren(); const box = el('div', 'state error'); const words = el('p'); box.append(el('strong', '', 'No se pudo cargar'), words); let said = formatError(error);
   if (retry) {
-    const action = button('Volver a intentar', retry, 'button secondary');
-    const wait = error instanceof MemoryApiError ? (error.retryAt ?? 0) - Date.now() : 0;
-    if (wait > 0) {
-      action.disabled = true;
-      setTimeout(() => { action.disabled = false; }, wait);
-    }
-    box.append(action);
+    const action = button('Volver a intentar', () => void retry(), 'button secondary'); const clock = waitClock(); box.append(clock, action);
+    said = reason(error) + retryAfterLimit({ error, clock, button: action, owner: target, retry }).said;
   }
+  words.textContent = said;
   if (error instanceof MemoryApiError && error.status === 401) box.append(button('Volver a entrar', () => { actor = undefined; showLogin(); }, 'button secondary'));
-  target.append(box); announce(formatError(error));
+  target.append(box); announce(said);
 }
 async function boot(): Promise<void> {
   if (invitation) { showInvite(invitation.token); mount.setAttribute('aria-busy', 'false'); return; }
@@ -113,15 +114,45 @@ async function boot(): Promise<void> {
     const refused = takeLoginError() || redirected; if (refused) announce(refused); // a login or an invitation refused in a browser that already has a session
   }
   catch (error) {
-    if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, () => void boot());
+    if (error instanceof MemoryApiError && error.retryAt !== undefined) failure(mount, error, boot);
     else showLogin(error instanceof MemoryApiError && error.status === 401 ? undefined : error);
   }
   finally { mount.setAttribute('aria-busy', 'false'); }
 }
 async function loadProjects(): Promise<void> {
-  const result = await api.request<{ projects: Project[] }>('/v1/projects');
+  const result = await api.request<ProjectList>('/v1/projects?view=summary');
   if (!Array.isArray(result.projects)) throw new MemoryApiError(502, 'invalid_response');
-  projects = result.projects;
+  const before = new Map(projects.map(p => [p.id, p.categories])); allProjects = result.truncated ? result.total ?? 0 : 0;
+  const waiting = categoryState === 'reading'; categoryRead?.abort(); categoryRead = undefined;
+  projects = result.projects.map(p => ({ ...p, categories: p.categories ?? before.get(p.id) }));
+  categoryState = result.truncated === undefined || projects.every(p => p.categories) ? 'read' : 'unread';
+  if (waiting) { if (categoryState === 'read') { drawProjects(); drawCategories(); } else void needCategories(); } // the person had asked for them
+}
+let categoryState: 'unread' | 'reading' | 'read' | 'failed' = 'unread';
+let categoryRead: AbortController | undefined;
+/** The filters of the view, if it has them: drawn again when the categories change. */
+let drawCategories = () => {};
+/** To know the categories the server reads every memory: they are asked for once, and only when they are going to be seen. After a failure only the person asks again. */
+async function needCategories(again = false): Promise<void> {
+  if (categoryState !== 'unread' && !(again && categoryState === 'failed')) return;
+  const { signal } = categoryRead = new AbortController(); const draw = () => { drawProjects(); drawCategories(); };
+  categoryState = 'reading'; draw();
+  try {
+    const known = new Map((await api.request<ProjectList>('/v1/projects', 'GET', undefined, signal)).projects.map(p => [p.id, p.categories])); if (signal.aborted) return;
+    projects.forEach(p => { p.categories = known.get(p.id) ?? []; }); categoryState = 'read';
+  } catch { if (signal.aborted) return; categoryState = 'failed'; }
+  draw();
+}
+/** Runs when the person unfolds it. `toggle` alone does not tell: it also comes when the page opens it. */
+function whenUnfolded(details: HTMLDetailsElement, run: () => void): void {
+  let pressed = false; details.querySelector('summary')!.addEventListener('click', () => { pressed = true; });
+  details.addEventListener('toggle', () => { if (pressed && details.open) run(); pressed = false; });
+}
+/** What is said in the place of the categories while they are not there. */
+function categoryNote(): HTMLElement[] {
+  if (categoryState === 'unread') return [button('Ver categorías', () => { void needCategories(); }, 'button quiet')];
+  if (categoryState === 'reading') return [el('p', 'hint', 'Cargando categorías…')];
+  return categoryState === 'failed' ? [el('p', 'hint', 'No se han podido cargar las categorías.'), button('Reintentar', () => { void needCategories(true); }, 'button quiet')] : [];
 }
 function showInvite(token: string): void {
   entryScreen(...inviteEntry(api, token)); document.title = 'Invitación · Kairos';
@@ -139,7 +170,7 @@ function showLogin(error?: unknown): void {
   document.title = 'Entrar · Kairos';
 }
 function entryScreen(...content: HTMLElement[]): void {
-  controller.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; document.querySelectorAll('dialog').forEach(d => d.remove());
+  controller.abort(); categoryRead?.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; document.querySelectorAll('dialog').forEach(d => d.remove());
   mount.replaceChildren(); const screen = el('main', 'login-screen'); screen.id = 'main';
   const story = el('section', 'login-story'); story.append(brand(), el('span', 'eyebrow', 'CONTINUIDAD PARA TU TRABAJO'),
     el('h1', '', 'El siguiente paso empieza con lo aprendido.'), el('p', '', 'Memoria de agentes, fuentes documentales e historia. Un lugar para recuperar contexto, revisar evidencia y evitar repetir errores.'));
@@ -166,10 +197,12 @@ function shell(): void {
       const details = el('details', 'project-tree'); details.open = p.id === projectId;
       const summary = el('summary', '', p.title); summary.title = p.id; details.append(summary);
       const choose = button('Todo el proyecto', () => selectProject(p.id), 'project-item'); choose.setAttribute('aria-pressed', String(p.id === projectId && !category)); details.append(choose);
-      for (const cat of p.categories ?? []) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
+      for (const cat of p.categories ?? (p.id === projectId && category ? [category] : [])) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
+      if (!p.categories) details.append(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
       projectList.append(details);
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
+    if (allProjects) projectList.append(el('p', 'hint', `Se muestran ${projects.length} de tus ${allProjects} proyectos. Los demás no salen aquí ni en lo que pides para todos.`));
   };
   projectSearch.addEventListener('input', renderProjects); renderProjects();
   drawProjects = () => {
@@ -177,7 +210,7 @@ function shell(): void {
     const opened = trees().filter(tree => tree.open).map(name); const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.project-list') ? focused : undefined;
     const tree = inside?.closest('details'); const said = inside?.textContent; const of = tree ? name(tree) : ''; renderProjects();
     for (const each of trees()) each.open ||= opened.includes(name(each));
-    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? projectSearch).focus(); }
+    if (inside) { const place = tree ? trees().find(each => name(each) === of) : projectList; ([...(place?.querySelectorAll('summary') ?? []), ...(place?.querySelectorAll('button') ?? [])].find(item => item.textContent === said) ?? (tree && place?.querySelector('summary')) ?? projectSearch).focus(); }
   };
   scopeBox.append(projectList); sidebar.append(scopeBox);
   const foot = el('div', 'sidebar-footer'); foot.append(el('p', 'hint', 'Memoria, fuentes y mapa en un único espacio.')); sidebar.append(foot);
@@ -237,9 +270,16 @@ function open<T>(module: Promise<T>, mountPanel: (module: T, signal: AbortSignal
   const { signal } = controller; const target = content;
   void module.then(loaded => { if (!signal.aborted) mountPanel(loaded, signal); }).catch(error => { if (!signal.aborted) failure(target, error); });
 }
+/** Whose visit started when this page was loaded. */
+let visitor = '';
+/** This person is here now. Returns when their visit before this one ended. `arrives`: the tab is seen again. */
+function visit(arrives = false): number | undefined {
+  if (!actor) return undefined; const first = visitor !== actor.id; visitor = actor.id; return (arrives || first ? startVisit : stillHere)(actor.id);
+}
 function renderView(focus = true): void {
+  visit();
   keepDraft?.(); keepDraft = undefined;
-  controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; main.replaceChildren();
+  controller.abort(); controller = new AbortController(); refreshLiveMemory = refreshView = undefined; drawCategories = () => {}; main.replaceChildren();
   mount.querySelectorAll<HTMLButtonElement>('[data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === view ? 'page' : 'false'));
   const entry = entries[view]; const tabs = tabsOf(view, capabilities); const section = tabs.find(item => item.id === tab);
   const heading = el('div', 'page-heading'); const textBox = el('div'); const current = projects.find(p => p.id === projectId);
@@ -256,6 +296,8 @@ function renderView(focus = true): void {
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
+  // The list of projects was cut, and the one of the address is not in it: what is drawn is of the others.
+  if (allProjects && !projectId && new URLSearchParams(location.search).get('project')) main.append(el('p', 'callout', `El proyecto de esta dirección no está entre los ${projects.length} que se muestran: ves lo de todos ellos.`));
   if (tabs.length) {
     const nav = el('nav', 'settings-tabs'); nav.setAttribute('aria-label', `Secciones de ${entry.title}`);
     for (const { id, title } of tabs) {
@@ -285,7 +327,7 @@ function renderView(focus = true): void {
     if (creates) content.append(button('Crear proyecto', () => navigate('project', 'capture'))); return;
   }
   const panel = { target: content, api, signal, projects: inView(), category, announce };
-  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
+  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, lastVisit: () => visit(), go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
   else if (view === 'search') {
     if (tab === 'map') mapView();
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
@@ -304,7 +346,7 @@ const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página e
 async function projectsRead(): Promise<Project[] | undefined> {
   const before = actor?.id; await loadIdentity(); await loadProjects();
   if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
-  drawProjects(); return projects;
+  drawProjects(); drawCategories(); return projects;
 }
 /** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
 async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
@@ -342,33 +384,39 @@ function activityView(): void {
     const again = refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.(); if (!again) { renderView(false); return; }
     if (await again && !signal.aborted) { news.textContent = ''; update.hidden = true; }
   }, 'button secondary'); update.hidden = true;
-  const reconnect = button('Reconectar actividad', () => { try { feed.connect(); reconnect.hidden = true; } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; } }, 'button secondary'); reconnect.hidden = true;
+  const reconnect = button('Reconectar actividad', () => follow(() => feed.connect()), 'button secondary'); reconnect.hidden = true;
+  const follow = (go: () => void) => { try { reconnect.hidden = true; go(); } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; reconnect.hidden = false; } };
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The view is behind: a list is read again by itself, a moment later so that several events are one reading; the others wait for the person. */
+  const behind = (said: string, done: string) => { if (signal.aborted) return; news.textContent = said; update.hidden = false;
+    if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
+      if (signal.aborted) return; news.textContent = `${said}. Actualizando memoria…`;
+      const updated = await refreshLiveMemory?.(); if (signal.aborted) return;
+      news.textContent = updated ? done : `${said}. Vuelve a actualizar la lista.`; update.hidden = !!updated;
+    }, 250); }
+  };
   const feed = new ActivitySubscription({ api, projectId: selected, signal, initialCursor: activityCursors.get(selected), saveCursor: cursor => activityCursors.set(selected, cursor),
     // Checking stream access must not renew the CSRF token underneath an
     // in-flight form submission. This authenticated read rechecks the session.
-    refreshIdentity: () => api.request('/v1/projects', 'GET', undefined, signal),
+    refreshIdentity: () => api.request('/v1/projects?view=summary', 'GET', undefined, signal),
     state: (value, code, error) => {
       if (signal.aborted) return; bar.dataset.state = value;
       status.textContent = value === 'limited' ? formatError(error)
         : value === 'live' ? 'Actividad en vivo conectada'
         : value === 'connecting' ? 'Conectando actividad en vivo…'
         : value === 'reconnecting' ? 'Reconectando actividad…'
+        : value === 'paused' ? 'Actividad en pausa mientras esta pestaña no se ve.'
         : code === 'unauthorized' || code === 'forbidden' || code === 'not_found' ? 'Se ha detenido la actividad. Revisa tu sesión o el acceso al proyecto.'
         : 'La actividad está desconectada. Puedes reconectarla.';
       reconnect.hidden = value !== 'stopped';
     },
     own: () => { if (!signal.aborted) memoryTools().changed(); },
-    receive: () => { if (signal.aborted) return; news.textContent = 'Hay actividad nueva'; update.hidden = false;
-      if (refreshLiveMemory) { if (timer) clearTimeout(timer); timer = setTimeout(async () => {
-        if (signal.aborted) return; news.textContent = 'Hay actividad nueva. Actualizando memoria…';
-        const updated = await refreshLiveMemory?.(); if (signal.aborted) return;
-        news.textContent = updated ? 'Memoria actualizada con la actividad recibida' : 'Hay actividad nueva. Vuelve a actualizar la lista.'; update.hidden = !!updated;
-      }, 250); }
-    } });
+    missed: () => behind('Puede haber actividad nueva', 'Memoria actualizada'),
+    receive: () => behind('Hay actividad nueva', 'Memoria actualizada con la actividad recibida') });
   signal.addEventListener('abort', () => { if (timer) clearTimeout(timer); }, { once: true });
   bar.append(status, news, update, reconnect); main.insertBefore(bar, content);
-  try { feed.connect(); } catch { status.textContent = 'La actividad en vivo no está disponible en este navegador.'; reconnect.hidden = false; }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) feed.hide(); else feed.show(); }, { signal });
+  if (document.hidden) feed.hide(true); else follow(() => feed.connect());
 }
 function mapView(): void {
   const form = el('form', 'panel'); const query = field(form, 'Buscar en el mapa', { name: 'map-query', type: 'search', max: 4000, hint: 'Opcional. El proyecto y la categoría seleccionados en la barra lateral delimitan el mapa.' });
@@ -378,9 +426,9 @@ function mapView(): void {
   submitButton(form, 'Aplicar al mapa'); const target = el('section', 'memory-map'); target.setAttribute('aria-label', 'Mapa del conocimiento'); content.append(form, target);
   const viewSignal = controller.signal; let mapController: AbortController | undefined; let generation = 0;
   viewSignal.addEventListener('abort', () => mapController?.abort(), { once: true });
-  const draw = async () => {
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: layers.filter(l => l.input.checked).map(l => l.layer), categories: category ? [category] : [], tags: lines(tags.value), limit: 100 });
+  const draw = async (input = asked()) => {
     mapController?.abort(); mapController = new AbortController(); const signal = mapController.signal; const current = ++generation;
-    const input: SearchInput = { project_ids: scope(), q: query.value, layers: layers.filter(l => l.input.checked).map(l => l.layer), categories: category ? [category] : [], tags: lines(tags.value), limit: 100 };
     if (!input.layers.length) { failure(target, new Error('Selecciona al menos una capa para el mapa.')); return; }
     if (input.project_ids.length > 20) { failure(target, new Error('Selecciona un proyecto de la barra lateral para acotar el mapa.')); return; }
     target.replaceChildren(el('p', 'loading', 'Preparando el mapa integrado…'));
@@ -394,9 +442,14 @@ function mapView(): void {
           layer: node.type === 'document' ? 'documental' : node.type === 'memory' ? 'episodic' : 'temporal', excerpt: '', version: 0,
           validation_status: node.validation_status ?? 'unknown', source: node.source });
       } });
-    } catch (error) { if (!signal.aborted && !viewSignal.aborted) failure(target, error, () => void draw()); }
+    } catch (error) { if (!signal.aborted && !viewSignal.aborted) failure(target, error, () => draw(input)); }
   };
   form.addEventListener('submit', event => { event.preventDefault(); void draw(); }); void draw();
+}
+/** The categories of the projects in view, and the one that is asked for even if no project says it. */
+function categoryChoices(asked: string): [string, string][] {
+  const known = new Set(inView().flatMap(p => p.categories ?? [])); if (asked) known.add(asked);
+  return [['', 'Todas las categorías'], ...[...known].sort((a, b) => a.localeCompare(b, 'es')).map((name): [string, string] => [name, name])];
 }
 function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '' }; }
 function searchView(contextMode: boolean): void {
@@ -407,8 +460,10 @@ function searchView(contextMode: boolean): void {
   const filters = el('div', 'search-filters'); const layerField = el('fieldset', 'layers'); layerField.append(el('legend', '', 'Capas de conocimiento'));
   const chosen = (Object.keys(layerNames) as Layer[]).map(layer => ({ layer, input: check(layerField, layerNames[layer], kept.layers.includes(layer)) })); filters.append(layerField);
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
-  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, max: 200 });
+  const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) }); const note = el('div'); details.append(note);
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
+  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; const held = !!note.querySelector('button') && note.querySelector('button') === document.activeElement; note.replaceChildren(...categoryNote()); if (held) cat.focus(); };
+  note.replaceChildren(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
   const actions = el('div', 'search-actions');
@@ -419,9 +474,9 @@ function searchView(contextMode: boolean): void {
   start();
   let searchController: AbortController | undefined; let request = 0;
   controller.signal.addEventListener('abort', () => searchController?.abort(), { once: true });
-  const run = async () => {
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 });
+  const run = async (input = asked()) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
-    const input: SearchInput = { project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20 };
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
     if (input.project_ids.length > 20) { failure(result, new Error('Elige un proyecto en la barra lateral: se puede buscar en 20 a la vez como mucho. Lo que has escrito no se pierde.')); return; }
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
@@ -439,16 +494,25 @@ function searchView(contextMode: boolean): void {
           const { said, about } = contextWarning(warning); const line = el('p', '', said); if (about) line.append(isolated(response.items.find(hit => hit.ref === about)?.title || about)); advice.append(line);
         }
         result.append(advice);
-        if (responseContext.context) { const contextBox = el('section', 'context-text panel'); contextBox.append(el('h3', '', 'Contexto recuperado'), el('pre', 'prose', responseContext.context)); result.append(contextBox); }
+        if (responseContext.context) result.append(contextText(responseContext.context));
       }
       if (!response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
       else for (const hit of response.items) result.append(hitCard(hit));
       announce(`${response.items.length} resultados${response.partial ? '. Hay capas no disponibles.' : '.'}`);
-    } catch (e) { if (!signal.aborted) failure(result, e, () => void run()); }
+    } catch (e) { if (!signal.aborted) failure(result, e, () => run(input)); }
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
   refreshView = async () => { if (request) await run(); return true; };
+}
+/** The text to take to an agent. The browser gives the clipboard only to a page with HTTPS or of the same computer: without it, the text is left selected. */
+function contextText(value: string): HTMLElement {
+  const box = el('section', 'context-text panel'); const words = el('pre', 'prose', value); const said = el('p', 'form-status'); said.setAttribute('role', 'status');
+  const copy = button('Copiar', async () => {
+    try { await navigator.clipboard.writeText(value); said.textContent = 'Contexto copiado.'; }
+    catch { getSelection()?.selectAllChildren(words); said.textContent = 'No se ha podido copiar solo. El texto está seleccionado: usa Copiar en tu navegador.'; }
+  }, 'button primary'); copy.setAttribute('aria-label', 'Copiar el contexto');
+  const heading = el('div', 'results-heading'); heading.append(el('h3', '', 'Contexto recuperado'), copy); box.append(heading, said, words); return box;
 }
 function backendStatus(parent: HTMLElement, backends: SearchResult['backends'] = {}, partial = false): void {
   const row = el('div', 'backend-status');
@@ -486,7 +550,7 @@ function detailsDialog(hit: Hit): void {
       }
       if (response.truncated) body.append(el('p', 'callout', 'Se ha alcanzado el límite de detalle de esta consulta. El contenido mostrado es parcial.'));
       if (hit.layer === 'documental' && hit.version > 0 && may(hit.project_id, 'publish') && may(hit.project_id, 'validate')) body.append(button('Retirar este documento', () => removeDocumentDialog(hit), 'button quiet danger'));
-    } catch (e) { if (!abort.signal.aborted) failure(body, e, () => void retrieve()); }
+    } catch (e) { if (!abort.signal.aborted) failure(body, e, retrieve); }
   }; void retrieve();
 }
 function publishDialog(): void {
@@ -537,6 +601,8 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
+/** The session of what a person writes here, where no agent opened one: theirs, of today. A session belongs to one agent, so it cannot be the same for all. */
+function portalSession(author: string): string { const now = new Date(); const two = (part: number) => String(part).padStart(2, '0'); return `portal-${author}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; }
 function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const editing = !!existing; const opened = existing ? payload(existing) : undefined;
   /** The version that this form follows: the one that was opened or, if somebody wrote another one meanwhile, that one. */
@@ -546,27 +612,32 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const allowed = projects.filter(p => may(p.id, 'write'));
   const project = field(fields, 'Proyecto', { name: 'project', required: true, value: text(existing?.project_id, projectId || allowed[0]?.id), choices: allowed.map(p => [p.id, p.title]) });
   if (editing) project.disabled = true;
-  const type = field(fields, 'Tipo de memoria', { name: 'event_type', required: true, value: text(opened?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
   const title = field(fields, 'Título', { name: 'title', required: true, value: text(opened?.title), max: 500 });
   const contentField = field(fields, 'Contenido y contexto aplicable', { name: 'content', required: true, multiline: true, value: text(opened?.content), max: 100000 });
   fields.append(el('p', 'hint', 'Puedes marcar fragmentos como <private>…</private>. El servidor oculta esos fragmentos y aplica sus reglas de detección antes de guardar o procesar; revisa siempre el texto porque no identifica todos los datos sensibles. El formulario permanece en la memoria de esta página hasta el envío.'));
-  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', required: true, max: 200, value: text(opened?.session_id) });
-  const agent = field(row, 'Agente o autor', { name: 'agent_id', required: true, max: 200, value: text(opened?.agent_id, actor?.username ?? actor?.id) }); fields.append(row);
-  const problem = field(fields, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(opened?.problem) });
-  const correction = field(fields, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(opened?.correction) });
-  const evidence = field(fields, 'Evidencia', { name: 'evidence', multiline: true, value: list(opened?.evidence).join('\n'), hint: 'Una referencia por línea: prueba, incidencia o fuente que permite comprobar el aprendizaje.' });
-  const validation = field(fields, 'Estado de validación', { name: 'validation_status', choices: [] });
+  // The rest already has a value. None is `required`: the browser cannot point at a field that is folded.
+  const advanced = el('details', 'form-advanced'); advanced.open = editing; advanced.append(el('summary', '', 'Avanzado')); fields.append(advanced); const author = actor?.username ?? actor?.id ?? 'portal';
+  const type = field(advanced, 'Tipo de memoria', { name: 'event_type', value: text(opened?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
+  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', max: 200, value: text(opened?.session_id, portalSession(author)) });
+  const agent = field(row, 'Agente o autor', { name: 'agent_id', max: 200, value: text(opened?.agent_id, author) }); advanced.append(row);
+  const problem = field(advanced, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(opened?.problem) });
+  const correction = field(advanced, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(opened?.correction) });
+  const evidence = field(advanced, 'Evidencia', { name: 'evidence', multiline: true, value: list(opened?.evidence).join('\n'), hint: 'Una referencia por línea: prueba, incidencia o fuente que permite comprobar el aprendizaje.' });
+  const validation = field(advanced, 'Estado de validación', { name: 'validation_status', choices: [] });
   const offerStates = () => {
     const chosen = validation.value || text(base?.validation_status, 'unverified'); const states = ['unverified', 'observed', ...(may(project.value, 'validate') ? ['validated'] : [])];
     validation.replaceChildren(...states.map(state => { const option = el('option', '', statusName(state)); option.value = state; return option; }));
     validation.value = states.includes(chosen) ? chosen : 'unverified';
   };
   project.addEventListener('change', offerStates); offerStates(); givenNow(validation);
-  const cat = field(fields, 'Categoría', { name: 'category', max: 200, value: editing ? text(opened?.category) : category });
-  const tags = field(fields, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(opened?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
+  const cat = field(advanced, 'Categoría', { name: 'category', max: 200, value: editing ? text(opened?.category) : category });
+  const tags = field(advanced, 'Etiquetas', { name: 'tags', multiline: true, value: withoutCapture(list(opened?.tags)).join('\n'), hint: 'Una etiqueta por línea. Conserva comas, comillas y acentos.' });
   const sourceOf = (memory?: Row) => memory?.source && typeof memory.source === 'object' ? memory.source as Row : {};
-  const uri = field(fields, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(sourceOf(opened).uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
-  const supersedes = field(fields, 'Elemento que corrige (opcional)', { name: 'supersedes', value: text(opened?.supersedes), hint: 'Identificador del aprendizaje anterior que esta corrección sustituye.' });
+  const uri = field(advanced, 'Referencia de origen', { name: 'source_uri', max: 2000, value: text(sourceOf(opened).uri), hint: 'URL o identificador de la fuente. No se ejecuta ni se interpreta como una instrucción.' });
+  const closed = new AbortController(); d.addEventListener('close', () => closed.abort(), { once: true });
+  const replaced = memoryPicker(advanced, { api, signal: closed.signal, may, project: () => project.value, value: text(opened?.supersedes), title: text(existing?.supersedes_title), except: text(existing?.item_id),
+    label: 'Memoria que corrige (opcional)', hint: 'Busca la memoria anterior por su título o su texto. La nueva la sustituye.' }); const supersedes = replaced.input;
+  project.addEventListener('change', () => { supersedes.value = ''; replaced.draw(); });
   let number = Number(existing?.version); const place = el('p', 'callout'); const placed = () => { place.textContent = `Elemento ${text(existing?.item_id)} · Versión actual ${number} → nueva versión ${number + 1}`; }; if (editing) { placed(); fields.append(place); }
   const policy = el('p', 'hint'); const policyText = () => { const p = projects.find(p => p.id === project.value); policy.textContent = p?.capture_mode === 'off' ? 'Captura desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar.' : 'La política del servidor decide qué captura admite este proyecto.'; }; project.addEventListener('change', policyText); policyText(); fields.append(policy);
   // The browser gives back the line breaks of a field in its own way: that is not a change of the text.
@@ -578,7 +649,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     { input: problem, name: 'Problema observado', of: memory => text(memory.problem) }, { input: correction, name: 'Corrección o decisión', of: memory => text(memory.correction) },
     { input: evidence, name: 'Evidencia', of: memory => list(memory.evidence).join('\n') }, { input: validation, name: 'Estado de validación', of: memory => text(memory.validation_status, 'unverified'), say: statusName },
     { input: cat, name: 'Categoría', of: memory => text(memory.category) }, { input: tags, name: 'Etiquetas', of: memory => withoutCapture(list(memory.tags)).join('\n') },
-    { input: uri, name: 'Referencia de origen', of: memory => text(sourceOf(memory).uri) }, { input: supersedes, name: 'Elemento que corrige', of: memory => text(memory.supersedes) }];
+    { input: uri, name: 'Referencia de origen', of: memory => text(sourceOf(memory).uri) }, { input: supersedes, name: 'Memoria que corrige', of: memory => text(memory.supersedes), say: replaced.titleOf }];
   const untouched = (input: typeof title) => !!base && plain(input.value, input) === plain(shown.find(item => item.input === input)!.of(base), input);
   const sameText = () => [title, contentField, problem, correction].every(untouched);
   /** What would be sent now. A field nobody touched goes as it was stored, not as the browser gives it back. */
@@ -604,6 +675,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   // Without an answer, the live activity may say that it was stored: the form ends as if it had been answered.
   const start = () => new EventSubmission(() => { if (!d.open) return false; form.requestSubmit(); return true; });
   let submission = start(); let busy = false; d.addEventListener('close', () => submission.forget(), { once: true });
+  const lacks = (input: typeof title, message: string): never => { advanced.open = true; input.focus(); throw new Error(message); };
   /** Somebody wrote the next version first: read it, and leave this form ready to be the one after. What the person did not touch takes the value of the new version, so that saving does not undo
    * what somebody else did; what both changed stays as the person wrote it, and is named with its new value. */
   async function overtaken(): Promise<string> {
@@ -624,6 +696,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
       item.clash = !untouched(item.input) && (moved || item.clash);
       if (item.clash) values.append(el('dt', '', item.name), el('dd', '', said || 'Sin valor'));
     }
+    replaced.draw(); if (values.childNodes.length) advanced.open = true;
     offerStates(); if (!touched.has(shown.find(item => item.input === validation)!)) givenNow(validation); label();
     const box = el('div', 'memory-text memory-theirs'); box.hidden = true; box.append(el('h3', '', text(now.title, 'Sin título')));
     for (const [key, name] of [['problem', 'Problema'], ['correction', 'Corrección'], ['content', 'Contenido']] as const) { const said = text(now[key]); if (said) box.append(el('h3', '', name), el('pre', 'prose', said)); }
@@ -637,9 +710,9 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
     try {
       const receipt = await submission.submit(api, () => {
         if (projects.find(p => p.id === project.value)?.capture_mode === 'off') throw new Error('La captura está desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar memoria.');
-        if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) throw new Error('Indica el problema observado y su corrección para guardar un aprendizaje.');
-        if (validation.value === 'validated' && !lines(evidence.value).length) throw new Error('Un aprendizaje validado necesita evidencia.');
-        return createEvent({ projectId: project.value, sessionId: session.value, agentId: agent.value, type: type.value, payload: draft(),
+        if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) lacks(problem.value.trim() ? correction : problem, 'Indica el problema observado y su corrección para guardar un aprendizaje.');
+        if (validation.value === 'validated' && !lines(evidence.value).length) lacks(evidence, 'Un aprendizaje validado necesita evidencia.');
+        return createEvent({ projectId: project.value, sessionId: session.value.trim() || portalSession(author), agentId: agent.value.trim() || author, type: type.value, payload: draft(),
           itemId: editing ? text(existing?.item_id) : undefined, version: editing ? number + 1 : 1 });
       });
       // From the card, the card itself shows the new version; only what was hidden needs saying here.
@@ -678,6 +751,8 @@ window.addEventListener('popstate', () => {
   }
   if (redirected) announce(redirected);
 });
+// The tab that is left and the one that is seen again: the time away says whether it is another visit.
+document.addEventListener('visibilitychange', () => { visit(!document.hidden); });
 // Going back can also leave the portal, and the page cannot stop that step: the browser asks.
 window.addEventListener('beforeunload', event => { if (api.sending || losesOnLeave()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.
