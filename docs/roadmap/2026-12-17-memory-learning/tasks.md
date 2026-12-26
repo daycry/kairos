@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 2 | 10 | 20.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 3 | 10 | 30.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **2** | **17** | **11.8%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **3** | **17** | **17.6%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -298,7 +298,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-08 — Lo que validó otra persona llega al agente (kairos-mem) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 2.** La sincronización en segundo plano trae las memorias validadas del proyecto, pocas y acotadas, y el arranque las mezcla. Se rehacen en cada pasada: lo que se retira, sustituye o borra desaparece en la siguiente.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 28,8h · real —
 - **Tiempo IA (ejec.)**: est. 3,0h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -308,14 +309,16 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos, con `team.test.mjs`
 
 **Criterios de aceptación**
-- [ ] Guarda como mucho 30 memorias, con título, fecha, id y 300 caracteres filtrados de secretos, en un fichero aparte del almacén. Nunca se suben ni cuentan como propias.
-- [ ] Una pasada a medias conserva la lista anterior; una completa la sustituye entera.
-- [ ] Cerrar sesión, cambiar de enlace o perder el acceso al proyecto (401, 403 o 404) borra la copia.
-- [ ] En el contexto se ve que la memoria es del equipo y no se repite la que ya está en local.
-- [ ] `memory forget` sobre una de ellas la quita y no vuelve en la pasada siguiente.
-- [ ] Las guías dicen que hay texto de otras personas en cada equipo hasta que sincronice otra vez.
+- [x] Guarda como mucho 30 memorias, con título, fecha, id y 300 caracteres filtrados de secretos, en un fichero aparte del almacén. Nunca se suben ni cuentan como propias.
+- [x] Una pasada a medias conserva la lista anterior; una completa la sustituye entera.
+- [x] Cerrar sesión, cambiar de enlace o perder el acceso al proyecto (401, 403 o 404) borra la copia.
+- [x] En el contexto se ve que la memoria es del equipo y no se repite la que ya está en local.
+- [x] `memory forget` sobre una de ellas la quita y no vuelve en la pasada siguiente.
+- [x] Las guías dicen que hay texto de otras personas en cada equipo hasta que sincronice otra vez.
 
 **Notas**: si no entra, no cambia nada más. T-09 cuenta por el id de Kairos, venga la línea de donde venga. En Kairos solo hay que añadir una frase a `docs/operations-erase.md` y `docs/operations-erase.es.md`, dentro de T-10.
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11-usage` (`d9376a5`, `3e19707`, `c75a8fd` y `b4318cb`), sin publicar: saldrá con la 1.11.0. `team.test.mjs` con todos los criterios; CI 51975053874 y clients-live 51975053901 en verde sobre `c75a8fd`. Tres revisiones: la última, READY. Con dos personas contra un Kairos real, primero la 0.10.0 y luego `782be37`: run 51980986635 en verde. Esa prueba encontró que quien solo lee no enviaba sus cuentas; corregido en `b4318cb`.
 
 ### T-09 — Contar lo inyectado, citado y abierto (kairos-mem)
 

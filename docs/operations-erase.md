@@ -111,7 +111,7 @@ Kairos cannot erase these places. Check them one by one:
 
 - **Earlier backups**, including `kairos-before-*`, the external copies and the copies of volumes. Delete them, or let them expire. A copy that was being made during the erasure also has it. **If you restore one, the text comes back**: repeat the erasure. Keep the answer of the command outside Kairos, because the restored audit will not have it.
 - **What a restore left behind**: the volumes of the earlier project of the quick package, and in the advanced deployment the databases `agent_memory_before` and `memory_restore_*`. [Discard them](operations-backup.md#discard-a-restore) when you no longer need them.
-- **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well. From `kairos-mem` 1.11.0, the machines of the other people in the project may also keep a short copy of what the team validated. Each machine replaces that copy the next time it syncs the project completely.
+- **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well. From `kairos-mem` 1.11.0, the machines of the other people in the project may also keep a short copy of what the team validated. Each machine replaces that copy the next time it syncs the project completely. A machine that never syncs again keeps it until that person signs out of `kairos-mem`.
 - **What an agent already read**: its conversation, its files and the logs of its provider.
 - **Files made from Kairos**, such as the result of `content-manifest` or what somebody copied.
 - **The log of PostgreSQL**, if a write failed and the error quoted the row.

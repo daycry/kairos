@@ -111,7 +111,7 @@ Kairos no puede borrar estos sitios. Revísalos uno a uno:
 
 - **Las copias de seguridad anteriores**, incluidas las `kairos-before-*`, las externas y las copias de volúmenes. Bórralas o deja que caduquen. Una copia que se estuviera haciendo durante el borrado también lo tiene. **Si restauras una, el texto vuelve**: repite el borrado. Guarda la respuesta de la orden fuera de Kairos, porque la auditoría restaurada no la tendrá.
 - **Lo que dejó una restauración**: los volúmenes del proyecto anterior del paquete rápido y, en el despliegue avanzado, las bases `agent_memory_before` y `memory_restore_*`. [Descártalos](operations-backup.es.md#descartar-una-restauración) cuando ya no te hagan falta.
-- **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí. Desde `kairos-mem` 1.11.0, los equipos de las demás personas del proyecto pueden guardar también una copia corta de lo que validó el equipo. Cada equipo sustituye esa copia la próxima vez que sincroniza el proyecto entero.
+- **Los equipos con `kairos-mem`.** Guarda su propia copia y su cola de envíos pendientes. Bórralo también allí. Desde `kairos-mem` 1.11.0, los equipos de las demás personas del proyecto pueden guardar también una copia corta de lo que validó el equipo. Cada equipo sustituye esa copia la próxima vez que sincroniza el proyecto entero. Un equipo que no vuelve a sincronizar la conserva hasta que esa persona cierra la sesión de `kairos-mem`.
 - **Lo que un agente ya leyó**: su conversación, sus ficheros y los registros de su proveedor.
 - **Los ficheros hechos a partir de Kairos**, como el resultado de `content-manifest` o lo que alguien copió.
 - **El registro de PostgreSQL**, si una escritura falló y el error citó la fila.
