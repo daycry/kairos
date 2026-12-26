@@ -324,6 +324,8 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Guardar memoria | `POST /v1/events` | Escritura y política de captura | — |
 | Leer notas | `GET /v1/notes` | Lectura | — |
 | Abrir la ficha de una memoria, con su historial | `GET /v1/notes/{item_id}/versions` | Lectura | — |
+| Ver cuánto se usa una memoria, en su ficha | `GET /v1/notes/{item_id}/usage` | Lectura | — |
+| Ver cuánto se usa la memoria de un proyecto | `GET /v1/projects/{project_id}/usage` | Lectura | — |
 | Leer una memoria completa, para validarla o corregirla | `POST /v1/projects/{project_id}/observations/get` | Lectura | — |
 | Ver reglas | `GET /v1/rules` | Lectura | — |
 | Ver sesiones de trabajo | `GET /v1/sessions` | Lectura | — |

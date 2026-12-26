@@ -330,6 +330,8 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Save memory | `POST /v1/events` | Write and the capture policy | — |
 | Read notes | `GET /v1/notes` | Read | — |
 | Open the card of a memory, with its history | `GET /v1/notes/{item_id}/versions` | Read | — |
+| See how much a memory is used, in its card | `GET /v1/notes/{item_id}/usage` | Read | — |
+| See how much the memory of a project is used | `GET /v1/projects/{project_id}/usage` | Read | — |
 | Read a memory whole, to validate or correct it | `POST /v1/projects/{project_id}/observations/get` | Read | — |
 | See the rules | `GET /v1/rules` | Read | — |
 | See work sessions | `GET /v1/sessions` | Read | — |

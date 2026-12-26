@@ -129,6 +129,7 @@ p { margin-bottom: 12px; }
 .panel > .muted { font-size: 13px; }
 .search-panel { padding: 25px 27px 20px; }
 .search-line { display: flex; align-items: flex-start; gap: 12px; }
+.search-panel > .field { margin: 14px 0 0; }
 .search-line > .field { flex: 1; min-width: 0; margin: 0; }
 .search-line > .button { margin-top: 27px; min-width: 92px; }
 .search-line input { font-size: 16px; min-height: 47px; }
@@ -230,7 +231,7 @@ ol .card-actions { margin-top: 10px; }
 .home-causes ul { margin: 0; padding-left: 18px; }
 .memory-row .excerpt { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 8px; }
 .memory-title { overflow-wrap: anywhere; }
-.memory-card h3 { font-size: 13px; color: var(--muted); margin: 22px 0 8px; }
+.memory-card h3, .memory-use h3 { font-size: 13px; color: var(--muted); margin: 22px 0 8px; }
 .memory-card .prose { margin: 0; }
 .memory-card .key-dates { margin: 0; }
 .memory-card .key-dates dd { min-width: 0; overflow-wrap: anywhere; }
@@ -247,6 +248,7 @@ ol .card-actions { margin-top: 10px; }
 .memory-ask > p:focus, .dialog-heading h2:focus { outline: none; }
 .memory-queue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; border-top: 1px solid var(--line); padding-top: 14px; }
 .memory-queue p { margin: 0; }
+.memory-use:not(:empty) { border-top: 1px solid var(--line); margin-top: 14px; }
 .check-list { display: grid; gap: 12px; margin: 18px 0; }
 .their-version:empty { display: none; }
 .their-version { margin: 18px 0; }
@@ -313,6 +315,8 @@ ol .card-actions { margin-top: 10px; }
   .topbar .menu-button { margin-right: auto; }
 }
 .dialog { max-width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); width: 760px; padding: 0; color: var(--text); background: #111a27; border: 1px solid #48576a; border-radius: 12px; box-shadow: 0 25px 100px #0009; }
+/* Not centred: what arrives late makes it grow, and only downwards. */
+.memory-dialog { margin-top: 20px; }
 .dialog::backdrop { background: #03070dc9; }
 .dialog-heading { padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); }
 .dialog-heading h2 { margin: 0; }
@@ -418,6 +422,7 @@ input.device-code { text-transform: uppercase; }
   .settings-tabs { gap: 7px; }
   .settings-tabs .button { flex: 1; min-width: 130px; font-size: 11px; }
   .dialog { max-width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
+  .memory-dialog { margin-top: 10px; }
   .dialog-heading, .dialog-body { padding: 18px; }
   .dialog-heading h2 { font-size: 17px; }
   .dialog > .form-status { padding: 12px 18px 18px; }

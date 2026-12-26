@@ -32,3 +32,40 @@ test('the category is chosen from the ones of the projects in view, once each', 
   await old.fill('q', 'algo'); await old.submit('q'); assert.deepEqual(old.calls.find(call => call.path === '/v1/search').body.categories, ['Antigua']);
   await old.click('Limpiar filtros'); await old.fill('q', 'algo'); await old.submit('q'); assert.deepEqual(old.calls.filter(call => call.path === '/v1/search').at(-1).body.categories, []);
 });
+
+const measuring = { ...session, features: { observation_state: true, usage: true } };
+const index = '[episodic:alpha:1:1] <i>Cola</i> · 2026-12-20 · validated · ~120 tokens\n  Usa "leases"…\n';
+const answer = (more = {}) => ({ items: [], backends: { episodic: { status: 'ok' } }, partial: false, context: index, warnings: [], truncated: false,
+  budget: { max_tokens: 800, estimated_tokens: 640, chars_per_token: 4, split: { recent: { items: 1, tokens: 60 }, validated: { items: 3, tokens: 210 }, relevant: { items: 0, tokens: 0 } } }, ...more });
+const budgeted = async (more, budget = '800') => {
+  const app = await portal({ route: '?view=search&tab=context&project=alpha', capabilities: measuring, handler: path => path === '/v1/context' ? answer(more) : undefined });
+  app.named('budget').value = budget; await app.fill('q', 'preparar tarea'); await app.submit('q'); return app;
+};
+const words = node => node.textContent.replace(/\s+/g, ' ');
+
+test('with a budget the page says what the text takes and how it is shared out, and copies that same text', async () => {
+  const app = await budgeted(); const { body } = app.calls.find(call => call.path === '/v1/context');
+  assert.equal(body.max_tokens, 800); assert.equal(body.max_chars, 32000, 'the characters do not cut before the tokens');
+  assert.match(words(app.mount), /la respuesta entera ocupa unos 640 tokens de los 800.*Lo que copias aquí son unos 270/); assert.match(words(app.mount), /Reciente: 1 \(unos 60 tokens\)/); assert.match(words(app.mount), /Validado: 3 \(unos 210 tokens\)/); assert.match(words(app.mount), /Relevante para tu tarea: nada/);
+  assert.doesNotMatch(words(app.mount), /0 resultados|No hay coincidencias|No ha cabido todo/); assert.equal(app.mount.querySelectorAll('i').length, 0);
+  const copied = []; app.context.navigator.clipboard.writeText = async value => { copied.push(value); }; await app.click('Copiar'); assert.deepEqual(copied, [index]);
+});
+
+test('what did not fit is said, and an empty context is not a text to copy', async () => {
+  assert.match(words((await budgeted({ truncated: true })).mount), /No ha cabido todo/);
+  const app = await budgeted({ context: '' }); assert.match(words(app.mount), /No hay coincidencias/); assert.equal(app.find(node => node.textContent === 'Copiar'), undefined);
+});
+
+test('without a limit the request is the one of always, and a server that does not know the budget is not asked for it', async () => {
+  const app = await budgeted({}, ''); const { body } = app.calls.find(call => call.path === '/v1/context'); assert.equal('max_tokens' in body, false); assert.equal(body.max_chars, 12000);
+  const old = await context(); assert.equal(old.named('budget'), undefined); assert.equal('max_tokens' in old.calls.find(call => call.path === '/v1/context').body, false);
+  assert.equal((await portal({ route: '?view=search', capabilities: measuring })).named('budget'), undefined, 'it is of the context, not of the search');
+});
+
+test('Limpiar filtros also takes the budget back to the whole texts', async () => {
+  const app = await budgeted(); await app.click('Limpiar filtros'); assert.equal(app.named('budget').value, '');
+});
+
+test('the budget chosen is still there after a look at Buscar', async () => {
+  const app = await budgeted(); await app.click('Buscar'); await app.click('Contexto'); assert.equal(app.named('budget').value, '800');
+});

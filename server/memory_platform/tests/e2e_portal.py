@@ -1838,6 +1838,107 @@ def conflict_flow(page, other, store, admin):
     assert (now['title'], now['validation_status'], now['evidence']) == ('Tamaño de cada tanda', 'validated', ['fixture://medida', 'fixture://revisado']), now
 
 
+def budget_flow(page, _other, store, admin):
+    """E2E-01 of the memory-learning test plan: a context within 800 tokens, copied as it is seen, with the keyboard and on a phone."""
+    from memory_platform.tests.test_store import event
+    pid = 'budget-e2e'
+    review_project(store, admin, pid, 'Con presupuesto')
+    for number in range(1, 31):
+        store.ingest_event(admin, event(pid, generate=False, session_id='qa-budget', occurred_at=f'2026-11-{number:02d}T10:00:00Z', payload={
+            'title': f'Decisión {number} <b>sin marcado</b>', 'content': f'Los leases «{number}» usan fencing. ' * 12,
+            **({'evidence': ['fixture://budget'], 'validation_status': 'validated'} if number <= 10 else {})}))
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=BASE)
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=search&tab=context')
+    type_field(page.get_by_label('¿Qué necesitas resolver?', exact=True), 'fencing')
+    choose(page.get_by_label('Cuánto puede ocupar', exact=True), 'Hasta 800 tokens')
+    activate(button(page, 'Preparar contexto para la tarea'))
+    box = page.locator('.context-text')
+    expect(box).to_contain_text('de los 800 que has elegido')
+    taken, text = map(int, re.search(r'ocupa unos (\d+) tokens de los 800 que has elegido\. Lo que copias aquí son unos (\d+)', box.inner_text()).groups())
+    assert 0 < text < taken <= 800, (text, taken)
+    for group in ('Reciente', 'Validado', 'Relevante para tu tarea'):
+        expect(box.get_by_role('listitem').filter(has_text=group)).to_have_text(re.compile(r': \d+ \(unos \d+ tokens\)$'))
+    expect(box).to_contain_text('No ha cabido todo.')
+    activate(box.get_by_role('button', name='Copiar el contexto', exact=True))
+    expect(box.get_by_role('status')).to_have_text('Contexto copiado.')
+    shown = box.locator('pre').evaluate('node => node.textContent')
+    assert shown.count(f'[episodic:{pid}:') >= 3 and '<b>sin marcado</b>' in shown, shown
+    assert page.evaluate('navigator.clipboard.readText()').replace('\r\n', '\n') == shown
+    snapshot(page, 'E2E-01-context-budget')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    box.scroll_into_view_if_needed()
+    snapshot(page, 'E2E-01-context-budget-phone')
+
+
+def usage_flow(page, other, store, admin):
+    """E2E-02 of the memory-learning test plan: the counts of a memory in its card and of a project in its page, which opening the card does not change."""
+    from memory_platform.tests.test_store import event
+    pid = 'usage-e2e'
+    review_project(store, admin, pid, 'Con uso')
+    used, unmeasured = (event(pid, generate=False, session_id='qa-usage', payload={'title': title, 'content': 'Sintética'}) for title in ('Con cuentas', 'Sin medir'))
+    for value in (used, unmeasured):
+        store.ingest_event(admin, value)
+    with store.transaction() as c:
+        c.execute("INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) VALUES(%s,%s,(clock_timestamp() AT TIME ZONE 'UTC')::date,12,3,2)", (pid, used['item_id']))
+    login(page, 'reviewer-one', keyboard=True)
+
+    def use(title):
+        page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+        card = open_memory(page, title)
+        section = card.locator('section').filter(has=heading_of(page, 'Uso'))
+        expect(section).not_to_contain_text('Cargando el uso')
+        return section
+    for _ in range(2):  # and again after a whole load of the page
+        section = use('Con cuentas')
+        for said in ('Entregada 12 veces.', 'Citada 3 veces.', 'Es un mínimo', 'Abierta 2 veces.', 'Se mide desde el'):
+            expect(section).to_contain_text(said)
+        store.usage.flush(force=True)  # what was opened waits in the server up to 30 seconds
+    section.scroll_into_view_if_needed()
+    snapshot(page, 'E2E-02-card-usage')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    snapshot(page, 'E2E-02-card-usage-phone')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    # The use arrives when the buttons are already there, and moves none of them.
+    held = []
+    page.route('**/v1/notes/*/usage?*', lambda route: held.append(route))
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    with page.expect_request('**/v1/notes/*/usage?*'):
+        card = open_memory(page, 'Con cuentas')
+    expect(card).to_contain_text('Cargando el uso')
+    before = button(card, 'Validar').bounding_box()
+    held.pop().continue_()
+    expect(card).to_contain_text('Citada 3 veces.')
+    page.unroute('**/v1/notes/*/usage?*')
+    assert button(card, 'Validar').bounding_box() == before, before
+    section = use('Sin medir')
+    expect(section).to_contain_text('Aún sin medir')
+    expect(section).not_to_contain_text('Citada')
+    store.usage.flush(force=True)
+    with store.transaction() as c:
+        rows = [(row['item_id'], row['opened']) for row in c.execute('SELECT item_id,opened FROM memory.item_usage WHERE project_id=%s', (pid,)).fetchall()]
+    assert rows == [(used['item_id'], 2)], rows
+
+    page.goto(BASE + f'/portal.html?project={pid}&view=project')
+    panel = page.locator('.panel').filter(has=heading_of(page, 'Uso de la memoria'))
+    for said in ('Citadas: 25 %.', 'no una nota', '1 memoria en uso.'):
+        expect(panel).to_contain_text(said)
+    snapshot(page, 'E2E-02-project-usage')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+
+    # When the use cannot be read, the rest of the card is there.
+    other.route('**/v1/notes/*/usage?*', lambda route: route.abort('failed'))
+    login(other, 'reviewer-one', keyboard=True)
+    other.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(other, 'Con cuentas')
+    expect(card).to_contain_text('El uso no se ha podido cargar.')
+    expect(card.locator('.memory-text')).to_contain_text('Sintética')
+    expect(button(card, 'Validar')).to_be_visible()
+
+
 def chained_review_flow(page, _other, store, admin):
     """«Revisar una a una»: validate, correct, withdraw and pass, with the keyboard, on a computer and on a phone, while somebody else withdraws one."""
     from memory_platform.tests.test_store import event
@@ -2260,7 +2361,7 @@ def new_project_flow(page, _other, store, admin):
     page.unroute('**/v1/projects')
 
 
-PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow))
+PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
@@ -2275,6 +2376,7 @@ PROVOKED = {
     'E2E-09-correct-at-once': ('409',),
     'E2E-01-two-pages': ('403',),
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
+    'E2E-02-usage': ('net::ERR_FAILED',),
 }
 
 
