@@ -2032,7 +2032,7 @@ def back_flow(page, _other, store, admin):
     expect(dialogs.last.locator('.form-status')).to_contain_text('Tienes algo sin guardar')
     expect(text).to_have_value('Texto que no quiero perder')
     expect(at('memory')).to_have_count(1)
-    assert 'view=memory' in page.url, page.url
+    expect(page).to_have_url(re.compile(r'[?&]view=memory\b'))  # the portal puts it back a moment later
     fits(page)
     snapshot(page, 'E2E-08-back-keeps-what-is-written')
     activate(button(dialogs.last, 'Cerrar'))  # said by the person: it is discarded

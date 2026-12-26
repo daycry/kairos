@@ -793,6 +793,15 @@ class BrowserTestsTests(unittest.TestCase):
         for tag in re.findall(r'(?m)^FROM (kairos-\S+)', harness + base):
             self.assertIn(f'-t {tag} ', self.text)
 
+    def test_the_address_is_waited_for_after_a_step_of_the_browser(self):
+        """The portal puts the address back a moment after the step (`history.go` in a timer): `page.url` read at once is the address of before."""
+        source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
+        steps = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and "evaluate('history." in ast.get_source_segment(source, node)]
+        self.assertTrue(steps)
+        for node in steps:
+            with self.subTest(function=node.name):
+                self.assertNotRegex(ast.get_source_segment(source, node).split("evaluate('history.", 1)[1], r'\.url\b')
+
     def test_the_harness_keeps_the_limits_of_a_default_installation_but_for_its_pace(self):
         source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
         with mock.patch.object(sys, 'path', [str(self.ROOT / 'server'), *sys.path]):
