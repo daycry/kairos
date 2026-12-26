@@ -107,6 +107,8 @@ class AuthMixin:
             migrate_erased_marks(c)
             from .usage_schema import migrate_usage
             migrate_usage(c)
+            from .review_schema import migrate_review
+            migrate_review(c)
         from .usage import forget_erased
         forget_erased(self)
 
@@ -316,7 +318,7 @@ class AuthMixin:
         found = {'actions': sorted(actions), 'delegate': delegate, 'delegate_keys': delegate, 'projects': shown,
                  # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
                  'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection,
-                              'usage': True}}
+                              'usage': True, 'review': True}}
         if quota:
             found['project_quota'] = quota
         return found
@@ -339,12 +341,12 @@ class AuthMixin:
         with self.transaction() as c:
             rows = self._visible_projects(c, actor)[:PROJECTS_LISTED]
             metadata = c.execute("""SELECT p.id,
-                (SELECT count(*) FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL) AS notes,
+                (SELECT count(*) FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL) AS notes,
                 (SELECT count(*) FROM memory.documents d WHERE d.project_id=p.id AND NOT d.deleted) AS documents,
                 (SELECT count(*) FROM memory.sessions s WHERE s.project_id=p.id) AS sessions,
                 (SELECT count(*) FROM memory.jobs j WHERE j.project_id=p.id) AS jobs,
                 ARRAY(SELECT category FROM (
-                    SELECT i.payload->>'category' AS category FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL
+                    SELECT i.payload->>'category' AS category FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL
                     UNION SELECT d.body->>'category' AS category FROM memory.documents d WHERE d.project_id=p.id AND NOT d.deleted
                 ) categories WHERE category IS NOT NULL AND category<>'' ORDER BY category LIMIT 100) AS categories
                 FROM memory.projects p WHERE p.id=ANY(%s)""",([r['id'] for r in rows],)).fetchall()
