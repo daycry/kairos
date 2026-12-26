@@ -196,6 +196,12 @@ def valid(entry):
     return dict(kept, open=opened, told=told, outbox=outbox, bad=entry.get('bad') is True, falls=falls[-FALLS:], good_from=None)
 
 
+def counted(entry, start, now):
+    """The time nobody looked (the machine was off, or slept) counts as one turn: it does not add up to an alert by itself, and it does not start the count again either."""
+    gap = now-(entry.get('seen_at') or now)
+    return start+gap-TURN_SECONDS if gap > CLEAR_SECONDS else start
+
+
 class Monitor:
     """`database()` says whether it answers, and `queue()` how many seconds its oldest job has waited and how many have gone by since one ended well (None: never), or None if it cannot be read."""
 
@@ -269,8 +275,7 @@ class Monitor:
         if waited <= self.settings.threshold:
             entry['over_from'] = None
             return False
-        if entry.get('over_from') is None or now-(entry.get('seen_at') or now) > CLEAR_SECONDS:
-            entry['over_from'] = now
+        entry['over_from'] = now if entry.get('over_from') is None else counted(entry, entry['over_from'], now)
         return now-waited if idle is None or idle >= QUEUE_STILL or now-entry['over_from'] >= QUEUE_PATIENCE else False
 
     def observe(self):
@@ -311,8 +316,8 @@ class Monitor:
                 entry[name] = now
         entry['falls'] = [at for at in entry.get('falls') or [] if now-REOPEN_SECONDS < at <= now]
         entry['next_try'] = min(entry.get('next_try') or 0, now+RETRY_MAX)
-        if entry.get('bad_from') is not None and now-(entry.get('seen_at') or now) > CLEAR_SECONDS:
-            entry['bad_from'] = None  # nobody looked meanwhile (the machine was off): it is counted from now
+        if entry.get('bad_from') is not None:
+            entry['bad_from'] = counted(entry, entry['bad_from'], now)
         if since is GONE:
             entry.update(open=False, told=False, outbox=None, bad=False, bad_from=None, good_from=None, falls=[])
         elif since is None:

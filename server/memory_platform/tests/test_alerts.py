@@ -231,6 +231,12 @@ class IncidentTests(AlertsFixture):
         self.now += 24*HOUR
         self.assertEqual(self.turns(self.monitor(), 1*MINUTE), [])
 
+    def test_turns_that_come_late_keep_nothing_quiet(self):
+        """A host with no time to give, or a machine that sleeps: ten minutes between two looks, for days."""
+        (self.folder / 'backup.json').write_text('{', encoding='ascii')
+        self.up = False
+        self.assertEqual(self.turns(self.monitor(), 23*HOUR, 10*MINUTE), [('database_down', 'firing'), ('unreadable', 'firing')])
+
     def test_a_restart_repeats_nothing(self):
         self.up = False
         self.turns(self.monitor(), 5*MINUTE)
