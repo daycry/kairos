@@ -236,7 +236,7 @@ class IsolatedDeploymentTests(unittest.TestCase):
             self.assertIn('needs its own', str(raised.exception))
             self.assertFalse(any(command[:2] == ['docker', 'compose'] for command in commands))
 
-    def migrate_run(self, backfill_answer=None, fail_stop=False, fail_when=None, verify_answer=None, restore_answer=None, expect_failure=False, project='kairos-rehearsal', probe_running=None, backup_running=None, config_files=None, **changes):
+    def migrate_run(self, backfill_answer=None, fail_stop=False, fail_when=None, verify_answer=None, restore_answer=None, expect_failure=False, project='kairos-rehearsal', probe_running=None, backup_running=None, config_files=None, alerts_running=None, alerts_module='yes', **changes):
         """Run the isolated apply() with a fake runner; returns (instance, ordered compose/operator commands)."""
         with workspace() as root:
             secrets = self.secrets(root)
@@ -267,8 +267,12 @@ class IsolatedDeploymentTests(unittest.TestCase):
                     if isinstance(answer, Exception):
                         raise answer
                     return answer
+                if command[:2] == ['docker', 'run'] and any('memory_platform.alerts' in part for part in command):  # whether the operator image has the module of the alerts
+                    if alerts_module is None:
+                        raise deploy.DeploymentError('simulated failure')
+                    return alerts_module
                 if command[-1] == '--services':  # `compose ps --status running --services`: which services of the project are up (fix1 of phase 12: a running memory-probe is recreated)
-                    return '\n'.join(['memory-api', 'memory-worker'] + (['memory-probe'] if probe_running else []) + (['memory-backup'] if backup_running else []))
+                    return '\n'.join(['memory-api', 'memory-worker'] + (['memory-probe'] if probe_running else []) + (['memory-backup'] if backup_running else []) + (['memory-alerts'] if alerts_running else []))
                 if any('restore-check' in part for part in command):
                     return restore_answer or '{"status":"restored_and_content_verified","tables":{"actors":{"rows":1,"sha256":"a"}}}'
                 if command[-3:] == ['config', '--format', 'json']:
