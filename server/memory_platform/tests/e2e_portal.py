@@ -5,8 +5,10 @@ No sleeps/networkidle in browser assertions; selectors use accessible names.
 M-01 / T-89 shares the four access cases. Starting at login, Tab reaches the
 controls, Enter activates buttons and Space toggles checkboxes. Snapshots show
 the focus ring and redact the one-time key. Visual review remains a manual step.
+`.github/workflows/e2e.yml` runs it every night, on demand and in the pull requests that change it.
 """
 import base64
+import functools
 import hashlib
 import json
 import os
@@ -17,17 +19,29 @@ import subprocess
 import tempfile
 import time
 import traceback
+from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit
 import uuid
 from datetime import datetime, timedelta, timezone
 from playwright.sync_api import sync_playwright, expect
+from memory_platform import config
+from memory_platform.tests import e2e_fixture
 from memory_platform.tests.e2e_fixture import start, BASE
 
 OUT=Path('/qa')
 results=[]
 running='start'  # the case in course: whose are the messages of the console
 console=[]
+# The portal is tried with the limits of a default installation (`config.LIMIT_SETTINGS`). Only the two that count per minute refill faster, because this harness loads in two seconds the
+# pages that a person loads in a minute: with the real pace, `/v1/auth/me` (12 a minute) refuses it. The size of each burst, the streams, the quota and the reads at once are the real ones.
+PACE = 30
+PER_MINUTE = ('rate_limit_per_minute', 'rate_limit_identity_per_minute')
+PATIENCE = 20_000  # ms an assertion waits: entering with Google takes more than the 5 s of Playwright on a loaded machine
 GOOGLE = None  # the simulated provider of the fixture (`oidc_stub.GoogleStub`), set by `main`
+
+def harness_limits():
+    return {name: value * PACE if name in PER_MINUTE else value for name, value in config.limit_settings({}).items()}
+
 
 def snapshot(page, name):
     path = OUT / (name + '.jpg')
@@ -2018,7 +2032,7 @@ def back_flow(page, _other, store, admin):
     expect(dialogs.last.locator('.form-status')).to_contain_text('Tienes algo sin guardar')
     expect(text).to_have_value('Texto que no quiero perder')
     expect(at('memory')).to_have_count(1)
-    assert 'view=memory' in page.url, page.url
+    expect(page).to_have_url(re.compile(r'[?&]view=memory\b'))  # the portal puts it back a moment later
     fits(page)
     snapshot(page, 'E2E-08-back-keeps-what-is-written')
     activate(button(dialogs.last, 'Cerrar'))  # said by the person: it is discarded
@@ -2285,7 +2299,9 @@ def main():
     try:
         subprocess.run(['createdb','-h','127.0.0.1','-p','55432','-U','postgres','memory_test'],check=True)
         global GOOGLE
-        store,admin,server=start('postgresql://postgres@127.0.0.1:55432/memory_test')
+        expect.set_options(timeout=PATIENCE)
+        with patch.object(e2e_fixture,'Settings',functools.partial(config.Settings,**harness_limits())):
+            store,admin,server=start('postgresql://postgres@127.0.0.1:55432/memory_test')
         GOOGLE=server.fixture_google
         if os.environ.get('KAIROS_FOCUSED_BROWSER') not in ('1', 'people'):
             run_browser(store,admin)

@@ -1,0 +1,63 @@
+name: e2e
+
+# Browser tests of the portal (server/memory_platform/tests/e2e_portal.py) in a real Chromium. They take long, so they do not run on every push: every night on main, on demand on any
+# branch and in the pull requests that change the harness itself. The container has no network: PostgreSQL, the API, the portal, Google and the model are inside it, the last two simulated.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/e2e.yml
+      - .github/e2e/**
+      - server/memory_platform/Dockerfile.e2e
+      - server/memory_platform/tests/e2e_*.py
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the portal, PostgreSQL and the image with Chromium
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          docker build --target runtime -f web/Dockerfile -t kairos-web:native-test .
+          docker build --target postgres-pgvector -f server/memory_platform/Dockerfile -t kairos-postgres:e2e .
+          docker build -f .github/e2e/Dockerfile -t kairos-test:native .
+          docker build --target browser -f server/memory_platform/Dockerfile.e2e -t kairos-e2e:ci .
+      - name: Run the browser tests without network
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          mkdir -m 777 "$RUNNER_TEMP/qa"
+          docker run --rm --network none --shm-size 1g -v "$RUNNER_TEMP/qa:/qa" --entrypoint python kairos-e2e:ci -m memory_platform.tests.e2e_portal 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+      - name: Summary
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/e2e.log"
+          { echo '### Browser tests of the portal'; echo; echo '```'; sed -n '/^QA_RESULT /p; /^QA_FAILED /p' "$RUNNER_TEMP/e2e.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: e2e-portal
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/qa
+            ${{ runner.temp }}/e2e.log

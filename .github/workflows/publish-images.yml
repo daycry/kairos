@@ -1,4 +1,6 @@
 name: Publish Kairos images
+# Three jobs, each on a clean machine: `kairos-it` tries the images of the release ZIP and cannot write packages; `publish` uploads those same images only if the test
+# passed; `release-files` pulls what was published, compares it with what was tested and makes the two artifacts of the release.
 on:
   workflow_dispatch:
     inputs:
@@ -9,86 +11,23 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency: kairos-ghcr
 
+env:
+  CHECKSUM: ${{ inputs.sha256 }}
+  REGISTRY: ghcr.io/daycry/kairos
+
 jobs:
-  publish:
+  kairos-it:
     if: github.repository == 'daycry/kairos' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      digests: ${{ steps.images.outputs.digests }}
-    env:
-      CHECKSUM: ${{ inputs.sha256 }}
-      REGISTRY: ghcr.io/daycry/kairos
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: server/VERSION
-          sparse-checkout-cone-mode: false
-      - name: Verify the exact offline release before loading its images
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="$(tr -d '\r' < server/VERSION)"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
-          zip="kairos-$VERSION-linux-amd64.zip"
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$zip"
-          printf '%s  %s\n' "$CHECKSUM" "$zip" | sha256sum --check
-          unzip -p "$zip" images.tar | docker image load
-          for role in postgres inference mcp web api; do
-            source="kairos-local/$role:$VERSION"
-            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source")" = linux/amd64
-            docker tag "$source" "$REGISTRY:$VERSION-$role"
-          done
-      - name: Publish the five versioned tags, without replacing existing tags
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io' EXIT
-          fingerprint() {
-            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum
-          }
-          for role in postgres inference mcp web api; do
-            image="$REGISTRY:$VERSION-$role"
-            if docker buildx imagetools inspect "$image" > /dev/null 2> inspect.log; then
-              expected=$(fingerprint "$image")
-              docker pull "$image"
-              test "$(fingerprint "$image")" = "$expected"
-              continue
-            fi
-            grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' inspect.log || { cat inspect.log; exit 1; }
-            docker push --platform linux/amd64 "$image"
-          done
-      - name: Record the digest of each tag for the Compose file of the release
-        id: images
-        run: |
-          set -euo pipefail
-          # bundle.py registry --digests pins every image of kairos-compose.yaml to these digests (a tag can move later; a digest cannot).
-          for role in postgres inference mcp web api; do
-            image="$REGISTRY:$VERSION-$role"
-            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            echo "$image@$digest"
-          done | tee digests.txt
-          { echo '### Digests'; echo; echo '```'; cat digests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          { echo 'digests<<EOF'; cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"
-
-  kairos-it:
-    needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
     permissions:
       contents: read
-      packages: read
+    outputs:
+      tested: ${{ steps.tested.outputs.tested }}
+      stack: ${{ steps.tested.outputs.stack }}
     env:
       COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_FILE: kairos-it.json
@@ -107,22 +46,77 @@ jobs:
         run: |
           echo 'PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc' |
             python -m pip install --only-binary=:all: --require-hashes -r /dev/stdin
-      - name: Render the release stack
-        env:
-          DIGESTS: ${{ needs.publish.outputs.digests }}
-        run: |
-          set -euo pipefail
-          printf '%s\n' "$DIGESTS" > digests.txt
-          python packaging/standalone/it_stack.py --embed-stub < digests.txt > "$COMPOSE_FILE"
-          sha256sum kairos-it.json digests.txt scripts/kairos-it.py docs/contracts/kairos-mcp.json > SHA256SUMS
-      - name: Pull only published digests
+      - name: Verify the exact offline release before loading its images
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io' EXIT
-          docker compose pull
+          VERSION="$(tr -d '\r' < server/VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          zip="kairos-$VERSION-linux-amd64.zip"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$zip"
+          printf '%s  %s\n' "$CHECKSUM" "$zip" | sha256sum --check
+          unzip -p "$zip" images.tar | docker image load
+          for role in postgres inference mcp web api; do
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "kairos-local/$role:$VERSION")" = linux/amd64
+          done
+      - name: Render the release stack with the images of the ZIP
+        run: |
+          set -euo pipefail
+          # An image has no digest until it is published. The renderer takes the ID of each image in its place, and then the reference becomes the tag that the ZIP loaded.
+          for role in postgres inference mcp web api; do
+            id=$(docker image inspect --format '{{.Id}}' "kairos-local/$role:$VERSION")
+            echo "$REGISTRY:$VERSION-$role@$id"
+          done > "$RUNNER_TEMP/ids.txt"
+          python packaging/standalone/it_stack.py --embed-stub < "$RUNNER_TEMP/ids.txt" > "$COMPOSE_FILE"
+          while IFS=@ read -r tag id; do
+            sed -i "s|$REGISTRY@$id|kairos-local/${tag##*-}:$VERSION|g" "$COMPOSE_FILE"
+          done < "$RUNNER_TEMP/ids.txt"
+          if grep -F "$REGISTRY" "$COMPOSE_FILE"; then
+            echo 'The test must only use the images of the ZIP' >&2
+            exit 1
+          fi
+      - name: Record what is tested
+        id: tested
+        run: |
+          set -euo pipefail
+          fingerprint() {
+            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum | cut -d ' ' -f 1
+          }
+          { echo 'tested<<EOF'
+            for role in postgres inference mcp web api; do
+              value=$(fingerprint "kairos-local/$role:$VERSION")
+              [[ "$value" =~ ^[0-9a-f]{64}$ ]]
+              echo "$role $value"
+            done
+            echo EOF; } >> "$GITHUB_OUTPUT"
+          echo "stack=$(sha256sum < "$COMPOSE_FILE" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Start the inference image without network and ask it for an embedding
+        run: |
+          set -euo pipefail
+          # The stack below has a stand-in for the embeddings, so this image is tried on its own: it loads its model and answers. With the restrictions of its service in the stack.
+          name="$COMPOSE_PROJECT_NAME-inference"
+          trap 'docker logs --tail 50 "$name"; docker rm --force "$name"' EXIT
+          docker run --detach --pull never --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true "kairos-local/inference:$VERSION"
+          timeout 180 docker exec -i "$name" python - <<'PY'
+          import json, math, time, urllib.error, urllib.request
+          body = json.dumps(dict(model='multilingual-e5-small', input=['query: Kairos'])).encode()
+          for attempt in range(60):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8090/api/embed', body), timeout=30) as answer:
+                      vectors = json.load(answer)['embeddings']
+                  break
+              except urllib.error.HTTPError:
+                  raise
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit('The inference service did not start')
+          if [len(vector) for vector in vectors] != [384] or not math.isclose(math.hypot(*vectors[0]), 1, abs_tol=1e-3):
+              raise SystemExit('The answer is not one normalized embedding of 384 values')
+          PY
       - name: Start the isolated release and complete first run locally
         run: |
           set -euo pipefail
@@ -160,6 +154,146 @@ jobs:
           docker compose exec -T memory-api cat /tmp/kairos-it.key > "$RUNNER_TEMP/kairos-it.key"
           docker compose exec -T memory-api rm -f /tmp/kairos-it.key
           python scripts/kairos-it.py --base-url http://127.0.0.1:15173 --project kairos-ci --credential-file "$RUNNER_TEMP/kairos-it.key"
+      - name: Remove the isolated stack and credential
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/kairos-it.key"
+          if test -s "$COMPOSE_FILE"; then docker compose down --volumes --remove-orphans; fi
+
+  publish:
+    needs: kairos-it
+    if: github.repository == 'daycry/kairos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digests: ${{ steps.images.outputs.digests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: server/VERSION
+          sparse-checkout-cone-mode: false
+      - name: Verify the exact offline release before loading its images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '\r' < server/VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          zip="kairos-$VERSION-linux-amd64.zip"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$zip"
+          printf '%s  %s\n' "$CHECKSUM" "$zip" | sha256sum --check
+          unzip -p "$zip" images.tar | docker image load
+          for role in postgres inference mcp web api; do
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "kairos-local/$role:$VERSION")" = linux/amd64
+          done
+      - name: Publish the five versioned tags, without replacing existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ needs.kairos-it.outputs.tested }}
+        run: |
+          set -euo pipefail
+          fingerprint() {
+            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum | cut -d ' ' -f 1
+          }
+          # Every image is the one that passed the test, before the first upload.
+          for role in postgres inference mcp web api; do
+            value=$(fingerprint "kairos-local/$role:$VERSION")
+            grep -qxF "$role $value" <<< "$TESTED" || { echo "kairos-local/$role is not the image that passed the test" >&2; exit 1; }
+            docker tag "kairos-local/$role:$VERSION" "$REGISTRY:$VERSION-$role"
+          done
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          # Every tag is looked at before the first upload: one that exists with other content stops the release with nothing uploaded.
+          missing=()
+          for role in postgres inference mcp web api; do
+            image="$REGISTRY:$VERSION-$role"
+            if docker buildx imagetools inspect "$image" > /dev/null 2> inspect.log; then
+              docker pull "$image"
+              value=$(fingerprint "$image")
+              grep -qxF "$role $value" <<< "$TESTED" || { echo "$image already exists and is not the image that passed the test" >&2; exit 1; }
+              continue
+            fi
+            grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' inspect.log || { cat inspect.log; exit 1; }
+            missing+=("$image")
+          done
+          for image in "${missing[@]}"; do
+            docker push --platform linux/amd64 "$image"
+          done
+      - name: Record the digest of each tag for the Compose file of the release
+        id: images
+        run: |
+          set -euo pipefail
+          # bundle.py registry --digests pins every image of kairos-compose.yaml to these digests (a tag can move later; a digest cannot).
+          for role in postgres inference mcp web api; do
+            image="$REGISTRY:$VERSION-$role"
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$image@$digest"
+          done | tee digests.txt
+          { echo '### Digests'; echo; echo '```'; cat digests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo 'digests<<EOF'; cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"
+
+  release-files:
+    needs: [kairos-it, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COMPOSE_DISABLE_ENV_FILE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install verified PyYAML wheel for CPython 3.12 on Linux x86-64
+        run: |
+          echo 'PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc' |
+            python -m pip install --only-binary=:all: --require-hashes -r /dev/stdin
+      - name: What was published is what was tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+          TESTED: ${{ needs.kairos-it.outputs.tested }}
+        run: |
+          set -euo pipefail
+          fingerprint() {
+            docker image inspect --format '{{.Os}}/{{.Architecture}} {{json .Config}} {{json .RootFS.Layers}}' "$1" | sha256sum | cut -d ' ' -f 1
+          }
+          printf '%s\n' "$DIGESTS" > digests.txt
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          while IFS=@ read -r tag digest; do
+            docker pull --quiet "$REGISTRY@$digest"
+            value=$(fingerprint "$REGISTRY@$digest")
+            echo "${tag##*-} $value" >> "$RUNNER_TEMP/published.txt"
+          done < digests.txt
+          diff <(printf '%s\n' "$TESTED") "$RUNNER_TEMP/published.txt"
+      - name: Render the release stack with the published digests
+        env:
+          STACK: ${{ needs.kairos-it.outputs.stack }}
+        run: |
+          set -euo pipefail
+          python packaging/standalone/it_stack.py --embed-stub < digests.txt > kairos-it.json
+          # But for the references of the images, it is the stack that passed the test.
+          VERSION="$(tr -d '\r' < server/VERSION)"
+          cp kairos-it.json "$RUNNER_TEMP/tested.json"
+          while IFS=@ read -r tag digest; do
+            sed -i "s|$REGISTRY@$digest|kairos-local/${tag##*-}:$VERSION|g" "$RUNNER_TEMP/tested.json"
+          done < digests.txt
+          test "$(sha256sum < "$RUNNER_TEMP/tested.json" | cut -d ' ' -f 1)" = "$STACK"
+          sha256sum kairos-it.json digests.txt scripts/kairos-it.py docs/contracts/kairos-mcp.json > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kairos-it-stack
@@ -186,8 +320,3 @@ jobs:
           path: |
             release/kairos-compose.yaml
             release/kairos-compose.yaml.sha256
-      - name: Remove the isolated stack and credential
-        if: always()
-        run: |
-          rm -f "$RUNNER_TEMP/kairos-it.key"
-          if test -s "$COMPOSE_FILE"; then docker compose down --volumes --remove-orphans; fi

@@ -1,0 +1,27 @@
+# Security updates only: `open-pull-requests-limit: 0` switches off the pull requests of new versions, and `groups` joins the fixes of each ecosystem in one. It needs «Dependabot alerts»
+# and «Dependabot security updates» in the settings of the repository; without them it does nothing. Images and actions have no security updates: the base images are in the weekly
+# report of `.github/workflows/dependency-audit.yml`.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /server/memory_platform
+      - /server
+      - /mcp
+      - /packaging/standalone
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ['*']

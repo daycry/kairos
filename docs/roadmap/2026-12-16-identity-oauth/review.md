@@ -224,3 +224,32 @@ Revisión en frío de `efc2f96..756cc91` con un revisor de contexto propio: **0 
 - **CI**: `f3ab61f`, run 51642696781, seis de seis en verde; servidor, 3.051 pruebas, 0 omitidas. El mínimo sube a 3.050.
 - **Menores que quedan**: «Atrás» deja abierta la ficha; textos en inglés en Entregas, Eventos y Contexto; «Sesión» unos píxeles desalineada en Origen; archivar una lista propia avisa de actividad nueva.
 - **Sin comprobar**: Google tras un dominio HTTPS, un Cursor real, Firefox, Safari, lectores de pantalla y Portainer.
+
+## Fases 25 y 26 — Despliegue, retirada de `client/` y revisión final (T-96 a T-101)
+
+- **Fecha**: 2026-12-25
+- **Revisiones**, cada una con un revisor de contexto propio (Opus) que no implementó lo que revisa.
+
+| Alcance | Critical | Important | Minor | Abiertos |
+|---|---|---|---|---|
+| T-96, despliegue | 0 | 3 | 8 | 0 |
+| T-97, retirada de `client/` | 0 | 3 | 9 | 0 |
+| Portal, primera vuelta | 0 | 5 | 10 | 0 |
+| Portal, segunda vuelta | 0 | 2 | 6 | 0 |
+| Correcciones de seguridad (T-101) | 0 | 2 | 5 | 0 |
+
+**Seguridad** (T-100, diff completo de la iniciativa; ningún alto):
+
+| # | Grado | Qué hace ahora | Test que falla sin ello |
+|---|---|---|---|
+| H1 | Medio | Las búsquedas por texto examinan un tramo acotado y lo dicen (`scan_limited`, `truncated`); cada usuario tiene un tope de lecturas a la vez, y la que no cabe recibe 429 `rate_limited` | `test_notes_filter_reads_the_stored_language_vectors`, `test_a_page_by_text_examines_a_bounded_stretch_and_its_cursor_goes_on_from_there`, `test_a_search_of_facts_examines_a_bounded_text_and_says_so`, `test_limits_cost.UserReadsTests` |
+| H2 | Bajo | Tope de flujos de actividad por usuario, con todas sus credenciales | `test_a_user_has_a_cap_over_all_its_credentials`, `test_the_streams_of_one_user_leave_room_for_the_others` |
+| H3 | Bajo | Con HTTPS, la cookie de sesión lleva el prefijo `__Host-` | `test_the_name_of_the_cookie_follows_https_and_no_other_one_is_read` |
+| H4 | Bajo | La guía dice que el identificador de un proyecto es único en todo el servidor | — (documentación) |
+| H5 | Bajo | nginx, `mcp` y `starlette` al día | `test_the_limit_of_the_mcp_library_is_the_one_of_the_service` |
+| R1 | — | La API no sirve su esquema | `test_the_schema_is_not_served_and_can_still_be_exported` |
+
+- **CI**: `5c326dc`, run 51849607469, cinco de cinco en verde; servidor, 3.100 pruebas, 0 omitidas. El mínimo está en 3.080.
+- **Ensayos** con datos sintéticos: instalación nueva, 0.6.0 y 0.8.0 a 0.9.0 sin perder filas, vuelta atrás y restauración de la copia. Con lo publicado (`v0.9.0`): descarga sin cuenta y arranque de cero, 0 fallos.
+- **Límites declarados**: los topes son de cada proceso de la API, que es uno.
+- **Sin comprobar**: la entrada completa con una cuenta real de Google en la 0.9.0, un dominio HTTPS público, un Cursor real y Portainer. Es la T-102.

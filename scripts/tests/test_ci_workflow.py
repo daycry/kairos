@@ -1,6 +1,10 @@
 """Structure of .github/workflows/ci.yml, checked as text so the test needs no YAML library (CA-01)."""
+import ast
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import hashlib
+import html
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 import os
@@ -10,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from threading import Thread
 import unittest
 from unittest import mock
 
@@ -70,7 +75,7 @@ def run_blocks(text):
 
 
 def permission_violations(text):
-    """`permissions:` may only grant `contents: read`, at workflow level or in a job."""
+    """`permissions:` may only grant `contents: read`, at workflow level or in a job, and `pull-requests: read` (the job `once` of `ci.yml` asks for the request of a branch)."""
     found = []
     lines = text.splitlines()
     for number, line in enumerate(lines):
@@ -86,7 +91,7 @@ def permission_violations(text):
                 continue
             if len(following) - len(following.lstrip()) <= indent:
                 break
-            if following.strip() != 'contents: read':
+            if following.strip() not in ('contents: read', 'pull-requests: read'):
                 found.append('permissions: ' + following.strip())
     return found
 
@@ -95,6 +100,8 @@ def disabled_or_forced(text):
     """`if:` that is false in any form and `continue-on-error` with anything but a literal false (workflow, job or step)."""
     found = []
     for value in re.findall(r'(?mi)^\s*(?:- )?if:[ \t]*(.*)$', text):
+        if 'if: ' + value.strip() == ONCE_CONDITION:
+            continue
         if re.search(r'(?<![\w.])false(?![\w.])', value, re.I) or re.search(r'!\s*true\b', value, re.I):
             found.append('if: ' + value.strip())
     for value in re.findall(r'(?mi)^\s*(?:- )?continue-on-error:[ \t]*(.*)$', text):
@@ -152,6 +159,15 @@ class WorkflowStructureTests(unittest.TestCase):
         block = self.jobs['server']
         self.assertRegex(block, r'runs-on:\s*ubuntu-latest')
         self.assertIn('docker build --target test -f server/memory_platform/Dockerfile', block)
+
+    def test_every_job_of_the_suite_waits_for_the_answer_of_once(self):
+        """K-16: with an open pull request, the push run does nothing else; no job escapes it, and none has another condition."""
+        self.assertEqual(list(self.jobs)[0], 'once')
+        self.assertNotRegex(self.jobs['once'], r'(?m)^    (?:needs|if):')
+        for name, block in self.jobs.items():
+            if name != 'once':
+                with self.subTest(job=name):
+                    self.assertEqual(re.findall(r'(?m)^    (?:needs|if): .*$', block), ['    needs: once', '    ' + ONCE_CONDITION])
 
     def test_the_suite_is_never_replayed_from_an_imported_cache(self):
         # Observed in CI (run 43202142933): with --cache-from the last RUN of the test stage was CACHED even with
@@ -351,6 +367,8 @@ class ContractsJobTests(unittest.TestCase):
             self.assertNotIn(forbidden, block)
 
 
+# The only condition that a job of the suite may have. Without a status function, GitHub adds `success()` and a failure of `once` would skip the suite.
+ONCE_CONDITION = "if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}"
 GATE_STEP = 'The suite really ran and nothing was skipped'
 MIN_FLOOR = 3080  # the suite with the kairos-mcp chain tests, the review corrections and the C-07 tests and the initiative 3 phase 1 tests (T-01 began at 483, 639 when kairos-mcp started, 727 with the chain tests, 743 after phase 5, 756 with the MCP legacy and route tests, 759 with the phase 7 version tests, 764 with the phase 8 rehearsal tests, 801 with the fault-injection harness and the limit, schema and lease tests of initiative 3 phase 1, 806 with the corrections of its review, 852 with the database-down worker tests of initiative 3 phase 2, 870 with the corrections of its review, 884 with the corrections of its second review, 917 with the queue-index and table-pruning tests of phase 3, 925 with the corrections of its review, 984 with the pool, plazo and fault tests of phase 4, 1006 with the half-open connection, classification and readiness tests of its review, 1038 with the permission-cache, transaction-walk and phase 4 debt tests of phase 5, 1048 with the lock-wait race tests of its review, 1054 with the closing corrections of the phase 5 review, 1122 with the manifest, encryption, retention and restore-verification tests of phase 6, 1145 with the corrections of the phase 6 review, 1154 with the corrections of its second review, 1184 with the external-copy cycle, failure, service and prune-race tests of phase 7, 1195 with the encrypted-only, metric, remote-manifest and prune-race tests of the corrections of its review, 1201 with the refused-start metric, local-retention event, prune-race and checked-descriptor upload tests of the closing of milestone A, 1203 with the start-validation metric and connection-guard tests of the review corrections, 1228 with the compose limits, healthcheck, heartbeat and backup-egress tests of milestone B phase 9, 1236 with the heartbeat-deadline, cpus, memory-api and key-scan tests of its review corrections, 1241 with the claim-to-renewal heartbeat and renewal-retry tests of its second correction, 1360 with the deployment lock, image tag, rollback, lost-lease and rehearsal tests of phase 10 and the corrections of its review, 1408 with the round-trip probe tests of phase 11, 1442 with the corrections of its review, 1460 with the corrections of its second review, 1477 with the queue-age, probe-loop, memory-probe service and documentation tests of phase 12, 1494 with the corrections of its review, 1511 with the abstention tests of phase 13, 1519 with the corrections of its review, 1547 with the abstention gate, calibration and documentation tests of phase 14, 1553 with the corrections of its review, 1557 with the probe-abstention and operator-service recreation tests of the milestone review, 1562 with the tests that keep the Compose files of the recreated operator services, 1568 with the tests of the manual command, the rehearsal override, one-off containers, the project filter and control characters, 1569 with the rehearsal override in the manual command, 1570 with the release-section test of the changelogs, 1578 with the resolver-guard, delegation and metrics tests of access-control phase 1, 1581 with the corrections of its first review, 1583 with those of its second, 1585 with those of its third, 1586 with those of its fourth, 1589 with those of its fifth and sixth, 1590 with those of its seventh, 1591 with that of its eighth, 1595 with those of its ninth, 1596 with that of its tenth, 1600 with those of its eleventh, 1601 with that of its twelfth, 1649 with the schema 13, password cost, login gate, password change and set-password tests of access-control phase 2 and the corrections of its closing, 1673 with the corrections of its first review: password-change limit, session opened under a lock, create-user order, set-password --revoke-keys, production cost and exact schema catalog, 1686 with the corrections of its second review: key created during set-password --revoke-keys, bounded count of password changes, single retry of a login that finds the hash replaced, one reader of the secret file and the 409 of a username taken just before the insert, 1687 with the correction of its third review: a secret file that starts with a UTF-8 byte order mark is password_file_invalid, 1728 with the user disabling, grants replacement, session list and closing, and access route table tests of its phase 3, 1745 with the corrections of its first review: user creation and disabling that lock the delegate and the caller, password change checked under the lock, only live sessions closed, the sessions of another user for the global administrator and 403 before 422, 1771 with the key expiry, last use, rotation, revocation matrix and credential-end race tests of its phase 4, 1783 with the corrections of its phase 4 review, 1786 with those of its second attempt, 1825 with the login failure limits, client IP and proxy tests of access-control phase 5, 1839 with its first review fixes, 1852 with its second, 1869 with its third (password-change reservations, Teredo, and portal deployment checks), 1879 with milestone A T-32 fix1, 1881 with the fix1b rollback compatibility tests, 1894 with the fix2 account queues, key permissions and rollback tests, 1902 with the fix3 account-waiter cap, queue wake-ups and expiring-key order tests, then 1903 with the T-33 OpenAPI error response test, and 1912 with the phase 7 secret-directory and Compose surface tests and 1915 with the T-37 redaction cost and compatibility tests, and 1925 with the phase 7 fix1 privacy and secret-directory regressions, and to 1929 with the phase 7 fix1b privacy boundary and deployment secret tests, then 1940 with the T-42 fix2 privacy, corpus, and secret-directory regressions, and 1945 with the T-42 fix3 authorization and privacy budget tests, then 1949 with the phase 8 shared redaction, log, entropy, and request-budget tests, then 1957 with the T-48 fix1 privacy regression tests, then 1964 with the T-48 fix2 regressions, then 1975 with the T-48 fix3 regressions, then 1989 with the phase 9 redaction route, log and capture tests, then 2003 with the T-53 fix1 regressions, and 2012 with the T-53 fix2 regressions, then 2019 with the T-53 fix3 regressions and 2026 with the T-53 fix4 regressions, then 2034 with the T-53 fix5 regressions and 2037 with the T-53 fix6 regressions, then 2039 with the T-53 fix7 regressions, then 2042 with the T-53 fix8 regressions, then 2108 with the phase 10 limit tests, then 2139 with the T-53 post redaction regressions and the T-60 fix1 regressions, then 2153 with the T-60 fix2 rate, quota and stream regressions, then 2156 with the T-60 fix3 daily quota regressions, then 2159 with the T-63 limit message and MCP chain tests, then 2175 with the access-control phase 13 capability and authorization tests, then 2177 with the T-77 fix1 stale access-route test and the T-71 portal e2e fixture corpus-answer test, then 2180 with the phase 13 review fixes and 2212 with milestone B corrections and the portal, identity, quota inheritance and version checks, then 2236 with the milestone C closing reviews and the T-101 finding-to-test matrix, then 2440 with identity-oauth phases 1 to 4, then 2501 with phase 5 and the observation state tests of T-108, then 2528 with phase 7 contracts, kairos-it and the service credential, then 2502 because T-43 removed the passwords and the tests that only checked them, and 2518 with the T-42 fix1 and T-44); raise it when the suite grows, never lower it unless what the tests checked is gone
 GOOD = 'MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": %d}' % MIN_FLOOR
@@ -500,7 +518,7 @@ def gate_problems(text, execute=True):
         if re.match(r'^        (?:if|continue-on-error|shell|working-directory):', line):
             problems.append('step key that can disable or change the gate: ' + line.strip())
     for line in block.splitlines():
-        if re.match(r'^    (?:if|continue-on-error):', line):
+        if re.match(r'^    (?:if|continue-on-error):', line) and line.strip() != ONCE_CONDITION:
             problems.append('job key that can disable the gate: ' + line.strip())
     for body in run_blocks(text):
         if 'GITHUB_ENV' in body:
@@ -564,6 +582,9 @@ MUTANTS = (
     ('step continue-on-error', after_step_name('        continue-on-error: true\n')),
     ('step if false', after_step_name('        if: ${{ false }}\n')),
     ('step with another shell', after_step_name('        shell: sh\n')),
+    ('job with another condition', lambda t: t.replace(ONCE_CONDITION, "if: github.event_name == 'push'", 1)),
+    ('job skipped if `once` fails', lambda t: t.replace(ONCE_CONDITION, "if: needs.once.outputs.run != 'false'", 1)),
+    ('job skipped if `once` says nothing', lambda t: t.replace(ONCE_CONDITION, "if: ${{ !cancelled() && needs.once.outputs.run == 'true' }}", 1)),
     ('job continue-on-error', lambda t: t.replace('    timeout-minutes: 45\n', '    timeout-minutes: 45\n    continue-on-error: true\n', 1)),
     ('delete the step', lambda t: re.sub(r'(?s)      - name: ' + GATE_STEP + r'.*?(?=\n  retrieval-eval:)', '', t)),
 )
@@ -667,11 +688,49 @@ class SuiteGateStepTests(unittest.TestCase):
                         'no Linux job discovers all of scripts/tests')
 
 
+@unittest.skipIf(BASH is None, 'bash not found: the script of `once` runs in CI')
+class OnceTests(unittest.TestCase):
+    """K-16: the script that decides which of the two runs of a push tests it, over a simulated `gh`."""
+    SHA, OTHER = 'a' * 40, 'b' * 40
+
+    def decide(self, event='push', numbers='', states=()):
+        """What the script writes, and what it asked. `states` are the answers for the request, one for each time it asks; None is a failure of the API."""
+        script = step_script(jobs(read())['once'], 'Is this push already tested by its pull request?')
+        answers = ''.join(f'    {number}) {"return 1" if state is None else "echo " + repr(state)} ;;\n' for number, state in enumerate(states, 1))
+        self.assertEqual(script.count('timeout 20 gh api '), script.count('gh api '), 'a question that hangs is a question that fails')
+        fake = ('sleep() { :; }\ntimeout() { shift; "$@"; }\ngh() {\n  echo "$*" >> asked\n  case "$*" in *"/pulls -f"*) ' + ('return 1' if numbers is None else f'echo "{numbers}"; return')
+                + ' ;; esac\n  echo x >> count\n  case "$(grep -c x count)" in\n' + answers + '  esac\n}\n')
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
+            env = {**os.environ, 'GITHUB_EVENT_NAME': event, 'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_REPOSITORY_OWNER': 'owner', 'GITHUB_REF_NAME': 'feat/x', 'GITHUB_SHA': self.SHA,
+                   'GITHUB_OUTPUT': 'out', 'GITHUB_STEP_SUMMARY': 'summary'}
+            result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            asked = Path(folder) / 'asked'
+            return (Path(folder) / 'out').read_text().strip(), asked.read_text() if asked.is_file() else ''
+
+    def test_a_push_whose_request_holds_the_commit_is_left_to_it(self):
+        out, asked = self.decide(numbers='7', states=[self.SHA + ' true'])
+        self.assertEqual(out, 'run=false')
+        self.assertIn('head=owner:feat/x', asked)
+        self.assertEqual(self.decide(numbers='7', states=[self.SHA + ' null', self.OTHER + ' true', self.SHA + ' true'])[0], 'run=false', 'GitHub takes a moment')
+
+    def test_everything_else_runs_the_suite(self):
+        for name, options in {'a branch without a request': {}, 'a request with a conflict, which has no run': {'numbers': '7', 'states': [self.SHA + ' false']},
+                              'the API does not list': {'numbers': None}, 'the API does not answer about the request': {'numbers': '7', 'states': [None]},
+                              'GitHub never says': {'numbers': '7', 'states': [self.SHA + ' null'] * 6}, 'the request holds another commit': {'numbers': '7', 'states': [self.OTHER + ' true'] * 6}}.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.decide(**options)[0], 'run=true')
+        for event in ('pull_request', 'workflow_dispatch'):
+            with self.subTest(event=event):
+                self.assertEqual(self.decide(event, '7', [self.SHA + ' true']), ('run=true', ''))
+
+
 class SupplyChainTests(unittest.TestCase):
     def test_every_checkout_drops_the_token_from_git_config(self):
         steps = re.split(r'(?m)^      - (?=name:|uses:)', read())
         checkouts = [s for s in steps if s.startswith('uses: actions/checkout@')]
-        self.assertEqual(len(checkouts), len(jobs(read())))
+        self.assertEqual(len(checkouts), len(jobs(read())) - 1)  # `once` reads no file
         for step in checkouts:
             self.assertRegex(step, r'persist-credentials:\s*false')
 
@@ -682,6 +741,191 @@ class SupplyChainTests(unittest.TestCase):
             with self.subTest(ref=ref):
                 self.assertRegex(ref, r'@[0-9a-f]{40}$')
                 self.assertRegex(tail, r'#\s*v\d')
+
+
+# The workflows that only look: they follow the rules of `ci.yml`.
+READERS = ('e2e.yml', 'dependency-audit.yml')
+
+
+class ReaderWorkflowTests(unittest.TestCase):
+    def test_they_publish_nothing_and_are_pinned_and_bounded(self):
+        for file in READERS:
+            text = WORKFLOW.with_name(file).read_text(encoding='utf-8')
+            with self.subTest(file=file):
+                self.assertEqual(hygiene_violations(text), [])
+                self.assertRegex(text, r'(?m)^permissions:\n  contents: read\n\n')
+                self.assertRegex(text, r'(?m)^defaults:\n  run:\n    shell: bash$')
+                self.assertTrue({'schedule', 'workflow_dispatch'} <= triggers(text))
+                self.assertNotIn('push', triggers(text))
+                uses = re.findall(r'(?m)^\s*(?:- )?uses:\s*(\S+)(.*)$', text)
+                self.assertTrue(uses)
+                for ref, tail in uses:
+                    self.assertRegex(ref, r'@[0-9a-f]{40}$')
+                    self.assertRegex(tail, r'#\s*v\d')
+                self.assertEqual(text.count('uses: actions/checkout@'), text.count('persist-credentials: false'))
+                for block in jobs(text).values():
+                    self.assertRegex(block, r'runs-on:\s*ubuntu-latest')
+                    self.assertRegex(block, r'(?m)^    timeout-minutes:\s*\d+')
+
+
+class BrowserTestsTests(unittest.TestCase):
+    """K-07: the browser tests of the portal run at night and on demand, isolated, and leave their pictures only when they fail."""
+    ROOT = WORKFLOW.parents[2]
+
+    def setUp(self):
+        self.text = WORKFLOW.with_name('e2e.yml').read_text(encoding='utf-8')
+
+    def test_the_harness_runs_without_network_and_its_failure_is_the_one_of_the_job(self):
+        run = step_script(jobs(self.text)['portal'], 'Run the browser tests without network')
+        self.assertIn('set -euo pipefail', run)
+        self.assertRegex(run, r'docker run [^\n]*--network none [^\n]*-m memory_platform\.tests\.e2e_portal ')
+
+    def test_the_pictures_are_kept_only_when_it_fails(self):
+        upload, = [step for step in jobs(self.text)['portal'].split('      - ') if 'actions/upload-artifact@' in step]
+        self.assertRegex(upload, r'(?m)^        if: failure\(\)$')
+
+    def test_a_pull_request_runs_it_only_when_it_changes_the_harness(self):
+        paths = re.search(r'(?m)^  pull_request:\n    paths:\n((?:      - .*\n)+)', self.text).group(1)
+        for line in paths.splitlines():
+            self.assertTrue(list(self.ROOT.glob(line.strip()[2:].replace('/**', '/*'))), line)
+
+    def test_the_base_image_has_what_the_harness_takes_from_the_test_target(self):
+        base = (self.ROOT / '.github/e2e/Dockerfile').read_text(encoding='utf-8')
+        server = (self.ROOT / 'server/memory_platform/Dockerfile').read_text(encoding='utf-8')
+        harness = (self.ROOT / 'server/memory_platform/Dockerfile.e2e').read_text(encoding='utf-8')
+        self.assertIn('FROM postgres-pgvector AS test\n', server)
+        for line in ('RUN python3 -m venv /opt/memory-venv', 'ENV PATH=/opt/memory-venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1',
+                     'COPY server/memory_platform/requirements.txt /tmp/memory-requirements.txt', 'RUN pip install --no-cache-dir -r /tmp/memory-requirements.txt', 'WORKDIR /app'):
+            self.assertIn(line, server)
+            self.assertIn(line, base)
+        self.assertIn('PYTHONPATH=/app/server', base)
+        for tag in re.findall(r'(?m)^FROM (kairos-\S+)', harness + base):
+            self.assertIn(f'-t {tag} ', self.text)
+
+    def test_the_address_is_waited_for_after_a_step_of_the_browser(self):
+        """The portal puts the address back a moment after the step (`history.go` in a timer): `page.url` read at once is the address of before."""
+        source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
+        steps = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and "evaluate('history." in ast.get_source_segment(source, node)]
+        self.assertTrue(steps)
+        for node in steps:
+            with self.subTest(function=node.name):
+                self.assertNotRegex(ast.get_source_segment(source, node).split("evaluate('history.", 1)[1], r'\.url\b')
+
+    def test_the_harness_keeps_the_limits_of_a_default_installation_but_for_its_pace(self):
+        source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
+        with mock.patch.object(sys, 'path', [str(self.ROOT / 'server'), *sys.path]):
+            from memory_platform import config
+        names = {'config': config}
+        for node in ast.parse(source).body:  # not imported: it needs Playwright
+            if getattr(node, 'name', '') == 'harness_limits' or isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') in ('PACE', 'PER_MINUTE'):
+                exec(compile(ast.Module([node], []), 'e2e_portal.py', 'exec'), names)
+        with mock.patch.dict(os.environ, MEMORY_RATE_LIMIT_BURST='1'):  # the environment changes nothing
+            limits = names['harness_limits']()
+        real = {name: value[1] for name, value in config.LIMIT_SETTINGS.items()}
+        self.assertEqual({name for name in real if limits[name] != real[name]}, {'rate_limit_per_minute', 'rate_limit_identity_per_minute'})
+        self.assertIn("patch.object(e2e_fixture,'Settings',functools.partial(config.Settings,**harness_limits()))", source)
+
+
+class DependencyAuditTests(unittest.TestCase):
+    """K-17: the weekly report blocks nothing, says what it could not look at and makes no noise."""
+    ROOT = WORKFLOW.parents[2]
+
+    def job(self):
+        return jobs(WORKFLOW.with_name('dependency-audit.yml').read_text(encoding='utf-8'))['report']
+
+    def summary(self, reports, missing=()):
+        spec = importlib.util.spec_from_file_location('audit_summary', self.ROOT / '.github/scripts/audit_summary.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, report in reports.items():
+                (Path(folder) / (name + '.json')).write_text(json.dumps(report), encoding='utf-8')
+            if missing:
+                (Path(folder) / 'not-scanned.txt').write_text('\n'.join(missing) + '\n', encoding='utf-8')
+            return module.summary(folder)
+
+    @staticmethod
+    def package(name, version, severity, fixed=None, ecosystem='PyPI', listed=None):
+        events = [{'introduced': '0'}] + ([{'fixed': fixed}] if fixed else [])
+        return {'package': {'name': name, 'version': version, 'ecosystem': ecosystem}, 'groups': [{'ids': ['GHSA-' + name], 'max_severity': severity}],
+                'vulnerabilities': [{'id': 'GHSA-' + name, 'affected': [{'package': {'name': listed or name, 'ecosystem': ecosystem}, 'ranges': [{'type': 'ECOSYSTEM', 'events': events}]},
+                                                                      {'package': {'name': 'other', 'ecosystem': ecosystem}, 'ranges': [{'type': 'ECOSYSTEM', 'events': [{'fixed': '99'}]}]}]}]}
+
+    def test_the_summary_puts_first_what_is_severe_and_has_a_fix(self):
+        text = self.summary({'python x': {'results': [{'source': {}, 'packages': [self.package('mild', '1', '3.1', '2'), self.package('PyJWT', '2.0', '9.8', '2.1', listed='pyjwt'),
+                                                                                 self.package('unfixed', '1', '7.0'), {'package': {'name': 'clean', 'version': '1', 'ecosystem': 'PyPI'}}]}]},
+                             'npm web': {'results': []}})
+        self.assertIn('3 vulnerable packages, 2 with a fix.', text)
+        self.assertIn('| PyJWT | 2.0 | 2.1 | 9.8 | GHSA-PyJWT |\n| mild | 1 | 2 | 3.1 | GHSA-mild |', text)
+        self.assertNotIn('unfixed', text)
+        self.assertIn('### npm web\n\nNothing known.', text)
+        self.assertNotIn('not complete', text)
+
+    def test_the_fixes_of_the_same_major_version_go_first_and_the_rest_are_counted(self):
+        def fixed(version, *fixes):
+            package = self.package('x', version, '5', '0')
+            package['vulnerabilities'][0]['affected'][0]['ranges'][0]['events'] = [{'fixed': fix} for fix in fixes]
+            return self.summary({'python x': {'results': [{'packages': [package]}]}})
+        self.assertIn('| x | 4.2.1 | 4.2.9, 4.3.1, 6.0 and 2 more | 5.0 |', fixed('4.2.1', '6.0', '5.2', '4.2.9', '40.1', '4.3.1'))
+        self.assertIn('| 1&#58;2.3 | 1&#58;2.4, 3.0 |', fixed('1:2.3', '3.0', '1:2.4'), 'the epoch of Debian is not the major version')
+        self.assertIn('| unknown | 3.0, 1.0 |', fixed('unknown', '3.0', '1.0'))
+
+    def test_the_text_of_an_advisory_cannot_draw_on_the_summary(self):
+        """The names and the versions come from outside. An HTML entity is only a character for Markdown."""
+        hostile = 'a\\|b\r\n# c\x1b[31m\u202e<img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~'
+        text = self.summary({'python x': {'results': [{'packages': [self.package(hostile, '1', '5', '2')]}]}}, ['<b>npm</b>\x07'])
+        row, = [line for line in text.split('\n') if line.startswith('| a')]
+        self.assertEqual(row.count('|'), 6)
+        self.assertNotRegex(re.sub(r'&#\d+;', '', text.replace('**Not scanned, so this report is not complete:**', '')), r'[\\<>\[\]*_~]|&|https:|[^\x20-\x7e\n—]')
+        name = html.unescape(row.split(' | ')[0])
+        self.assertEqual(name, '| a\\|b  # c [31m <img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~', 'and it is still read as it is')
+
+    def test_the_summary_says_what_was_not_looked_at(self):
+        self.assertIn('**Not scanned, so this report is not complete:** npm web', self.summary({}, ['npm web']))
+        self.assertIn('There is no report', self.summary({}))
+
+    def test_a_vulnerability_is_not_a_failure_and_a_broken_scan_is(self):
+        if BASH is None:
+            self.skipTest('bash not found: the scan step runs in CI')
+        script = step_script(self.job(), 'Look for known vulnerabilities')
+        images = '\n'.join(('python@sha256:' + 'b' * 64, 'python:3.12-slim@sha256:' + 'b' * 64, 'nginx@sha256:' + 'c' * 64))
+        fake = f"""git() {{ case "$1" in ls-files) printf 'mcp/requirements.txt\\nserver/requirements-test.txt\\n' ;; grep) echo '{images}' ;; esac; }}
+docker() {{ echo "docker $*" >> asked; case "$1 $*" in $BROKEN) return 1 ;; esac; }}
+"""
+        nginx = 'image nginx cccccccccccc\n'
+        for name, codes, missing, broken in (('nothing known', {}, '', ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, '', ''),
+                                             ('an image that cannot be pulled', {}, 'image python bbbbbbbbbbbb\n', 'pull*python*'), ('an image that cannot be tagged', {}, nginx, 'tag*nginx*'),
+                                             ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\n' + nginx, '')):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
+                scanner = '#!/usr/bin/env bash\necho "scan $*" >> asked\necho "{}"\ncase "${!#}" in\n' + ''.join(f'  {target}) exit {code} ;;\n' for target, code in codes.items()) + 'esac\n'
+                (Path(folder) / 'osv-scanner').write_text(scanner, newline='\n')
+                (Path(folder) / 'osv-scanner').chmod(0o755)
+                (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
+                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix(), 'BROKEN': broken},
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = Path(folder) / 'report'
+                failed = report / 'not-scanned.txt'
+                self.assertEqual(failed.read_text() if failed.is_file() else '', missing)
+                every = {'python mcp-requirements.txt', 'python server-requirements-test.txt', 'npm web', 'image python bbbbbbbbbbbb', 'image nginx cccccccccccc'}
+                self.assertEqual({path.stem for path in report.glob('*.json')}, every - set(missing.splitlines()))
+                self.assertEqual((Path(folder) / 'asked').read_text().count('docker pull'), 2, 'one digest, one scan')
+        self.assertIn('run: test ! -e report/not-scanned.txt', self.job())
+
+    def test_the_scanner_is_verified_before_it_runs(self):
+        script = step_script(self.job(), 'Install the verified OSV-Scanner')
+        self.assertLess(script.index('sha256sum --check'), script.index('chmod +x'))
+        self.assertRegex(WORKFLOW.with_name('dependency-audit.yml').read_text(encoding='utf-8'), r'(?m)^  OSV_SHA256: [0-9a-f]{64} ')
+
+    def test_dependabot_only_opens_security_updates_in_one_request_per_ecosystem(self):
+        text = (self.ROOT / '.github/dependabot.yml').read_text(encoding='utf-8')
+        blocks = text.split('  - package-ecosystem: ')[1:]
+        self.assertEqual([block.split('\n')[0] for block in blocks], ['pip', 'npm'])
+        for block in blocks:
+            self.assertIn('    open-pull-requests-limit: 0\n', block)
+            self.assertIn('applies-to: security-updates\n', block)
+        for folder in re.findall(r'(?m)^(?:      - |    directory: )/(\S+)$', text):
+            self.assertTrue(list((self.ROOT / folder).glob('*requirements*.txt')) or (self.ROOT / folder / 'package-lock.json').is_file(), folder)
 
 
 class HygieneTests(unittest.TestCase):
@@ -803,6 +1047,149 @@ class ComposeLimitsTests(unittest.TestCase):
         self.assertRegex(block.group(1), r'(?m)^    mem_limit: (\d+[mg]|\$\{MEMORY_MCP_MEM_LIMIT:-\d+[mg]\})')  # configurable since T-54, always with a default
 
 
+VERIFY_STEP = 'Verify the exact offline release before loading its images'
+ROLES = ('postgres', 'inference', 'mcp', 'web', 'api')
+# A Docker for the scripts of the release, as a function of their shell: an image is a file with the hash of its content under `local/` or `registry/`, and every upload leaves a
+# line in `pushed`.
+FAKE_DOCKER = r'''
+docker() {
+  local last="${!#}" key content
+  key="${last//[\/:@]/_}"
+  case "$1 $2" in
+    'image inspect')
+      read -r content < "$FAKE/local/$key" || return 1
+      if [ "$4" = '{{.Id}}' ]; then echo "sha256:${content:32}${content:0:32}"; else echo "$content"; fi ;;
+    'tag '*) cp "$FAKE/local/${2//[\/:@]/_}" "$FAKE/local/$key" ;;
+    'login '*) read -r content ;;
+    'logout '*) ;;
+    'buildx imagetools')
+      key="${4//[\/:@]/_}"
+      test -f "$FAKE/registry/$key" || { echo 'manifest unknown' >&2; return 1; }
+      read -r content < "$FAKE/registry/$key"
+      if [ "$#" -gt 4 ]; then echo "sha256:$content"; fi ;;
+    'pull '*) cp "$FAKE/registry/$key" "$FAKE/local/$key" ;;
+    'push '*)
+      echo "$last" >> "$FAKE/pushed"
+      read -r content < "$FAKE/local/$key"
+      cp "$FAKE/local/$key" "$FAKE/registry/$key"
+      key="${last%:*}@sha256:$content"
+      cp "$FAKE/registry/${last//[\/:@]/_}" "$FAKE/registry/${key//[\/:@]/_}" ;;
+    *) echo "unexpected: docker $*" >&2; return 2 ;;
+  esac
+}
+'''
+
+
+def step_script(job, name):
+    """The `run: |` of a step, by its name."""
+    step = re.search(r'(?ms)^      - name: ' + re.escape(name) + r'\n(.*?)(?=^      - |\Z)', job).group(1)
+    return textwrap.dedent(step.split('        run: |\n', 1)[1])
+
+
+@unittest.skipIf(BASH is None, 'bash not found: the scripts of the release run in CI')
+class ReleaseScriptTests(unittest.TestCase):
+    """K-06: the scripts of `publish-images.yml`, run one after the other over a simulated Docker and registry."""
+    ROOT = WORKFLOW.parents[2]
+    VERSION = (WORKFLOW.parents[2] / 'server/VERSION').read_text().strip()
+    REGISTRY = 'ghcr.io/daycry/kairos'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.jobs = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
+        for name in ('work', 'temp', 'fake/local', 'fake/registry'):
+            (self.folder / name).mkdir(parents=True)
+        for name in ('packaging/standalone/it_stack.py', 'packaging/standalone/bundle.py', 'packaging/standalone/stack.py', 'scripts/deploy-memory.py', 'docker-compose.yml',
+                     'server/VERSION', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json'):  # what the renderer reads and what the checksums name
+            (self.folder / 'work' / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.ROOT / name, self.folder / 'work' / name)
+        for role in ROLES:
+            self.image('local', f'kairos-local/{role}:{self.VERSION}', 'image of ' + role)
+
+    def image(self, where, name, content):
+        (self.folder / 'fake' / where / re.sub('[/:@]', '_', name)).write_text(hashlib.sha256(content.encode()).hexdigest() + '\n', newline='\n')
+
+    def step(self, job, name, **env):
+        output = self.folder / 'output'
+        output.write_text('')
+        script = self.folder / 'step.sh'
+        script.write_text(FAKE_DOCKER + 'python() { "$PYTHON" "$@" | tr -d "\\r"; }\n' + step_script(self.jobs[job], name), encoding='utf-8', newline='\n')
+        paths = {'FAKE': 'fake', 'RUNNER_TEMP': 'temp', 'GITHUB_OUTPUT': 'output', 'GITHUB_STEP_SUMMARY': 'summary'}
+        environ = {**os.environ, **{key: (self.folder / value).as_posix() for key, value in paths.items()}, 'PYTHON': Path(sys.executable).as_posix(), 'VERSION': self.VERSION,
+                   'REGISTRY': self.REGISTRY, 'COMPOSE_FILE': 'kairos-it.json', 'GITHUB_ACTOR': 'someone', 'GH_TOKEN': 'synthetic', 'PYTHONIOENCODING': 'utf-8', **env}
+        result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', script.as_posix()], cwd=self.folder / 'work', env=environ, capture_output=True, text=True, encoding='utf-8', timeout=120)
+        text = output.read_text(encoding='utf-8')
+        values = dict(re.findall(r'(?m)^(\w+)=(.*)$', text)) | {name: body.rstrip('\n') for name, body in re.findall(r'(?ms)^(\w+)<<EOF\n(.*?)^EOF$', text)}
+        return result, values
+
+    def passes(self, job, name, **env):
+        result, values = self.step(job, name, **env)
+        self.assertEqual(result.returncode, 0, name + '\n' + result.stdout + result.stderr)
+        return values
+
+    def zip_tested(self):
+        self.passes('kairos-it', 'Render the release stack with the images of the ZIP')
+        return self.passes('kairos-it', 'Record what is tested')
+
+    def pushed(self):
+        file = self.folder / 'fake/pushed'
+        return file.read_text().split() if file.is_file() else []
+
+    PUBLISH = 'Publish the five versioned tags, without replacing existing tags'
+    RECORD = 'Record the digest of each tag for the Compose file of the release'
+    COMPARE = 'What was published is what was tested'
+    PIN = 'Render the release stack with the published digests'
+
+    def test_a_release_goes_from_the_zip_to_the_pinned_stack(self):
+        values = self.zip_tested()
+        stack = json.loads((self.folder / 'work/kairos-it.json').read_text(encoding='utf-8'))
+        self.assertEqual({service['image'] for service in stack['services'].values()}, {f'kairos-local/{role}:{self.VERSION}' for role in ROLES if role != 'inference'})
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(self.pushed(), [f'{self.REGISTRY}:{self.VERSION}-{role}' for role in ROLES])
+        digests = self.passes('publish', self.RECORD)['digests']
+        self.passes('release-files', self.COMPARE, TESTED=values['tested'], DIGESTS=digests)
+        self.passes('release-files', self.PIN, STACK=values['stack'])
+        pinned = json.loads((self.folder / 'work/kairos-it.json').read_text(encoding='utf-8'))
+        self.assertEqual({service['image'] for service in pinned['services'].values()},
+                         {f'{self.REGISTRY}@' + line.split('@')[1] for line in digests.split() if '-inference@' not in line})
+        self.assertEqual([line.split()[1].lstrip('*') for line in (self.folder / 'work/SHA256SUMS').read_text().splitlines()],
+                         ['kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json'])
+        # The same version again: the tags stay as they are, and the artifacts can be made once more.
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(len(self.pushed()), 5)
+        result, _ = self.step('release-files', self.PIN, STACK='0' * 64)
+        self.assertNotEqual(result.returncode, 0, 'a stack that is not the tested one')
+
+    def test_nothing_is_uploaded_if_one_image_is_not_the_tested_one(self):
+        values = self.zip_tested()
+        self.image('local', f'kairos-local/api:{self.VERSION}', 'another image')  # the last one of the list
+        result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.pushed(), [])
+
+    def test_an_existing_tag_with_other_content_is_refused_and_stays(self):
+        values = self.zip_tested()
+        for role in ('postgres', 'api'):  # the first one and the last one: every tag is compared before the first upload
+            with self.subTest(role=role):
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'published before')
+                result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'{self.VERSION}-{role} already exists', result.stderr)
+                self.assertEqual(self.pushed(), [])
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'image of ' + role)
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(self.pushed(), [f'{self.REGISTRY}:{self.VERSION}-{role}' for role in ('inference', 'mcp', 'web')], 'only the ones that are missing')
+
+    def test_a_published_image_that_is_not_the_tested_one_gives_no_artifact(self):
+        values = self.zip_tested()
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        digests = self.passes('publish', self.RECORD)['digests']
+        self.image('registry', digests.split()[-1].replace(f':{self.VERSION}-api', ''), 'changed on the way')
+        result, _ = self.step('release-files', self.COMPARE, TESTED=values['tested'], DIGESTS=digests)
+        self.assertNotEqual(result.returncode, 0)
+
+
 class ReleaseContractTests(unittest.TestCase):
     def test_each_digest_comes_from_the_published_manifest(self):
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
@@ -847,33 +1234,92 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertFalse(private_transfer(job.replace(remove, 'cat "$RUNNER_TEMP/kairos-it.key"\n' + remove)))
         self.assertFalse(private_transfer(job.replace(remove, '')))
 
-    def test_isolated_job_uses_only_the_published_digests(self):
+    def test_the_images_are_tested_before_any_tag_is_uploaded(self):
+        """K-06: the job that tests uses the images of the ZIP and cannot write packages; the one that writes needs it, and runs nothing of the release."""
         workflow = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
-        publish, job = (jobs(workflow)[key] for key in ('publish', 'kairos-it'))
+        found = jobs(workflow)
+        self.assertEqual(list(found), ['kairos-it', 'publish', 'release-files'])
         self.assertNotRegex(workflow, r'(?i)\bsecrets\s*[.\[:]|toJSON\(\s*secrets\s*\)|' + DEPLOYED)
-        self.assertIn('steps.images.outputs.digests', publish)
-        self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', publish)
-        self.assertIn('name: kairos-it-stack', job)
-        install = next(step for step in job.split('      - ') if '--require-hashes' in step)
-        self.assertNotIn('GH_TOKEN', install)
-        self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
-        self.assertIn('ref: ${{ github.sha }}', job)
-        for path in ('kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'):
-            self.assertIn(path, job.split('upload-artifact@')[1])
-        self.assertIn('needs: publish', job)
-        self.assertIn('needs.publish.outputs.digests', job)
+        self.assertRegex(workflow, r'(?m)^permissions:\n  contents: read\n\n')
+        granted = {name: re.search(r'(?m)^    permissions:\n((?:      .*\n)+)', block).group(1).split('\n')[:-1] for name, block in found.items()}
+        self.assertEqual({name: [line.strip() for line in lines] for name, lines in granted.items()},
+                         {'kairos-it': ['contents: read'], 'publish': ['contents: read', 'packages: write'], 'release-files': ['contents: read', 'packages: read']})
+        self.assertRegex(found['publish'], r'(?m)^    needs: kairos-it$')
+        self.assertRegex(found['release-files'], r'(?m)^    needs: \[kairos-it, publish\]$')
+        for name in ('kairos-it', 'publish'):
+            self.assertRegex(found[name], r"(?m)^    if: github\.repository == 'daycry/kairos' && github\.ref == 'refs/heads/main'$")
+        # A status function in the `if:` of a job would run it after a failed test.
+        self.assertNotRegex(''.join(line for line in workflow.splitlines(True) if re.match(r'    if:', line)), r'always|failure|cancelled')
+        self.assertEqual([name for name, block in found.items() if 'docker push' in block], ['publish'])
+        self.assertNotIn('docker login', found['kairos-it'])
+        self.assertNotIn('docker compose', found['publish'])
+        for block in found.values():
+            self.assertIn('ref: ${{ github.sha }}', block)
+        self.assertEqual(step_script(found['kairos-it'], VERIFY_STEP), step_script(found['publish'], VERIFY_STEP))
+        self.assertIn('sha256sum --check\n', step_script(found['publish'], VERIFY_STEP))
+        self.assertEqual(len(set(re.findall(r'(?ms)^          fingerprint\(\) \{\n.*?^          \}\n', workflow))), 1)
+        self.assertEqual(workflow.count('fingerprint() {'), 3)
+
+    def test_isolated_job_uses_only_the_images_of_the_zip(self):
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
         self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
-        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|\.private/')
-        steps = ['python packaging/standalone/it_stack.py --embed-stub < digests.txt > "$COMPOSE_FILE"',
-                 'docker compose pull', 'docker compose up -d --pull never --no-build',
-                 'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py',
-                 'if: always()', 'docker compose down --volumes']
+        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:build|pull)\b)|docker compose pull|\.private/')
+        self.assertEqual(re.findall(r'docker run .*', job), ['docker run --detach --pull never --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL '
+                                                             '--security-opt no-new-privileges:true "kairos-local/inference:$VERSION"'])
+        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker run', 'docker compose up -d --pull never --no-build',
+                 'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py', 'if: always()', 'docker compose down --volumes']
+        positions = [job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_the_inference_image_must_answer_an_embedding(self):
+        """The stack has a stand-in for it, so it is started on its own. Its question is asked here to a simulated service."""
+        script = step_script(jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it'], self.INFERENCE)
+        self.assertRegex(script, r"(?m)^timeout \d+ docker exec -i \"\$name\" python - <<'PY'$")
+        question = script.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        good = [1.0] + [0.0] * 383
+        for name, vectors, passes in (('good', [good], True), ('another size', [good[:-1]], False), ('not normalized', [[1.0] * 384], False), ('none', [], False)):
+            asked = []
+
+            class Service(BaseHTTPRequestHandler):
+                def do_POST(self):
+                    asked.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps({'embeddings': vectors}).encode())
+
+                def log_message(self, *_):
+                    pass
+
+            with self.subTest(case=name), ThreadingHTTPServer(('127.0.0.1', 0), Service) as server:
+                Thread(target=server.serve_forever, daemon=True).start()
+                result = subprocess.run([sys.executable, '-'], input=question.replace(':8090/', f':{server.server_port}/'), capture_output=True, text=True, timeout=60)
+                server.shutdown()
+                self.assertEqual(result.returncode == 0, passes, result.stderr)
+                self.assertEqual([path for path, _ in asked], ['/api/embed'])
+                self.assertEqual(asked[0][1]['model'], 'multilingual-e5-small')
+
+    INFERENCE = 'Start the inference image without network and ask it for an embedding'
+
+    def test_the_artifact_for_other_repositories_keeps_its_name_and_files(self):
+        found = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
+        self.assertIn('steps.images.outputs.digests', found['publish'])
+        self.assertIn('cat digests.txt; echo EOF; } >> "$GITHUB_OUTPUT"', found['publish'])
+        job = found['release-files']
+        self.assertIn('needs.publish.outputs.digests', job)
+        for name in ('kairos-it', 'release-files'):
+            install = next(step for step in found[name].split('      - ') if '--require-hashes' in step)
+            self.assertNotIn('GH_TOKEN', install)
+            self.assertRegex(install, r'PyYAML==6[.]0[.]3 --hash=sha256:[0-9a-f]{64}')
+        upload = next(step for step in job.split('      - ') if 'name: kairos-it-stack\n' in step)
+        self.assertEqual(re.findall(r'(?m)^            (\S+)$', upload), ['kairos-it.json', 'digests.txt', 'scripts/kairos-it.py', 'docs/contracts/kairos-mcp.json', 'SHA256SUMS'])
+        self.assertIn('if-no-files-found: error', upload)
+        steps = ['diff <(', 'python packaging/standalone/it_stack.py --embed-stub < digests.txt > kairos-it.json', '= "$STACK"', '> SHA256SUMS', 'name: kairos-it-stack\n']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
 
     def test_the_release_check_answers_the_wizard_of_google_with_synthetic_data(self):
-        """T-109: with a wrong answer the images would already be published when the job fails."""
+        """T-109: with a wrong answer the release fails its test."""
         root = WORKFLOW.parents[2]
         job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertNotIn('password=', job)
@@ -896,9 +1342,9 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_the_compose_file_of_the_release_comes_with_its_checksum(self):
         """0.5.0 was published without kairos-compose.yaml.sha256: both files leave the workflow in one artifact, checked, once the release passed its test."""
-        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
-        steps = ['python scripts/kairos-it.py', 'python packaging/standalone/bundle.py registry --digests digests.txt', 'sha256sum --check kairos-compose.yaml.sha256',
-                 'name: kairos-compose\n', 'if: always()']
+        job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['release-files']
+        steps = ['name: What was published is what was tested', 'python packaging/standalone/bundle.py registry --digests digests.txt', 'sha256sum --check kairos-compose.yaml.sha256',
+                 'name: kairos-compose\n']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
         upload = next(step for step in job.split('      - ') if 'name: kairos-compose\n' in step)
