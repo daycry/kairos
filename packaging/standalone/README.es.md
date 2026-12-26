@@ -173,7 +173,7 @@ Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
 - **Con el ZIP sin conexión**, extrae la versión nueva en otra carpeta y copia allí tu `.env`. En el paso 1 ejecuta en ella `docker image load -i images.tar`, en el paso 2 quita `--compose` y su fichero, y en el paso 3 usa el mismo comando sin `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás.
-- **Con Portainer**, actualiza el stack con el Compose nuevo.
+- **Con Portainer**, después de la copia y **antes de actualizar el stack**, para `memory-web`, `memory-mcp`, `memory-api` y `memory-worker` en **Containers**, y deja `memory-postgres` en marcha. Si siguen, la migración espera a sus peticiones y puede fallar. Después actualiza el stack con el Compose nuevo: los vuelve a arrancar.
 
 ### Volver a la 0.6.0
 

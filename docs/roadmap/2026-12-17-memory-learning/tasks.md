@@ -106,17 +106,24 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_usage.py`, `test_erasure.py` y `test_migrations_additive.py` · `python scripts/export-contracts.py` en `python:3.13` → sin diferencias con lo guardado
 
 **Criterios de aceptación**
-- [ ] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
-- [ ] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
-- [ ] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
-- [ ] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
-- [ ] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
-- [ ] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
-- [ ] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
-- [ ] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
-- [ ] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
+- [x] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
+- [x] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
+- [x] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
+- [x] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
+- [x] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
+- [x] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
+- [x] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
+- [x] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
+- [x] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
 
 **Notas**: patrones que hay que seguir: `QuotaCounter` en `mp/limits.py` (acumular y volcar), `GRANT_SWEEP` en `mp/store_oauth.py` (barrido propio) y `extraction_enabled` (activar por atributo de instancia, porque `store_surface.json` congela `Store`).
+
+**Evidencia**: en contenedor aislado con PostgreSQL 17. `RED`: `test_usage` falló al importar antes de conectar el código (`cannot import name 'USAGE_DROPPED'`) · 2026-12-26.
+- `test_usage`: 52 de 52 (tras el último retoque de una prueba se repitió su clase `OpeningTests`: 7 de 7). `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_path_text`, `test_store_surface`, `test_limits_cost` y `UpgradeTests`: 156 de 156.
+- Seis cambios malos hechos a propósito (sin `NOT deleted`, sin las ya retiradas, sin las que siguen a la borrada, sin `forget_erased`, contar la sincronización, tope por credencial): los seis hacen fallar una prueba. El de la sincronización pasó la primera vez por un fallo de la prueba, ya corregido.
+- Contratos exportados en `python:3.13`: el OpenAPI solo crece (578 líneas) y `kairos-mcp.json` no cambia; `test_contract_additive` y `test_contract_rule`, 63 de 63. `test_ci_workflow`, 82 de 82.
+- Otros 20 módulos: 577 pruebas, 6 fallos. Uno era de esta tarea (la ruta nueva sin clasificar en `test_redaction_routes`), corregido. Los otros cinco miden plazos en segundos (`test_metrics`, `test_retrieval`) y son intermitentes en este equipo cargado; `test_the_providers_own_timeout_is_counted_once` falla 3 de 4 veces sin el cambio de `retrieval.py` y 3 de 4 con él. No se compararon con el commit de partida: falta verlos en GitHub.
+- Ficheros fuera de la lista: `test_migrations_additive.py`, `test_capabilities.py`, `test_path_text.py`, `test_redaction_routes.py`, `scripts/tests/test_ci_workflow.py`, `docs/operations-upgrade{,.es}.md` y `packaging/standalone/README{,.es}.md`. `mp/admin.py` no hizo falta. 53 pruebas nuevas.
 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
@@ -127,15 +134,31 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
 - **Previsión IA**: 1,66M in / 0,14M out tok · 2.880 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-01 (estimador), T-02; se integra después de T-03
-- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
+- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mp/tests/test_contract_additive.py`, `mp/usage_schema.py` (índice de lo validado), `mp/tests/test_migrations_additive.py`, `docs/operations-upgrade.md`, `docs/operations-upgrade.es.md`, `scripts/export-contracts.py`, `mcp/tests/test_contract_identity.py`, `mcp/tests/test_tools_t41.py`, `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_context_budget.py`, `test_contract_additive.py` y `test_mcp_contract_copy.py` · suite de `mcp/tests` en GitHub → verde
 
 **Criterios de aceptación**
-- [ ] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
-- [ ] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
-- [ ] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
-- [ ] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
-- [ ] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+- [x] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
+- [x] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
+- [x] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
+- [x] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
+- [x] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+
+**Evidencia** (2026-12-26)
+
+- **RED:** `test_context_budget` falló con `ImportError: cannot import name 'context_budget'`. Después, 23 pruebas, 0 fallos y 0 saltadas, con PostgreSQL 17 aislado.
+- **CA-15.** Se mide lo que sale por `/v1`, por el MCP interno y por `kairos-mcp`, con 400, 800 y 8.000 tokens y con títulos normales, largos, no ASCII, con comillas y barras y con caracteres de control. Siempre cabe, `estimated_tokens` es exacto y los tres grupos salen. El JSON no escapa lo que no es ASCII; sí las comillas, las barras y los caracteres de control, y así se cuentan.
+- **Sin `max_tokens`.** Las 72 preguntas de `dataset-v1`, con tres juegos de opciones y por las tres puertas: 648 respuestas (12,3 MB) del commit base `460a4ee`, que en `server/` y `mcp/` es la 0.10.0, contra las del código nuevo en la misma base de datos. 0 diferentes. También 0 con `kairos-mcp` anterior y API nueva, y al revés.
+- **Versiones cruzadas con `max_tokens`.** `kairos-mcp` nuevo contra la API anterior: error `invalid_request`, «Request does not match the API contract». `kairos-mcp` anterior contra la API nueva: ignora el parámetro y da la respuesta de siempre, sin `budget`.
+- **CA-16.** Con 200 memorias y 800 tokens, el índice nombra 14. Con texto caben 5 si solo se cuenta el texto, y 1 si se cuenta la respuesta entera de hoy, que lo repite en `items`.
+- **CA-17.** Prueba con 400 tokens: salen el resumen reciente, la regla validada de hace 400 días y una relevante. No entran la sustituida, la retirada, la de otro proyecto, lo excluido ni las capturas técnicas. El permiso y la versión se vuelven a comprobar al leer los grupos.
+- **CA-25.** Contratos exportados en `python:3.13`: 34 herramientas y `compatible()` sin violaciones contra las tres bases, con dos entradas en `contract_growth.json`.
+- **Correcciones de la revisión** (1 Important y 5 Minor, tras unir T-03): la descripción de `max_tokens` avisa del límite de `max_chars`; lo validado se lee sin ventana, con el índice parcial `memory_items_validated` de la versión 22; lo reciente mira 2.000 memorias por proyecto y 10.000 en total; las exclusiones se calculan una vez; y la guía dice cuándo falta un grupo y qué no refleja `truncated`.
+- **Índice de lo validado**, con 400.000 memorias en 23 proyectos. El plan lo usa siempre: con 100.000 memorias y ninguna, 40 o todas validadas, y con 20 proyectos; con y sin estadísticas; con plan a medida y genérico; y repetido 12 veces como sentencia preparada. Leer lo validado tarda de 2 a 17 ms. Crearlo cuesta 0,14 s con 100.000 memorias y de 1 a 4 s con 400.000.
+- **Coste de alta del índice.** Entre dos tablas iguales salvo por él, con 4.000 altas alternas de cada clase y dos pasadas: de 10 a 17 µs más por memoria, entre el 0 y el 1,1 % de insertar la fila. Guardar una memoria entera tarda aquí unos 80 ms. Una medida anterior con altas completas dio entre −9 y +9 % por ruido y no se usa.
+- **Tiempo de la transacción añadida**, con PostgreSQL local y sin HTTP: 31 ms de mediana con un proyecto de 100.000 memorias sin ninguna validada y 55 ms con 20 proyectos de 5.000. El peor caso medido de lo validado, 100.000 validadas y una etiqueta que nadie tiene, son 0,8 s.
+- **Suites** tras la unión: 450 pruebas de 18 módulos del servidor, 0 fallos y 0 saltadas (entre ellos `test_usage`, `test_erasure`, `test_migrations_additive` y los de contratos); 33 de tres módulos de `mcp/tests` y 99 de documentación y CI en `scripts/tests`, 0 fallos. Antes de la unión pasaron otras 57 de `mcp/tests`. `test_auth_cache` no arranca aquí: falta `pglast`.
+- **Pendiente:** `CHARS_PER_TOKEN = 4` es provisional hasta T-01. La suite entera y `mcp/tests`, en GitHub.
 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 

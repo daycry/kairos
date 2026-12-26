@@ -185,23 +185,29 @@ Solo te afectan las versiones que faltan:
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
 | 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`, un instante |
+| 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20 y la 21 van las últimas.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 
 - Versión 8, 768 dimensiones: 54 s con 20.000 vectores y 114 s con 50.000.
 - Versión 9: 87 s con 20.000 documentos y 20.000 notas.
 - Versión 16: de 2 a 14 s por índice con 1 a 2 millones de filas.
+- Versión 22: de 1 a 4 s con 400.000 memorias.
 - Una migración repetida, sin versiones pendientes: décimas de segundo.
 
-En una instalación grande, para los servicios antes de migrar:
+Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
+
+**En una instalación grande, o si borras textos con `admin erase-text`, para los servicios antes de migrar:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
 El portal seguirá abierto, pero devolverá errores de la API hasta la fase `start`. **Si el despliegue se detiene antes de `start`, los servicios quedan parados**: el mensaje final dice cómo arrancarlos.
+
+Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar-desde-la-060).
 
 ### Espacio y memoria para migrar
 

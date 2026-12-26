@@ -246,6 +246,10 @@ LIMIT_REJECTIONS = Counter('kairos_limit_rejections', 'Requests refused by a lim
                            'operation and reason; never by key or user (the log line limit_rejected says which key)', ['class', 'reason'], registry=REGISTRY)
 # The failed logins (P-05): published, never a block. No label: a name or an IP would be a way to fill the registry; the log line `google_login_refused` says the step and the code.
 LOGIN_USER_FAILURES = Counter('kairos_login_user_failures', 'Logins with Google refused by this process (`google_login_refused` in the log)', registry=REGISTRY)
+# The use of the memories (`usage.py`). No label: neither the person nor the memory.
+USAGE_DROPPED = Counter('kairos_usage_dropped', 'Openings of memories that were not counted: a limit was reached, or nobody could save them before the end of the next day', registry=REGISTRY)
+USAGE_FLUSH_FAILURES = Counter('kairos_usage_flush_failures', 'Times that the openings of memories could not be saved or the old use cleaned; it is tried again 30 seconds later', registry=REGISTRY)
+USAGE_FLUSH_AGE = Gauge('kairos_usage_flush_age_seconds', 'Seconds since the openings of memories were last saved without a failure', registry=REGISTRY)
 WORKER_JOB_SECONDS = Histogram('kairos_worker_job_seconds', 'Duration of a job in this process, by destination', ['destination'], registry=REGISTRY,
                                buckets=(0.1, 0.5, 1, 5, 15, 60, 180, 600, 1200))
 class _RedactionCollector:

@@ -524,6 +524,20 @@
             "title": "Max Chars",
             "type": "integer"
           },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "description": "Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`. `max_chars` (16000 by default) still bounds `context`: raise it above some 4000 tokens",
+                "maximum": 8000.0,
+                "minimum": 400.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
           "project_ids": {
             "items": {
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -1229,6 +1243,18 @@
             },
             "title": "Tool Profiles",
             "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server counts how the memories are used (`/v1/projects/{project_id}/usage`); absent in older servers.",
+            "title": "Usage"
           },
           "version": {
             "anyOf": [
@@ -1978,6 +2004,63 @@
           "items"
         ],
         "title": "Invitations",
+        "type": "object"
+      },
+      "ItemUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cited": {
+            "title": "Cited",
+            "type": "integer"
+          },
+          "injected": {
+            "title": "Injected",
+            "type": "integer"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last day it was cited or opened; null if never.",
+            "title": "Last Used At"
+          },
+          "measured_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day it was injected or cited; null if never.",
+            "title": "Measured Since"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "measured_since",
+          "injected",
+          "cited",
+          "opened",
+          "last_used_at"
+        ],
+        "title": "ItemUsage",
         "type": "object"
       },
       "KeyIdentity": {
@@ -3935,6 +4018,73 @@
         "title": "ProjectQuota",
         "type": "object"
       },
+      "ProjectUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cited": {
+            "title": "Cited",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "injected": {
+            "title": "Injected",
+            "type": "integer"
+          },
+          "items_used": {
+            "description": "Memories cited or opened in those days.",
+            "title": "Items Used",
+            "type": "integer"
+          },
+          "measured_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day with something injected or cited. null: nobody measures this project yet.",
+            "title": "Measured Since"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cited divided by injected, 1 at most; null without injections.",
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "project_id",
+          "days",
+          "measured_since",
+          "injected",
+          "cited",
+          "opened",
+          "items_used",
+          "rate"
+        ],
+        "title": "ProjectUsage",
+        "type": "object"
+      },
       "PublicUrlBody": {
         "properties": {
           "code": {
@@ -4807,6 +4957,110 @@
           "project_ids"
         ],
         "title": "Timeline",
+        "type": "object"
+      },
+      "UsageBatch": {
+        "additionalProperties": false,
+        "description": "`POST /v1/projects/{project_id}/usage`: each memory and day once. Send the same `event_id` again to repeat it: it counts once.",
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageItem"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_id",
+          "items"
+        ],
+        "title": "UsageBatch",
+        "type": "object"
+      },
+      "UsageItem": {
+        "additionalProperties": false,
+        "description": "How many times a memory was used in one UTC day since the last batch. At least one count is above 0.",
+        "properties": {
+          "cited": {
+            "default": 0,
+            "description": "Times an agent used it in its answer.",
+            "maximum": 100.0,
+            "minimum": 0,
+            "title": "Cited",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "injected": {
+            "default": 0,
+            "description": "Times it was put in the context of an agent.",
+            "maximum": 100.0,
+            "minimum": 0,
+            "title": "Injected",
+            "type": "integer"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "opened": {
+            "default": 0,
+            "description": "Times it was opened in the client. What is opened through Kairos is already counted.",
+            "maximum": 100.0,
+            "minimum": 0,
+            "title": "Opened",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "day"
+        ],
+        "title": "UsageItem",
+        "type": "object"
+      },
+      "UsageReceipt": {
+        "additionalProperties": false,
+        "description": "`accepted` and `ignored` add up to the items of the batch, or are both 0 for a repeated one.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "ignored": {
+            "description": "Memories that do not exist, are withdrawn or erased or belong to another project, and days out of the last 30 or after tomorrow; it does not say which.",
+            "title": "Ignored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "event_id",
+          "accepted",
+          "ignored",
+          "duplicate"
+        ],
+        "title": "UsageReceipt",
         "type": "object"
       },
       "UsePublicUrl": {
@@ -7905,6 +8159,111 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/notes/{item_id}/usage": {
+      "get": {
+        "operationId": "kairos_note_usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such live memory in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Note Usage"
       }
     },
     "/v1/notes/{item_id}/versions": {
@@ -11357,6 +11716,239 @@
           }
         },
         "summary": "Archive Team Work"
+      }
+    },
+    "/v1/projects/{project_id}/usage": {
+      "get": {
+        "operationId": "kairos_project_usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "UTC days, today included.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "UTC days, today included.",
+              "maximum": 180,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Project Usage"
+      },
+      "post": {
+        "operationId": "kairos_usage_record",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not read this project, or it is a session: only a key or a connected application sends the use"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "store_busy: somebody holds one of the memories and nothing was counted; send the same batch again",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Record Usage"
       }
     },
     "/v1/projects/{project_id}/work-state": {
