@@ -306,7 +306,7 @@ Con 102.000 memorias tarda de 6 a 9 s; con 10.000, de 2 a 5.
 | 3 | — | 503 `store_busy` con `Retry-After` | Hay una memoria ocupada. El cliente repite |
 | 4 | — | Un repetido devuelve `duplicate: true` y ceros | El recibo no guarda cuentas |
 | 5 | `last_used_at` y `measured_since` sin tipo | Fechas, `2026-12-26` | Solo se guarda el día |
-| 6 | `max_tokens` de 200 a 8.000 | De **400** a 8.000 | Por debajo de unos 370 no caben los tres grupos |
+| 6 | `max_tokens` de 200 a 8.000 | De **800** a 8.000 | Lo fijo ocupa de 413 a 499 tokens; con 700 ya falta un grupo en el peor caso |
 | 7 | `items` con `excerpt: ""` | `items: []` | Repetir cada memoria deja 5 en 800 tokens; así caben 15 |
 | 8 | Ver la cola pide `validate` | `validate` y `read` | Enseña títulos |
 | 9 | 409 si alguien decidió otra cosa | Igual, y también si la memoria se validó o usó | La propuesta ya no vale |
@@ -328,7 +328,7 @@ GET /v1/projects/{project_id}/usage?days=30                            1..180
 GET /v1/notes/{item_id}/usage?project_id=…
   {item_id, measured_since: fecha|null, injected, cited, opened, last_used_at: fecha|null}
 
-POST /v1/context y herramienta `context`, con max_tokens: entero 400..8000, opcional
+POST /v1/context y herramienta `context`, con max_tokens: entero 800..8000, opcional
   {items: [], backends: {capa: {status, reason?}}, partial, context, warnings: [1], truncated,
    budget: {max_tokens, estimated_tokens, chars_per_token, split: {recent|validated|relevant: {items, tokens}}},
    degraded?, confidence?, abstained?, abstention?}
@@ -387,7 +387,7 @@ Se cortan primero los extractos y después las últimas líneas de cada grupo. N
 
 **Estimación.** `ceil(caracteres / CHARS_PER_TOKEN)`, sobre **la forma más larga en que se envía**: la del MCP, con su aviso y sangría de dos espacios. `/v1` manda lo mismo compacto, unos 360 caracteres menos, pero no puede distinguir quién llama: `kairos-mcp` pide por `/v1` y añade después el aviso y la sangría. Así ninguna puerta se pasa. El MCP repite además la respuesta como dato estructurado, que no se cuenta: el cliente usa una de las dos.
 
-`CHARS_PER_TOKEN = 4` es **provisional**, en una sola constante de `mp/context_budget.py`, y `kairos-mem` usará el mismo valor. **T-01 debe calibrarlo también con líneas de este índice**, no solo con prosa: más de un tercio de cada línea es un identificador, que gasta más tokens por carácter. Si el valor baja, el mínimo de 400 sube en proporción.
+`CHARS_PER_TOKEN = 2`, en una sola constante de `mp/context_budget.py`; `kairos-mem` usa el mismo valor. **Lo calibró T-01** (2026-12-26) con el recuento real del proveedor: 4 se quedaba corto un 42 % en español. Con 2, las líneas de índice se quedan cortas un 8 % (español) y un 2 % (inglés). Falta medir las líneas propias de Kairos, con su referencia más larga. Con el divisor nuevo, el mínimo de `max_tokens` pasó de 400 a 800.
 
 Con `max_chars`, además, `context` no pasa de esos caracteres. Sin `max_tokens` se ejecuta el código de hoy, sin tocar.
 
@@ -407,7 +407,7 @@ PostgreSQL 17 en un contenedor desechable, sin red ni volúmenes y con la config
 
 - **Mantenimiento con 880 borrados a la vez**, elegidos entre sus propias candidatas: ninguna entrada de una memoria borrada y ningún interbloqueo.
 - **Mantenimiento con 102.000:** de 5,9 a 8,8 s en cinco pasadas. La mitad es leer la evidencia. La revisión midió de 1,9 a 3,6 s la consulta sola, que PostgreSQL reparte entre procesos; al escribir en la misma sentencia no puede.
-- **Contexto de 800 tokens**, calculado con títulos de 56 caracteres: 15 memorias, frente a 4 con texto. Con 400 salen 4, con los tres grupos.
+- **Contexto de 1.600 tokens** (800 con el divisor 4 del primer cálculo), con títulos de 56 caracteres: 15 memorias, frente a 4 con texto. Con 800 salen 4, con los tres grupos.
 - El borrado era una **imitación** con los mismos bloqueos y el mismo orden, no `erase-text`.
 - **Sin medir:** la API completa y `context` de extremo a extremo (T-10), varios procesos de API y más de 102.000 memorias.
 
@@ -442,7 +442,7 @@ Las tareas condicionadas siguen siendo posibles: T-08 usa `/v1/notes` como está
 - **Para el usuario.** `items: []` va más allá de P-23, que solo quitaba el extracto. Quien coordina lo ha confirmado; falta su visto bueno al aprobar el diseño.
 - **Medición fingida.** Las 30 fechas distintas caben en un solo lote, porque se admiten 30 días atrás. Si preocupa, basta pedir además algún día en cada tramo de 30 del plazo: obliga a subir durante meses, pero un proyecto parado un mes entero dejaría de recibir propuestas hasta que ese hueco salga del plazo.
 - **Para quien coordina.** El plan y `tasks.md` no se han tocado: faltan los diez cambios de 4.6 en el primero y los ficheros señalados en el apartado 5 en el segundo.
-- **Pendiente de T-01.** El valor de `CHARS_PER_TOKEN` y, con él, el mínimo de `max_tokens`.
+- **Resuelto por T-01.** `CHARS_PER_TOKEN` es 2 y el mínimo de `max_tokens`, 800.
 
 ## Hallazgos de las dos revisiones
 

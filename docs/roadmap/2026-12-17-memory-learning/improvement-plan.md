@@ -178,7 +178,7 @@ Los rellenan T-01, T-05 y T-10.
 | Sesiones con alguna cita | **Sin medir para `kairos-mem`**: ninguna de las sesiones guardadas del equipo del usuario tenía su contexto. Con la memoria propia de custom-agents, 2 de 9, provisional y sin valor para decidir (menos de 30, y las 2 son de repositorios donde esos ids son el tema). T-09 se hace como está escrita, para que mida ella; la entrega 3 no se decide todavía | 2026-12-26, T-01 |
 | Sesiones con alguna apertura | Sin medir para `kairos-mem`, por lo mismo. Con custom-agents, 1 de 9 | 2026-12-26, T-01 |
 | Error del estimador, español e inglés | `caracteres / 4` se queda corto siempre: −42 % de media en español (peor −54 %) y −27 % en inglés (peor −51 %), con 8 textos sintéticos por idioma. Se cumple la fila «más de un 20 %»: el divisor pasa a 2, que en líneas de índice da −8 % y −2 %. Falta medirlo con las líneas reales de Kairos | 2026-12-26, T-01 |
-| Tasa de uso y tokens por memoria útil, simulados | Sin presupuesto: 72 útiles de 720 nombradas (0,1) y 4.534 tokens de respuesta por memoria útil. Con 800: 72 de 1.296 (0,056) y 795. Con 800 y con 1.600 no se pierde ninguna de las 72; con 400 y 20 validadas en una sonda aparte se pierden 2 | 2026-12-26, T-05 |
+| Tasa de uso y tokens por memoria útil, simulados | Con 2 caracteres por token. Sin presupuesto: 72 útiles de 720 nombradas (0,1) y 9.068 tokens de respuesta por memoria útil. Con 1.000: 72 de 641 (0,11) y 982. En una sonda con 20 validadas, 1.000 no pierde ninguna de las 72 y 800 pierde 2. Recomendado: 1.000 | 2026-12-26, T-05 |
 | p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | pendiente | T-10 |
 
 ---
