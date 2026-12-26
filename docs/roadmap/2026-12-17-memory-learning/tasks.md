@@ -298,7 +298,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-08 — Lo que validó otra persona llega al agente (kairos-mem) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 2.** La sincronización en segundo plano trae las memorias validadas del proyecto, pocas y acotadas, y el arranque las mezcla. Se rehacen en cada pasada: lo que se retira, sustituye o borra desaparece en la siguiente.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 28,8h · real —
 - **Tiempo IA (ejec.)**: est. 3,0h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
