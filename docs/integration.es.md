@@ -99,13 +99,13 @@ Un documento pone `documento` y no lleva fecha ni estado. Un hecho de la capa `t
 
 | Grupo | Qué trae | Cupo |
 |---|---|---|
-| `recent` | Las 20 memorias más nuevas de cada proyecto, buscadas entre las 2.000 últimas | 20 % |
-| `validated` | Las 20 validadas más nuevas de cada proyecto. Mira 2.000 memorias en total, repartidas entre los proyectos | 30 % |
+| `recent` | Las 20 memorias más nuevas de cada proyecto, buscadas entre las 2.000 últimas (con más de cinco proyectos, 10.000 repartidas entre ellos) | 20 % |
+| `validated` | Las 20 validadas más nuevas de cada proyecto, por antiguas que sean | 30 % |
 | `relevant` | Los resultados de la búsqueda, hasta `limit` | 50 % |
 
-- **Todo grupo con algo que decir tiene al menos una línea**, salvo que `max_chars` sea demasiado pequeño. Lo que un grupo no usa pasa a los otros, y lo que sobra al final se llena con extractos de hasta 300 caracteres, en una línea sangrada bajo la memoria. Las líneas van en el orden de la tabla y una memoria sale una sola vez.
+- **Todo grupo con algo que decir tiene al menos una línea**, salvo que lo suyo ya salga en otro grupo o que `max_chars` sea demasiado pequeño. Lo que un grupo no usa pasa a los otros, y lo que sobra al final se llena con extractos de hasta 300 caracteres, en una línea sangrada bajo la memoria. Las líneas van en el orden de la tabla y una memoria sale una sola vez.
 - **Los filtros valen en los tres grupos:** permisos, `categories`, `tags` y `exclude_categories`. Las capturas técnicas (`agent-activity`) quedan fuera salvo que las pidas en `categories`. Sin la capa `episodic` en `layers` no hay `recent` ni `validated`.
-- **`budget`** da `max_tokens`, `estimated_tokens`, `chars_per_token` y `split`, con los `items` y `tokens` de cada grupo. `items` va vacío, `backends` solo da el `status` y el `reason` de cada capa, y `truncated: true` dice que algo quedó fuera.
+- **`budget`** da `max_tokens`, `estimated_tokens`, `chars_per_token` y `split`, con los `items` y `tokens` de cada grupo. `items` va vacío, `backends` solo da el `status` y el `reason` de cada capa, y `truncated: true` dice que algo de los tres grupos no cupo. No avisa de lo que los grupos no llegaron a traer: más de 20 memorias por proyecto, las recientes de fuera de su ventana o los resultados por encima de `limit`.
 - **La estimación** son los caracteres de la respuesta entre `chars_per_token`, hoy 4. Es un valor provisional, no la cuenta de un modelo. Mide el texto de la herramienta MCP, la forma más larga; `/v1` envía lo mismo sin sangría. El MCP repite la respuesta en `structuredContent`, que no se cuenta: usa una de las dos.
 - **`max_chars` sigue limitando `context`**, con sus 16.000 caracteres por defecto. Por encima de unos 4.000 tokens, súbelo también, hasta 32.000.
 - **Con una versión anterior por medio.** Un servidor 0.10.0 rechaza `max_tokens` con 422 `invalid_request`. Un kairos-mcp anterior lo ignora y da la respuesta de siempre: si no hay `budget`, nadie lo aplicó.

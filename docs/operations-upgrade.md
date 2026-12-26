@@ -185,7 +185,7 @@ Only the missing versions affect you:
 | 17 | Ownership offers of a project | `projects`, for an instant |
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`, for an instant |
-| 22 | How many times each memory is used | Writes to `memory_items` and `projects`, for an instant |
+| 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
 
 The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
@@ -194,6 +194,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 8, 768 dimensions: 54 s with 20,000 vectors and 114 s with 50,000.
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
+- Version 22: 1 to 4 s with 400,000 memories.
 - A repeated migration with no pending versions: tenths of a second.
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
