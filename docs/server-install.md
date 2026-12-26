@@ -129,7 +129,7 @@ Data, accounts, keys, settings and the Google client are kept. **Do not run `con
    docker compose -p kairos -f kairos-compose.yaml pull
    ```
 
-3. Stop the stack and copy its six volumes; the exact commands are in [Copy the quick package](operations-backup.md#copy-the-quick-package). Agents and the portal stop until step 4 ends.
+3. Stop the stack and copy its six volumes with [one command](operations-backup.md#copy-the-quick-package), giving it `kairos-compose-0.6.0.yaml`. Agents and the portal stop until step 4 ends.
 4. From the same folder and with the same `.env`, run:
 
    ```sh
@@ -144,7 +144,7 @@ With the ZIP, extract it into another folder and copy your `.env` there. In step
 
 ## Update from 0.5.0
 
-Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes; the exact commands are in [Copy the quick package](operations-backup.md#copy-the-quick-package). Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
+Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes [by hand](operations-backup.md#by-hand-without-the-script). Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d

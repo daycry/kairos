@@ -136,7 +136,14 @@ If a program of yours creates or rotates keys with `POST /v1/keys`, [change it b
    docker compose -p kairos -f kairos-compose.yaml pull
    ```
 
-2. Stop the stack and make a [copy of its six volumes](#backups). Agents and the portal stop from there until step 3 ends.
+2. Stop the stack and make a [copy of its six volumes](#backups), with the Compose file of the earlier version. Agents and the portal stop from here until step 3 ends. On Linux or macOS:
+
+   ```sh
+   docker compose -p kairos stop
+   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml
+   ```
+
+   On Windows, the second line is `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-0.6.0.yaml`.
 3. From the same folder and with the same `.env`, update:
 
    ```sh
@@ -145,7 +152,7 @@ If a program of yours creates or rotates keys with `POST /v1/keys`, [change it b
 
 The portal can take two or three minutes to come back. People and agents enter as before.
 
-- **With the offline ZIP**, extract the new version into another folder and copy your `.env` there. In step 1 run `docker image load -i images.tar` in it, and in step 3 the same command without `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back.
+- **With the offline ZIP**, extract the new version into another folder and copy your `.env` there. In step 1 run `docker image load -i images.tar` in it, in step 2 leave out `--compose` and its file, and in step 3 use the same command without `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back.
 - **With Portainer**, update the stack with the new Compose file.
 
 ### Go back to 0.6.0
@@ -170,7 +177,7 @@ The data, the other keys and the sign-in with Google stay. What was written afte
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google, and an existing installation gets its client with the `configure-google` job. Data, keys, permissions and settings are kept.
 
-Before you update, stop the stack and make a [copy of all the volumes](#backups). Agents and the portal stop from there until the `up -d` of step 1 ends: what the copy and the download of the images take. The database only gains one index. Then, from the same folder and with the same `.env`:
+Before you update, stop the stack and copy all its volumes [by hand](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#by-hand-without-the-script): the script needs the six volumes of 0.6.0. Agents and the portal stop from there until the `up -d` of step 1 ends: what the copy and the download of the images take. The database only gains one index. Then, from the same folder and with the same `.env`:
 
 1. Rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and update:
 
@@ -354,6 +361,24 @@ The PostgreSQL credentials are generated at the first start. The assistant does 
 
 ### Backups
 
-Stop the stack with `docker compose -p kairos stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity`. A 0.5.0 installation has the first five. The exact commands are in [Copy the quick package](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#copy-the-quick-package). They contain credentials: protect the copy. A copy of a single volume is no use.
+One command stops Kairos, copies its six volumes **together**, compares the copy with them and starts Kairos again. The ZIP has the script. If you installed with `kairos-compose.yaml`, download [kairos-backup.ps1](https://github.com/daycry/kairos/releases/latest/download/kairos-backup.ps1) (Windows) or [kairos-backup.sh](https://github.com/daycry/kairos/releases/latest/download/kairos-backup.sh) (Linux and macOS) into the same folder. It needs only Docker.
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy
+powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 restore kairos-copy-20270115-090000
+```
+
+On Linux or macOS:
+
+```sh
+sh kairos-backup.sh copy
+sh kairos-backup.sh restore kairos-copy-20270115-090000
+```
+
+`copy` makes the folder `kairos-copy-<date>`. The copy is good only if it ends with `The copy is valid`. `restore` never touches the volumes you have: it restores next to them, as the project `kairos2`, starts nothing, and shows the commands to change from one to the other and back.
+
+The copy holds passwords and keys. Only your user can open the folder, but it is not encrypted: store it encrypted, on another machine, and do not make it in a folder that syncs with the cloud. The guide [Copy the quick package](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#copy-the-quick-package) has the other options, Portainer and how to do it by hand, which a 0.5.0 installation needs.
 
 Portainer guides to [import images](https://docs.portainer.io/user/docker/images/import) and [create stacks](https://docs.portainer.io/user/docker/stacks/add).

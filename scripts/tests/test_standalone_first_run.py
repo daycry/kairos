@@ -15,6 +15,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import MagicMock, call, patch
 
 import uvicorn
@@ -1753,6 +1754,14 @@ class BundleTests(unittest.TestCase):
         self.assert_sha256sum_verifies(checksum)
         self.assertEqual(self.docker, [('compose', '--env-file', self.output/'variables.env', '-p', 'kairos-package-check', '-f', compose, 'config', '--quiet')])
 
+    def test_the_two_backup_scripts_go_with_the_compose_file_of_the_registry_and_their_checksum(self):
+        self.bundle.write_stack(registry=True, digests=self.digests()[0])
+        checksum = self.output/'kairos-backup.sha256'
+        self.assertEqual([line.split('  ')[1] for line in checksum.read_bytes().decode().split('\n')[:-1]], ['kairos-backup.sh', 'kairos-backup.ps1'])
+        self.assert_sha256sum_verifies(checksum)
+        for name in ('kairos-backup.sh', 'kairos-backup.ps1'):
+            self.assertEqual((self.output/name).read_bytes(), (ROOT/'packaging/standalone'/name).read_bytes())
+
     def assert_sha256sum_verifies(self, checksum):
         """What `sha256sum -c` does next to the downloaded files: each line, split on its LF only, names a file whose digest it carries."""
         for line in checksum.read_bytes().split(b'\n')[:-1]:
@@ -1775,6 +1784,10 @@ class BundleTests(unittest.TestCase):
         self.assert_sha256sum_verifies(self.output/'SHA256SUMS')
         listed = (self.output/'SHA256SUMS').read_text()
         self.assertIn('  LICENSE\n', listed)  # MIT asks for its text in every copy
+        with zipfile.ZipFile(self.output.parent/(self.output.name + '.zip')) as archive:
+            self.assertLessEqual({'kairos-backup.sh', 'kairos-backup.ps1', 'SHA256SUMS'}, set(archive.namelist()))
+        for name in ('kairos-backup.sh', 'kairos-backup.ps1'):
+            self.assertIn('  ' + name + '\n', listed)
         for page in ('README', 'NOTICE', 'EMBEDDINGS'):  # each page links its other language
             for name in (page + '.md', page + '.es.md'):
                 self.assertIn(name, listed)

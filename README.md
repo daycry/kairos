@@ -191,7 +191,7 @@ Read the [changelog](CHANGELOG.md) before any update.
 
 ## Backups
 
-- **Quick install.** Stop the stack with `docker compose -p kairos -f kairos-compose.yaml stop` and copy its six volumes **together**: `kairos_memory-postgres-data`, `kairos_db-password`, `kairos_api-dsn`, `kairos_settings`, `kairos_provider` and `kairos_identity` (0.5.0 does not have the last one). The exact commands are in [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). They contain credentials: protect the copy. Never use `down -v`.
+- **Quick install.** `sh kairos-backup.sh copy`, or `kairos-backup.ps1` on Windows, stops the stack, copies its six volumes **together**, compares the copy and starts it again. `restore` restores next to what you have. The script comes in the ZIP and in the [latest release](https://github.com/daycry/kairos/releases/latest): [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). The copy contains credentials: protect it. Never use `down -v`.
 - **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.
