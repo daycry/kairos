@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient
 from pglast import ast as pg, parse_sql  # the parser of PostgreSQL 17 (a dependency of the test image only: server/requirements-test.txt)
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import admin, auth_scope
+from memory_platform import admin, auth_scope, erasure
 from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.auth_scope import invalidate_auth, savepoint
@@ -432,7 +432,8 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
 
     def test_a_write_to_a_table_that_is_not_spelled_out_fails_unless_it_is_reviewed(self):
         # `sql.SQL('UPDATE memory.{}')`, an f-string or a concatenation can write the permission tables without the literal name: any write whose target is not a plain table fails
-        reviewed = {('admin.py', 'prune_tables'): 'operator retention on a list of tables of its own, direct connection, only expired sessions and finished jobs'}
+        reviewed = {('admin.py', 'prune_tables'): 'operator retention on a list of tables of its own, direct connection, only expired sessions and finished jobs',
+                    ('erasure.py', '__init__'): 'a step of `admin erase-text`: the tables are the ones of `erasure.STEPS`, none of them a permission table (`_erasure_steps`)'}
         composed = {(name, node.name) for name, node, consts in functions()
                     if COMPOSED_WRITE.search(re.sub(r'\s+', ' ', ' '.join(text_of(c, consts) for c in node.body if not (isinstance(c, ast.Expr) and isinstance(c.value, ast.Constant)))))}
         self.assertEqual(sorted(composed - set(reviewed)), [], 'a write whose table is composed at run time: spell it out or review it here')
@@ -563,6 +564,7 @@ class EveryTransactionTests(unittest.TestCase):
     NOT_REQUEST_PATHS = {
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
+        ('erasure.py', 'resolve'): 'operator command (admin erase-text): finds what the command names (T-15)', ('erasure.py', 'rehearse'): 'operator command (admin erase-text): counts in a READ ONLY transaction (T-15)',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
         ('store_access.py', 'set_key_limits'): 'operator command (admin set-key-limits): the limits of a key, no request actor (T-57)',
@@ -694,7 +696,15 @@ def _only_dead_credentials():
     return problems
 
 
+def _erasure_steps():
+    """`admin erase-text` touches no credential and nobody's permissions; of a project, only its title."""
+    steps = [step for steps in erasure.STEPS.values() for step in steps]
+    problems = ['erase-text reaches %s' % step.table for step in steps if step.table in {*WRITE_TABLES, *READ_TABLES}]
+    return problems + ['erase-text writes more than the title of a project: %s' % step.sql for step in steps if step.table == 'projects' and ' SET title=t.id WHERE ' not in step.sql]
+
+
 DYNAMIC_SQL = {
+    ('erasure.py', 'Step.__init__'): (lambda sources: {step.table for steps in erasure.STEPS.values() for step in steps}, set(), 'operator command (admin erase-text): the UPDATE or DELETE of one table of its own list and the count of the same rows', _erasure_steps),
     ('admin.py', 'prune_tables'): (lambda sources: set(admin.RETENTION_TABLES), {'web_sessions', 'api_keys'}, 'operator retention over its own list of tables; the restricted ones in it are web_sessions and api_keys, and only dead sessions and dead tokens of applications', _only_dead_credentials),
     ('admin.py', 'inspect_store'): (None, set(), 'operator command: `SELECT count(*)` over every table of the schema, a number per table', None),
     ('backup.py', 'table_digest'): (None, set(), 'operator backup: one SELECT per table of the schema, hashed row by row into a fingerprint; nothing is returned or written', None),

@@ -83,6 +83,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 
 El cliente añade `capture: {mode, hook_event, fingerprint}` al evento automático. `fingerprint` es el SHA-256 del JSON canónico de `{project, runtime, session, event, payload}`: claves ordenadas recursivamente, UTF-8, sin espacios y con los campos realmente enviados del payload. El servidor comprueba esa identidad antes de aplicar valores por defecto y privacidad, y devuelve `capture_hash` en el recibo. No fabriques este campo para notas manuales. Una captura nueva `full` exige que la política actual la permita; un reintento idéntico ya aceptado conserva su recibo. El servidor no puede descubrir una transcripción disfrazada de nota manual.
 
+**Un texto que un administrador borró.** Si vuelves a enviar su evento, con el mismo contenido o con otro, recibes el recibo con `erased: true` y no se guarda nada: `{"event_id", "item_id", "version", "status": "accepted", "jobs": […], "erased": true}`, más el `capture_hash` de lo que enviaste si lleva `capture`. Trátalo como entregado, no lo reenvíes y borra tu copia. Una versión nueva de esa memoria recibe un 409 `conflict`, y leerla, un 404 `not_found`. Más en [borrar un texto de verdad](operations-erase.es.md).
+
 ### Estado de cada capa: `backends`, `partial` y `degraded`
 
 `search` y `context` devuelven `backends` con una entrada por cada capa pedida (`episodic`, `documental`, `temporal`) y otra, `semantic`, para la capa de embeddings. Cada entrada trae `status` y `count`:

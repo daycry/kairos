@@ -103,6 +103,8 @@ class AuthMixin:
             from .corpus_answers import migrate_corpus_answers
             migrate_corpus_answers(c)
             migrate_last_edit(c)
+            from .erasure_schema import migrate_erased_marks
+            migrate_erased_marks(c)
 
     def bootstrap_user(self, username, google_email=None):
         """The first account, a global administrator, on an empty database. It has no password: it enters with the Google account of `google_email`, for which it leaves a pending link in the

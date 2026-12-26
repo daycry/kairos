@@ -35,6 +35,12 @@ class NotFound(MemoryError):
         super().__init__('not_found', 'Resource not found', 404)
 
 
+class Erased(NotFound):
+    """There was one, and an administrator erased its text for good (`admin erase-text`). The same code and status as any other that is gone; only the message says why."""
+    def __init__(self):
+        MemoryError.__init__(self, 'not_found', 'An administrator erased this text', 404)
+
+
 class Conflict(MemoryError):
     def __init__(self, message='Conflicting event or version'):
         super().__init__('conflict', message, 409)

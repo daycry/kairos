@@ -5,7 +5,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from .errors import Conflict, MemoryError, NotFound
+from .errors import Conflict, Erased, MemoryError, NotFound
 from .privacy import has_sensitive
 from .auth_scope import invalidate_auth, require_each, savepoint
 from .session_headings import headed
@@ -74,6 +74,15 @@ def fill_up(found,fallback,limit):
     return [row for row in fallback if (row['project_id'],row['id']) not in seen][:limit-len(found)]
 
 
+ERASED_ITEM="SELECT 1 FROM memory.memory_items WHERE project_id=%s AND id=%s AND payload->'erased'='true'::jsonb"
+ERASED_DOCUMENT="SELECT 1 FROM memory.documents WHERE project_id=%s AND id=%s AND body->'erased'='true'::jsonb"
+
+
+def gone(c,erased,project_id,resource_id):
+    """The refusal for a memory or a document that is not live: it says when its text was erased, which is not the same as withdrawn. `erased` is one of the two queries above."""
+    return Erased() if c.execute(erased,(project_id,str(resource_id))).fetchone() else NotFound()
+
+
 def activity_cursor(project_id,occurred,event_id):
     value={'v':1,'kind':'activity','pid':project_id,'at':occurred.isoformat(),'id':event_id}
     return base64.urlsafe_b64encode(canonical(value).encode()).decode().rstrip('=')
@@ -117,6 +126,8 @@ class DocumentsMixin:
             if old and old['version']==data['version'] and old['canonical_hash']==content_hash:
                 jobs = c.execute("SELECT id FROM memory.jobs WHERE project_id=%s AND item_id=%s AND version=%s AND resource_type='document' ORDER BY id",(project_id,iid,data['version'])).fetchall()
                 return {'event_id':iid,'item_id':iid,'version':data['version'],'status':'accepted','jobs':[j['id'] for j in jobs]}
+            if old and old['erased_at'] and data['version']<=old['version']:  # sent again after `admin erase-text`: accepted and not stored
+                return {'event_id':iid,'item_id':iid,'version':data['version'],'status':'accepted','jobs':[],'erased':True}
             if data['version'] != (old['version']+1 if old else 1) or (old and old['deleted']):
                 raise Conflict()
             c.execute('INSERT INTO memory.documents(project_id,id,version,canonical_hash,body) VALUES(%s,%s,%s,%s,%s::jsonb) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,body=EXCLUDED.body',(project_id,iid,data['version'],content_hash,canonical(data)))
@@ -186,7 +197,7 @@ class DocumentsMixin:
             self._require(c,actor,project_id,'read')
             row=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s AND NOT deleted',(project_id,str(item_id))).fetchone()
             if not row:
-                raise NotFound()
+                raise gone(c,ERASED_ITEM,project_id,item_id)
             return self._item(row)
 
     def get_current_items(self,actor,project_id,item_ids=None):
@@ -200,7 +211,7 @@ class DocumentsMixin:
             self._require(c,actor,project_id,'read')
             row=c.execute('SELECT * FROM memory.documents WHERE project_id=%s AND id=%s AND NOT deleted',(project_id,str(document_id))).fetchone()
             if not row:
-                raise NotFound()
+                raise gone(c,ERASED_DOCUMENT,project_id,document_id)
             return dict(row['body'],project_id=project_id,item_id=row['id'],canonical_hash=row['canonical_hash'],deleted=False)
 
     def search_documents(self,actor,project_ids,q='',limit=20,categories=None,tags=None,*,match_mode='all',exclude_categories=None):

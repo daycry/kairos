@@ -14,6 +14,7 @@ from .errors import Forbidden, NotFound
 from .oauth_routes import CHALLENGE
 from .portal_store import AGENT_EVENTS, JOB_STATES, RETRYABLE, VALIDATION_STATUSES
 from .store_auth import key_alerts
+from .store_documents import ERASED_ITEM, gone
 from .store_graph import DOCUMENT_REF
 
 
@@ -328,7 +329,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
         store._require(c, actor, project_id, 'read')
         current = c.execute('SELECT version,superseded_by FROM memory.memory_items WHERE project_id=%s AND id=%s AND NOT deleted', (project_id, item_id)).fetchone()
         if not current:
-            raise NotFound()
+            raise gone(c, ERASED_ITEM, project_id, item_id)
         rows = c.execute('SELECT version,canonical_hash,body FROM memory.item_versions WHERE project_id=%s AND item_id=%s AND version<%s ORDER BY version DESC LIMIT %s',
                          (project_id, item_id, before or 2147483647, limit+1)).fetchall()
         # index `memory_item_parent`

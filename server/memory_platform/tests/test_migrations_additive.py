@@ -20,7 +20,7 @@ ALTER_UNSAFE = re.compile(r'\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE
 # SQL kept in a literal (`EXECUTE 'DROP ...'`, `c.execute('DELETE FROM ...')`) is still SQL.
 LITERAL_SQL = re.compile(r'(?:^|;)\s*TRUNCATE\b|\b(?:DROP\s+(?:TABLE|INDEX|COLUMN|SCHEMA|DATABASE|VIEW|CONSTRAINT|TYPE|EXTENSION|TRIGGER|FUNCTION)|DELETE\s+FROM|ALTER\s+TABLE)\b', re.IGNORECASE)
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py')
+MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py')
 # The only DELETEs allowed in the Python modules above: runtime replacement of the rows of ONE corpus (bounded by `corpus_id`), not a migration step.
 ALLOWED_DELETES = {'agent_store.py': {'DELETE FROM memory.agent_corpus_entries WHERE corpus_id=%s', 'DELETE FROM memory.agent_corpus_queries WHERE corpus_id=%s'}}
 
@@ -71,9 +71,13 @@ def assert_contiguous_versions(test, c, at_least=11):
 STRONG = {'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'}  # every mode that blocks a writer, a reader, or both
 
 
+def sections():
+    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py'))
+
+
 def section_tags():
-    """The tag of every `DO $tag$ ... $tag$;` block of `schema.sql`, read from the file: a section added by a later version is measured without anybody listing it here."""
-    tags = re.findall(r'^DO \$(\w+)\$', (PACKAGE / 'schema.sql').read_text(encoding='utf-8'), re.MULTILINE)
+    """The tag of every `DO $tag$ ... $tag$;` block of `schema.sql` and `erasure_schema.py`, read from the file: a section added by a later version is measured without anybody listing it here."""
+    tags = re.findall(r'^DO \$(\w+)\$', sections(), re.MULTILINE)
     assert len(tags) == len(set(tags)) and {'pgvector', 'fts', 'chunks', 'failedjobs', 'queueindexes', 'jobqueue'} <= set(tags), tags
     return tags
 
@@ -81,7 +85,7 @@ def section_tags():
 def schema_section(tag, guarded=True):
     """The `DO $tag$ ... $tag$;` block of `schema.sql` (one schema version), with the `SET LOCAL lock_timeout` that precedes it. `guarded=False` strips its
     `IF EXISTS ... END IF;` early return: the block as it would run without the guard (a positive control for the lock measurement)."""
-    text = (PACKAGE / 'schema.sql').read_text(encoding='utf-8')
+    text = sections()
     block = re.search(r'DO \$%s\$.*?\$%s\$;' % (tag, tag), text, re.DOTALL).group(0)
     if not guarded:
         block = re.sub(r'IF EXISTS .*?END IF;', '', block, count=1, flags=re.DOTALL)
@@ -723,12 +727,32 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertEqual(catalog_snapshot(c), first)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=20').fetchone()[0], 1)
 
+    def test_version_21_adds_three_nullable_columns_once_and_takes_no_strong_lock_behind_its_guard(self):
+        self.seed_release_041()
+        store = Store(self.dsn)
+        store.migrate()
+        marks = "SELECT table_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='memory' AND column_name='erased_at' ORDER BY 1"
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual(c.execute(marks).fetchall(), [(table, 'timestamp with time zone', 'YES', None) for table in ('documents', 'events', 'memory_items')])
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+            self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=21').fetchone()[0], 1)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'erasedmarks').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'erasedmarks', guarded=False).get('events', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        with self.psycopg.connect(self.dsn) as c:
+            c.execute('ALTER TABLE memory.documents DROP COLUMN erased_at')
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(len(c.execute(marks).fetchall()), 3)
+
     def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
         store = Store(self.dsn)
         store.migrate()
         with self.psycopg.connect(self.dsn) as c:  # as version 19 left it
             c.execute('ALTER TABLE memory.team_work_lists DROP COLUMN updated_credential')
-            c.execute('DELETE FROM memory.schema_versions WHERE version=20')
+            c.execute('DELETE FROM memory.schema_versions WHERE version>=20')
             c.execute("INSERT INTO memory.actors(id,username,password_hash) VALUES('u1','ana','x')")
             c.execute("INSERT INTO memory.projects(id,title,owner_actor_id) VALUES('p1','P1','u1')")
             c.execute("INSERT INTO memory.project_grants(actor_id,project_id,permission) VALUES('u1','p1','read')")
@@ -743,7 +767,7 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             assert_contiguous_versions(self, c, 20)
             before['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
-            before['versions'] = before['versions'] | {20}
+            before['versions'] = before['versions'] | {20, 21}  # version 21 finds its columns there and only registers itself
             self.assertEqual(self.full_catalog(c), before)
             for table, rows in kept.items():
                 now = [row for (row,) in c.execute(f'SELECT to_jsonb(t) FROM memory.{table} t ORDER BY 1').fetchall()]
@@ -861,7 +885,9 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['columns'][('api_keys', 'quota_root_id')] = ('text', 'YES', None)
-        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19, 20}  # version 14 only updates data
+        expected['versions'] = before['versions'] | {13, 14, 15, 16, 17, 18, 19, 20, 21}  # version 14 only updates data
+        for table in ('events', 'memory_items', 'documents'):
+            expected['columns'][(table, 'erased_at')] = ('timestamp with time zone', 'YES', None)
         expected['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
         expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
         expected['indexes'][('jobs', 'jobs_failed_retryable')] = self.V19_INDEX

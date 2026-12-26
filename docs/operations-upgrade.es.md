@@ -184,8 +184,9 @@ Solo te afectan las versiones que faltan:
 | 16 | Identidades, invitaciones y cuatro índices | Escrituras en `memory_items` y `jobs`; al final, también `api_keys` y `projects` |
 | 17 | Ofertas de propiedad de un proyecto | `projects`, un instante |
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
+| 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`, un instante |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20 va la última.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20 y la 21 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 

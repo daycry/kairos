@@ -12,7 +12,7 @@ import tempfile
 import time
 import hashlib
 
-from . import generation, observability
+from . import erasure, generation, observability
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
@@ -276,7 +276,7 @@ def family_in_use():
 #                   no receipt in `projection_receipts` (the receipt references it and says the work was done), not cited by the receipt of any kept `events` row
 #                   (`event_status` and the idempotent `ingest_event` read it), and not a job of the CURRENT version of its document or item (`document_status` lists those and
 #                   `backfill-chunks` reads them). What goes is the orphan: a job of a past version, of a resource that no longer exists, cited by no kept event.
-#   events          the capture journal: only when its window is set explicitly.
+#   events          the capture journal: only when its window is set explicitly. The identifier of an erased event (`erase-text`) stays.
 JOBS_PREDICATE = ("t.state = 'failed' AND t.created_at < %(cutoff)s AND t.available_at < %(cutoff)s "
                   "AND NOT EXISTS (SELECT 1 FROM memory.projection_receipts r WHERE r.job_id = t.id) "
                   "AND NOT EXISTS (SELECT 1 FROM memory.events e, jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.receipt->'jobs') = 'array' THEN e.receipt->'jobs' ELSE '[]'::jsonb END) AS cited(job_id) WHERE cited.job_id = t.id) "
@@ -292,7 +292,7 @@ RETENTION_TABLES = {
     'oauth_grants': ("t.expires_at < %(cutoff)s AND (t.flow = 'code' OR t.expires_at < %(cutoff)s::timestamptz - interval '10 minutes')", ''),
     'api_keys': ("t.kind = 'oauth' AND (t.expires_at < %(cutoff)s OR (t.revoked_at IS NOT NULL AND t.revoked_at < %(cutoff)s)) "
                  'AND NOT EXISTS (' + family_in_use() + ')', ''),
-    'events': ('t.created_at < %(cutoff)s', ''),  # before `jobs`: a job cited only by an event this run removes can go in the same run
+    'events': ('t.created_at < %(cutoff)s AND t.erased_at IS NULL', ''),  # not an erased one: it is what a client that sends it again is recognised by. Before `jobs`: a job cited only by an event this run removes can go in the same run
     'jobs': (JOBS_PREDICATE, ''),
 }
 FIXED_WINDOWS = {'oidc_states': 0, 'oauth_clients': 30, 'oauth_grants': 0, 'api_keys': 90}  # days, not to be configured
@@ -447,6 +447,18 @@ def main(argv=None):
     prune.add_argument('--dry-run', action='store_true', help='Only report what each table would lose; nothing is written')
     prune.add_argument('--batch', type=int, default=1000, help=f'Rows deleted per transaction (1..{PRUNE_BATCH_MAX})')
     prune.add_argument('--table', action='append', choices=sorted(RETENTION_TABLES), help='Only this table (repeatable); default: every table that has a window')
+    erase = commands.add_parser('erase-text', help='Erase for good the text of a memory, of one of its versions, of an event, of a document or of a whole project, with everything made from it. '
+                                'Without --confirm it only shows what it would erase and changes nothing')
+    erase.add_argument('--project', help='The project; an --event already says it')
+    what = erase.add_mutually_exclusive_group(required=True)
+    what.add_argument('--memory', metavar='ID', help='Every version of this memory, or only --version')
+    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote')
+    what.add_argument('--document', metavar='ID', help='Every version of this document')
+    what.add_argument('--whole-project', action='store_true', help='Every text of the project; the project, its members and its identifiers stay')
+    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version. If it is the current one the memory is withdrawn')
+    erase.add_argument('--confirm', action='store_true', help='Erase. It cannot be undone; it needs --as and --reason')
+    erase.add_argument('--as', dest='operator', metavar='USER', help='The active administrator who answers for the erasure: the audit keeps it')
+    erase.add_argument('--reason', help='Why, for the audit. Never write in it what you are erasing')
     retire = commands.add_parser('kairos-it-retire', help='Remove an isolated integration project and its service actor')
     retire.add_argument('--project', required=True)
     integration = commands.add_parser('kairos-it-provision', help='Create a fresh isolated project and a two-hour read/write service key')
@@ -482,6 +494,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == 'set-password' or (args.command == 'bootstrap' and args.password_file):
         raise SystemExit(PASSWORD_AUTH_REMOVED)  # before any file or database is opened
+    if args.command == 'erase-text':
+        if not args.event and not args.project:
+            parser.error('--project is needed')
+        if args.version is not None and not args.memory:
+            parser.error('--version only applies with --memory')
+        if args.confirm and not (args.operator and args.reason):
+            parser.error('--confirm needs --as USER and --reason TEXT, for the audit; nothing was erased')
     if args.command == 'prune-tables':
         if not 1 <= args.batch <= PRUNE_BATCH_MAX:
             parser.error(f'--batch must be an integer between 1 and {PRUNE_BATCH_MAX}')
@@ -585,6 +604,13 @@ def main(argv=None):
             print(json.dumps({'status': 'skipped', 'reason': 'embeddings_disabled', 'enqueued': 0}))
         else:
             print(json.dumps(dict(backfill_chunks(store, settings.embedding_model, batch=args.batch, max_jobs=args.max_jobs, project=args.project, retry_failed=args.retry_failed), status='backfilled'), sort_keys=True))
+    elif args.command == 'erase-text':
+        try:
+            target = erasure.resolve(store, project=args.project, event=args.event, memory=args.memory, version=args.version, document=args.document, whole_project=args.whole_project)
+            report = erasure.erase(store, target, round_trip.admin_actor(store, args.operator), args.reason) if args.confirm else erasure.rehearse(store, target)
+        except (MemoryError, round_trip.ProbeError) as error:
+            raise SystemExit(f'erase_text_failed: {error.code}: {error}. Nothing was erased') from None
+        print(json.dumps(report, sort_keys=True))
     elif args.command == 'kairos-it-retire':
         try:
             project = ProjectInput(id=args.project, title='Kairos integration test')

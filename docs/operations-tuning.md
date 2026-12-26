@@ -144,7 +144,7 @@ Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one comman
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables
 ```
 
-- Memories, documents, versions and vectors are never touched.
+- Memories, documents, versions and vectors are never touched. To remove a text, use [`erase-text`](operations-erase.md); the identifiers of the events it erased are never pruned.
 - **Think before you turn on `MEMORY_RETENTION_EVENTS_DAYS`.** A deleted event no longer appears in the activity, and if a client sends it again it is treated as new. The age must be well above any resend.
 - `--table` limits the command to one table and can be repeated. `--batch` changes the rows per transaction: 1,000 by default, up to 5,000.
 - If it is interrupted, repeat it: what was deleted stays deleted and there are no half batches. Each run leaves a `retention_prune` row in the audit.
