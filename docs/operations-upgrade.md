@@ -89,8 +89,10 @@ python scripts/deploy-memory.py
 And apply it:
 
 ```sh
-python scripts/deploy-memory.py --apply --verify-key-file /private-path/read-key
+python scripts/deploy-memory.py --apply --stop-services-before-migrate --verify-key-file /private-path/read-key
 ```
+
+This version asks for `--stop-services-before-migrate`: see [what each migration blocks](#what-each-migration-blocks).
 
 Kairos has no passwords, so the script cannot open a session to check itself. With `--verify-key-file` it queries `/mcp/`, the tool catalogue, the documents and their hashes. Without that option it only checks that the services answer and writes `mcp_checked: false` in the report.
 
@@ -112,7 +114,7 @@ Then run the [functional check](operations.md#check-an-installation).
 | `inspect` | Reads the state and the content manifest | `--backup-timeout` (3,600 s) for the manifest |
 | `backup` | Makes the copy `/backups/kairos-before-<date>.dump` and checks its hash | `--backup-timeout` |
 | `verify_backup` | Only with `--verify-backup`: restores the copy into a temporary PostgreSQL and compares it | `--backup-timeout` |
-| `migrate` | Applies the schema in a single transaction | 3,600 s |
+| `migrate` | Applies the schema in a single transaction, and then a short cleaning | 3,600 s |
 | `bootstrap` | Prepares the minimum; it does not repeat the set-up of an existing installation | 120 s |
 | `backfill` | Stops `memory-worker` and queues the missing fragments | 1,800 s |
 | `start` | Recreates the services and waits until they are healthy | 90 s waiting for health |
@@ -162,7 +164,7 @@ The Google configuration is in [Google setup](configuration.md#google-setup-in-m
 
 ## What each migration blocks
 
-`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
+`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts of the texts that you erased with 0.10.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
 
 See which versions you have applied:
 
@@ -199,7 +201,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 
-**In a large installation, or if you erase texts with `admin erase-text`, stop the services before migrating:**
+**To update to this version, always stop the services before migrating, whatever the size of the installation:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
@@ -229,7 +231,7 @@ Version 14 replaces the names stored in `login_attempts` with SHA-256 digests th
 
 ### If the migration fails
 
-**The migration waits at most 5 seconds for each lock.** If another session is using a table that it needs, it fails as a whole, changes nothing, and you only have to repeat it. The most common cause is a copy in progress: `pg_dump` keeps its read locks until it ends. A forgotten `psql` session with an open transaction does the same.
+**The migration waits at most 5 seconds for each lock.** If another session is using a table that it needs, it fails as a whole, changes nothing, and you only have to repeat it. If what fails is the final cleaning, the schema is already applied, and you repeat it just the same. The most common cause is a copy in progress: `pg_dump` keeps its read locks until it ends. A forgotten `psql` session with an open transaction does the same.
 
 1. See what is connected:
 
@@ -238,7 +240,7 @@ Version 14 replaces the names stored in `login_attempts` with SHA-256 digests th
    ```
 
 2. Wait until the copy ends, or close your session.
-3. Repeat `python scripts/deploy-memory.py --apply`. It makes another copy before migrating.
+3. Repeat `python scripts/deploy-memory.py --apply --stop-services-before-migrate`. It makes another copy before migrating.
 
 **If `migrate` uses up its 3,600 s**, the script stops and removes its container, and PostgreSQL undoes the transaction. If Docker does not answer, the report records it in `unreaped_containers`. In that case, before you repeat, check with `docker ps` that the container is gone, and with the query above that no migration is left.
 

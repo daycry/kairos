@@ -55,7 +55,7 @@ PARAMETERS = {'note': canonical(NOTE), 'blank': BLANK, 'state': canonical(EMPTY_
 
 class Step:
     """Rows of `table` (alias `t`) that still hold something (`where`) and what is done with them: `change` is the SET of an UPDATE, or None to delete them. `before` runs first.
-    `may_arrive`: rows without any text that nothing stops meanwhile, so the second count does not ask for zero."""
+    `may_arrive`: rows without any text that nothing stops meanwhile: they go with the rest, but alone they are not a reason to erase (`_counts`)."""
     def __init__(self, table, where, change=None, before=None, may_arrive=False):
         self.table, self.name, self.where, self.before, self.may_arrive = table, f'memory.{table}', where, before, may_arrive
         self.sql = f'DELETE FROM memory.{table} t WHERE {where}' if change is None else f'UPDATE memory.{table} t SET {change} WHERE {where}'
@@ -289,7 +289,9 @@ def _counts(c, plan):
     found = {}
     for step in STEPS[plan['steps']]:
         found[step.table] = found.get(step.table, 0) + c.execute(step.count, plan['values']).fetchone()['n']
-    return found
+    arriving = {step.table for step in STEPS[plan['steps']] if step.may_arrive}
+    # With only those there is nothing to erase: the same command again has to end, and to refresh the samples of every table.
+    return found if any(n for table, n in found.items() if table not in arriving) else dict.fromkeys(found, 0)
 
 
 def _event_ids(c, plan):
@@ -488,8 +490,7 @@ def _erase(store, target, actor, reason):
             if step.before:
                 c.execute(step.before, plan['values'])
             c.execute(step.sql, plan['values'])
-        arriving = {step.table for step in STEPS[plan['steps']] if step.may_arrive}
-        left = {table: n for table, n in _counts(c, plan).items() if n and table not in arriving}
+        left = {table: n for table, n in _counts(c, plan).items() if n}
         if left:
             raise MemoryError('erase_incomplete', 'Rows still hold the text in ' + ', '.join(sorted(left)), 500)  # rolls everything back
         details = {'target': report['target'], 'rows': report['rows'], 'reason': reason}

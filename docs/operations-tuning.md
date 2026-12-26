@@ -117,7 +117,7 @@ Abstention makes a search say that nothing is relevant, instead of returning the
 
 ## Delete old data (`prune-tables`)
 
-Some tables only grow. **Nothing prunes them by itself.** First see how much it would delete:
+Some tables only grow. **Nothing prunes them by itself**, except the counts of [how much each memory is used](operations-erase.md#what-stays): Kairos deletes them after 400 days, and the receipts of the batches that bring them after 90. This command does not touch those. First see how much it would delete:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run

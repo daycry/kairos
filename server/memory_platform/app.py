@@ -326,6 +326,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
                     yield
                 finally:
                     stop.set()
+                    store.usage.stop()
                     await flusher
         finally:
             if owned_retrieval:

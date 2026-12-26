@@ -5011,6 +5011,7 @@
             "type": "integer"
           },
           "item_id": {
+            "description": "The identifier exactly as Kairos gives it: another way of writing it, such as a UUID in capitals, is ignored.",
             "maxLength": 200,
             "minLength": 1,
             "title": "Item Id",

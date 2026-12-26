@@ -124,6 +124,10 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - Contratos exportados en `python:3.13`: el OpenAPI solo crece (578 líneas) y `kairos-mcp.json` no cambia; `test_contract_additive` y `test_contract_rule`, 63 de 63. `test_ci_workflow`, 82 de 82.
 - Otros 20 módulos: 577 pruebas, 6 fallos. Uno era de esta tarea (la ruta nueva sin clasificar en `test_redaction_routes`), corregido. Los otros cinco miden plazos en segundos (`test_metrics`, `test_retrieval`) y son intermitentes en este equipo cargado; `test_the_providers_own_timeout_is_counted_once` falla 3 de 4 veces sin el cambio de `retrieval.py` y 3 de 4 con él. No se compararon con el commit de partida: falta verlos en GitHub.
 - Ficheros fuera de la lista: `test_migrations_additive.py`, `test_capabilities.py`, `test_path_text.py`, `test_redaction_routes.py`, `scripts/tests/test_ci_workflow.py`, `docs/operations-upgrade{,.es}.md` y `packaging/standalone/README{,.es}.md`. `mp/admin.py` no hizo falta. 53 pruebas nuevas.
+- GitHub ejecutó la suite entera de `033dca8`: 3.332 pruebas y un fallo, `test_auth_cache` (tres transacciones sin revisar). Las cinco de plazos pasan allí.
+- **fix1**, tras las dos revisiones (0 Critical, 1 Important, 11 Minor). I-1: un recibo que llega entre dos `--whole-project` ya no esconde unas estadísticas sin refrescar; repetir da `nothing_to_erase` y no añade auditoría. El cierre avisa al volcado y a la limpieza en marcha, que terminan con su lote. Guías: parar siempre los servicios antes de migrar, y cuánto se guardan los recuentos.
+- Pruebas del fix1: `test_usage`, 58 de 58 tres veces seguidas; las dos pasadas anteriores fallaron por dos pruebas mal escritas, corregidas. `test_erasure`, `test_migrations_additive`, `test_capabilities`, `test_redaction_routes` y `test_path_text`: 141 de 141. Contratos: 63 de 63. Documentación y `test_ci_workflow`: sin fallos. Ocho cambios malos a propósito: los ocho hacen fallar una prueba.
+- `test_auth_cache` no corre aquí (falta `pglast`): el mismo recorrido, repetido aparte, daba los tres nombres del error y ahora ninguno. 59 pruebas nuevas en total.
 
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
@@ -243,7 +247,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Datos de los flujos nuevos, contra PostgreSQL 17 y el código del servidor** en un contenedor aislado: con 30 memorias y 800 tokens, la respuesta ocupa 785, con 3 recientes, 4 validadas y 9 relevantes; las cuentas 12, 3 y 2 dan una tasa de 0,25.
 - **Aspecto**, con el portal construido, una API simulada en `127.0.0.1` y Chrome sin ventana: ficha, proyecto y «Contexto» a 1280 y 375 px, con y sin medidas, sin desbordar.
 - **Archivos**: `memory-api.ts` no hizo falta. Entran `portal-ui.ts` y `memory-portal.css`, y la tabla de `identity.md` y `identity.es.md`, que nombra cada ruta que pide el portal.
-- **Navegador**: `E2E-01-context-budget` y `E2E-02-usage` pasaron en GitHub antes de la revisión (ejecución 51949594849, 49 de 49). Ejecución del commit final: ENLACE PENDIENTE.
+- **Navegador**: `E2E-01-context-budget` y `E2E-02-usage` pasaron en GitHub antes de la revisión (ejecución 51949594849, 49 de 49). Ejecución del commit final: [51951398493](https://github.com/daycry/kairos/actions/runs/51951398493), verde sobre `c61914f`.
 - **Revisión**: 0 Critical, 2 Important y 5 Minor, corregidos. El porcentaje no sale si hay más citas que entregas o ninguna entrega; el uso va después de los botones y la ficha crece solo hacia abajo; «Limpiar filtros» reinicia el presupuesto.
 - **Pendiente**: M-01, que es de una persona.
 

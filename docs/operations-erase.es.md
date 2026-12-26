@@ -101,7 +101,7 @@ La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserv
 - **El identificador del evento**, para que un programa que lo reenvíe no vuelva a guardarlo. Recibe un recibo normal con `erased: true`. `prune-tables` nunca borra estos eventos.
 - **Una memoria o un documento borrados quedan cerrados**: no admiten versiones nuevas. Para escribir de lo mismo, crea otra.
 - **La auditoría**: una fila `text.erased` con quién, cuándo, qué identificadores, cuántas filas y el motivo. No guarda el texto ni un hash suyo. [`prune-tables`](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) la borra a los 365 días.
-- **Los recuentos de uso, no**: cuántas veces se inyectó, citó y abrió cada memoria se borra con ella, y lo que llegue después no cuenta. Se quedan si solo borras una versión antigua de una memoria que sigue. `--whole-project` borra también los recibos de los lotes; uno que llegue después solo tiene un identificador y una fecha.
+- **Los recuentos de uso, no**: cuántas veces se inyectó, citó y abrió cada memoria se borra con ella, y lo que llegue después no cuenta. Se quedan si solo borras una versión antigua de una memoria que sigue. `--whole-project` borra también los recibos de los lotes; uno que llegue después solo tiene un identificador y una fecha, y se va a los 90 días.
 - **Los nombres que alguien eligió**: los de sesiones, agentes y peticiones. Con `--whole-project`, también los ajustes del proyecto.
 - **El nombre, la descripción y los filtros de una colección de conocimiento, y las listas de trabajo**, salvo que borres el proyecto entero.
 
