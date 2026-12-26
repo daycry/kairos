@@ -244,7 +244,7 @@ Everything written after the copy is lost. Run the commands from the root of the
 2. **Stop everything that uses the database.** PostgreSQL keeps running:
 
    ```sh
-   docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
+   docker compose --profile memory --profile backup --profile probe --profile alerts stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe memory-alerts
    ```
 
 3. **Create the second database** and the file with its address. The first two lines are your folders; `<mark>` is lower-case letters and digits. The third line makes the folder if you skipped steps 1 to 5 of the external copy:
@@ -285,11 +285,12 @@ Everything written after the copy is lost. Run the commands from the root of the
    python scripts/deploy-memory.py --apply
    ```
 
-   **It does not start the scheduled copy or the probe**, because step 2 stopped them. If you use them, start them again, the copy with the same command as in [Set it up](#set-it-up):
+   **It does not start the scheduled copy, the probe or the alerts**, because step 2 stopped them. If you use them, start them again, the copy with the same command as in [Set it up](#set-it-up):
 
    ```sh
    docker compose --profile backup up -d memory-backup
    docker compose --profile probe up -d memory-probe
+   docker compose --profile alerts up -d memory-alerts
    ```
 
    On a new server, put `backup-config/` back first, and [prepare the probe](operations-monitoring.md#start-it) again: its key was in the lost volume.

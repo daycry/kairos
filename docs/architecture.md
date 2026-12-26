@@ -39,6 +39,7 @@ The agent sends authenticated MCP requests over HTTP. The server checks the perm
 | `server/memory_platform/observability.py` | JSON logs with redaction, and Prometheus metrics with closed values | [observability](../server/memory_platform/observability.py) |
 | `server/memory_platform/admin.py` | Migration, initial user, inspection, copies, filling of fragments and restore check | [administration](../server/memory_platform/admin.py) |
 | `server/memory_platform/backup.py` and `offsite.py` | Copy with a SHA-256 manifest and fingerprints per table, `age` encryption, local retention and the scheduled `backup-cycle` to an external destination (`dir:` or `rclone:`) | [copies](../server/memory_platform/backup.py) |
+| `server/memory_platform/alerts.py` | Alerts by webhook, in a process of its own: `memory-alerts` service. `operation_status.py` keeps how the last copy and the last probe ended | [alerts](../server/memory_platform/alerts.py) |
 | `server/memory_platform/probe.py` | Round-trip probe (`admin probe`): it writes, indexes, searches for and retires a marked note; `memory-probe` service | [probe](../server/memory_platform/probe.py) |
 | `scripts/deploy-memory.py` | Deployment with a lock per project, image tags, check of the copy before migrating and `--rollback` | [deployment](../scripts/deploy-memory.py) |
 | `server/memory_platform/limits.py` | Request rate, daily write quota and limit of streams per credential | [limits](../server/memory_platform/limits.py) |

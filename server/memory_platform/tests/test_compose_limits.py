@@ -116,7 +116,7 @@ class LimitTests(unittest.TestCase):
                 self.assertNotIn(advice, section, 'the false advice: a smaller pool does not allow a smaller limit')
 
     def test_the_documentation_says_that_the_limits_are_caps_and_not_reservations_and_what_to_do_in_four_gigabytes(self):
-        for page, title, total in ((ENGLISH, '**Limits are caps, not reservations.**', '4.375 GB'), (SPANISH, '**Los límites son topes, no reservas.**', '4,375 GB')):
+        for page, title, total in ((ENGLISH, '**Limits are caps, not reservations.**', '4.5 GB'), (SPANISH, '**Los límites son topes, no reservas.**', '4,5 GB')):
             section = page.read_text(encoding='utf-8').split(title, 1)[1].split(chr(10)+chr(10), 1)[0]
             self.assertIn('swap', section, page.name)
             self.assertIn(total, section, page.name)
@@ -250,7 +250,7 @@ class DocumentedHealthchecksTests(unittest.TestCase):
             self.assertIn(str(check['interval']).replace('s', ' s'), cells[1:], (name, 'interval'))
             self.assertIn(str(check['timeout']).replace('s', ' s'), cells[1:], (name, 'timeout'))
             self.assertIn(str(check['retries']), cells[1:], (name, 'retries'))
-        self.assertEqual(checked, 7, 'ollama, memory-postgres, memory-api, memory-mcp, memory-web, memory-worker and memory-probe')
+        self.assertEqual(checked, 8, 'ollama, memory-postgres, memory-api, memory-mcp, memory-web, memory-worker, memory-probe and memory-alerts')
 
     def test_the_unhealthy_time_is_interval_times_retries(self):
         for name, service in compose()['services'].items():
@@ -310,7 +310,7 @@ class ProbeServiceTests(unittest.TestCase):
         """Least privilege (CWE-250/732): the service needs its key and its .prom, not the encrypted copies of `memory-backup`. Compose `volume.subpath` mounts one directory of the volume, at the
         path the defaults of the command already use, so the command line and the variables do not change."""
         from memory_platform import probe
-        self.assertEqual(self.probe['volumes'], [{'type': 'volume', 'source': 'memory-backups', 'target': '/backups/probe', 'volume': {'subpath': 'probe'}}])
+        self.assertEqual(self.probe['volumes'], [{'type': 'volume', 'source': 'memory-backups', 'target': '/backups/probe', 'volume': {'subpath': 'probe'}}, 'memory-status:/status'])  # and how it ended, for the portal and the alerts
         for default in (probe.DEFAULT_KEY_FILE, probe.DEFAULT_METRICS_FILE, probe.DEFAULT_HEARTBEAT_FILE):
             self.assertEqual(os.path.dirname(default), '/backups/probe', default)  # all three live inside the one directory the service can see
         self.assertEqual(self.services['memory-admin']['volumes'], ['memory-backups:/backups'])  # `probe-provision` writes /backups/probe/kairos-probe.key through the whole volume

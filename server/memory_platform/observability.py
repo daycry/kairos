@@ -369,6 +369,11 @@ def oldest_pending_seconds(store):
     return None if rows is None else oldest_of(rows)
 
 
+def database_answers(store):
+    """Whether a new transaction works (the failure is logged, never raised): for `memory-alerts`."""
+    return _read(store, 'SELECT 1 AS up', 'database_unavailable') is not None
+
+
 def refresh_queue_depth(store):
     """Set `kairos_jobs_queue_depth` and `kairos_jobs_failed` from memory.jobs as they are now, at most every QUEUE_CACHE_SECONDS.
 

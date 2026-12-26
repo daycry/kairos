@@ -38,6 +38,9 @@ def stack(model, dimensions):
             service.pop(field, None)
         service.update(image=TAGS.get(key, TAGS['api']), pull_policy='never')
         services[name] = service
+    # The package has no `memory-alerts`: its proxy opens for no webhook.
+    egress = services['memory-egress']['environment']
+    egress['MEMORY_EGRESS_ALLOW'] = egress['MEMORY_EGRESS_ALLOW'].replace('$'+'{MEMORY_ALERT_WEBHOOK_HOST:+,$'+'{MEMORY_ALERT_WEBHOOK_HOST}}', '')
     process = defaults(base['x-process'])
     services['prepare'] = dict(process, image=TAGS['api'], pull_policy='never', restart='no',
                                user='0:0', network_mode='none', cap_add=['CHOWN', 'DAC_OVERRIDE'],

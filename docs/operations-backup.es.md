@@ -244,7 +244,7 @@ Todo lo escrito después de la copia se pierde. Ejecuta las órdenes desde la ra
 2. **Para todo lo que usa la base.** PostgreSQL sigue en marcha:
 
    ```sh
-   docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
+   docker compose --profile memory --profile backup --profile probe --profile alerts stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe memory-alerts
    ```
 
 3. **Crea la segunda base** y el fichero con su dirección. Las dos primeras líneas son tus carpetas; `<marca>` son letras minúsculas y cifras. La tercera crea la carpeta si te saltaste los pasos 1 a 5 de la copia externa:
@@ -285,11 +285,12 @@ Todo lo escrito después de la copia se pierde. Ejecuta las órdenes desde la ra
    python scripts/deploy-memory.py --apply
    ```
 
-   **No arranca la copia programada ni la sonda**, porque las paró el paso 2. Si las usas, vuelve a arrancarlas, la copia con la misma orden que en [Prepararla](#prepararla):
+   **No arranca la copia programada, la sonda ni los avisos**, porque las paró el paso 2. Si las usas, vuelve a arrancarlas, la copia con la misma orden que en [Prepararla](#prepararla):
 
    ```sh
    docker compose --profile backup up -d memory-backup
    docker compose --profile probe up -d memory-probe
+   docker compose --profile alerts up -d memory-alerts
    ```
 
    En un servidor nuevo, antes devuelve `backup-config/` a su sitio y [prepara la sonda](operations-monitoring.es.md#ponerla-en-marcha) otra vez: su clave estaba en el volumen perdido.

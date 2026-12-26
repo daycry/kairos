@@ -10,6 +10,7 @@ from fastapi import Depends, Query
 from pydantic import AwareDatetime, Field
 
 from . import models as m
+from . import operation_status
 from .errors import Forbidden, NotFound
 from .oauth_routes import CHALLENGE
 from .portal_store import AGENT_EVENTS, JOB_STATES, RETRYABLE, VALIDATION_STATUSES
@@ -359,6 +360,13 @@ QUEUE_FAILED_SQL = "SELECT destination,error_code,count(*) AS n FROM memory.jobs
 QUEUE_WORKERS_SQL = "SELECT worker_id,count(*) AS running,max(lease_until) AS lease_until FROM memory.jobs WHERE state='running' GROUP BY worker_id ORDER BY lease_until DESC NULLS LAST,worker_id LIMIT %s"
 
 
+def scheduled_check(kind, now):
+    """How the last scheduled copy or the last probe ended, from its file (`operation_status`)."""
+    found = operation_status.summary(kind, now.timestamp())
+    return {'state': found['state'], 'code': found['code'], 'interval_seconds': found['interval_seconds'],
+            **{name: datetime.fromtimestamp(found[name], timezone.utc) if found[name] is not None else None for name in ('last_run_at', 'last_success_at')}}
+
+
 def queue_health(store, actor):
     """`GET /v1/queue` (A9, CA-65): only for the global administrator. A worker is seen through the leases of the jobs it runs: an idle one leaves no trace in the database (its heartbeat is a
     file of its container, which its healthcheck reads), and the answer says so."""
@@ -372,7 +380,7 @@ def queue_health(store, actor):
             'oldest_pending_at': min((row['oldest'] for row in live if row['oldest']), default=None),
             'failed': [{'destination': row['destination'], 'error_code': row['error_code'], 'count': row['n']} for row in failed],
             'workers': [{'worker_id': row['worker_id'], 'running': row['running'], 'lease_until': row['lease_until'], 'lease_expired': row['lease_until'] is None or row['lease_until'] <= now} for row in workers],
-            'idle_workers_visible': False}
+            'idle_workers_visible': False, 'checks': {kind: scheduled_check(kind, now) for kind in operation_status.KINDS}}
 
 
 PROJECT_ID = Annotated[str, Query(max_length=64, pattern='^[a-z0-9][a-z0-9_-]{0,63}$')]

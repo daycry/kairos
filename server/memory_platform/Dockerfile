@@ -9,6 +9,9 @@ COPY --chown=10001:10001 server/memory_platform /app/memory_platform
 # JSON Schemas of structured observations (C-05): server/memory_platform/schemas.py reads them from docs/contracts next to the package
 # (this runtime image keeps the package at /app/memory_platform, so /app/docs/contracts).
 COPY --chown=10001:10001 docs/contracts/*.schema.json /app/docs/contracts/
+COPY --chown=10001:10001 server/VERSION /app/VERSION
+# The volume `memory-status` takes the owner of this directory the first time it is mounted.
+RUN install -d -o 10001 -g 10001 /status
 USER 10001:10001
 EXPOSE 8790
 ENTRYPOINT ["python", "-m", "memory_platform.app"]
@@ -73,7 +76,7 @@ COPY --chown=postgres:postgres scripts/deploy-memory.py /app/scripts/deploy-memo
 COPY --chown=postgres:postgres scripts/diagnose-deployment.py /app/scripts/diagnose-deployment.py
 COPY --chown=postgres:postgres scripts/export-contracts.py /app/scripts/export-contracts.py
 COPY --chown=postgres:postgres docker-compose.yml /app/docker-compose.yml
-COPY --chown=postgres:postgres docker-compose.backup-rclone.yml /app/docker-compose.backup-rclone.yml
+COPY --chown=postgres:postgres docker-compose.backup-rclone.yml docker-compose.alert-private.yml /app/
 # The manuals are read as text by the compose tests (variables, healthchecks and the Linux case must match the compose file).
 COPY --chown=postgres:postgres docs/configuration.md docs/configuration.es.md docs/operations*.md /app/docs/
 COPY --chown=postgres:postgres docs/identity.md docs/identity.es.md /app/docs/

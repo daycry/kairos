@@ -122,7 +122,7 @@ A failure stops the phases that follow. The result and the path of the copy (`ba
 
 The script does not import sources and does not change capture policies, models or ports. If the content changes while it compares it, it asks you to reconcile it instead of approving the deployment.
 
-`memory-probe` and `memory-backup` are optional. If they were running, the deployment recreates them with the new image (`probe_recreated`, `backup_recreated`). If it cannot tell which Compose files created them, it leaves them alone, records it (`probe_recreate_skipped`, `backup_recreate_skipped`) and prints the command that you must run.
+`memory-probe`, `memory-backup` and `memory-alerts` are optional. If they were running, the deployment recreates them with the new image (`probe_recreated`, `backup_recreated`, `alerts_recreated`). If it cannot tell which Compose files created them, it leaves them alone, records it (`probe_recreate_skipped`, `backup_recreate_skipped`, `alerts_recreate_skipped`) and prints the command that you must run.
 
 ### Options
 

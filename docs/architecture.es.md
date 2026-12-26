@@ -39,6 +39,7 @@ El agente envía peticiones MCP autenticadas por HTTP. El servidor comprueba los
 | `server/memory_platform/observability.py` | Logs JSON con redacción y métricas Prometheus de valores cerrados | [observabilidad](../server/memory_platform/observability.py) |
 | `server/memory_platform/admin.py` | Migración, usuario inicial, inspección, copias, relleno de fragmentos y restauración de comprobación | [administración](../server/memory_platform/admin.py) |
 | `server/memory_platform/backup.py` y `offsite.py` | Copia con manifiesto SHA-256 y huellas por tabla, cifrado `age`, retención local y el ciclo programado `backup-cycle` hacia un destino externo (`dir:` o `rclone:`) | [copias](../server/memory_platform/backup.py) |
+| `server/memory_platform/alerts.py` | Avisos por webhook, en un proceso propio: servicio `memory-alerts`. `operation_status.py` guarda cómo terminaron la última copia y la última sonda | [avisos](../server/memory_platform/alerts.py) |
 | `server/memory_platform/probe.py` | Sonda de ida y vuelta (`admin probe`): escribe, indexa, busca y retira una nota marcada; servicio `memory-probe` | [sonda](../server/memory_platform/probe.py) |
 | `scripts/deploy-memory.py` | Despliegue con bloqueo por proyecto, etiquetado de imágenes, verificación de la copia antes de migrar y `--rollback` | [despliegue](../scripts/deploy-memory.py) |
 | `server/memory_platform/limits.py` | Ritmo de peticiones, cuota diaria de escritura y límite de flujos por credencial | [límites](../server/memory_platform/limits.py) |

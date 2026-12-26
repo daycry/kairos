@@ -30,7 +30,7 @@ def assert_boundary(test, config, cimd=()):
     test.assertIs(networks['oidc-egress'].get('internal'), True, 'internal OIDC')
     test.assertFalse(networks['egress'].get('internal'), 'outbound network')
     test.assertEqual({name for name, service in services.items() if 'oidc-egress' in (service.get('networks') or {})},
-                     {'memory-api', 'memory-egress'}, 'OIDC membership')
+                     {'memory-api', 'memory-egress', 'memory-alerts'}, 'OIDC membership')
     test.assertEqual({net for net in services['memory-api']['networks'] if not networks[net].get('internal')},
                      {'webui'}, 'API external networks')
     proxy = services['memory-egress']

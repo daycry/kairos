@@ -30,7 +30,7 @@ class RestoreGuideTests(unittest.TestCase):
         services = yaml.safe_load((ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))['services']
         running = {name: service for name, service in services.items() if 'memory_dsn' in service.get('secrets', ()) and service.get('restart') not in (None, 'no')}
         optional = {name: service['profiles'][0] for name, service in running.items() if 'memory' not in service['profiles']}
-        self.assertEqual(set(optional), {'memory-backup', 'memory-probe'})
+        self.assertEqual(set(optional), {'memory-backup', 'memory-probe', 'memory-alerts'})
         for restore, _ in self.each():
             stop = next(line for line in restore.splitlines() if ' stop ' in line)
             self.assertLessEqual(set(running), set(stop.split()))
