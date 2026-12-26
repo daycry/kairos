@@ -23,6 +23,7 @@ import stack  # noqa: E402
 FAKE = Path(__file__).with_name('fake_docker.py')
 VOLUMES = tuple(stack.stack('model', 384)['volumes'])
 IMAGE = 'kairos-local/api:0.9.0'
+PUBLISHED = 'ghcr.io/daycry/kairos:0.9.0-api@sha256:' + 'a' * 64
 SH, POWERSHELL = shutil.which('sh'), shutil.which('powershell') or shutil.which('pwsh')
 SHELLS = [name for name, program in (('sh', SH), ('ps1', POWERSHELL)) if program]
 COPY = 'cópia de seguridad'  # spaces and accents in every folder
@@ -35,25 +36,25 @@ def quoted(value):
 class Machine:
     """A folder with an installation, its volumes and its containers, and one of the two scripts."""
 
-    def __init__(self, shell, project='kairos', running=True, fault=None, compose='compose.yaml', env='KAIROS_PORT=15361\n'):
+    def __init__(self, shell, project='kairos', running=True, fault=None, image=IMAGE, env='KAIROS_PORT=15361\n'):
         self.shell, self.temporary = shell, tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.temporary.name).resolve()
         self.docker = self.root/'docker'
-        self.home = self.root/'instalación de Kairos'
-        self.work = self.root/'my copies'
+        self.home = self.root/"l'instalación de $HOME"  # what a shell would change in a command that is pasted
+        self.work = self.root/'my copies `$1`'
         for folder in (self.docker/'volumes', self.docker/'bin', self.home, self.work):
             folder.mkdir(parents=True)
-        self.compose = self.home/compose
-        self.compose.write_bytes(f'services:\n  memory-api:\n    image: {IMAGE}\n  memory-web:\n    image: kairos-local/web:0.9.0\n'.encode())
+        self.compose = self.home/'compose.yaml'
+        self.compose.write_bytes(f'services:\n  memory-api:\n    image: {image}\n  memory-web:\n    image: kairos-local/web:0.9.0\n'.encode())
         if env is not None:
             (self.home/'.env').write_text(env, newline='\n')
         for name in VOLUMES:
             self.volume(f'{project}_{name}', f'data of {name}')
         labels = {'project': project, 'oneoff': 'False', 'config_files': str(self.compose), 'environment_file': '' if env is None else str(self.home/'.env')}
-        self.state = {'images': [IMAGE], 'fault': fault, 'containers': [
+        self.state = {'images': [image], 'fault': fault, 'containers': [
             dict(labels, id=f'{index}' * 12, service=service, image=image, running=running and service != 'prepare', volumes=[f'{project}_{name}' for name in volumes])
-            for index, (service, image, volumes) in enumerate((('prepare', IMAGE, VOLUMES), ('memory-postgres', 'kairos-local/postgres:0.9.0', ('memory-postgres-data', 'db-password')),
-                                                               ('memory-api', IMAGE, ('api-dsn', 'settings', 'provider', 'identity'))), 1)]}
+            for index, (service, image, volumes) in enumerate((('prepare', image, VOLUMES), ('memory-postgres', 'kairos-local/postgres:0.9.0', ('memory-postgres-data', 'db-password')),
+                                                               ('memory-api', image, ('api-dsn', 'settings', 'provider', 'identity'))), 1)]}
         self.save()
         stub = self.docker/'bin/docker'
         stub.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{FAKE.as_posix()}" "$@"\n', newline='\n')
@@ -85,16 +86,37 @@ class Machine:
         calls = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()] if log.exists() else []
         return [call for call in calls if call[:len(start)] == list(start)]
 
-    def command(self, action, *folder, project=None, compose=None):
+    def install(self, project, running=True, env=False):
+        """Another installation in the same machine, with its volumes, its Compose file and, if asked, a .env that is not next to it."""
+        folder = self.home/project
+        folder.mkdir()
+        for name in ('compose.yaml', 'other.env'):
+            (folder/name).write_text('')
+        for name in VOLUMES:
+            self.volume(f'{project}_{name}', 'newer')
+        self.state['containers'] += [dict(id=f'{project}{index}', project=project, oneoff='False', service=service, image=IMAGE, running=running and service == 'memory-web', volumes=[],
+                                          config_files=str(folder/'compose.yaml'), environment_file=str(folder/'other.env') if env else '') for index, service in enumerate(('memory-api', 'memory-web'))]
+        self.save()
+        return folder
+
+    def arguments(self, order):
+        """What `docker` gets when the order is pasted in the shell."""
+        if self.shell == 'sh':
+            command = [SH, '-c', "docker() { printf '%s\\n' \"$@\"; }; " + order]
+        else:
+            command = [POWERSHELL, '-NoProfile', '-Command', 'function docker { $args }; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; ' + order]
+        return subprocess.run(command, capture_output=True, timeout=600, env=dict(os.environ, MSYS_NO_PATHCONV='1')).stdout.decode('utf-8').splitlines()
+
+    def command(self, action, *folder, project=None, compose=None, before=''):
         dash = '--' if self.shell == 'sh' else '-'
         options = [value for name, given in (('project', project), ('compose', compose)) if given for value in (dash + name, str(given))]
         if self.shell == 'sh':
             return [SH, str(PACKAGE/'kairos-backup.sh'), action, *options, *map(str, folder)]
         call = ' '.join([f'& {quoted(PACKAGE/"kairos-backup.ps1")}', action, *(value if value.startswith('-') else quoted(value) for value in options), *map(quoted, folder)])
-        return [POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', f'function docker {{ & {quoted(sys.executable)} {quoted(FAKE)} @args }}; {call}; exit $LASTEXITCODE']
+        return [POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', f'function docker {{ & {quoted(sys.executable)} {quoted(FAKE)} @args }}; {before} {call}; exit $LASTEXITCODE']
 
-    def start(self, *args, **options):
-        env = dict(os.environ, FAKE_DOCKER=str(self.docker), MSYS_NO_PATHCONV='1', MSYS2_ARG_CONV_EXCL='*', PATH=str(self.docker/'bin') + os.pathsep + os.environ['PATH'])
+    def start(self, *args, environ=(), **options):
+        env = dict(os.environ, **dict(environ), FAKE_DOCKER=str(self.docker), MSYS_NO_PATHCONV='1', MSYS2_ARG_CONV_EXCL='*', PATH=str(self.docker/'bin') + os.pathsep + os.environ['PATH'])
         return subprocess.Popen(self.command(*args, **options), cwd=self.work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name == 'posix')
 
     def run(self, *args, **options):
@@ -267,16 +289,112 @@ class BackupTests(unittest.TestCase):
             self.assertEqual((machine.work/'kairos2'/name).read_bytes(), (copy/name).read_bytes())
         self.assertEqual(machine.calls('start') + machine.calls('compose'), [])
         self.assertTrue(all(':/copy:ro' in ' '.join(call) for call in machine.calls('run')))
-        orders = [line.strip() for line in output.splitlines() if line.startswith('  docker')]
-        installed, restored = f'docker compose -p kairos -f "{machine.compose}"', re.escape('docker compose -p kairos2 -f "') + r'.*kairos2[\\/]compose\.yaml"'
-        self.assertEqual([orders[0], orders[3]], [installed + ' down', installed + ' up -d'])
-        self.assertRegex(orders[1], restored + ' up -d$')
-        self.assertRegex(orders[2], restored + ' down$')
+        orders = self.orders(machine, output)
+        installed = ['compose', '-p', 'kairos', '--env-file', str(machine.home/'.env'), '-f', str(machine.compose)]
+        restored = ['compose', '-p', 'kairos2', '-f', str(machine.work/'kairos2/compose.yaml')]
+        self.assertEqual(orders, [installed + ['down'], restored + ['up', '-d'], restored + ['down'], installed + ['up', '-d']])
         # Again: nothing that exists is written.
         code, output = machine.run('restore', COPY)
         self.assertEqual(code, 1, output)
         self.assertIn('kairos2_memory-postgres-data already exists', output)
         self.assertEqual(machine.data('kairos2_'), before)
+
+    def orders(self, machine, output):
+        lines = [line.strip() for line in output.splitlines() if line.startswith('  docker')]
+        return [[os.path.normpath(value) if 'compose.yaml' in value or value.endswith('.env') else value for value in machine.arguments(line)] for line in map(self.native, lines)]
+
+    @staticmethod
+    def native(line):
+        """The sh of Git on Windows writes C:/Users as /c/Users."""
+        return re.sub(r"'/([a-z])/", lambda match: "'" + match[1].upper() + ':/', line) if os.name == 'nt' else line
+
+    @each_shell()
+    def test_the_way_back_is_to_the_installation_that_runs_and_not_to_the_one_of_the_copy(self, machine):
+        self.copied(machine)
+        for c in machine.state['containers']:
+            c['running'] = False
+        newer = machine.install('kairos2', env=True)
+        code, output = machine.run('restore', COPY, project='kairos3')
+        self.assertEqual(code, 0, output)
+        orders = self.orders(machine, output)
+        installed = ['compose', '-p', 'kairos2', '--env-file', str(newer/'other.env'), '-f', str(newer/'compose.yaml')]
+        self.assertEqual([orders[0], orders[-1]], [installed + ['down'], installed + ['up', '-d']])
+        self.assertNotIn('kairos', [order[2] for order in orders], 'its data are older')
+
+    @each_shell()
+    def test_on_a_machine_without_kairos_there_is_no_way_back(self, machine):
+        self.copied(machine)
+        machine.state['containers'] = []
+        machine.save()
+        code, output = machine.run('restore', COPY)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([order[-2:] for order in self.orders(machine, output)], [['up', '-d']])
+        self.assertNotIn('go back', output)
+
+    @each_shell(image=PUBLISHED)
+    def test_a_copy_that_could_not_be_checked_is_not_called_damaged(self, machine):
+        self.copied(machine)
+        for fault, images in (('offline', []), ('daemon', [PUBLISHED]), ('another machine', [PUBLISHED])):
+            with self.subTest(fault=fault):
+                machine.state.update(fault=fault, images=images)
+                machine.save()
+                code, output = machine.run('restore', COPY)
+                self.assertEqual((code, machine.data('kairos2_')), (1, {}), output)
+                self.assertNotIn('damaged', output)
+                self.assertRegex(output, 'was not checked: do not delete it')
+        machine.state.update(fault=None, images=[])
+        machine.save()
+        code, output = machine.run('restore', COPY)
+        self.assertEqual(code, 0, output)
+
+    @each_shell(fault='another machine')
+    def test_a_docker_that_does_not_see_this_folder_gets_no_secret(self, machine):
+        self.refused(machine, 'Docker does not see', 'copy', COPY)
+        self.assertEqual(list(machine.work.iterdir()), [])
+        self.assertEqual(list((machine.docker/'another machine').iterdir()), [])
+
+    @each_shell()
+    def test_a_folder_with_a_separator_at_the_end_is_private_too(self, machine):
+        separator = '/' if machine.shell == 'sh' else os.sep
+        code, output = machine.run('copy', COPY + separator)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn('WARNING', output)
+        if os.name == 'nt' and machine.shell == 'ps1':
+            rules = subprocess.run(['icacls', str(machine.work/COPY)], capture_output=True).stdout.decode('ascii', 'replace')
+            self.assertEqual(re.findall(r':((?:\(\w+\))+)', rules), ['(OI)(CI)(F)'], rules)
+
+    @unittest.skipUnless(os.name == 'nt', 'how Windows splits a command line')
+    def test_the_quote_that_file_leaves_at_the_end_of_a_folder_is_not_part_of_its_name(self):
+        with Machine('ps1') as machine:
+            (machine.docker/'bin/docker.cmd').write_text(f'@"{sys.executable}" "{FAKE}" %*\n', encoding='mbcs')
+            command = f'"{POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File "{PACKAGE/"kairos-backup.ps1"}" restore "{machine.work}\\"'
+            env = dict(os.environ, FAKE_DOCKER=str(machine.docker), PATH=str(machine.docker/'bin') + os.pathsep + os.environ['PATH'])
+            output = subprocess.run(command, cwd=machine.work, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=600).stdout.decode('utf-8', 'replace')
+            self.assertIn('is not a copy of this command', output)
+
+    @unittest.skipUnless(os.name == 'nt', 'the permissions of Windows')
+    def test_without_private_permissions_nothing_is_copied(self):
+        with Machine('ps1') as machine:
+            self.refused(machine, 'cannot be made private', 'copy', COPY, before="function Set-Acl { throw 'denied' }")
+            self.assertEqual(list(machine.work.iterdir()), [])
+
+    @unittest.skipUnless(os.name == 'posix', 'Windows does not delete the folder of a program')
+    def test_a_restore_from_a_folder_that_was_deleted_does_not_write_in_the_root(self):
+        with Machine('sh') as machine:
+            copy = self.copied(machine)
+            command = [SH, '-c', 'mkdir gone; cd gone; rmdir ../gone; exec "$@"', 'sh', *machine.command('restore', copy)]
+            env = dict(os.environ, FAKE_DOCKER=str(machine.docker), PATH=str(machine.docker/'bin') + os.pathsep + os.environ['PATH'])
+            result = subprocess.run(command, cwd=machine.work, env=env, capture_output=True, text=True, timeout=600)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('is no longer there', result.stderr)
+            self.assertEqual(machine.data('kairos2_'), {})
+
+    def test_the_variable_cdpath_of_the_user_changes_nothing(self):
+        with Machine('sh') as machine:
+            code, output = machine.run('copy', COPY, environ={'CDPATH': machine.work.as_posix()})
+            self.assertEqual(code, 0, output)
+            code, output = machine.run('restore', COPY, environ={'CDPATH': machine.work.as_posix()})
+            self.assertEqual(code, 0, output)
 
     @each_shell()
     def test_a_restore_never_writes_in_the_volumes_of_the_copy(self, machine):
@@ -353,7 +471,7 @@ class ScriptTextTests(unittest.TestCase):
     def test_the_jobs_and_the_volumes_are_the_same_in_both(self):
         sh, ps1 = (self.text[name].decode('ascii') for name in ('kairos-backup.sh', 'kairos-backup.ps1'))
         jobs = dict(re.findall(r"^(\w+)_job='(.*?)'$", sh, re.S | re.M))
-        self.assertEqual(set(jobs), {'space', 'copy', 'verify', 'restore'})
+        self.assertEqual(set(jobs), {'see', 'space', 'copy', 'verify', 'restore'})
         self.assertEqual(jobs, dict(re.findall(r"^\$(\w+)Job = @'\n(.*?)\n'@$", ps1, re.S | re.M)))
         for name, job in jobs.items():
             self.assertNotRegex(job, r'["\'\\]', name)  # Windows PowerShell 5.1 does not pass them whole to a program

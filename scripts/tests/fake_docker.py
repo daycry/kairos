@@ -22,12 +22,19 @@ def options(args, name):
     return [args[i + 1] for i, value in enumerate(args[:-1]) if value == name]
 
 
-def run(args, fault):
+def run(args, state):
+    fault = state.get('fault')
     script = args[args.index('-c') + 1]
+    if args[args.index('-c') - 1] not in state['images'] or fault == 'daemon' and '--strict' in script and '-cpf' not in script:
+        print('docker: the daemon could not start the container.', file=sys.stderr)
+        return 125
     mounts = dict(reversed(value.rsplit(':', 1)[0].rsplit(':', 1)) for value in options(args, '-v'))  # destination: source
     assert all(value.rsplit(':', 1)[1] == 'ro' for value in options(args, '-v')) or script.startswith('set -eu\n'), 'every mount says how'
     folder = native(mounts.pop('/copy'))
     assert Path(folder).is_dir(), folder
+    if fault == 'another machine':  # Docker makes there the folder that it does not find
+        folder = ROOT/'another machine'
+        folder.mkdir(exist_ok=True)
     volumes = {source for source in mounts.values()}
     for name in volumes:
         (ROOT/'volumes'/name).mkdir(exist_ok=True)
@@ -58,15 +65,25 @@ def main(args):
     match args:
         case ['volume', 'ls', '-q']:
             print(*sorted(path.name for path in (ROOT/'volumes').iterdir()), sep='\n')
-        case ['image', 'ls', '-q', image]:
-            print('0123456789ab' if image in state['images'] else '', end='')
+        case ['image', 'inspect', image]:
+            print('[]')
+            if image not in state['images']:
+                print('Error: No such image: ' + image, file=sys.stderr)
+                return 1
+        case ['pull', image]:
+            if fault == 'offline' or image.startswith('kairos-local/'):
+                print('Error response from daemon: no such host', file=sys.stderr)
+                return 1
+            state['images'].append(image)
+            file.write_text(json.dumps(state), encoding='utf-8')
         case ['ps', *rest]:
+            assert '-q' in rest or options(rest, '--format') == ['{{.Label `' + LABEL + 'project`}}']
             filters = [value.split('=', 1) for value in options(rest, '--filter')]
             labels = [value.removeprefix(LABEL).split('=', 1) for kind, value in filters if kind == 'label']
             volumes = {value for kind, value in filters if kind == 'volume'}
             for c in reversed(containers):
                 if (c['running'] or '-a' in rest) and all(c[name] == value for name, value in labels) and (not volumes or volumes & set(c['volumes'])) and not any(kind == 'name' for kind, _ in filters):
-                    print(c['id'])
+                    print(c['project'] if '--format' in rest else c['id'])
         case ['inspect', '--format', wanted, ident]:
             c = next(c for c in containers if c['id'] == ident)
             known = {'{{.Name}}': '/' + c['id'], '{{.Config.Image}}': c['image'], **{'{{index .Config.Labels `' + LABEL + 'project.' + name + '`}}': c[name] for name in ('config_files', 'environment_file')}}
@@ -93,7 +110,7 @@ def main(args):
             pass
         case ['run', '--rm', *_]:
             assert ['--network', 'none', '--user', '0'] == args[args.index('--network'):][:4]
-            return run(args, fault)
+            return run(args, state)
         case _:
             raise SystemExit(f'unexpected: docker {args}')
     return 0
