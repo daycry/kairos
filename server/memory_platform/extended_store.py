@@ -206,6 +206,8 @@ class ExtendedStore:
             c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('team:'+project,))
             old = c.execute('SELECT * FROM memory.team_work_entries WHERE project_id=%s AND actor_id=%s AND request_id=%s', (project, actor['id'], request_id)).fetchone()
             if old:
+                if old['receipt'].get('erased'):  # `admin erase-text` emptied the project: a retry is accepted and not stored
+                    return old['receipt']
                 if old['request_hash'] != request_hash:
                     raise Conflict('request_id was already used with different fields')
                 return old['receipt']

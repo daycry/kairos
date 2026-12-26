@@ -136,6 +136,8 @@ class IngestMixin:
         old=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR UPDATE',(row['project_id'],derived_id)).fetchone()
         if old and old['parent_item_id']!=row['item_id']:
             raise Conflict('Derived memory identifier is already allocated')
+        if old and old['erased_at']:
+            return None  # an administrator erased this extracted memory itself: extracting its source again must not bring it back
         # A validated derived version cannot be overwritten by a repeated model result.
         if old and old['payload'].get('validation_status')=='validated' and not old['deleted']:
             return derived_id
@@ -227,6 +229,9 @@ class IngestMixin:
             if previous:
                 if previous['project_id'] != pid:
                     raise NotFound()
+                if previous['erased_at']:
+                    # `admin erase-text` took its text and its hash away: whatever is sent under this identifier is accepted and not stored. The fingerprint is the one of this request.
+                    return dict(previous['receipt'], **({'capture_hash': capture['fingerprint']} if capture else {}))
                 if previous['canonical_hash'] != content_hash:
                     raise Conflict()
                 return previous['receipt']
