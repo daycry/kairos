@@ -36,7 +36,8 @@ It is a separate gate (`docker build --target retrieval-eval`), not part of the 
 - `default_abstention.py` (identity-oauth T-03, CA-07): recall@1/5/10 and MRR of `search` and `context` with the abstention by default off and on (the request never says `abstain`; `MEMORY_ABSTAIN_DEFAULT` decides), correct and false abstention, and the report query of Social Scheduler (`Pinterest permisos`). The run adds it to the report (`default_abstention`) and prints a flat line `DEFAULT_ABSTENTION_RESULT {json}` with `recall_drops` per tool. It measures; the decision is applied in T-10.
 - `simulated_agent.py` (memory-learning T-05, CA-19): does the context serve? For each question, a deterministic rule reads the text of `context` and uses the expected memory only if the
   text names it. The report (`usage`) gives recall@5, MRR, injected tokens (4 characters per token, provisional), `usage_rate` (used / injected), `answered_rate` (expected memories that
-  reached the agent) and tokens per useful memory. It is not a real model: it does not say whether one would cite the memory or answer well. The gate fails when either rate loses more than
+  reached the agent) and tokens per useful memory, without a budget and with `max_tokens` 400, 800 and 1600. To compare them use `answer_tokens`, the whole answer: `injected_tokens` is only its text, and without a budget
+  the answer repeats the excerpts. `missed` lists the questions whose memory did not arrive. The corpus has no validated memories, so a real project has less room for the relevant. It is not a real model: it does not say whether one would cite the memory or answer well. The gate fails when either rate loses more than
   `max_usage_drop_points` (10) over `usage` in `baseline.json` (CA-20). A new token budget is one entry in `BUDGETS` and its row in the baseline.
 - `test_metrics.py`: hand-computed metric cases and gate/DSN/determinism checks, part of the regular suite.
 
