@@ -26,7 +26,8 @@ BODIES = {
     'memory_replace_grants': {'grants': []}, 'memory_oauth_decision': {'approve': False},
     'memory_publish_document': {'document_id': OTHER, 'version': 1, 'title': 't', 'content': 'c', 'source': {'uri': 'fixture://t'}, 'validation': {'status': 'validated', 'evidence': [], 'validated_by': 't'}},
 }
-QUERIES = {'kairos_observation_search': {'query': 'q'}, 'kairos_corpus': {'name': 'c'}, 'memory_delete_document': {'version': 1}, 'kairos_session_summary': {'project_id': 'p1'}, 'kairos_note_versions': {'project_id': 'p1'}}
+QUERIES = {'kairos_observation_search': {'query': 'q'}, 'kairos_corpus': {'name': 'c'}, 'memory_delete_document': {'version': 1}, 'kairos_session_summary': {'project_id': 'p1'}, 'kairos_note_versions': {'project_id': 'p1'}, 'kairos_note_usage': {'project_id': 'p1'}}
+KEY_ONLY = {'kairos_usage_record'}  # a session is refused before anything of the request is read
 
 
 class PathTextTests(UsersFixture):
@@ -34,7 +35,7 @@ class PathTextTests(UsersFixture):
         root, headers = self.root()
         walked = 0
         for route in self.app.routes:
-            names = re.findall(r'\{(\w+)', route.path) if isinstance(route, APIRoute) else []
+            names = re.findall(r'\{(\w+)', route.path) if isinstance(route, APIRoute) and route.operation_id not in KEY_ONLY else []
             for spoiled in names:
                 url = route.path
                 for name in names:

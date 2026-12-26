@@ -13,6 +13,7 @@ from .errors import MemoryError, NotFound, StoreUnavailable
 from .limits import SEARCH_CONNECTIONS
 from .observability import count_provider_error, log_failure, record_layer
 from .providers import Embeddings, canonical, sha
+from .usage import count_opened
 
 _VECTOR_EXECUTOR=ThreadPoolExecutor(max_workers=2,thread_name_prefix='kairos-vectors')
 
@@ -307,6 +308,9 @@ class Retrieval:
             if remaining == 0:
                 truncated = truncated or len(output) < len(refs)
                 break
+        for value in refs[:len(output)]:
+            if value['layer'] == 'episodic':
+                count_opened(self.store, actor, value['project_id'], [value['item_id']])
         return {'items': output, 'truncated': truncated}
 
     async def context(self, actor, request):

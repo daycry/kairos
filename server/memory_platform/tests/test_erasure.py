@@ -30,6 +30,7 @@ from memory_platform.store_common import digest
 from memory_platform.store_jobs import reprocess_extraction
 from memory_platform.store_pool import StorePool
 from memory_platform.tests.accounts import Fixture, sign_in
+from memory_platform.tests.test_migrations_additive import latest_version
 from memory_platform.tests.test_store import event
 
 SECRET = 'zq7frase9x'  # no stemmer changes it and nothing else in the fixtures holds it
@@ -983,7 +984,7 @@ class UpgradeTests(ErasureFixture):
         self.store.publish_document(self.admin, 'p1', paper)
         for table in ('events', 'memory_items', 'documents'):
             self.sql(f'ALTER TABLE memory.{table} DROP COLUMN erased_at')
-        self.sql('DELETE FROM memory.schema_versions WHERE version=21')
+        self.sql('DELETE FROM memory.schema_versions WHERE version>20')
         def rows():
             found = {}
             for table in erasure_schema.COLUMNS:
@@ -993,7 +994,7 @@ class UpgradeTests(ErasureFixture):
         before = rows()
         self.store.migrate()
         self.assertEqual(rows(), before)
-        self.assertEqual(self.sql('SELECT max(version) AS v,count(*) AS n FROM memory.schema_versions'), [{'v': 21, 'n': 21}])
+        self.assertEqual(self.sql('SELECT max(version) AS v,count(*) AS n FROM memory.schema_versions'), [{'v': latest_version(), 'n': latest_version()}])
         self.erase('--project', 'p1', '--memory', value['item_id'])
         self.erase('--project', 'p1', '--document', paper['document_id'])
         self.assert_gone()
