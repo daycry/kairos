@@ -171,7 +171,7 @@ El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` par
 
 ### Publicar el archivo del registro de una release
 
-Ejecuta el workflow **Publish Kairos images** con el SHA-256 del ZIP de la release. Primero prueba las imágenes de ese ZIP: si la prueba falla, no sube ninguna etiqueta. Después publica esas mismas imágenes y compara lo que tiene el registro con lo probado. Nunca sustituye una etiqueta que ya existe. Al terminar, su artefacto `kairos-compose` contiene `kairos-compose.yaml` y `kairos-compose.yaml.sha256`, generados con los digests publicados. Adjunta **los dos** a la release:
+Ejecuta el workflow **Publish Kairos images** con el SHA-256 del ZIP de la release. Primero prueba las imágenes de ese ZIP: arranca Kairos con un sustituto de los embeddings y pasa la prueba de integración, y arranca la imagen `inference` aparte, sin red, y le pide un embedding. Si algo falla, no sube ninguna etiqueta. Después publica esas mismas imágenes y compara lo que tiene el registro con lo probado. Nunca sustituye una etiqueta que ya existe. Al terminar, su artefacto `kairos-compose` contiene `kairos-compose.yaml` y `kairos-compose.yaml.sha256`, generados con los digests publicados. Adjunta **los dos** a la release:
 
 ```sh
 gh run download <ejecución> --name kairos-compose --dir kairos-compose

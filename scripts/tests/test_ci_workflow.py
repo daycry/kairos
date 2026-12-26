@@ -3,6 +3,8 @@ import ast
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
+import html
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 import os
@@ -12,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from threading import Thread
 import unittest
 from unittest import mock
 
@@ -97,6 +100,8 @@ def disabled_or_forced(text):
     """`if:` that is false in any form and `continue-on-error` with anything but a literal false (workflow, job or step)."""
     found = []
     for value in re.findall(r'(?mi)^\s*(?:- )?if:[ \t]*(.*)$', text):
+        if 'if: ' + value.strip() == ONCE_CONDITION:
+            continue
         if re.search(r'(?<![\w.])false(?![\w.])', value, re.I) or re.search(r'!\s*true\b', value, re.I):
             found.append('if: ' + value.strip())
     for value in re.findall(r'(?mi)^\s*(?:- )?continue-on-error:[ \t]*(.*)$', text):
@@ -362,7 +367,8 @@ class ContractsJobTests(unittest.TestCase):
             self.assertNotIn(forbidden, block)
 
 
-ONCE_CONDITION = "if: needs.once.outputs.run == 'true'"  # the only condition that a job of the suite may have
+# The only condition that a job of the suite may have. Without a status function, GitHub adds `success()` and a failure of `once` would skip the suite.
+ONCE_CONDITION = "if: ${{ !cancelled() && needs.once.outputs.run != 'false' }}"
 GATE_STEP = 'The suite really ran and nothing was skipped'
 MIN_FLOOR = 3080  # the suite with the kairos-mcp chain tests, the review corrections and the C-07 tests and the initiative 3 phase 1 tests (T-01 began at 483, 639 when kairos-mcp started, 727 with the chain tests, 743 after phase 5, 756 with the MCP legacy and route tests, 759 with the phase 7 version tests, 764 with the phase 8 rehearsal tests, 801 with the fault-injection harness and the limit, schema and lease tests of initiative 3 phase 1, 806 with the corrections of its review, 852 with the database-down worker tests of initiative 3 phase 2, 870 with the corrections of its review, 884 with the corrections of its second review, 917 with the queue-index and table-pruning tests of phase 3, 925 with the corrections of its review, 984 with the pool, plazo and fault tests of phase 4, 1006 with the half-open connection, classification and readiness tests of its review, 1038 with the permission-cache, transaction-walk and phase 4 debt tests of phase 5, 1048 with the lock-wait race tests of its review, 1054 with the closing corrections of the phase 5 review, 1122 with the manifest, encryption, retention and restore-verification tests of phase 6, 1145 with the corrections of the phase 6 review, 1154 with the corrections of its second review, 1184 with the external-copy cycle, failure, service and prune-race tests of phase 7, 1195 with the encrypted-only, metric, remote-manifest and prune-race tests of the corrections of its review, 1201 with the refused-start metric, local-retention event, prune-race and checked-descriptor upload tests of the closing of milestone A, 1203 with the start-validation metric and connection-guard tests of the review corrections, 1228 with the compose limits, healthcheck, heartbeat and backup-egress tests of milestone B phase 9, 1236 with the heartbeat-deadline, cpus, memory-api and key-scan tests of its review corrections, 1241 with the claim-to-renewal heartbeat and renewal-retry tests of its second correction, 1360 with the deployment lock, image tag, rollback, lost-lease and rehearsal tests of phase 10 and the corrections of its review, 1408 with the round-trip probe tests of phase 11, 1442 with the corrections of its review, 1460 with the corrections of its second review, 1477 with the queue-age, probe-loop, memory-probe service and documentation tests of phase 12, 1494 with the corrections of its review, 1511 with the abstention tests of phase 13, 1519 with the corrections of its review, 1547 with the abstention gate, calibration and documentation tests of phase 14, 1553 with the corrections of its review, 1557 with the probe-abstention and operator-service recreation tests of the milestone review, 1562 with the tests that keep the Compose files of the recreated operator services, 1568 with the tests of the manual command, the rehearsal override, one-off containers, the project filter and control characters, 1569 with the rehearsal override in the manual command, 1570 with the release-section test of the changelogs, 1578 with the resolver-guard, delegation and metrics tests of access-control phase 1, 1581 with the corrections of its first review, 1583 with those of its second, 1585 with those of its third, 1586 with those of its fourth, 1589 with those of its fifth and sixth, 1590 with those of its seventh, 1591 with that of its eighth, 1595 with those of its ninth, 1596 with that of its tenth, 1600 with those of its eleventh, 1601 with that of its twelfth, 1649 with the schema 13, password cost, login gate, password change and set-password tests of access-control phase 2 and the corrections of its closing, 1673 with the corrections of its first review: password-change limit, session opened under a lock, create-user order, set-password --revoke-keys, production cost and exact schema catalog, 1686 with the corrections of its second review: key created during set-password --revoke-keys, bounded count of password changes, single retry of a login that finds the hash replaced, one reader of the secret file and the 409 of a username taken just before the insert, 1687 with the correction of its third review: a secret file that starts with a UTF-8 byte order mark is password_file_invalid, 1728 with the user disabling, grants replacement, session list and closing, and access route table tests of its phase 3, 1745 with the corrections of its first review: user creation and disabling that lock the delegate and the caller, password change checked under the lock, only live sessions closed, the sessions of another user for the global administrator and 403 before 422, 1771 with the key expiry, last use, rotation, revocation matrix and credential-end race tests of its phase 4, 1783 with the corrections of its phase 4 review, 1786 with those of its second attempt, 1825 with the login failure limits, client IP and proxy tests of access-control phase 5, 1839 with its first review fixes, 1852 with its second, 1869 with its third (password-change reservations, Teredo, and portal deployment checks), 1879 with milestone A T-32 fix1, 1881 with the fix1b rollback compatibility tests, 1894 with the fix2 account queues, key permissions and rollback tests, 1902 with the fix3 account-waiter cap, queue wake-ups and expiring-key order tests, then 1903 with the T-33 OpenAPI error response test, and 1912 with the phase 7 secret-directory and Compose surface tests and 1915 with the T-37 redaction cost and compatibility tests, and 1925 with the phase 7 fix1 privacy and secret-directory regressions, and to 1929 with the phase 7 fix1b privacy boundary and deployment secret tests, then 1940 with the T-42 fix2 privacy, corpus, and secret-directory regressions, and 1945 with the T-42 fix3 authorization and privacy budget tests, then 1949 with the phase 8 shared redaction, log, entropy, and request-budget tests, then 1957 with the T-48 fix1 privacy regression tests, then 1964 with the T-48 fix2 regressions, then 1975 with the T-48 fix3 regressions, then 1989 with the phase 9 redaction route, log and capture tests, then 2003 with the T-53 fix1 regressions, and 2012 with the T-53 fix2 regressions, then 2019 with the T-53 fix3 regressions and 2026 with the T-53 fix4 regressions, then 2034 with the T-53 fix5 regressions and 2037 with the T-53 fix6 regressions, then 2039 with the T-53 fix7 regressions, then 2042 with the T-53 fix8 regressions, then 2108 with the phase 10 limit tests, then 2139 with the T-53 post redaction regressions and the T-60 fix1 regressions, then 2153 with the T-60 fix2 rate, quota and stream regressions, then 2156 with the T-60 fix3 daily quota regressions, then 2159 with the T-63 limit message and MCP chain tests, then 2175 with the access-control phase 13 capability and authorization tests, then 2177 with the T-77 fix1 stale access-route test and the T-71 portal e2e fixture corpus-answer test, then 2180 with the phase 13 review fixes and 2212 with milestone B corrections and the portal, identity, quota inheritance and version checks, then 2236 with the milestone C closing reviews and the T-101 finding-to-test matrix, then 2440 with identity-oauth phases 1 to 4, then 2501 with phase 5 and the observation state tests of T-108, then 2528 with phase 7 contracts, kairos-it and the service credential, then 2502 because T-43 removed the passwords and the tests that only checked them, and 2518 with the T-42 fix1 and T-44); raise it when the suite grows, never lower it unless what the tests checked is gone
 GOOD = 'MEMORY_TEST_RESULT {"errors": 0, "failures": 0, "passed": true, "skipped": 0, "tests": %d}' % MIN_FLOOR
@@ -577,6 +583,8 @@ MUTANTS = (
     ('step if false', after_step_name('        if: ${{ false }}\n')),
     ('step with another shell', after_step_name('        shell: sh\n')),
     ('job with another condition', lambda t: t.replace(ONCE_CONDITION, "if: github.event_name == 'push'", 1)),
+    ('job skipped if `once` fails', lambda t: t.replace(ONCE_CONDITION, "if: needs.once.outputs.run != 'false'", 1)),
+    ('job skipped if `once` says nothing', lambda t: t.replace(ONCE_CONDITION, "if: ${{ !cancelled() && needs.once.outputs.run == 'true' }}", 1)),
     ('job continue-on-error', lambda t: t.replace('    timeout-minutes: 45\n', '    timeout-minutes: 45\n    continue-on-error: true\n', 1)),
     ('delete the step', lambda t: re.sub(r'(?s)      - name: ' + GATE_STEP + r'.*?(?=\n  retrieval-eval:)', '', t)),
 )
@@ -689,7 +697,8 @@ class OnceTests(unittest.TestCase):
         """What the script writes, and what it asked. `states` are the answers for the request, one for each time it asks; None is a failure of the API."""
         script = step_script(jobs(read())['once'], 'Is this push already tested by its pull request?')
         answers = ''.join(f'    {number}) {"return 1" if state is None else "echo " + repr(state)} ;;\n' for number, state in enumerate(states, 1))
-        fake = ('sleep() { :; }\ngh() {\n  echo "$*" >> asked\n  case "$*" in *"/pulls -f"*) ' + ('return 1' if numbers is None else f'echo "{numbers}"; return')
+        self.assertEqual(script.count('timeout 20 gh api '), script.count('gh api '), 'a question that hangs is a question that fails')
+        fake = ('sleep() { :; }\ntimeout() { shift; "$@"; }\ngh() {\n  echo "$*" >> asked\n  case "$*" in *"/pulls -f"*) ' + ('return 1' if numbers is None else f'echo "{numbers}"; return')
                 + ' ;; esac\n  echo x >> count\n  case "$(grep -c x count)" in\n' + answers + '  esac\n}\n')
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
@@ -793,6 +802,15 @@ class BrowserTestsTests(unittest.TestCase):
         for tag in re.findall(r'(?m)^FROM (kairos-\S+)', harness + base):
             self.assertIn(f'-t {tag} ', self.text)
 
+    def test_the_address_is_waited_for_after_a_step_of_the_browser(self):
+        """The portal puts the address back a moment after the step (`history.go` in a timer): `page.url` read at once is the address of before."""
+        source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
+        steps = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and "evaluate('history." in ast.get_source_segment(source, node)]
+        self.assertTrue(steps)
+        for node in steps:
+            with self.subTest(function=node.name):
+                self.assertNotRegex(ast.get_source_segment(source, node).split("evaluate('history.", 1)[1], r'\.url\b')
+
     def test_the_harness_keeps_the_limits_of_a_default_installation_but_for_its_pace(self):
         source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')
         with mock.patch.object(sys, 'path', [str(self.ROOT / 'server'), *sys.path]):
@@ -843,6 +861,25 @@ class DependencyAuditTests(unittest.TestCase):
         self.assertIn('### npm web\n\nNothing known.', text)
         self.assertNotIn('not complete', text)
 
+    def test_the_fixes_of_the_same_major_version_go_first_and_the_rest_are_counted(self):
+        def fixed(version, *fixes):
+            package = self.package('x', version, '5', '0')
+            package['vulnerabilities'][0]['affected'][0]['ranges'][0]['events'] = [{'fixed': fix} for fix in fixes]
+            return self.summary({'python x': {'results': [{'packages': [package]}]}})
+        self.assertIn('| x | 4.2.1 | 4.2.9, 4.3.1, 6.0 and 2 more | 5.0 |', fixed('4.2.1', '6.0', '5.2', '4.2.9', '40.1', '4.3.1'))
+        self.assertIn('| 1&#58;2.3 | 1&#58;2.4, 3.0 |', fixed('1:2.3', '3.0', '1:2.4'), 'the epoch of Debian is not the major version')
+        self.assertIn('| unknown | 3.0, 1.0 |', fixed('unknown', '3.0', '1.0'))
+
+    def test_the_text_of_an_advisory_cannot_draw_on_the_summary(self):
+        """The names and the versions come from outside. An HTML entity is only a character for Markdown."""
+        hostile = 'a\\|b\r\n# c\x1b[31m\u202e<img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~'
+        text = self.summary({'python x': {'results': [{'packages': [self.package(hostile, '1', '5', '2')]}]}}, ['<b>npm</b>\x07'])
+        row, = [line for line in text.split('\n') if line.startswith('| a')]
+        self.assertEqual(row.count('|'), 6)
+        self.assertNotRegex(re.sub(r'&#\d+;', '', text.replace('**Not scanned, so this report is not complete:**', '')), r'[\\<>\[\]*_~]|&|https:|[^\x20-\x7e\n—]')
+        name = html.unescape(row.split(' | ')[0])
+        self.assertEqual(name, '| a\\|b  # c [31m <img src=x> [d](https://e.example) `f` *g* _h_ &amp; ~i~', 'and it is still read as it is')
+
     def test_the_summary_says_what_was_not_looked_at(self):
         self.assertIn('**Not scanned, so this report is not complete:** npm web', self.summary({}, ['npm web']))
         self.assertIn('There is no report', self.summary({}))
@@ -853,16 +890,18 @@ class DependencyAuditTests(unittest.TestCase):
         script = step_script(self.job(), 'Look for known vulnerabilities')
         images = '\n'.join(('python@sha256:' + 'b' * 64, 'python:3.12-slim@sha256:' + 'b' * 64, 'nginx@sha256:' + 'c' * 64))
         fake = f"""git() {{ case "$1" in ls-files) printf 'mcp/requirements.txt\\nserver/requirements-test.txt\\n' ;; grep) echo '{images}' ;; esac; }}
-docker() {{ echo "docker $*" >> asked; }}
+docker() {{ echo "docker $*" >> asked; case "$1 $*" in $BROKEN) return 1 ;; esac; }}
 """
-        for name, codes, missing in (('nothing known', {}, ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, ''),
-                                     ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\nimage nginx cccccccccccc\n')):
+        nginx = 'image nginx cccccccccccc\n'
+        for name, codes, missing, broken in (('nothing known', {}, '', ''), ('vulnerabilities', {'web/package-lock.json': 1, 'kairos-base/nginx:cccccccccccc': 1}, '', ''),
+                                             ('an image that cannot be pulled', {}, 'image python bbbbbbbbbbbb\n', 'pull*python*'), ('an image that cannot be tagged', {}, nginx, 'tag*nginx*'),
+                                             ('the API failed', {'web/package-lock.json': 129, 'kairos-base/nginx:cccccccccccc': 127}, 'npm web\n' + nginx, '')):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
                 scanner = '#!/usr/bin/env bash\necho "scan $*" >> asked\necho "{}"\ncase "${!#}" in\n' + ''.join(f'  {target}) exit {code} ;;\n' for target, code in codes.items()) + 'esac\n'
                 (Path(folder) / 'osv-scanner').write_text(scanner, newline='\n')
                 (Path(folder) / 'osv-scanner').chmod(0o755)
                 (Path(folder) / 'step.sh').write_text(fake + script, encoding='utf-8', newline='\n')
-                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix()},
+                result = subprocess.run([BASH, '--noprofile', '--norc', '-e', '-o', 'pipefail', 'step.sh'], cwd=folder, env={**os.environ, 'RUNNER_TEMP': Path(folder).as_posix(), 'BROKEN': broken},
                                         capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = Path(folder) / 'report'
@@ -1131,10 +1170,16 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_an_existing_tag_with_other_content_is_refused_and_stays(self):
         values = self.zip_tested()
-        self.image('registry', f'{self.REGISTRY}:{self.VERSION}-postgres', 'published before')
-        result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.pushed(), [])
+        for role in ('postgres', 'api'):  # the first one and the last one: every tag is compared before the first upload
+            with self.subTest(role=role):
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'published before')
+                result, _ = self.step('publish', self.PUBLISH, TESTED=values['tested'])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'{self.VERSION}-{role} already exists', result.stderr)
+                self.assertEqual(self.pushed(), [])
+                self.image('registry', f'{self.REGISTRY}:{self.VERSION}-{role}', 'image of ' + role)
+        self.passes('publish', self.PUBLISH, TESTED=values['tested'])
+        self.assertEqual(self.pushed(), [f'{self.REGISTRY}:{self.VERSION}-{role}' for role in ('inference', 'mcp', 'web')], 'only the ones that are missing')
 
     def test_a_published_image_that_is_not_the_tested_one_gives_no_artifact(self):
         values = self.zip_tested()
@@ -1219,11 +1264,42 @@ class ReleaseContractTests(unittest.TestCase):
         job = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it']
         self.assertIn('COMPOSE_PROJECT_NAME: kairos-it-${{ github.run_id }}', job)
         self.assertIn('COMPOSE_DISABLE_ENV_FILE:', job)
-        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:run|build|pull)\b)|docker compose pull|\.private/')
-        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker compose up -d --pull never --no-build',
+        self.assertNotRegex(job, r'(?i)\b(?:environment:|--env-file|--project-name|:latest|docker (?:build|pull)\b)|docker compose pull|\.private/')
+        self.assertEqual(re.findall(r'docker run .*', job), ['docker run --detach --pull never --name "$name" --network none --read-only --tmpfs /tmp --cap-drop ALL '
+                                                             '--security-opt no-new-privileges:true "kairos-local/inference:$VERSION"'])
+        steps = ['sha256sum --check', 'docker image load', 'python packaging/standalone/it_stack.py --embed-stub', 'id: tested', 'docker run', 'docker compose up -d --pull never --no-build',
                  'kairos-it-provision --project kairos-ci --credential-file', 'python scripts/kairos-it.py', 'if: always()', 'docker compose down --volumes']
         positions = [job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
+
+    def test_the_inference_image_must_answer_an_embedding(self):
+        """The stack has a stand-in for it, so it is started on its own. Its question is asked here to a simulated service."""
+        script = step_script(jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))['kairos-it'], self.INFERENCE)
+        self.assertRegex(script, r"(?m)^timeout \d+ docker exec -i \"\$name\" python - <<'PY'$")
+        question = script.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        good = [1.0] + [0.0] * 383
+        for name, vectors, passes in (('good', [good], True), ('another size', [good[:-1]], False), ('not normalized', [[1.0] * 384], False), ('none', [], False)):
+            asked = []
+
+            class Service(BaseHTTPRequestHandler):
+                def do_POST(self):
+                    asked.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps({'embeddings': vectors}).encode())
+
+                def log_message(self, *_):
+                    pass
+
+            with self.subTest(case=name), ThreadingHTTPServer(('127.0.0.1', 0), Service) as server:
+                Thread(target=server.serve_forever, daemon=True).start()
+                result = subprocess.run([sys.executable, '-'], input=question.replace(':8090/', f':{server.server_port}/'), capture_output=True, text=True, timeout=60)
+                server.shutdown()
+                self.assertEqual(result.returncode == 0, passes, result.stderr)
+                self.assertEqual([path for path, _ in asked], ['/api/embed'])
+                self.assertEqual(asked[0][1]['model'], 'multilingual-e5-small')
+
+    INFERENCE = 'Start the inference image without network and ask it for an embedding'
 
     def test_the_artifact_for_other_repositories_keeps_its_name_and_files(self):
         found = jobs(WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8'))
