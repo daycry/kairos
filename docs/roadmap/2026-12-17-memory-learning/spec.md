@@ -6,7 +6,7 @@ creado: 2026-12-17
 actualizado: 2026-12-26
 evaluacion: evaluation.md
 design: n/a
-plan: n/a
+plan: improvement-plan.md
 dependencias: identity-oauth (CA-69 a CA-71, CA-77 a CA-81; el bloque K8 de kairos-mem)
 generacion:
   inicio: 2026-12-17T00:00:00Z
@@ -23,6 +23,7 @@ generacion:
 
 > **Estado:** aprobada el 2026-12-17. Se ejecuta **después** de identity-oauth (incluido K8, `kairos-mem` 1.0), que ya está publicada.
 > **Evaluación:** [`evaluation.md`](evaluation.md) (2026-12-26).
+> **Plan:** [`improvement-plan.md`](improvement-plan.md) (2026-12-26), entregas 1 y 2.
 > **Origen:** petición del usuario del 2026-12-17: «sí, prepara esa iniciativa después de identity-oauth, claude-mem es un buen plugin, pero hemos de tener igual o mejor de calidad y utilidad». Parte de una conversación del mismo día: hoy las memorias mejoran porque se curan, no porque aprendan solas.
 > **Base:** `main` en la v0.10.0 (esquema 21) y `kairos-mem` 1.9.0. **Hechos puestos al día el 2026-12-26**: «Estado de partida», «Lo que trajo identity-oauth», las celdas de Kairos de las tablas de paridad, «Revisión del 2026-12-26», «Arquitectura» y «Supuestos». El alcance, las decisiones y los criterios aprobados **no cambian**: lo que debería cambiar está como propuesta en «Preguntas abiertas» (P-16 a P-27). Lo que se dice de claude-mem y de cmem.ai sigue siendo del 2026-12-17.
 

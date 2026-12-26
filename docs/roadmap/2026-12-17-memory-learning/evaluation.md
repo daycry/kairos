@@ -21,7 +21,7 @@ generacion:
 | **Prioridad global** | Alta |
 | **Solicitante** | Daycry |
 | **Spec** | [`spec.md`](spec.md) (aprobada el 2026-12-17, hechos al día el 2026-12-26) |
-| **Plan** | pendiente (handoff a planner) |
+| **Plan** | [`improvement-plan.md`](improvement-plan.md) (entregas 1 y 2) |
 | **Características evaluadas** | 16, en 5 entregas |
 
 ---
