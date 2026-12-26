@@ -1,5 +1,6 @@
 """`GET /v1/activity?start=now` (K-02): a client with no cursor follows the project from now on, without its history and without losing what is being saved meanwhile."""
 import json
+from datetime import datetime
 import unittest
 import uuid
 from unittest.mock import AsyncMock, Mock
@@ -29,7 +30,7 @@ class StartNowRouteTests(unittest.TestCase):
     def setUp(self):
         self.store, auth = Mock(), Mock()
         auth.authenticate_bearer.return_value = {'id': 'actor', 'credential_type': 'bearer'}
-        self.store.activity_start.return_value = 'cursor-of-now'
+        self.store.activity_start.return_value = {'cursor': 'cursor-of-now', 'last_at': '2026-12-25T10:00:00+00:00'}
         self.store.list_activity.side_effect = lambda actor, pid, cursor=None, limit=50: {'items': [], 'next_cursor': cursor, 'has_more': False}
         app = create_app(Settings('unused'), self.store, auth, Mock(search=AsyncMock()), activity_duration=0.5, activity_poll_interval=0.02)
         self.client = TestClient(app, headers={'Authorization': 'Bearer fixture'})
@@ -40,8 +41,7 @@ class StartNowRouteTests(unittest.TestCase):
     def test_the_first_frame_is_ready_with_the_cursor_of_now(self):
         response = self.client.get('/v1/activity?project_id=a&start=now')
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(frames(response.text)[0], ('ready', 'cursor-of-now', {}))
-        self.assertIn('event: ready\ndata: {}\n\n', response.text)
+        self.assertEqual(frames(response.text)[0], ('ready', 'cursor-of-now', {'last_at': '2026-12-25T10:00:00+00:00'}))
         self.assertEqual(response.text.count('event: ready'), 1)
         self.assertEqual(set(self.cursors()), {'cursor-of-now'}, 'every poll goes on from the cursor of now, never from the first event')
 
@@ -104,9 +104,19 @@ class StartNowPostgresTests(unittest.TestCase):
 
     def test_a_project_without_events_starts_too(self):
         first = self.follow(start='now')
-        self.assertEqual((first[0][0], self.seen(first)), ('ready', []))
+        self.assertEqual((first[0][0], first[0][2], self.seen(first)), ('ready', {'last_at': None}, []))
         value = self.save()
         self.assertEqual(self.seen(self.follow(cursor=first[0][1])), [value])
+
+    def test_ready_says_when_the_last_event_was_recorded(self):
+        """A client that read its page before it connected compares it with the time of that page: with a later event, the page is behind."""
+        for _ in range(2):
+            self.save()
+            with self.store.transaction() as c:
+                last = c.execute('SELECT max(created_at) AS at FROM memory.events WHERE project_id=%s', (self.pid,)).fetchone()['at']
+            said = datetime.fromisoformat(self.follow(start='now')[0][2]['last_at'])
+            self.assertIsNotNone(said.tzinfo)
+            self.assertEqual(said, last)
 
     def test_an_event_that_is_committed_after_the_cursor_is_taken_is_delivered(self):
         """`created_at` is the time of the INSERT, not of the COMMIT: a cursor with the clock of the server would leave behind what is written and not committed yet."""
@@ -120,9 +130,9 @@ class StartNowPostgresTests(unittest.TestCase):
                                       VALUES(%s,%s,'h','{"event_type":"note","item_id":"i","version":1}','{}')""", (late, self.pid))
 
                     def taken(*args):
-                        cursor = take(*args)
+                        start = take(*args)
                         writer.commit()  # between the cursor and the first poll
-                        return cursor
+                        return start
                     self.store.activity_start = taken
                     try:
                         found = self.follow(start='now')
@@ -139,7 +149,7 @@ class StartNowPostgresTests(unittest.TestCase):
         with self.assertRaises(Unauthorized):
             self.store.activity_start({}, self.pid)
         with self.assertRaises(MemoryError):  # the cursor belongs to its project
-            self.store.list_activity(self.admin, other, cursor=self.store.activity_start(self.admin, self.pid))
+            self.store.list_activity(self.admin, other, cursor=self.store.activity_start(self.admin, self.pid)['cursor'])
 
 
 if __name__ == '__main__':

@@ -512,6 +512,6 @@ Las dos formas dan 100 proyectos como máximo. Solo el resumen lo dice: `total` 
 
 `GET /v1/activity?project_id={id}` es un flujo de eventos del servidor (SSE). Dura 25 s como máximo: cuando termina, o si se corta, conecta de nuevo con el `id` del último marco en `Last-Event-ID` o en `cursor`, y sigue desde ahí. Sin cursor empieza por el primer evento del proyecto.
 
-Para recibir solo lo nuevo, añade `start=now`. El primer marco es entonces `event: ready`, con un cursor en su `id` y `{}` como datos; guarda ese cursor como cualquier otro. Un evento que se estaba guardando cuando conectaste llega después de `ready`. Con cursor, `start` no tiene efecto.
+Para recibir solo lo nuevo, añade `start=now`. El primer marco es entonces `event: ready`, con un cursor en su `id` y `{"last_at": "<fecha>"}` como datos; guarda ese cursor como cualquier otro. `last_at` es la fecha del último evento ya registrado, o `null` si no hay ninguno: si es posterior a la lectura de tu página, vuelve a leerla. Un evento que se estaba guardando cuando conectaste llega después de `ready`. Con cursor, `start` no tiene efecto.
 
 El orden es la hora en que se escribió cada evento. Si dos eventos se guardan a la vez y el posterior se confirma antes, el flujo puede dejar fuera el otro: úsalo como aviso de que algo ha cambiado, no como copia completa. La lista completa está en `GET /v1/history`.

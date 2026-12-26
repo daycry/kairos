@@ -927,7 +927,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/activity', operation_id='memory_activity')
     async def activity(request: Request, project_id: str, cursor: str | None = Query(default=None, max_length=4000),
                        start: Annotated[Literal['now'] | None, Query(description='`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is '
-                                                                     '`event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor')] = None,
+                                                                     '`event: ready`, with the cursor to resume from in its `id` and `{"last_at": …}` as data: when the last event already recorded was, or null. Ignored when there is a cursor')] = None,
                        actor=Depends(identity)):
         import asyncio
         from .activity import stream_activity
@@ -941,17 +941,18 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
             raise MemoryError('invalid_cursor', 'Activity cursor exceeds its supported bound', 400)
         # CA-19: a lease of a stream (429 `too_many_streams` above the caps), given back by the generator and by the end of the response, also when the client goes away
         lease = app.state.limits.open_stream(actor)
-        from_now = start == 'now' and not anchor
+        ready = None
         try:
-            if from_now:
-                anchor = await asyncio.to_thread(store.activity_start, actor, project_id)
+            if start == 'now' and not anchor:
+                begins = await asyncio.to_thread(store.activity_start, actor, project_id)
+                anchor, ready = begins['cursor'], {'last_at': begins['last_at']}
                 first = {'items': [], 'next_cursor': anchor, 'has_more': False}
             else:
                 first = await asyncio.to_thread(store.list_activity, actor, project_id, cursor=anchor, limit=50)
         except BaseException:
             lease.release()
             raise
-        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor, ready=from_now)
+        stream = stream_activity(request, store, actor, project_id, first, duration=activity_duration, poll_interval=activity_poll_interval, initial_cursor=anchor, ready=ready)
         return limits.LeasedStreamingResponse(limits.leased(stream, lease), lease, media_type='text/event-stream',
                                               headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 

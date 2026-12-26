@@ -16,6 +16,16 @@ const searches = app => app.calls.filter(call => call.path === '/v1/search').map
 const within = (node, name) => { for (let at = node; at; at = at.parent) if (at.tagName === name) return at; return undefined; };
 const look = async (app, words) => { await app.fill('supersedes-search', words); await app.confirm('Buscar memoria'); };
 
+/** The session of what a person writes in the portal: one a day, as they see the day. */
+const today = (who, now = new Date()) => `portal-${who}-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+test('each person has a session of their own each day', async () => {
+  const time = at => ({ Date: class extends Date { constructor(...value) { super(...value.length ? value : [at]); } static now() { return at.getTime(); } }, setTimeout, clearTimeout }); const seen = [];
+  for (const [username, at] of [['Ana', new Date(2026, 0, 5, 0, 10)], ['Ana', new Date(2026, 0, 5, 23, 50)], ['Ana', new Date(2026, 0, 6, 9)], ['Luis', new Date(2026, 0, 5, 9)], ['x'.repeat(128), new Date(2026, 0, 5, 9)]]) {
+    const app = await open({ username, time: time(at) }); await app.fill('title', 'T'); await app.fill('content', 'C'); await app.submit('title'); seen.push(sent(app)[0].session_id); }
+  assert.deepEqual(seen.slice(0, 4), ['portal-Ana-2026-01-05', 'portal-Ana-2026-01-05', 'portal-Ana-2026-01-06', 'portal-Luis-2026-01-05']); assert.ok(seen[4].length <= 200, 'what the server admits');
+});
+
 test('a memory is saved with a title and a text: the technical fields are folded and already have a value', async () => {
   const app = await open(); const folded = within(app.named('session_id'), 'details');
   assert.equal(folded.querySelector('summary').textContent, 'Avanzado'); assert.ok(!folded.open);
@@ -23,13 +33,13 @@ test('a memory is saved with a title and a text: the technical fields are folded
   for (const name of ['project', 'title', 'content']) assert.equal(within(app.named(name), 'details'), undefined, name);
   assert.equal(all(folded).some(node => node.required), false, 'the browser cannot point at a field that is folded');
   await app.fill('title', 'Decisión'); await app.fill('content', 'Usar una cola'); await app.submit('title');
-  const [event] = sent(app); assert.deepEqual([event.session_id, event.agent_id, event.event_type, event.payload.validation_status, event.payload.supersedes], ['portal', 'Ana', 'note', 'unverified', undefined]);
+  const [event] = sent(app); assert.deepEqual([event.session_id, event.agent_id, event.event_type, event.payload.validation_status, event.payload.supersedes], [today('Ana'), 'Ana', 'note', 'unverified', undefined]);
   assert.match(app.dialog().textContent, /Recibido/);
 });
 
 test('a technical field left blank takes its value again, and what is written in it is kept', async () => {
   const app = await open(); await app.fill('title', 'T'); await app.fill('content', 'C'); await app.fill('session_id', '  '); await app.fill('agent_id', ''); await app.submit('title');
-  assert.deepEqual([sent(app)[0].session_id, sent(app)[0].agent_id], ['portal', 'Ana']);
+  assert.deepEqual([sent(app)[0].session_id, sent(app)[0].agent_id], [today('Ana'), 'Ana']);
   const own = await open(); await own.fill('title', 'T'); await own.fill('content', 'C'); await own.fill('session_id', 'reunión'); await own.submit('title'); assert.equal(sent(own)[0].session_id, 'reunión');
 });
 

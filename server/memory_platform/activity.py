@@ -35,15 +35,15 @@ def frame(event, value, cursor=None):
     return identifier+'event: '+event+'\ndata: '+json.dumps(value, ensure_ascii=False, separators=(',', ':'))+'\n\n'
 
 
-async def stream_activity(request, store, actor, project_id, first_page, *, duration=25.0, poll_interval=2.0, initial_cursor=None, ready=False):
-    """`ready`: the stream begins at `initial_cursor` because the client asked for `start=now`; its first frame gives it that cursor."""
+async def stream_activity(request, store, actor, project_id, first_page, *, duration=25.0, poll_interval=2.0, initial_cursor=None, ready=None):
+    """`ready`: the data of the first frame, when the stream begins at `initial_cursor` because the client asked for `start=now`."""
     deadline = time.monotonic()+min(max(duration, 0.01), 25.0)
     next_ping = time.monotonic()+10.0
     page = first_page
     cursor = initial_cursor
     yield ': connected\n\n'
-    if ready:
-        yield frame('ready', {}, cursor)
+    if ready is not None:
+        yield frame('ready', ready, cursor)
     while True:
         if await request.is_disconnected():
             return

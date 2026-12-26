@@ -2,7 +2,7 @@ import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
 import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, reason, retryAfterLimit, rows, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
-import { previousVisit } from './last-visit.ts';
+import { startVisit, stillHere } from './last-visit.ts';
 import { mountMemory } from './memory-panel.ts';
 import { memoryPicker } from './memory-picker.ts';
 import { extractedNote, keepsExtracted, memoryOf, memoryRow, openMemory, withoutCapture, type MemoryTools } from './memory-card.ts';
@@ -123,8 +123,10 @@ async function loadProjects(): Promise<void> {
   const result = await api.request<ProjectList>('/v1/projects?view=summary');
   if (!Array.isArray(result.projects)) throw new MemoryApiError(502, 'invalid_response');
   const before = new Map(projects.map(p => [p.id, p.categories])); allProjects = result.truncated ? result.total ?? 0 : 0;
-  categoryRead?.abort(); categoryRead = undefined; categoryState = result.truncated === undefined ? 'read' : 'unread';
+  const waiting = categoryState === 'reading'; categoryRead?.abort(); categoryRead = undefined;
   projects = result.projects.map(p => ({ ...p, categories: p.categories ?? before.get(p.id) }));
+  categoryState = result.truncated === undefined || projects.every(p => p.categories) ? 'read' : 'unread';
+  if (waiting) { if (categoryState === 'read') { drawProjects(); drawCategories(); } else void needCategories(); } // the person had asked for them
 }
 let categoryState: 'unread' | 'reading' | 'read' | 'failed' = 'unread';
 let categoryRead: AbortController | undefined;
@@ -141,8 +143,14 @@ async function needCategories(again = false): Promise<void> {
   } catch { if (signal.aborted) return; categoryState = 'failed'; }
   draw();
 }
+/** Runs when the person unfolds it. `toggle` alone does not tell: it also comes when the page opens it. */
+function whenUnfolded(details: HTMLDetailsElement, run: () => void): void {
+  let pressed = false; details.querySelector('summary')!.addEventListener('click', () => { pressed = true; });
+  details.addEventListener('toggle', () => { if (pressed && details.open) run(); pressed = false; });
+}
 /** What is said in the place of the categories while they are not there. */
 function categoryNote(): HTMLElement[] {
+  if (categoryState === 'unread') return [button('Ver categorías', () => { void needCategories(); }, 'button quiet')];
   if (categoryState === 'reading') return [el('p', 'hint', 'Cargando categorías…')];
   return categoryState === 'failed' ? [el('p', 'hint', 'No se han podido cargar las categorías.'), button('Reintentar', () => { void needCategories(true); }, 'button quiet')] : [];
 }
@@ -189,8 +197,8 @@ function shell(): void {
       const details = el('details', 'project-tree'); details.open = p.id === projectId;
       const summary = el('summary', '', p.title); summary.title = p.id; details.append(summary);
       const choose = button('Todo el proyecto', () => selectProject(p.id), 'project-item'); choose.setAttribute('aria-pressed', String(p.id === projectId && !category)); details.append(choose);
-      for (const cat of p.categories ?? []) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
-      details.append(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
+      for (const cat of p.categories ?? (p.id === projectId && category ? [category] : [])) { const b = button(cat, () => selectProject(p.id, cat), 'category-item'); b.setAttribute('aria-pressed', String(p.id === projectId && cat === category)); details.append(b); }
+      if (!p.categories) details.append(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
       projectList.append(details);
     }
     if (!projects.length) projectList.append(el('p', 'hint', 'No tienes proyectos asignados.'));
@@ -220,7 +228,6 @@ function shell(): void {
   main = el('main', 'main'); main.id = 'main'; main.tabIndex = -1;
   notice = el('div', 'live-status'); notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   area.append(top, notice, main); layout.append(sidebar, area); mount.append(layout); renderView(false);
-  if (projectId) void needCategories(); // its tree is unfolded
 }
 /** Draws the list of projects again, as the person had it: what was open, and the button that had the focus. */
 let drawProjects = () => {};
@@ -263,8 +270,12 @@ function open<T>(module: Promise<T>, mountPanel: (module: T, signal: AbortSignal
   const { signal } = controller; const target = content;
   void module.then(loaded => { if (!signal.aborted) mountPanel(loaded, signal); }).catch(error => { if (!signal.aborted) failure(target, error); });
 }
-/** This person is here now. Returns when their visit before this one ended. */
-function visit(): number | undefined { return actor && previousVisit(actor.id); }
+/** Whose visit started when this page was loaded. */
+let visitor = '';
+/** This person is here now. Returns when their visit before this one ended. `arrives`: the tab is seen again. */
+function visit(arrives = false): number | undefined {
+  if (!actor) return undefined; const first = visitor !== actor.id; visitor = actor.id; return (arrives || first ? startVisit : stillHere)(actor.id);
+}
 function renderView(focus = true): void {
   visit();
   keepDraft?.(); keepDraft = undefined;
@@ -285,6 +296,8 @@ function renderView(focus = true): void {
     if (actions.childNodes.length) heading.append(actions);
   }
   main.append(heading);
+  // The list of projects was cut, and the one of the address is not in it: what is drawn is of the others.
+  if (allProjects && !projectId && new URLSearchParams(location.search).get('project')) main.append(el('p', 'callout', `El proyecto de esta dirección no está entre los ${projects.length} que se muestran: ves lo de todos ellos.`));
   if (tabs.length) {
     const nav = el('nav', 'settings-tabs'); nav.setAttribute('aria-label', `Secciones de ${entry.title}`);
     for (const { id, title } of tabs) {
@@ -314,7 +327,7 @@ function renderView(focus = true): void {
     if (creates) content.append(button('Crear proyecto', () => navigate('project', 'capture'))); return;
   }
   const panel = { target: content, api, signal, projects: inView(), category, announce };
-  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, lastVisit: visit, go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
+  if (view === 'home') refreshView = mountHome({ ...panel, projectId, capabilities, actorId: actor!.id, may, lastVisit: () => visit(), go: (next, section, place) => navigate(next, section, false, place), openMemory: (memory, next) => openMemory(memoryTools(), memory, next), newMemory: () => memoryDialog(), search: question => { draft = { ...emptyDraft(), q: question }; navigate('search'); content.querySelector('form')?.requestSubmit(); } });
   else if (view === 'search') {
     if (tab === 'map') mapView();
     else if (tab === 'ask') open(import('./corpus-panel.ts'), ({ mountCorpusPanel }) => mountCorpusPanel({ ...panel, writable: panel.projects.length === 1 && may(panel.projects[0].id, 'write') }));
@@ -333,7 +346,7 @@ const anotherAccount = 'En este navegador ha entrado otra cuenta. Esta página e
 async function projectsRead(): Promise<Project[] | undefined> {
   const before = actor?.id; await loadIdentity(); await loadProjects();
   if (before !== actor!.id) { await projectsChanged(projectId, anotherAccount); return undefined; }
-  drawProjects(); if (projectId) void needCategories(); return projects;
+  drawProjects(); drawCategories(); return projects;
 }
 /** The projects of this person have changed: the menu too. Draws the portal in `id`, if it can still be entered. `false`: the person went to another view meanwhile, and nothing is drawn. */
 async function projectsChanged(id: string, message: Sentence): Promise<boolean> {
@@ -449,8 +462,8 @@ function searchView(contextMode: boolean): void {
   const details = el('details', 'advanced-filters'); details.append(el('summary', '', 'Categoría y etiquetas'));
   const cat = field(details, 'Categoría', { name: 'category', value: kept.category, choices: categoryChoices(kept.category) }); const note = el('div'); details.append(note);
   const tags = field(details, 'Etiquetas', { name: 'tags', multiline: true, value: kept.tags, hint: 'Una etiqueta por línea. Las comas y las comillas forman parte de la etiqueta.' }); filters.append(details); form.append(filters);
-  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; note.replaceChildren(...categoryNote()); };
-  note.replaceChildren(...categoryNote()); details.addEventListener('toggle', () => { if (details.open) void needCategories(); });
+  drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; const held = !!note.querySelector('button') && note.querySelector('button') === document.activeElement; note.replaceChildren(...categoryNote()); if (held) cat.focus(); };
+  note.replaceChildren(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value }; };
   const actions = el('div', 'search-actions');
@@ -588,8 +601,8 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
-/** The session of what a person writes here: no agent opened one. */
-const portalSession = 'portal';
+/** The session of what a person writes here, where no agent opened one: theirs, of today. A session belongs to one agent, so it cannot be the same for all. */
+function portalSession(author: string): string { const now = new Date(); const two = (part: number) => String(part).padStart(2, '0'); return `portal-${author}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; }
 function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const editing = !!existing; const opened = existing ? payload(existing) : undefined;
   /** The version that this form follows: the one that was opened or, if somebody wrote another one meanwhile, that one. */
@@ -605,7 +618,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   // The rest already has a value. None is `required`: the browser cannot point at a field that is folded.
   const advanced = el('details', 'form-advanced'); advanced.open = editing; advanced.append(el('summary', '', 'Avanzado')); fields.append(advanced); const author = actor?.username ?? actor?.id ?? 'portal';
   const type = field(advanced, 'Tipo de memoria', { name: 'event_type', value: text(opened?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
-  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', max: 200, value: text(opened?.session_id, portalSession) });
+  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', max: 200, value: text(opened?.session_id, portalSession(author)) });
   const agent = field(row, 'Agente o autor', { name: 'agent_id', max: 200, value: text(opened?.agent_id, author) }); advanced.append(row);
   const problem = field(advanced, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(opened?.problem) });
   const correction = field(advanced, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(opened?.correction) });
@@ -699,7 +712,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
         if (projects.find(p => p.id === project.value)?.capture_mode === 'off') throw new Error('La captura está desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar memoria.');
         if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) lacks(problem.value.trim() ? correction : problem, 'Indica el problema observado y su corrección para guardar un aprendizaje.');
         if (validation.value === 'validated' && !lines(evidence.value).length) lacks(evidence, 'Un aprendizaje validado necesita evidencia.');
-        return createEvent({ projectId: project.value, sessionId: session.value.trim() || portalSession, agentId: agent.value.trim() || author, type: type.value, payload: draft(),
+        return createEvent({ projectId: project.value, sessionId: session.value.trim() || portalSession(author), agentId: agent.value.trim() || author, type: type.value, payload: draft(),
           itemId: editing ? text(existing?.item_id) : undefined, version: editing ? number + 1 : 1 });
       });
       // From the card, the card itself shows the new version; only what was hidden needs saying here.
@@ -739,7 +752,7 @@ window.addEventListener('popstate', () => {
   if (redirected) announce(redirected);
 });
 // The tab that is left and the one that is seen again: the time away says whether it is another visit.
-document.addEventListener('visibilitychange', visit);
+document.addEventListener('visibilitychange', () => { visit(!document.hidden); });
 // Going back can also leave the portal, and the page cannot stop that step: the browser asks.
 window.addEventListener('beforeunload', event => { if (api.sending || losesOnLeave()) warnOnLeave(event); });
 // Another link opened on this same page changes only the fragment, and the browser does not load the page again.

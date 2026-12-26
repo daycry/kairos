@@ -23,7 +23,7 @@ export async function portal({ loggedIn = true, username = 'Ana', scopes = ['rea
     const body = options.body ? JSON.parse(options.body) : undefined; calls.push({ path, options, body, summary });
     const custom = (summary ? await handler?.(asked, body, options) : undefined) ?? await handler?.(path, body, options); if (custom !== undefined) return custom instanceof Response ? custom : new Response(JSON.stringify(custom));
     if (path.startsWith('/v1/activity?')) {
-      const source = activityFixture(url, options); streams.push(source); return source.response;
+      const source = activityFixture(url, options); source.response.headers.set('Date', new (time?.Date ?? Date)().toUTCString()); streams.push(source); return source.response;
     }
     if (path === '/v1/auth/me') return new Response(JSON.stringify(loggedIn ? { actor, csrf_token: 'csrf', capabilities: { projects: { alpha: { permissions: permits(scopes) } }, ...capabilities } } : { error: { code: 'unauthorized' } }), { status: loggedIn ? 200 : 401 });
     if (path === '/v1/projects') return new Response(JSON.stringify({ projects: [{ id: 'alpha', title: 'Proyecto Ágil 🚀', categories: ['Diseño / API'], capture_mode: 'summary' }] }));

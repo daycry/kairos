@@ -5261,7 +5261,7 @@
             }
           },
           {
-            "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor",
+            "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{\"last_at\": …}` as data: when the last event already recorded was, or null. Ignored when there is a cursor",
             "in": "query",
             "name": "start",
             "required": false,
@@ -5275,7 +5275,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{}` as data. Ignored when there is a cursor",
+              "description": "`now`: without `cursor` or `Last-Event-ID`, leave out the events already recorded. The first frame is `event: ready`, with the cursor to resume from in its `id` and `{\"last_at\": …}` as data: when the last event already recorded was, or null. Ignored when there is a cursor",
               "title": "Start"
             }
           }

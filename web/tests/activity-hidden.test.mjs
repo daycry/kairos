@@ -33,7 +33,7 @@ test('a quick look at another tab cuts nothing', async () => {
 
 test('a tab that opens behind does not connect until it is seen, and says that it may be behind', async () => {
   const time = clock(); const app = await open(time, { hidden: true }); assert.equal(app.streams.length, 0); await time.advance(60_000); assert.equal(app.streams.length, 0);
-  await see(app, false); assert.deepEqual(asked(app.streams[0]), { project_id: 'alpha', start: 'now' }); app.streams[0].emit('ready', {}, 'c0'); await tick(); assert.match(bar(app).textContent, /Puede haber actividad nueva/); await app.click('Salir');
+  await see(app, false); assert.deepEqual(asked(app.streams[0]), { project_id: 'alpha', start: 'now' }); app.streams[0].emit('ready', { last_at: new time.Date(time.Date.now() - 30_000).toISOString() }, 'c0'); await tick(); assert.match(bar(app).textContent, /Puede haber actividad nueva/); await app.click('Salir');
 });
 
 test('the end of a stream while hidden does not open another one', async () => {

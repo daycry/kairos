@@ -53,3 +53,15 @@ test('a write that a limit refused is never sent again by itself', async () => {
   const time = clock(); let writes = 0; const app = await portal({ time, route: '?view=memory&project=alpha', handler: path => path === '/v1/events' ? (writes++, refused()) : undefined });
   await app.click('+ Nueva memoria'); await app.fill('title', 'T'); await app.fill('content', 'C'); await app.submit('title'); await time.advance(4000); await time.advance(600_000); assert.equal(writes, 1);
 });
+
+test('the card that is read again by itself does not take the focus from where the person is', async () => {
+  const id = '11111111-1111-4111-8111-111111111111'; const row = { item_id: id, project_id: 'alpha', title: 'La cola', version: 1, ref: `episodic:alpha:${id}:1`, layer: 'episodic', validation_status: 'observed' };
+  for (const where of ['Cerrar', 'La cola', 'nothing']) {
+    const time = clock(); let asked = 0; const app = await portal({ time, route: '?view=memory&project=alpha', handler: path => path.startsWith('/v1/notes?') ? { items: [row], has_more: false }
+      : path.includes('/versions') ? asked++ ? { project_id: 'alpha', item_id: id, has_more: false, chain: [], versions: [{ version: 1, current: true, event_type: 'note', title: 'La cola', content: 'C', tags: [], validation_status: 'observed', occurred_at: '2026-12-01T10:00:00Z' }] } : refused()
+      : path.endsWith('/observations/get') ? asked > 1 ? { items: [{ id, version: 1, type: 'note', title: 'La cola', content: 'C' }], states: [] } : refused() : undefined });
+    await app.click('La cola'); const card = app.dialog(); const heading = card.querySelector('h2'); const again = card.querySelectorAll('button').find(node => node.textContent === 'Volver a intentar'); assert.equal(again.disabled, true);
+    const close = card.querySelectorAll('button').find(node => node.textContent === 'Cerrar'); const held = where === 'Cerrar' ? close : where === 'La cola' ? heading : undefined; if (held) held.focus(); else { again.disabled = false; again.focus(); assert.equal(app.document.activeElement, again); }
+    await time.advance(4000); assert.equal(asked, 2, 'read again'); assert.equal(app.document.activeElement, held ?? heading, where); await app.click('Salir');
+  }
+});

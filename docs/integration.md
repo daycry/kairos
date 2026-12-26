@@ -526,6 +526,6 @@ Both forms give at most 100 projects. Only the summary says so: `total` is how m
 
 `GET /v1/activity?project_id={id}` is a stream of server-sent events. It lasts at most 25 s: when it ends, or if it is cut, connect again with the `id` of the last frame in `Last-Event-ID` or in `cursor`, and it goes on from there. Without a cursor it begins with the first event of the project.
 
-To receive only what is new, add `start=now`. The first frame is then `event: ready`, with a cursor in its `id` and `{}` as data; keep that cursor like any other. An event that was being saved when you connected arrives after `ready`. With a cursor, `start` has no effect.
+To receive only what is new, add `start=now`. The first frame is then `event: ready`, with a cursor in its `id` and `{"last_at": "<date>"}` as data; keep that cursor like any other. `last_at` is the date of the last event already recorded, or `null` if there is none: if it is later than the reading of your page, read it again. An event that was being saved when you connected arrives after `ready`. With a cursor, `start` has no effect.
 
 The order is the time at which each event was written. If two events are saved at the same moment and the later one is confirmed first, the stream can leave the other one out: use it as a notice that something changed, not as a complete copy. The complete list is in `GET /v1/history`.

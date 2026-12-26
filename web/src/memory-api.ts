@@ -294,7 +294,7 @@ export interface ActivityOptions {
   api: MemoryApi; projectId: string; signal: AbortSignal; receive: (activity: Activity) => void;
   /** Something of this page was stored without an answer, and its form is gone: the view is behind, but nobody else did anything. */
   own?: () => void;
-  /** It started from now, but long after the view was read: what was written between the two will not come. */
+  /** It started from now, and something was written after the view was read: that will not come. */
   missed?: () => void;
   state: (state: 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'limited' | 'paused', code?: string, error?: MemoryApiError) => void;
   refreshIdentity: () => Promise<unknown>;
@@ -381,7 +381,7 @@ export class ActivitySubscription {
       for await (const frame of activityFrames(body)) {
         if (signal.aborted) return;
         if (frame.type === 'activity') this.receive(frame.data, frame.id);
-        if (frame.type === 'ready' && frame.id) this.ready(frame.id);
+        if (frame.type === 'ready' && frame.id) this.ready(frame.id, frame.data);
         if (frame.type === 'error') {
           let code = 'activity_unavailable';
           try { const error = JSON.parse(frame.data).error; if (typeof error?.code === 'string') code = error.code; } catch { /* Public fallback. */ }
@@ -409,8 +409,9 @@ export class ActivitySubscription {
     }
   }
   /** All that comes from here on is new, whatever its date: it may have been being saved. */
-  private ready(id: string): void {
-    this.reach(id); this.before = NaN; if (Date.now() - this.opened > 3000) this.options.missed?.();
+  private ready(id: string, data: string): void {
+    let last = NaN; try { last = Date.parse(JSON.parse(data).last_at); } catch { /* It does not say when the last event was. */ }
+    const missed = last >= this.before!; this.reach(id); this.before = NaN; if (missed) this.options.missed?.();
   }
   private reach(id: string): void { this.cursor = id; this.options.saveCursor?.(id); }
   private receive(data: string, id: string): void {
