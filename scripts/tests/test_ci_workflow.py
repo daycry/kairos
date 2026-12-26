@@ -903,6 +903,9 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
         upload = next(step for step in job.split('      - ') if 'name: kairos-compose\n' in step)
         self.assertRegex(upload, r'/kairos-compose\.yaml\n[^\n]*/kairos-compose\.yaml\.sha256\n')
+        # Who installed with the Compose file alone downloads the backup scripts from the same release (T-17).
+        self.assertRegex(upload, r'/kairos-backup\.sh\n[^\n]*/kairos-backup\.ps1\n[^\n]*/kairos-backup\.sha256\n')
+        self.assertIn('sha256sum --check kairos-compose.yaml.sha256 kairos-backup.sha256', job)
         self.assertIn('if-no-files-found: error', upload)
 
     def test_rendered_release_has_no_tags_builds_or_deployment_resources(self):
