@@ -469,7 +469,7 @@ function searchView(contextMode: boolean): void {
   details.open = !!kept.tags;
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget }; };
   const actions = el('div', 'search-actions');
-  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
+  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
   const result = el('section', 'results'); result.setAttribute('aria-label', 'Resultados de recuperación'); content.append(form, result);
   const start = () => contextMode ? empty(result, 'Prepara la tarea con lo que ya sabes', 'Describe lo que vas a hacer y Kairos reúne en un texto las decisiones, los errores conocidos y sus fuentes.')
     : empty(result, 'Busca en tu conocimiento', 'Busca memoria, documentos y hechos. Cada resultado conserva su origen y su estado de validación.');
@@ -509,11 +509,12 @@ function searchView(contextMode: boolean): void {
   refreshView = async () => { if (request) await run(); return true; };
 }
 const groupNames: [ContextGroup, string][] = [['recent', 'Reciente'], ['validated', 'Validado'], ['relevant', 'Relevante para tu tarea']];
-/** What the text takes and who takes it. The number is of the whole answer that an agent receives, so the groups add up to less. */
+/** The limit is of the whole answer that an agent receives; what is copied here is only its text, which is what the groups share. */
 function budgetSaid({ max_tokens: most, estimated_tokens: taken, split }: ContextBudget, cut: boolean): HTMLElement[] {
   const size = (tokens: number) => tokens.toLocaleString('es'); const shares = el('ul', 'evidence');
   for (const [group, name] of groupNames) { const { items, tokens } = split[group]; shares.append(el('li', '', `${name}: ${items ? `${size(items)} (unos ${size(tokens)} tokens)` : 'nada'}`)); }
-  return [el('p', '', `Ocupa unos ${size(taken)} tokens de los ${size(most)} que has elegido, con los avisos que lo acompañan.`), shares, ...(cut ? [el('p', 'callout', 'No ha cabido todo. Elige más espacio o concreta más la tarea.')] : [])];
+  const text = groupNames.reduce((sum, [group]) => sum + split[group].tokens, 0);
+  return [el('p', '', `Con los avisos que recibe un agente, la respuesta entera ocupa unos ${size(taken)} tokens de los ${size(most)} que has elegido. Lo que copias aquí son unos ${size(text)}:`), shares, ...(cut ? [el('p', 'callout', 'No ha cabido todo. Elige más espacio o concreta más la tarea.')] : [])];
 }
 /** The text to take to an agent. The browser gives the clipboard only to a page with HTTPS or of the same computer: without it, the text is left selected. */
 function contextText(value: string, about: HTMLElement[]): HTMLElement {

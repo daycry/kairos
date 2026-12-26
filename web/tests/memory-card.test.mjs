@@ -341,7 +341,7 @@ test('the card says how much a memory is used, and that cited is the least it ca
   const { said } = await withUse({ measured_since: '2026-12-03', injected: 12, cited: 1, opened: 0, last_used_at: '2026-12-20' });
   assert.match(said(), /Entregada 12 veces\./); assert.match(said(), /Citada 1 vez\..*Es un mínimo/); assert.match(said(), /Abierta: ninguna vez\./);
   assert.match(said(), /Se mide desde el 3 dic 2026\. Último uso: 20 dic 2026\./); assert.doesNotMatch(said(), /sin medir/);
-  assert.match((await withUse({ measured_since: '2026-12-03', injected: 2, cited: 0, opened: 0, last_used_at: null })).said(), /Citada: ninguna vez\..*Todavía no se ha usado\./);
+  assert.match((await withUse({ measured_since: '2026-12-03', injected: 2, cited: 0, opened: 0, last_used_at: null })).said(), /Citada: ninguna vez\..*Nadie la ha citado ni abierto todavía\./);
 });
 
 test('without measures the card says so and gives no zero; what Kairos counts by itself is still said', async () => {
@@ -357,6 +357,13 @@ test('the card is whole before its use arrives, and also when it cannot be read'
   give({ item_id: id, measured_since: '2026-12-03', injected: 12, cited: 1, opened: 0, last_used_at: '2026-12-20' }); await tick(); assert.match(slow.said(), /Entregada 12 veces/);
   const { app, said } = await withUse(Response.json({ error: { code: 'internal_error' } }, { status: 500 }));
   assert.match(said(), /El uso no se ha podido cargar\./); assert.match(said(), /con fencing.*Origen.*Historial/); assert.ok(labels(app.dialog()).includes('Validar')); assert.doesNotMatch(said(), /Falta una parte/);
+});
+
+test('the use comes after everything that is pressed, also in a review, and goes away with its memory', async () => {
+  const after = (app, label) => { const nodes = all(app.dialog()); return nodes.findIndex(n => n.tagName === 'h3' && n.textContent === 'Uso') > nodes.findIndex(n => n.tagName === 'button' && n.textContent === label); };
+  const { app, said } = await withUse({ measured_since: null, injected: 0, cited: 0, opened: 0, last_used_at: null });
+  for (const label of ['Validar', 'Corregir', 'Retirar', 'Siguiente']) assert.ok(after(app, label), label);
+  await app.confirm('Retirar'); await app.confirm('Confirmar retirada'); assert.match(said(), /Ya no sale en las listas/); assert.doesNotMatch(said(), /Uso|sin medir/);
 });
 
 test('a server that does not measure is not asked, and the card has nothing new', async () => {

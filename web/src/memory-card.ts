@@ -69,14 +69,14 @@ export function extractedNote(start: string, derived: NoteVersions['derived'] | 
   return `${start} se retiran ${total} memorias que Kairos extrajo de ella${validated ? `: ${validated} ya ${validated === 1 ? 'está validada' : 'están validadas'}` : ''}.`;
 }
 
-/** «Aún sin medir» is not a zero: nobody has counted what the agents receive and cite. What they open, the server counts by itself. */
+/** «Aún sin medir» is not a zero: nobody has counted what the agents receive and cite. What they open, the server counts too. */
 function useOf({ measured_since: since, injected, cited, opened, last_used_at: last }: ItemUsage): HTMLElement[] {
   const times = (word: string, count: number) => count ? `${word} ${count.toLocaleString('es')} ${count === 1 ? 'vez' : 'veces'}.` : `${word}: ninguna vez.`;
   const open = () => figure(times('Abierta', opened), 'Dice si interesa: un agente pidió el texto entero. Lo que abres tú en el portal no cuenta.');
   if (!since) return [el('p', '', 'Aún sin medir: ningún agente ha contado todavía si la recibe o la cita.'), ...(opened ? [open()] : [])];
   return [figure(times('Entregada', injected), 'Dice si llega a los agentes: la recibieron en su contexto.'),
     figure(times('Citada', cited), 'Dice si les sirve: la nombraron en su respuesta. Es un mínimo, porque pueden usarla sin nombrarla.'), open(),
-    el('p', 'hint', `Se mide desde el ${day(since)}. ${last ? `Último uso: ${day(last)}.` : 'Todavía no se ha usado.'}`)];
+    el('p', 'hint', `Se mide desde el ${day(since)}. ${last ? `Último uso: ${day(last)}.` : 'Nadie la ha citado ni abierto todavía.'}`)];
 }
 
 /** The only card of a memory: its state, its text, where it comes from, its history and what this person may do with it. */
@@ -87,7 +87,9 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
   const closed = new AbortController(); d.addEventListener('close', () => closed.abort(), { once: true });
   let generation = 0; let unsaved = false; let opened = false; let shownId = ''; let typed = { id: '', evidence: '' };
   const area = el('div', 'memory-area'); const queue = el('div', 'memory-queue'); queue.hidden = !next; const place = el('p', 'hint'); let step = next ? first as Step : undefined; let passed = 0; let handled = false; let looking = false;
-  const pass = button('Siguiente', () => void advance(''), 'button secondary'); queue.append(place, pass); body.append(area, queue);
+  const pass = button('Siguiente', () => void advance(''), 'button secondary'); queue.append(place, pass); 
+  // It arrives late: after everything that is pressed, it moves nothing that somebody is about to press.
+  const use = el('section', 'memory-use'); body.append(area, queue, use); d.className += ' memory-dialog';
   d.addEventListener('cancel', event => { if (unsaved && !confirm('El envío aún no está confirmado. Si cierras, comprueba la memoria antes de repetirlo. ¿Cerrar?')) event.preventDefault(); });
   let sending = false; pendingWhile(d, () => sending || unsaved);
   void read(first);
@@ -95,7 +97,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
   /** `alone`: nobody asked for it, so the focus moves only if what has it is about to go. */
   async function read(ref: MemoryRef, said = '', alone = false): Promise<void> {
     const held = document.activeElement?.closest('.memory-area') === area;
-    const current = ++generation; unsaved = false; status.textContent = said; area.setAttribute('aria-busy', 'true');
+    use.replaceChildren(); const current = ++generation; unsaved = false; status.textContent = said; area.setAttribute('aria-busy', 'true');
     if (!said || shownId !== ref.item_id) { heading.textContent = ref.title || 'Memoria'; area.replaceChildren(el('p', 'loading', 'Abriendo la memoria…')); } shownId = ref.item_id;
     // What was pressed is about to go: the title stays, and says which memory this is.
     if (opened && (held || !alone)) heading.focus(); opened = true;
@@ -122,11 +124,11 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
       const found = await next!(); if (closed.signal.aborted) return;
       if (!handled) passed++; handled = false;
       if (found) { step = found; void read(found, said); return; }
-      step = undefined; queue.hidden = true; status.textContent = said; heading.textContent = 'Revisión terminada'; heading.focus();
+      use.replaceChildren(); step = undefined; queue.hidden = true; status.textContent = said; heading.textContent = 'Revisión terminada'; heading.focus();
       area.replaceChildren(el('p', '', passed ? `Has llegado al final. Has pasado ${passed} sin cambiar${passed === 1 ? 'la' : 'las'}.` : 'Has llegado al final: no queda nada por revisar.'));
     } catch (error) {
       if (closed.signal.aborted) return; status.textContent = [said, formatError(error)].filter(Boolean).join(' ');
-      if (handled) { queue.hidden = false; area.replaceChildren(el('p', '', 'La siguiente no se pudo cargar. Vuelve a intentarlo.')); }
+      if (handled) { use.replaceChildren(); queue.hidden = false; area.replaceChildren(el('p', '', 'La siguiente no se pudo cargar. Vuelve a intentarlo.')); }
     } finally { looking = false; }
   }
   /** After a change: the next one of the review, or this same one again. */
@@ -161,7 +163,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     card.append(origin(ref, versions, memory));
     if (versions) card.append(past(ref, versions, number, shown, actions, now));
     if (tools.measures) {
-      const use = el('section'); use.append(el('h3', '', 'Uso')); card.append(use);
+      use.replaceChildren(el('h3', '', 'Uso'));
       void showUse(use, closed.signal, api.request<ItemUsage>(`/v1/notes/${encodeURIComponent(ref.item_id)}/usage?${new URLSearchParams({ project_id: ref.project_id })}`, 'GET', undefined, closed.signal), useOf);
     }
     if (partial) {
@@ -239,7 +241,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived,
       supersedes_title: versions?.chain.find(item => item.relation === 'older' && item.item_id === memory.supersedes)?.title }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
     bar.append(button('Retirar', () => ask(['La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
-      () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } area.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
+      () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } use.replaceChildren(); area.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
     if (off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
     actions.append(bar, asked);
 

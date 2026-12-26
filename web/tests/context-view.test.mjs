@@ -46,7 +46,7 @@ const words = node => node.textContent.replace(/\s+/g, ' ');
 test('with a budget the page says what the text takes and how it is shared out, and copies that same text', async () => {
   const app = await budgeted(); const { body } = app.calls.find(call => call.path === '/v1/context');
   assert.equal(body.max_tokens, 800); assert.equal(body.max_chars, 32000, 'the characters do not cut before the tokens');
-  assert.match(words(app.mount), /Ocupa unos 640 tokens de los 800/); assert.match(words(app.mount), /Reciente: 1 \(unos 60 tokens\)/); assert.match(words(app.mount), /Validado: 3 \(unos 210 tokens\)/); assert.match(words(app.mount), /Relevante para tu tarea: nada/);
+  assert.match(words(app.mount), /la respuesta entera ocupa unos 640 tokens de los 800.*Lo que copias aquí son unos 270/); assert.match(words(app.mount), /Reciente: 1 \(unos 60 tokens\)/); assert.match(words(app.mount), /Validado: 3 \(unos 210 tokens\)/); assert.match(words(app.mount), /Relevante para tu tarea: nada/);
   assert.doesNotMatch(words(app.mount), /0 resultados|No hay coincidencias|No ha cabido todo/); assert.equal(app.mount.querySelectorAll('i').length, 0);
   const copied = []; app.context.navigator.clipboard.writeText = async value => { copied.push(value); }; await app.click('Copiar'); assert.deepEqual(copied, [index]);
 });
@@ -60,6 +60,10 @@ test('without a limit the request is the one of always, and a server that does n
   const app = await budgeted({}, ''); const { body } = app.calls.find(call => call.path === '/v1/context'); assert.equal('max_tokens' in body, false); assert.equal(body.max_chars, 12000);
   const old = await context(); assert.equal(old.named('budget'), undefined); assert.equal('max_tokens' in old.calls.find(call => call.path === '/v1/context').body, false);
   assert.equal((await portal({ route: '?view=search', capabilities: measuring })).named('budget'), undefined, 'it is of the context, not of the search');
+});
+
+test('Limpiar filtros also takes the budget back to the whole texts', async () => {
+  const app = await budgeted(); await app.click('Limpiar filtros'); assert.equal(app.named('budget').value, '');
 });
 
 test('the budget chosen is still there after a look at Buscar', async () => {

@@ -43,11 +43,13 @@ pendingHere(() => !!making || !!doubt?.unread);
 /** In the last days, how much of what is saved is used: the least it can be, and never a mark. */
 function useOf({ days, measured_since: since, injected, cited, items_used: used, rate }: ProjectUsage): HTMLElement[] {
   const inUse = !used ? figure('Ninguna memoria en uso.', 'En ese tiempo ningún agente citó una ni pidió su texto entero.')
-    : used === 1 ? figure('1 memoria en uso.', 'Un agente la citó o pidió su texto entero. Es la que más conviene tener al día.')
-    : figure(`${used.toLocaleString('es')} memorias en uso.`, 'Un agente las citó o pidió su texto entero. Son las que más conviene tener al día.');
+    : used === 1 ? figure('1 memoria en uso.', 'Un agente la citó o pidió su texto entero en ese tiempo.')
+    : figure(`${used.toLocaleString('es')} memorias en uso.`, 'Un agente las citó o pidió su texto entero en ese tiempo.');
   if (!since) return [el('p', '', 'Aún sin medir: ningún agente ha contado todavía qué memorias recibe o cita.'), ...(used ? [inUse] : [])];
   const share = Math.round((rate ?? 0) * 100); const count = (n: number) => n === 1 ? '1 vez' : `${n.toLocaleString('es')} veces`;
-  return [rate === null ? figure(`Sin entregas en ${days} días.`, 'Ninguna memoria llegó al contexto de un agente, así que no hay porcentaje.')
+  const searching = 'los agentes también citan lo que encuentran buscando';
+  return [rate === null ? figure(`No consta ninguna entrega en ${days} días, así que no hay porcentaje.`, cited ? `Sí fueron citadas ${count(cited)}: ${searching}.` : '')
+    : cited > injected ? figure(`Entregadas ${count(injected)}, citadas ${count(cited)}.`, `En ${days} días. No hay porcentaje, porque ${searching}.`)
     : figure(`Citadas: ${cited && !share ? 'menos del 1' : share} %.`, `Dice si lo guardado ayuda. En ${days} días, los agentes recibieron memorias ${count(injected)} y ${cited ? `las nombraron ${count(cited)}` : 'no nombraron ninguna'}. Es un mínimo, no una nota: pueden usar una sin nombrarla.`),
   inUse, el('p', 'hint', `Se mide desde el ${day(since)}.`)];
 }

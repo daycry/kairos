@@ -126,7 +126,7 @@ An empty result does not prove that the knowledge does not exist. Review the pro
 
 **Preparar contexto para la tarea** (Prepare context for the task) returns one text of up to 12,000 characters, with the origin of each part, ready to give to an agent: **Copiar** (Copy) takes it to the clipboard. If the browser does not allow it, as in an address without HTTPS, the text is left selected for you to copy. Read its warnings: they say whether a layer did not answer or something did not fit. It is a selection, not a guarantee that everything relevant is there.
 
-**Cuánto puede ocupar** (How much it may take) sets a limit: 800, 2000, 4000 or 8000 tokens. Instead of whole texts you get a short list, with one line for each memory, of what is **reciente** (recent), **validado** (validated) and **relevante** (relevant) to your task. The agent opens in Kairos what it needs. The page says how many tokens it takes, how they are shared out and whether something did not fit. The number is an estimate and counts the whole answer, with its warnings: that is why the groups add up to less.
+**Cuánto puede ocupar** (How much it may take) sets a limit: 800, 2000, 4000 or 8000 tokens. Instead of whole texts you get a short list, with one line for each memory, of what is **reciente** (recent), **validado** (validated) and **relevante** (relevant) to your task. The agent opens in Kairos what it needs. The page says how many tokens the whole answer takes, with the warnings that an agent receives; how many the text you copy takes, which is less, and how they are shared out; and whether something did not fit. They are estimates.
 
 ### Preguntar (Ask)
 
@@ -179,9 +179,9 @@ Notes, learnings, corrections and session summaries that are current. **Validaci
 |---|---|
 | Entregada (Delivered) | Times an agent received it in its context |
 | Citada (Cited) | Times the agent named it in its answer. It is a minimum: an agent can use it without naming it |
-| Abierta (Opened) | Times an agent asked for the whole text, one for each credential and day. What you open in the portal does not count |
+| Abierta (Opened) | Times an agent asked for the whole text. What you open in the portal does not count |
 
-The program of the agent sends what was delivered and cited; Kairos counts what was opened. **Aún sin medir** (Not measured yet) means that no program has sent anything about that memory, not that nobody uses it.
+The program of the agent sends what was delivered and cited. Of what was opened, Kairos counts the times it is asked for it, one for each credential and day; the program of the agent can add its own. **Aún sin medir** (Not measured yet) means that no program has sent deliveries or citations of that memory, not that nobody uses it.
 
 | State | How to read it |
 |---|---|
@@ -282,7 +282,7 @@ You only see the pages that are useful to you. With a project chosen in the side
 
 **Conservar hechos y relaciones de los nuevos eventos** (Keep the facts and relations of new events) draws them on the map. If the server does not extract facts by itself, the page says so. If something was left without extracting, **Extraer ahora** (Extract now) does it.
 
-**Uso de la memoria** (Use of the memory) sums up the last 30 days of the chosen project: how much of what the agents received they cited, and how many different memories they cited or opened. The percentage is a minimum, not a mark of quality. If it says **Aún sin medir** (Not measured yet), no program has sent those counts yet.
+**Uso de la memoria** (Use of the memory) sums up the last 30 days of the chosen project: the citations as a percentage of the deliveries, and how many different memories the agents cited or opened. The percentage is a minimum, not a mark of quality. It is not shown if there is no record of a delivery or if there are more citations than deliveries: an agent also cites what it finds by searching. If it says **Aún sin medir** (Not measured yet), no program has sent deliveries or citations.
 
 Changing the policy does not delete anything and does not install anything in the agents. If you do not administer the project, you see what is saved, your own access and **Salir del proyecto** (Leave the project).
 

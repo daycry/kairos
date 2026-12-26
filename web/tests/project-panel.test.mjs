@@ -215,7 +215,16 @@ test('the project says how much of its memory is used, as the least it can be an
 test('without measures the project says so and gives no percentage; a month without deliveries is another thing', async () => {
   const none = (await withUse({ measured_since: null, injected: 0, cited: 0, opened: 0, items_used: 0, rate: null })).said; assert.match(none, /Aún sin medir/); assert.doesNotMatch(none, /\d %|en uso/);
   const opened = (await withUse({ measured_since: null, injected: 0, cited: 0, opened: 5, items_used: 2, rate: null })).said; assert.match(opened, /Aún sin medir.*2 memorias en uso\./); assert.doesNotMatch(opened, /\d %/);
-  const quiet = (await withUse({ measured_since: '2026-10-03', injected: 0, cited: 0, opened: 0, items_used: 0, rate: null })).said; assert.match(quiet, /Sin entregas en 30 días\./); assert.doesNotMatch(quiet, /sin medir|\d %/);
+  const quiet = (await withUse({ measured_since: '2026-10-03', injected: 0, cited: 0, opened: 0, items_used: 0, rate: null })).said; assert.match(quiet, /No consta ninguna entrega en 30 días, así que no hay porcentaje\..*Ninguna memoria en uso\./); assert.doesNotMatch(quiet, /sin medir|\d %/);
+});
+
+test('no sentence of the use denies another one: agents also cite and open what they find by searching', async () => {
+  const said = async (injected, cited, opened, items_used) => (await withUse({ measured_since: '2026-12-03', injected, cited, opened, items_used, rate: injected ? Math.min(1, cited / injected) : null })).said;
+  const more = await said(3, 5, 0, 2); assert.match(more, /Entregadas 3 veces, citadas 5 veces\..*lo que encuentran buscando/); assert.match(more, /2 memorias en uso\./); assert.doesNotMatch(more, /\d %/);
+  const found = await said(0, 3, 0, 1); assert.match(found, /No consta ninguna entrega en 30 días, así que no hay porcentaje\. .*citadas 3 veces.*1 memoria en uso\./); assert.doesNotMatch(found, /\d %|Ninguna memoria/);
+  const none = await said(10, 0, 0, 0); assert.match(none, /Citadas: 0 %\..*recibieron memorias 10 veces y no nombraron ninguna.*Ninguna memoria en uso\./);
+  const opened = await said(0, 0, 4, 2); assert.match(opened, /No consta ninguna entrega.*2 memorias en uso\. Un agente las citó o pidió su texto entero/); assert.doesNotMatch(opened, /\d %|citadas|Ninguna memoria/);
+  for (const one of [more, found, none, opened]) assert.doesNotMatch(one, /conviene/);
 });
 
 test('without the use the rest of the page is the same, and an older server is not asked', async () => {

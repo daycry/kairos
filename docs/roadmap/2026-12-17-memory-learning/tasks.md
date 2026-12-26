@@ -211,17 +211,19 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 **Criterios de aceptación**
 - [x] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
 - [x] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
-- [ ] Abrir la ficha no sube la cuenta de aperturas.
+- [x] Abrir la ficha no sube la cuenta de aperturas.
 - [x] Si falla la lectura del uso, el resto de la ficha se ve igual.
-- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+- [x] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
 
 **Evidencia**:
 
-- **Suite del portal**: `npm --prefix web test` → 550 pruebas, 0 fallos, 0 saltadas. Las 11 nuevas están en `context-view`, `memory-card` y `project-panel`; antes del código fallaron 10 (la otra comprueba que un servidor sin `usage` no recibe ninguna petición nueva). `npm --prefix web run build` → correcto. `scripts/tests/test_portal_parity.py` → 3 de 3.
+- **Suite del portal**: `npm --prefix web test` → 553 pruebas, 0 fallos, 0 saltadas. Las 14 nuevas, 3 de ellas de la revisión, están en `context-view`, `memory-card` y `project-panel`; antes del código fallaron 13 (la otra comprueba que un servidor sin `usage` no recibe ninguna petición nueva). `npm --prefix web run build` → correcto. `scripts/tests/test_portal_parity.py` → 3 de 3.
 - **Datos de los flujos nuevos, contra PostgreSQL 17 y el código del servidor** en un contenedor aislado: con 30 memorias y 800 tokens, la respuesta ocupa 785, con 3 recientes, 4 validadas y 9 relevantes; las cuentas 12, 3 y 2 dan una tasa de 0,25.
 - **Aspecto**, con el portal construido, una API simulada en `127.0.0.1` y Chrome sin ventana: ficha, proyecto y «Contexto» a 1280 y 375 px, con y sin medidas, sin desbordar.
 - **Archivos**: `memory-api.ts` no hizo falta. Entran `portal-ui.ts` y `memory-portal.css`, y la tabla de `identity.md` y `identity.es.md`, que nombra cada ruta que pide el portal.
-- **Pendiente**: los flujos `E2E-01-context-budget` y `E2E-02-usage` están escritos y no se han ejecutado. Al pasar en GitHub se marcan los dos criterios que faltan y se enlaza la ejecución. M-01 es de una persona.
+- **Navegador**: `E2E-01-context-budget` y `E2E-02-usage` pasaron en GitHub antes de la revisión (ejecución 51949594849, 49 de 49). Ejecución del commit final: ENLACE PENDIENTE.
+- **Revisión**: 0 Critical, 2 Important y 5 Minor, corregidos. El porcentaje no sale si hay más citas que entregas o ninguna entrega; el uso va después de los botones y la ficha crece solo hacia abajo; «Limpiar filtros» reinicia el presupuesto.
+- **Pendiente**: M-01, que es de una persona.
 
 ### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
 

@@ -1855,8 +1855,8 @@ def budget_flow(page, _other, store, admin):
     activate(button(page, 'Preparar contexto para la tarea'))
     box = page.locator('.context-text')
     expect(box).to_contain_text('de los 800 que has elegido')
-    taken = int(re.search(r'Ocupa unos (\d+) tokens de los 800', box.inner_text())[1])
-    assert 0 < taken <= 800, taken
+    taken, text = map(int, re.search(r'ocupa unos (\d+) tokens de los 800 que has elegido\. Lo que copias aquí son unos (\d+)', box.inner_text()).groups())
+    assert 0 < text < taken <= 800, (text, taken)
     for group in ('Reciente', 'Validado', 'Relevante para tu tarea'):
         expect(box.get_by_role('listitem').filter(has_text=group)).to_have_text(re.compile(r': \d+ \(unos \d+ tokens\)$'))
     expect(box).to_contain_text('No ha cabido todo.')
@@ -1901,6 +1901,18 @@ def usage_flow(page, other, store, admin):
     fits(page)
     snapshot(page, 'E2E-02-card-usage-phone')
     page.set_viewport_size({'width': 1280, 'height': 900})
+    # The use arrives when the buttons are already there, and moves none of them.
+    held = []
+    page.route('**/v1/notes/*/usage?*', lambda route: held.append(route))
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    with page.expect_request('**/v1/notes/*/usage?*'):
+        card = open_memory(page, 'Con cuentas')
+    expect(card).to_contain_text('Cargando el uso')
+    before = button(card, 'Validar').bounding_box()
+    held.pop().continue_()
+    expect(card).to_contain_text('Citada 3 veces.')
+    page.unroute('**/v1/notes/*/usage?*')
+    assert button(card, 'Validar').bounding_box() == before, before
     section = use('Sin medir')
     expect(section).to_contain_text('Aún sin medir')
     expect(section).not_to_contain_text('Citada')

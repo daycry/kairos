@@ -107,7 +107,7 @@ export type ContextGroup = 'recent' | 'validated' | 'relevant';
 /** What the whole answer takes, as its longest form is counted, and how the text is shared out. Only when `max_tokens` was asked for; then `items` is empty. */
 export interface ContextBudget { max_tokens: number; estimated_tokens: number; chars_per_token: number; split: Record<ContextGroup, { items: number; tokens: number }> }
 export interface ContextResult extends SearchResult { context?: string; warnings?: string[]; max_chars?: number; truncated?: boolean; budget?: ContextBudget }
-/** `GET /v1/notes/{id}/usage`. `measured_since`: the first day with something injected or cited, which the clients send. Null is «not measured», also with `opened`, which the server counts by itself. */
+/** `GET /v1/notes/{id}/usage`. `measured_since`: the first day with something injected or cited, which only the clients send. Null is «not measured», also with `opened`, which the server counts and a client may add to. */
 export interface ItemUsage { item_id: string; measured_since: string | null; injected: number; cited: number; opened: number; last_used_at: string | null }
 /** `GET /v1/projects/{id}/usage`. `rate`: cited between injected, null without injections in those days. `items_used`: memories cited or opened. */
 export interface ProjectUsage { project_id: string; days: number; measured_since: string | null; injected: number; cited: number; opened: number; items_used: number; rate: number | null }
