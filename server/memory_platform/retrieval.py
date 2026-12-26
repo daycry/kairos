@@ -28,6 +28,11 @@ def external_ref(data):
     return 'external:'+base64.urlsafe_b64encode(canonical(data).encode()).decode().rstrip('=')
 
 
+def said(fact):
+    """The text of a fact, which its reference signs. Archiving its memory changes nothing of it."""
+    return canonical({key: value for key, value in fact.items() if key != 'archived'})
+
+
 
 
 def native_ref(ref):
@@ -128,11 +133,11 @@ class Retrieval:
         return [hit(value) for value in values], {'native': fuzzy_status({'status': 'ok'}, values)}
 
     async def _temporal(self, actor, request, read):
-        values = await read(self.store.search_native_facts, actor, request.project_ids, request.q, request.limit, request.categories, request.tags)
+        values = await read(self.store.search_native_facts, actor, request.project_ids, request.q, request.limit, request.categories, request.tags, include_archived=request.include_archived)
         results = []
         for value in values:
             reference = external_ref({'layer': 'temporal', 'project_id': value['project_id'], 'item_id': value['item_id'],
-                                      'hash': sha(canonical(value)), 'version': value['version'], 'native': True,
+                                      'hash': sha(said(value)), 'version': value['version'], 'native': True,
                                       'ordinal': int(value['ref'].rsplit(':', 1)[-1])})
             results.append(hit({**value, 'ref': reference, 'layer': 'temporal',
                                 'excerpt': value.get('evidence', value.get('evidence_quote', ''))[:500]}))
@@ -152,7 +157,7 @@ class Retrieval:
                     if layer == 'episodic':
                         values = await read(self.store.search_items, actor, request.project_ids, request.q,
                                             request.limit, request.categories, request.tags,
-                                            match_mode=request.match_mode,exclude_categories=request.exclude_categories)
+                                            match_mode=request.match_mode,exclude_categories=request.exclude_categories,include_archived=request.include_archived)
                         status = fuzzy_status({'status': 'ok', 'count': len(values)}, values)
                         values = [hit(v) for v in values]
                     else:
@@ -186,14 +191,14 @@ class Retrieval:
                 # The budget covers the whole semantic layer, the existence check included.
                 async with asyncio.timeout(budget):
                     deadline=time.monotonic()+budget
-                    if not await read(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model):
+                    if not await read(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model, include_archived=request.include_archived):
                         record_layer('semantic', time.monotonic()-started, 'off')
                         return 'semantic', [], {'status': 'off', 'count': 0, 'reason': 'no_vectors'}
                     phase = 'provider'
                     embedded = await self.embeddings.embed(request.q, query=True)
                     phase = 'store'
                     values = await self._thread((connections,self._vector_slots),_VECTOR_EXECUTOR,self.store.search_vectors,actor,request.project_ids,
-                        embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline)
+                        embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline,include_archived=request.include_archived)
                 # An empty answer can still be truncated, and the hits' own fields are dropped by hit(): read both first.
                 truncated = bool(getattr(values, 'candidates_truncated', False)) or any(value.get('candidates_truncated', False) for value in values)
                 candidate_limit = max((value.get('candidate_limit', 0) for value in values), default=0) or getattr(values, 'candidate_limit', 10000)
@@ -295,9 +300,9 @@ class Retrieval:
                 if not isinstance(ordinal, int) or ordinal < 1 or not isinstance(value.get('version'), int):
                     raise MemoryError('invalid_reference', 'Invalid native fact reference', 422)
                 found = await self._read(self.store.get_native_fact, actor, pid, iid, value['version'], ordinal)
-                if not ref.startswith('native:') and sha(canonical(found)) != value['hash']:
+                if not ref.startswith('native:') and sha(said(found)) != value['hash']:
                     raise NotFound()
-                detail = dict(found, ref=ref, layer='temporal', content=canonical(found))
+                detail = dict(found, ref=ref, layer='temporal', content=said(found))
             content = detail.get('content', detail.get('excerpt', ''))
             for key in ('problem', 'correction', 'evidence'):
                 extra = detail.get(key)

@@ -9,7 +9,7 @@ from .errors import Conflict, Erased, MemoryError, NotFound
 from .privacy import has_sensitive
 from .auth_scope import invalidate_auth, require_each, savepoint
 from .session_headings import headed
-from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted
+from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted, unarchived
 
 
 INDEXED="""EXISTS(SELECT 1 FROM memory.projection_receipts r JOIN memory.jobs j ON j.id=r.job_id
@@ -41,14 +41,14 @@ def bounded_fallback(c,fetch):
 # `memory.trigram_key` of the title is computed once per candidate row for the score (LATERAL with OFFSET 0, so the
 # planner cannot flatten it and re-substitute the expression); the index recheck is
 # bounded by the fallback's statement_timeout. Parameters: q, q (score), projects, q, q (match), filters, limit.
-def trigram_items(c,project_ids,q,limit,categories,tags,exclude_categories):
+def trigram_items(c,project_ids,q,limit,categories,tags,exclude_categories,include_archived=False):
     """Current memory items whose title is close to `q` (pg_trgm, word similarity). Authorization is the caller's.
 
     Returns (rows, timed_out)."""
     key="memory.trigram_key(i.payload->>'title')"
     return bounded_fallback(c,lambda:c.execute(f"""SELECT {item_columns('i.')},GREATEST(word_similarity(memory.trigram_words(%s),k.tkey),word_similarity(memory.trigram_compact(%s),k.tkey)) AS rank
         FROM memory.memory_items i CROSS JOIN LATERAL (SELECT {key} AS tkey OFFSET 0) k
-        WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
+        WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}
         AND ({key} %%> memory.trigram_words(%s) OR {key} %%> memory.trigram_compact(%s))
         AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)
         AND NOT (coalesce(i.payload->>'category','')=ANY(%s::text[]))
@@ -168,9 +168,11 @@ class DocumentsMixin:
         payload=row['payload']
         result=dict(payload,project_id=row['project_id'],item_id=row['id'],id=row['id'],version=row['version'],canonical_hash=row['canonical_hash'],event_type=row['event_type'],session_id=row['session_id'],agent_id=row['agent_id'],occurred_at=clean(row['occurred_at']),deleted=row['deleted'],superseded=bool(row['superseded_by']),superseded_by=row['superseded_by'],layer='episodic',ref=f"episodic:{row['project_id']}:{row['id']}:{row['version']}",validation_status=payload.get('validation_status','observed'),excerpt=payload.get('content','')[:500])
         result['payload']=payload
+        if row.get('archived_at'):
+            result['archived']=True
         return result
 
-    def search_items(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all',exclude_categories=None):
+    def search_items(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all',exclude_categories=None,include_archived=False):
         categories,tags=categories or None,tags or None
         asked=q  # only the list without text shows everything: a query of signs or emoji asks for something, and `any` leaves no word of it
         query_function,q=lexical_query(q,match_mode)
@@ -182,13 +184,13 @@ class DocumentsMixin:
             require_each(self,c,actor,project_ids,'read')
             rank_sql=fts_rank(query_function) if q else "0::real"
             rank_args=[q]*3 if q else []
-            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL AND (%s OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
+            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL{unarchived('',include_archived)} AND (%s OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
             items=[self._item(r) for r in rows]
             timed_out=False
             wanted=min(max(limit,1),100)
             if trigram_wanted(asked,len(rows),wanted):
                 # The lexical answer is short: complete it with titles close to the query. Marked, never silent.
-                found,timed_out=trigram_items(c,project_ids,asked[:200],wanted+len(rows),categories,tags,exclude_categories)
+                found,timed_out=trigram_items(c,project_ids,asked[:200],wanted+len(rows),categories,tags,exclude_categories,include_archived)
                 items+=[dict(self._item(r),lexical_match='trigram') for r in fill_up(rows,found,wanted)]
             items=LexicalResults(items)
             items.fuzzy_timed_out=timed_out
@@ -205,7 +207,7 @@ class DocumentsMixin:
     def get_current_items(self,actor,project_id,item_ids=None):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL AND (%s::text[] IS NULL OR id=ANY(%s)) ORDER BY occurred_at DESC,id LIMIT 100',(project_id,item_ids,item_ids)).fetchall()
+            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL AND archived_at IS NULL AND (%s::text[] IS NULL OR id=ANY(%s)) ORDER BY occurred_at DESC,id LIMIT 100',(project_id,item_ids,item_ids)).fetchall()
             return [self._item(r) for r in rows]
 
     def get_document(self,actor,project_id,document_id):
@@ -258,7 +260,7 @@ class DocumentsMixin:
     def list_notes(self,actor,project_id,limit=20,cursor=None):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()
+            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL AND archived_at IS NULL AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()
             return [self._item(r) for r in rows]
 
     def list_sessions(self,actor,project_id,limit=20,cursor=None):
@@ -318,7 +320,7 @@ class DocumentsMixin:
     def stats(self,actor,project_id):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            items=c.execute('SELECT count(*) AS count FROM memory.memory_items WHERE project_id=%s AND NOT deleted',(project_id,)).fetchone()['count']
+            items=c.execute('SELECT count(*) AS count FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND archived_at IS NULL',(project_id,)).fetchone()['count']
             documents=c.execute('SELECT count(*) AS count FROM memory.documents WHERE project_id=%s AND NOT deleted',(project_id,)).fetchone()['count']
             sessions=c.execute('SELECT count(*) AS count FROM memory.sessions WHERE project_id=%s',(project_id,)).fetchone()['count']
             jobs=c.execute('SELECT state,count(*) AS count FROM memory.jobs WHERE project_id=%s GROUP BY state',(project_id,)).fetchall()
@@ -366,5 +368,5 @@ class DocumentsMixin:
         """Version history describes recording order; validity is only source-declared."""
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            rows=c.execute('SELECT v.*,i.version AS current_version,i.superseded_by FROM memory.item_versions v JOIN memory.memory_items i ON i.project_id=v.project_id AND i.id=v.item_id WHERE v.project_id=%s AND NOT i.deleted AND (%s::text IS NULL OR v.item_id>%s) ORDER BY v.item_id,v.version DESC LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()
+            rows=c.execute('SELECT v.*,i.version AS current_version,i.superseded_by FROM memory.item_versions v JOIN memory.memory_items i ON i.project_id=v.project_id AND i.id=v.item_id WHERE v.project_id=%s AND NOT i.deleted AND i.archived_at IS NULL AND (%s::text IS NULL OR v.item_id>%s) ORDER BY v.item_id,v.version DESC LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()
             return [dict(clean(r['body']),canonical_hash=r['canonical_hash'],superseded=r['version']!=r['current_version'] or bool(r['superseded_by']),validity='declared' if any(f.get('valid_from') or f.get('valid_until') for f in r['body'].get('payload',{}).get('facts',[])) else 'unknown') for r in rows]

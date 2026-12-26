@@ -8,7 +8,7 @@ from psycopg import Rollback
 
 from .auth_scope import require_each,savepoint
 from .errors import NotFound
-from .store_common import LexicalResults, as_dict, clean, fts_inline
+from .store_common import LexicalResults, as_dict, clean, fts_inline, unarchived
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
 
@@ -85,7 +85,7 @@ def _related(store,actor,projects,memories,documents,cited_too):
         replaced={}
         rows=c.execute("""SELECT i.project_id,i.id,i.version,i.superseded_by,i.payload->>'title' AS title,i.payload->>'category' AS category,COALESCE(i.payload->>'validation_status','observed') AS validation_status
             FROM unnest(%s::text[],%s::text[]) AS p(project_id,id) JOIN memory.memory_items i ON i.project_id=p.project_id AND i.superseded_by=p.id
-            WHERE NOT i.deleted ORDER BY i.occurred_at DESC,i.id LIMIT %s""",([item['project_id'] for item in memories],[item['item_id'] for item in memories],MAX_LINKS+1)).fetchall()
+            WHERE NOT i.deleted AND i.archived_at IS NULL ORDER BY i.occurred_at DESC,i.id LIMIT %s""",([item['project_id'] for item in memories],[item['item_id'] for item in memories],MAX_LINKS+1)).fetchall()
         for row in rows[:MAX_LINKS]:
             replaced.setdefault((row['project_id'],row['superseded_by']),[]).append(row)
         if cited:
@@ -207,16 +207,16 @@ class GraphMixin:
                 if not found or found['version']!=anchor['version']:
                     raise NotFound()
                 anchor_time=found['occurred_at']
-            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND (%s::timestamptz IS NULL OR occurred_at<%s::timestamptz) AND (%s::timestamptz IS NULL OR occurred_at>%s::timestamptz) ORDER BY abs(EXTRACT(epoch FROM occurred_at-COALESCE(%s::timestamptz,clock_timestamp()))),occurred_at DESC,project_id,id LIMIT %s',(projects,request.get('before'),request.get('before'),request.get('after'),request.get('after'),anchor_time,limit)).fetchall()
+            rows=c.execute('SELECT * FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND archived_at IS NULL AND (%s::timestamptz IS NULL OR occurred_at<%s::timestamptz) AND (%s::timestamptz IS NULL OR occurred_at>%s::timestamptz) ORDER BY abs(EXTRACT(epoch FROM occurred_at-COALESCE(%s::timestamptz,clock_timestamp()))),occurred_at DESC,project_id,id LIMIT %s',(projects,request.get('before'),request.get('before'),request.get('after'),request.get('after'),anchor_time,limit)).fetchall()
             items=[self._item(row) for row in rows]
             items.sort(key=lambda item:(item['occurred_at'],item['project_id'],item['item_id']))
             return {'items':items,'anchor':anchor,'partial':False,'ordering':'recorded_time','validity':'source_declared_only'}
 
-    def search_native_facts(self,actor,project_ids,q='',limit=20,categories=None,tags=None):
+    def search_native_facts(self,actor,project_ids,q='',limit=20,categories=None,tags=None,*,include_archived=False):
         categories,tags=categories or None,tags or None
         if isinstance(project_ids,str):
             project_ids=[project_ids]
-        source="""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL
+        source=f"""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}
                 AND EXISTS(SELECT 1 FROM memory.projects p WHERE p.id=i.project_id AND COALESCE((p.policy->>'temporal_projection')::boolean,false))
                 AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
                 AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)"""
@@ -235,7 +235,7 @@ class GraphMixin:
                     return found
                 text=f'AND (i.project_id,i.id) IN (SELECT * FROM unnest(%s::text[],%s::text[])) AND {fts_inline(FACT_TEXT)}'
                 search=([row['project_id'] for row in examined],[row['id'] for row in examined],q,q,q)
-            rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,f.fact,f.ordinality FROM memory.memory_items i
+            rows=c.execute(f"""SELECT i.project_id,i.id,i.version,i.canonical_hash,i.payload,i.occurred_at,i.archived_at,f.fact,f.ordinality FROM memory.memory_items i
                 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.payload->'facts','[]'::jsonb)) WITH ORDINALITY AS f(fact,ordinality)
                 WHERE {source} {text}
                 ORDER BY (i.payload->>'validation_status'='validated') DESC,i.occurred_at DESC,i.project_id,i.id,f.ordinality LIMIT %s""",(*wanted,*search,min(max(limit,1),MAX_FACT_LINKS+1))).fetchall()
@@ -244,7 +244,7 @@ class GraphMixin:
 
     def _native_fact(self,row):
         fact=row['fact']
-        return dict(fact,ref=f"native:{row['project_id']}:{row['id']}:{row['version']}:{row['ordinality']}",project_id=row['project_id'],item_id=row['id'],version=row['version'],canonical_hash=row['canonical_hash'],title=row['payload'].get('title',''),category=row['payload'].get('category',''),tags=row['payload'].get('tags',[]),source=row['payload'].get('source'),validation_status=row['payload'].get('validation_status','unverified'),evidence=fact['evidence_quote'],superseded=False,validity='declared' if fact.get('valid_from') or fact.get('valid_until') else 'unknown',recorded_at=clean(row['occurred_at']))
+        return dict(fact,ref=f"native:{row['project_id']}:{row['id']}:{row['version']}:{row['ordinality']}",project_id=row['project_id'],item_id=row['id'],version=row['version'],canonical_hash=row['canonical_hash'],title=row['payload'].get('title',''),category=row['payload'].get('category',''),tags=row['payload'].get('tags',[]),source=row['payload'].get('source'),validation_status=row['payload'].get('validation_status','unverified'),evidence=fact['evidence_quote'],superseded=False,validity='declared' if fact.get('valid_from') or fact.get('valid_until') else 'unknown',recorded_at=clean(row['occurred_at']),**({'archived':True} if row['archived_at'] else {}))
 
     def get_native_fact(self,actor,project_id,item_id,version,ordinal):
         with self.transaction() as c:

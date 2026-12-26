@@ -379,7 +379,7 @@ class DoorTests(unittest.TestCase):
     def test_the_validated_are_read_through_their_index_and_the_recent_through_a_window(self):
         self.remember('Regla antigua', days=400, status='validated')
         self.bury(3000)
-        values = {'projects': [self.pid], 'limit': 20, 'categories': None, 'tags': None, 'excluded': ['agent-activity'], 'window': None}
+        values = {'projects': [self.pid], 'limit': 20, 'categories': None, 'tags': None, 'excluded': ['agent-activity'], 'window': None, 'archived': False}
         with self.store.transaction() as c:
             # The plan must not depend on when the autovacuum looked: statistics of a moment with one validated memory make its index, once grown, look dearer than `memory_items_occurred`.
             c.execute('ANALYZE memory.memory_items')

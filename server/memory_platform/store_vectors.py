@@ -7,7 +7,7 @@ from .config import EXACT_CANDIDATE_LIMIT, chunk_settings, HNSW_EF_SEARCH, HNSW_
 from .chunking import embedding_text
 from .errors import MemoryError
 from .auth_scope import require_each, savepoint
-from .store_common import canonical
+from .store_common import canonical, unarchived
 
 
 def migrate_vector_indexes(connection):
@@ -33,13 +33,19 @@ CURRENT_RESOURCE = """(
     (e.resource_type='item' AND EXISTS (
         SELECT 1 FROM memory.memory_items i LEFT JOIN memory.memory_items p ON p.project_id=i.project_id AND p.id=i.parent_item_id
         WHERE i.project_id=e.project_id AND i.id=e.item_id AND i.version=e.version AND i.canonical_hash=e.canonical_hash
-        AND NOT i.deleted AND i.superseded_by IS NULL
+        AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL
         AND (i.parent_item_id IS NULL OR (p.version=i.parent_version AND p.canonical_hash=i.parent_hash AND NOT p.deleted AND p.superseded_by IS NULL))
         AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)))
     OR (e.resource_type='document' AND EXISTS (
         SELECT 1 FROM memory.documents d
         WHERE d.project_id=e.project_id AND d.id=e.item_id AND d.version=e.version AND d.canonical_hash=e.canonical_hash AND NOT d.deleted
         AND (%s::text[] IS NULL OR d.body->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (d.body->'tags') ?| %s))))"""
+
+
+def current_resource(include_archived=False):
+    return CURRENT_RESOURCE.replace(' AND i.archived_at IS NULL','') if include_archived else CURRENT_RESOURCE
+
+
 LAYER = "CASE e.resource_type WHEN 'item' THEN 'episodic' ELSE 'documental' END"
 COLUMNS = 'e.project_id,e.item_id,e.resource_type,e.version,e.canonical_hash'
 CHUNK_COLUMNS = COLUMNS+',e.ordinal,e.char_start,e.char_end'
@@ -83,7 +89,7 @@ def vector_results(hits,candidate_limit,truncated):
     return results
 
 
-def rank_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,skip_chunked=False,budget=None):
+def rank_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,skip_chunked=False,budget=None,include_archived=False):
     """Top `size` by cosine through the partial HNSW index (iterative scan), same filters as the exact route.
 
     Returns (rows, candidate_limit, truncated). A short answer is checked with ONE bounded traversal of the
@@ -99,7 +105,7 @@ def rank_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None
         c.execute('SELECT set_config(%s,%s,true)',(name,value))
     width=sql.SQL(str(int(dims)))
     distance=sql.SQL('e.embedding::vector({})').format(width)
-    query=sql.SQL('SELECT '+COLUMNS+', 1 - ({d} <=> %s::vector({n})) AS score FROM memory.embeddings e WHERE e.model={m} AND e.dims={n} AND e.project_id=ANY(%s) AND vector_norm(e.embedding)>0 AND '+CURRENT_RESOURCE+(UNCHUNKED if skip_chunked else '')+
+    query=sql.SQL('SELECT '+COLUMNS+', 1 - ({d} <=> %s::vector({n})) AS score FROM memory.embeddings e WHERE e.model={m} AND e.dims={n} AND e.project_id=ANY(%s) AND vector_norm(e.embedding)>0 AND '+current_resource(include_archived)+(UNCHUNKED if skip_chunked else '')+
                   ' ORDER BY {d} <=> %s::vector({n}), e.project_id, '+LAYER+', e.item_id LIMIT %s').format(d=distance,n=width,m=sql.Literal(model))
     text=vector_text(unit)
     arm()
@@ -112,7 +118,7 @@ def rank_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None
     started=time.monotonic()
     try:
         with savepoint(c):  # savepoint: a cancelled fallback is rolled back, the transaction stays usable
-            exact=rank_exact(c,projects,model,dims,unit,categories,tags,size,lambda:arm(budget.left),**({'skip_chunked':True} if skip_chunked else {}))
+            exact=rank_exact(c,projects,model,dims,unit,categories,tags,size,lambda:arm(budget.left),include_archived=include_archived,**({'skip_chunked':True} if skip_chunked else {}))
     except errors.QueryCanceled:
         budget.spend(started)
         arm()  # the global deadline expired -> semantic_deadline_exceeded; otherwise only the fallback budget did
@@ -124,7 +130,7 @@ def rank_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None
     return exact
 
 
-def rank_exact(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,skip_chunked=False,budget=None,only=None):
+def rank_exact(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,skip_chunked=False,budget=None,only=None,include_archived=False):
     """Exact cosine in SQL over the first EXACT_CANDIDATE_LIMIT current candidates (stable identity order).
 
     Returns (rows, candidate_limit, truncated); `truncated` means more candidates existed than were scored. `only` restricts it to those
@@ -132,7 +138,7 @@ def rank_exact(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=No
     """
     query='''WITH cand AS (
         SELECT '''+COLUMNS+''',e.embedding AS emb FROM memory.embeddings e
-        WHERE e.model=%s AND e.dims=%s AND e.project_id=ANY(%s) AND '''+CURRENT_RESOURCE+(UNCHUNKED if skip_chunked else '')+(ONLY_IDENTITIES if only else '')+'''
+        WHERE e.model=%s AND e.dims=%s AND e.project_id=ANY(%s) AND '''+current_resource(include_archived)+(UNCHUNKED if skip_chunked else '')+(ONLY_IDENTITIES if only else '')+'''
         ORDER BY e.project_id,e.resource_type,e.item_id LIMIT %s),
     numbered AS (SELECT cand.*,row_number() OVER (ORDER BY project_id,resource_type,item_id) AS ordinal FROM cand)
     SELECT project_id,item_id,resource_type,version,canonical_hash,1 - (emb <=> %s::vector) AS score,
@@ -163,13 +169,13 @@ def best_per_item(rows,size,fetch):
     return best[:size],len(rows)>=fetch and len(best)<size
 
 
-def chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None):
+def chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,include_archived=False):
     """Exact cosine over the first `chunk_candidate_limit()` current fragments: (best fragment per item, candidates_truncated, saturated)."""
     fetch=CHUNK_FETCH_CAP
     cap=chunk_candidate_limit()
     query='''WITH cand AS (
         SELECT '''+CHUNK_COLUMNS+''',e.embedding AS emb FROM memory.embedding_chunks e
-        WHERE e.model=%s AND e.dims=%s AND e.project_id=ANY(%s) AND '''+CURRENT_RESOURCE+'''
+        WHERE e.model=%s AND e.dims=%s AND e.project_id=ANY(%s) AND '''+current_resource(include_archived)+'''
         ORDER BY e.project_id,e.resource_type,e.item_id,e.ordinal LIMIT %s),
     numbered AS (SELECT cand.*,row_number() OVER (ORDER BY project_id,resource_type,item_id,ordinal) AS position FROM cand)
     SELECT project_id,item_id,resource_type,version,canonical_hash,ordinal,char_start,char_end,1 - (emb <=> %s::vector) AS score,
@@ -184,13 +190,13 @@ def chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,arm=lambda 
     return best,bool(rows and rows[0]['truncated']),saturated
 
 
-def rank_chunks_exact(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,budget=None):
+def rank_chunks_exact(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,budget=None,include_archived=False):
     """The exact route over fragments. Returns (rows, candidate_limit, truncated); one row per item, its best fragment."""
-    rows,candidates_truncated,saturated=chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,arm)
+    rows,candidates_truncated,saturated=chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,arm,include_archived)
     return rows,EXACT_CANDIDATE_LIMIT,candidates_truncated or saturated  # reported in elements; the scan itself is bounded in fragments
 
 
-def rank_chunks_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,budget=None):
+def rank_chunks_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda cap=None:None,budget=None,include_archived=False):
     """Top fragments through the partial HNSW index of `embedding_chunks`, aggregated to the best fragment of each item.
 
     Same contract and same bounded exact fallback as `rank_ann` (a short index answer is re-checked with ONE exact traversal in a
@@ -201,7 +207,7 @@ def rank_chunks_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda c
         c.execute('SELECT set_config(%s,%s,true)',(name,value))
     width=sql.SQL(str(int(dims)))
     distance=sql.SQL('e.embedding::vector({})').format(width)
-    query=sql.SQL('SELECT '+CHUNK_COLUMNS+', 1 - ({d} <=> %s::vector({n})) AS score FROM memory.embedding_chunks e WHERE e.model={m} AND e.dims={n} AND e.project_id=ANY(%s) AND vector_norm(e.embedding)>0 AND '+CURRENT_RESOURCE+
+    query=sql.SQL('SELECT '+CHUNK_COLUMNS+', 1 - ({d} <=> %s::vector({n})) AS score FROM memory.embedding_chunks e WHERE e.model={m} AND e.dims={n} AND e.project_id=ANY(%s) AND vector_norm(e.embedding)>0 AND '+current_resource(include_archived)+
                   ' ORDER BY {d} <=> %s::vector({n}), e.project_id, '+LAYER+', e.item_id, e.ordinal LIMIT %s').format(d=distance,n=width,m=sql.Literal(model))
     text=vector_text(unit)
     fetch=min(size*CHUNK_OVERFETCH,CHUNK_FETCH_CAP)
@@ -220,7 +226,7 @@ def rank_chunks_ann(c,projects,model,dims,unit,categories,tags,size,arm=lambda c
     started=time.monotonic()
     try:
         with savepoint(c):
-            exact,candidates_truncated,exact_saturated=chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,lambda:arm(budget.left))
+            exact,candidates_truncated,exact_saturated=chunk_exact_rows(c,projects,model,dims,unit,categories,tags,size,lambda:arm(budget.left),include_archived)
     except errors.QueryCanceled:
         budget.spend(started)
         arm()
@@ -271,7 +277,7 @@ class VectorsMixin:
         norm=math.sqrt(sum(v*v for v in scaled))
         return [v/norm for v in scaled]
 
-    def _vector_candidates(self,c,projects,model,categories,tags,limit,*,stream=False,identities=None):
+    def _vector_candidates(self,c,projects,model,categories,tags,limit,*,stream=False,identities=None,include_archived=False):
         """Current embedded resources (with payload) for `model`; used by readiness and the final payload fetch.
 
         `stream` is accepted and ignored: it kept the private surface (CA-05) unchanged when the cursor went away.
@@ -297,7 +303,7 @@ class VectorsMixin:
         query="""WITH current_resources AS (
             SELECT i.project_id,i.id,i.version,i.canonical_hash,'item'::text AS resource_type,i.payload,to_jsonb(i) AS current_row
             FROM memory.memory_items i LEFT JOIN memory.memory_items p ON p.project_id=i.project_id AND p.id=i.parent_item_id
-            WHERE i.project_id=ANY(%s)"""+wanted_items+""" AND NOT i.deleted AND i.superseded_by IS NULL
+            WHERE i.project_id=ANY(%s)"""+wanted_items+""" AND NOT i.deleted AND i.superseded_by IS NULL"""+unarchived('i.',include_archived)+"""
             AND (i.parent_item_id IS NULL OR (p.version=i.parent_version AND p.canonical_hash=i.parent_hash AND NOT p.deleted AND p.superseded_by IS NULL))
             UNION ALL
             SELECT d.project_id,d.id,d.version,d.canonical_hash,'document'::text,d.body,to_jsonb(d)
@@ -310,7 +316,7 @@ class VectorsMixin:
             """+selection+""" ORDER BY e.project_id,e.resource_type,e.item_id LIMIT %s"""
         return c.execute(query,params).fetchall()
 
-    def has_vectors(self,actor,project_ids,model):
+    def has_vectors(self,actor,project_ids,model,*,include_archived=False):
         if isinstance(project_ids,str):
             project_ids=[project_ids]
         if not project_ids:
@@ -318,10 +324,10 @@ class VectorsMixin:
         with self.transaction() as c:
             require_each(self,c,actor,project_ids,'read')
             # A probe, not a candidate query: no row of any resource is serialized to answer "is there anything embedded in scope" (B-09).
-            return c.execute('SELECT EXISTS (SELECT 1 FROM memory.embeddings e WHERE e.project_id=ANY(%s) AND e.model=%s AND '+CURRENT_RESOURCE+') AS found',
+            return c.execute('SELECT EXISTS (SELECT 1 FROM memory.embeddings e WHERE e.project_id=ANY(%s) AND e.model=%s AND '+current_resource(include_archived)+') AS found',
                              (project_ids,model,None,None,None,None,None,None,None,None)).fetchone()['found']
 
-    def search_vectors(self,actor,project_ids,vector,model,limit=20,categories=None,tags=None,*,deadline=None):
+    def search_vectors(self,actor,project_ids,vector,model,limit=20,categories=None,tags=None,*,deadline=None,include_archived=False):
         """Cosine top-k over authorized current embeddings.
 
         Indexed (model, dimensions) from MEMORY_VECTOR_INDEXES use the partial HNSW index with iterative scan;
@@ -370,7 +376,7 @@ class VectorsMixin:
             # everything is chunked the item route never runs, so it never pays an index traversal that cannot return anything.
             chunked=c.execute('SELECT 1 FROM memory.embedding_chunks WHERE project_id=ANY(%s) AND model=%s AND dims=%s LIMIT 1',(project_ids,model,len(query))).fetchone() is not None
             # The probe also names (up to a cap) the resources without fragments: while there are few the item route scores only those.
-            pending=c.execute('SELECT e.project_id,e.item_id,e.resource_type FROM memory.embeddings e WHERE e.project_id=ANY(%s) AND e.model=%s AND e.dims=%s AND NOT e.chunked AND '+CURRENT_RESOURCE+' LIMIT %s',
+            pending=c.execute('SELECT e.project_id,e.item_id,e.resource_type FROM memory.embeddings e WHERE e.project_id=ANY(%s) AND e.model=%s AND e.dims=%s AND NOT e.chunked AND '+current_resource(include_archived)+' LIMIT %s',
                               (project_ids,model,len(query),cats,cats,tgs,tgs,cats,cats,tgs,tgs,UNCHUNKED_ONLY_LIMIT+1)).fetchall()
             unchunked=bool(pending)
             few=[(row['project_id'],str(row['item_id']),row['resource_type']) for row in pending] if chunked and 0<len(pending)<=UNCHUNKED_ONLY_LIMIT else None
@@ -378,11 +384,11 @@ class VectorsMixin:
             winners,candidate_limit,truncated=[],EXACT_CANDIDATE_LIMIT,False
             if unchunked:
                 if few:  # a handful of resources without fragments (e.g. a failed job) must not cost the whole scope an item-vector scan
-                    winners,candidate_limit,truncated=rank_exact(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget,skip_chunked=True,only=few)
+                    winners,candidate_limit,truncated=rank_exact(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget,skip_chunked=True,only=few,include_archived=include_archived)
                 else:
-                    winners,candidate_limit,truncated=route(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget,**({'skip_chunked':True} if chunked else {}))
+                    winners,candidate_limit,truncated=route(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget,include_archived=include_archived,**({'skip_chunked':True} if chunked else {}))
             if chunked:
-                fragments,fragment_limit,fragment_truncated=(rank_chunks_ann if indexed else rank_chunks_exact)(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget)
+                fragments,fragment_limit,fragment_truncated=(rank_chunks_ann if indexed else rank_chunks_exact)(c,project_ids,model,len(query),query,cats,tgs,size,arm,budget=budget,include_archived=include_archived)
                 best={}
                 for row in [*winners,*fragments]:  # one hit per element: its best row, whichever route found it
                     key=(row['project_id'],str(row['item_id']),row['resource_type'])
@@ -397,7 +403,7 @@ class VectorsMixin:
                 self._require(c,actor,pid,'read')
             identities=[{key:str(value[key]) for key in ('project_id','item_id','resource_type')} for value in winners]
             arm()
-            current=self._vector_candidates(c,project_ids,model,categories or None,tags or None,size,identities=identities)
+            current=self._vector_candidates(c,project_ids,model,categories or None,tags or None,size,identities=identities,include_archived=include_archived)
         by_id={(row['project_id'],str(row['item_id']),row['resource_type']):row for row in current}
         ranked=vector_results([],candidate_limit,truncated)
         for winner in winners:

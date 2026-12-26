@@ -124,7 +124,7 @@ class IngestMixin:
     def _materialize_extract(self,c,row,receipt, *, scanned=None, scanned_keys=None):
         payload = _prepare_extract(receipt, scanned=scanned, scanned_keys=scanned_keys)['payload']
         parent=c.execute('SELECT * FROM memory.memory_items WHERE project_id=%s AND id=%s FOR SHARE',(row['project_id'],row['item_id'])).fetchone()
-        if not parent or parent['deleted'] or parent['superseded_by']:
+        if not parent or parent['deleted'] or parent['superseded_by'] or parent['archived_at']:
             return None
         source=parent['payload']
         self._validate_facts(payload,'\n'.join(source.get(name,'') for name in ('content','problem','correction')),False)
@@ -273,16 +273,19 @@ class IngestMixin:
             c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
             c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))
             requested = bool(event['generate'] and not deleted)
+            archived = bool(current and current['archived_at'] and not deleted)  # a new version does not take it out, and nothing is extracted from it
             # The switch is an instance attribute set by the process that builds the Store (`create_app`, the worker): `Store`'s frozen
             # surface (store_surface.json) takes no new constructor argument or class attribute. Unset means off.
             extraction = bool(getattr(self, 'extraction_enabled', False))
-            destinations = ['extract'] if requested and extraction else []
+            destinations = ['extract'] if requested and extraction and not archived else []
             # Summary extraction is explicit policy, never automatic transcript capture.
             technical = bool(capture or auto_mode or payload.get('category') == 'agent-activity')
             jobs = self._jobs(c,pid,iid,event['version'],content_hash,'item',destinations,'delete' if deleted else 'upsert',embed=not technical)
             receipt = {'event_id': event['event_id'], 'item_id': iid, 'version': event['version'], 'status': 'accepted', 'jobs': jobs}
             if requested and not extraction:
                 receipt['extraction'] = 'disabled'  # P-03: accepted, but this server does not extract; additive field
+            if archived:
+                receipt['archived'] = True
             if capture:
                 receipt['capture_hash'] = capture['fingerprint']
             if redacted:

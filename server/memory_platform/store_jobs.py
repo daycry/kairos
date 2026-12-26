@@ -182,9 +182,9 @@ class JobsMixin:
                     c.execute("UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id=%s AND state='running' AND attempts>=%s",(row['id'],max_attempts))
                     continue
                 table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
-                extra=',NULL::text AS superseded_by' if row['resource_type']=='document' else ',superseded_by'
+                extra=',NULL::text AS superseded_by,NULL::timestamptz AS archived_at' if row['resource_type']=='document' else ',superseded_by,archived_at'
                 current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
-                if current and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete') and (
+                if current and not current['superseded_by'] and not (row['destination']=='extract' and current['archived_at']) and (not current['deleted'] or row['operation']=='delete') and (
                         (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
                     break
                 c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))
