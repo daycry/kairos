@@ -84,7 +84,11 @@ class AlertsFixture(unittest.TestCase):
 
     def monitor(self, **environment):
         return alerts.Monitor(alerts.settings(dict(self.environment, **environment)), self.folder, clock=lambda: self.now, database=lambda: self.up() if callable(self.up) else self.up,
-                              queue=lambda: None if self.oldest is None else (self.oldest, self.idle))
+                              queue=lambda: None if self.oldest is None else (self.oldest, self.done()))
+
+    def done(self):
+        """The count of ended jobs: it changes at each look if the worker is at it (`idle` is short), and None if it could not be read."""
+        return None if self.idle == 'unread' else self.now if self.oldest and self.idle is not None and self.idle < 10*MINUTE else 7.0
 
     def turns(self, monitor, seconds, step=30.0):
         """The turns of that time, as the loop makes them."""
@@ -110,7 +114,8 @@ class IncidentTests(AlertsFixture):
     def test_a_file_that_is_not_understood_does_not_stop_the_alerts(self):
         self.up = False
         for text in ('{', '[]', '[' * 100_000, '{"database_down": 3}', *('{"database_down": {"open": true, "told": false, "outbox": "firing", "since": %s}}' % value for value in ('Infinity', 'NaN', '-1', '1e300', 'true')),
-                     '{"database_down": {"open": true, "since": 1, "told": true, "told_at": Infinity}}', '{"database_down": {"falls": 3}}', '{"database_down": {"falls": ["x"]}}', '{"database_down": {"open": true}}', '{"database_down": {"open": true, "since": 1, "told": true}}', '{"database_down": {"open": true, "since": "x"}}'):
+                     '{"database_down": {"open": true, "since": 1, "told": true, "told_at": Infinity}}', '{"database_down": {"falls": 3}}', '{"database_down": {"falls": ["x"]}}', '{"database_down": {"open": true}}', '{"database_down": {"open": true, "since": 1}}', '{"database_down": {"open": true, "since": 1, "outbox": "resolved"}}', '{"database_down": {"bad_from": 1800000000}}',
+                     '{"database_down": {"open": false, "since": 1, "outbox": "reminder"}}', '{"database_down": {"open": true, "since": 1, "told": true}}', '{"database_down": {"open": true, "since": "x"}}'):
             with self.subTest(text=text[:120]):
                 (self.folder / 'alerts.json').write_text(text, encoding='ascii')
                 self.receiver.received.clear()
@@ -135,8 +140,100 @@ class IncidentTests(AlertsFixture):
             self.up = True
             self.turns(monitor, 10*MINUTE)
         self.assertEqual(self.receiver.notices, [('database_down', 'firing'), ('database_down', 'resolved'), ('database_down', 'firing')], 'the second time it is not over until it has been well for an hour')
-        self.assertEqual(self.turns(monitor, 45*MINUTE)[3:], [])
+        self.assertEqual(self.turns(monitor, 5*HOUR + 45*MINUTE)[3:], [], 'five times in a day: six hours')
         self.assertEqual(self.turns(monitor, 10*MINUTE)[3:], [('database_down', 'resolved')])
+
+    def falls(self, every, lasts, seconds):
+        """A database that is down `lasts` seconds at the end of each `every`."""
+        start = self.now
+        self.up = lambda: (self.now-start) % every < every-lasts
+        return self.turns(self.monitor(), seconds)
+
+    def test_a_database_that_falls_a_few_times_a_day_is_told_without_a_burst(self):
+        for every, lasts in ((31*MINUTE, 90), (45*MINUTE, 30), (62*MINUTE, 90), (4*HOUR, 60)):
+            with self.subTest(every=every, lasts=lasts):
+                self.now = START
+                self.receiver.received.clear()
+                notices = self.falls(every, lasts, 26*HOUR)
+                self.assertEqual(notices[0], ('database_down', 'firing'))
+                self.assertNotIn(('database_down', 'resolved'), notices)
+                self.assertLessEqual(len(notices), 2, 'one, and the reminder of the day')
+                (self.folder / 'alerts.json').unlink()
+
+    def test_long_falls_each_hour_do_not_make_a_burst(self):
+        notices = self.falls(62*MINUTE, 150, 24*HOUR)
+        self.assertLessEqual(len(notices), 9, 'four that end, and the fifth, which goes on')
+        self.assertEqual(notices[-1], ('database_down', 'firing'))
+
+    def test_a_day_of_falls_is_over_after_six_hours_and_the_next_one_is_told_at_once(self):
+        self.falls(45*MINUTE, 30, 5*HOUR)
+        self.receiver.received.clear()
+        monitor, self.up = self.monitor(), True
+        self.assertEqual(self.turns(monitor, 5*HOUR), [])
+        self.assertEqual(self.turns(monitor, 2*HOUR), [('database_down', 'resolved')])
+        self.up = False
+        self.assertEqual(self.turns(monitor, 30), [('database_down', 'resolved'), ('database_down', 'firing')])
+
+    def test_the_restarts_of_a_maintenance_are_not_told(self):
+        for restarts, apart in ((2, 6*MINUTE), (3, 35*MINUTE), (3, 2*HOUR)):
+            with self.subTest(restarts=restarts, apart=apart):
+                monitor = self.monitor()
+                for _ in range(restarts):
+                    self.up = False
+                    self.turns(monitor, 60)
+                    self.up = True
+                    self.turns(monitor, apart)
+                self.assertEqual(self.turns(monitor, 12*HOUR, 120.0), [])
+                monitor.close()
+                (self.folder / 'alerts.json').unlink()
+
+    def test_a_probe_that_fails_a_few_times_a_day_is_told(self):
+        monitor = self.monitor()
+        for _ in range(5):
+            operation_status.finished('probe', False, 'timeout', now=self.now, folder=self.folder)
+            self.turns(monitor, 5*MINUTE)
+            operation_status.finished('probe', True, now=self.now, folder=self.folder)
+            self.turns(monitor, 2*HOUR)
+        self.assertEqual(self.receiver.notices, [('probe_failed', 'firing')])
+
+    def test_one_kind_that_breaks_does_not_silence_the_others(self):
+        self.up, decide = False, alerts.Monitor.decide
+
+        def broken(monitor, kind, since, now):
+            if kind in ('backup_late', 'unreadable'):
+                raise RuntimeError
+            decide(monitor, kind, since, now)
+        monitor = self.monitor()
+        with patch.object(alerts.Monitor, 'decide', broken):
+            for _ in range(10):
+                with self.assertRaises(RuntimeError):  # `run` logs it and does not beat
+                    self.turns(monitor, 30)
+        self.assertEqual(self.receiver.notices, [('database_down', 'firing')])
+        self.assertIn('"kind":"backup_late"', self.log.getvalue())
+
+    def test_a_queue_that_breaks_does_not_silence_the_others(self):
+        self.up, monitor = True, self.monitor()
+        monitor.queue = lambda: 3
+        operation_status.finished('backup', False, 'x', now=self.now, folder=self.folder)
+        self.assertEqual(self.turns(monitor, 30*MINUTE), [('backup_failed', 'firing'), ('unreadable', 'firing')])
+
+    def test_a_result_that_is_lost_with_its_service_dead_is_told(self):
+        for name in ('backup', 'probe'):
+            with self.subTest(name):
+                self.receiver.received.clear()
+                operation_status.started(name, 24*HOUR, 49*HOUR, now=self.now, folder=self.folder)
+                operation_status.finished(name, True, now=self.now, folder=self.folder)
+                monitor = self.monitor()
+                self.turns(monitor, 5*MINUTE)
+                (self.folder / f'{name}.json').unlink()
+                monitor.close()
+                monitor = self.monitor()  # it is known after a restart too
+                self.assertEqual(self.turns(monitor, 1*HOUR), [('unreadable', 'firing')])
+                operation_status.forget(name, folder=self.folder)  # retired: also when there is no file any more
+                self.assertEqual(self.turns(monitor, 1*HOUR), [('unreadable', 'firing'), ('unreadable', 'resolved')])
+                (self.folder / f'{name}.json').unlink()
+                self.assertEqual(len(self.turns(monitor, 1*HOUR)), 2)
+                monitor.close()
 
     def test_a_database_that_never_stays_up_is_told(self):
         """A good look among bad ones is not a recovery: PostgreSQL that crashes and starts again, whatever its rhythm."""
@@ -263,7 +360,7 @@ class IncidentTests(AlertsFixture):
         self.oldest = 599.0
         self.assertEqual(self.turns(monitor, 5*MINUTE), [])
         self.oldest, self.idle = 700.0, 700.0
-        self.assertEqual(self.turns(monitor, 9*MINUTE), [])
+        self.assertEqual(self.turns(monitor, 19*MINUTE), [])
         self.assertEqual(self.turns(monitor, 2*MINUTE), [('queue_stuck', 'firing')])
         self.oldest = None  # it cannot be read: it has not recovered
         self.assertEqual(self.turns(monitor, 10*MINUTE), [('queue_stuck', 'firing')])
@@ -278,7 +375,7 @@ class IncidentTests(AlertsFixture):
         self.idle = 20.0
         self.assertEqual(self.turns(monitor, 5*HOUR, 120.0), [])
         self.idle = 700.0  # and now it stops
-        self.assertEqual(self.turns(monitor, 12*MINUTE), [('queue_stuck', 'firing')])
+        self.assertEqual(self.turns(monitor, 22*MINUTE), [('queue_stuck', 'firing')])
 
     def test_a_queue_that_moves_and_never_catches_up_is_told_in_the_end(self):
         self.oldest, self.idle = 2*HOUR, 20.0
@@ -288,7 +385,13 @@ class IncidentTests(AlertsFixture):
 
     def test_a_queue_where_nothing_ever_ended(self):
         self.oldest, self.idle = 1000.0, None
-        self.assertEqual(self.turns(self.monitor(), 12*MINUTE), [('queue_stuck', 'firing')])
+        self.assertEqual(self.turns(self.monitor(), 22*MINUTE), [('queue_stuck', 'firing')])
+
+    def test_a_count_that_cannot_be_read_is_not_a_queue_that_stands_still(self):
+        self.oldest, self.idle = 2*HOUR, 'unread'
+        monitor = self.monitor()
+        self.assertEqual(self.turns(monitor, 5*HOUR), [('unreadable', 'firing')])
+        self.assertEqual(self.turns(monitor, 2*HOUR), [('unreadable', 'firing'), ('queue_stuck', 'firing')], 'and it is not excused for ever')
 
     def test_the_copy_and_the_probe(self):
         monitor = self.monitor()
@@ -496,7 +599,7 @@ class CommandTests(AlertsFixture):
     def test_forget(self):
         operation_status.finished('probe', False, 'timeout', now=0, folder=self.folder)
         self.assertEqual(json.loads(self.run_command('forget', 'probe')), {'status': 'forgotten', 'was_there': True})
-        self.assertFalse((self.folder / 'probe.json').exists())
+        self.assertEqual(operation_status.summary('probe', folder=self.folder)['state'], 'not_scheduled')
         self.assertEqual(json.loads(self.run_command('forget', 'probe')), {'status': 'forgotten', 'was_there': False})
 
     def test_the_healthcheck(self):
@@ -518,6 +621,16 @@ class CommandTests(AlertsFixture):
             with self.subTest(broken=broken), patch.object(alerts, 'beat', lambda: seen.append(1)), patch.object(alerts, 'open_store', lambda: None), patch.object(alerts.Monitor, 'turn', turn):
                 alerts.run(alerts.settings(self.environment), self.folder, SimpleNamespace(is_set=lambda: next(rounds), wait=lambda seconds: None))
                 self.assertEqual(len(seen), beats)
+
+    def test_a_secret_that_cannot_be_read_is_seen_in_docker(self):
+        """The notices go out without the signature that was asked for, and the container is not healthy."""
+        rounds, seen = iter([False, False, True]), []
+        chosen = alerts.settings(dict(self.environment, MEMORY_ALERT_SECRET_FILE=str(self.folder)), strict=False)
+        operation_status.finished('backup', False, 'x', now=time.time(), folder=self.folder)
+        with patch.object(alerts, 'beat', lambda: seen.append(1)), patch.object(alerts, 'open_store', lambda: None), patch.object(alerts.observability, 'database_answers', lambda store: True), \
+                patch.object(alerts.observability, 'queue_progress', lambda *_: (0.0, 0)):
+            alerts.run(chosen, self.folder, SimpleNamespace(is_set=lambda: next(rounds), wait=lambda seconds: None))
+        self.assertEqual((self.receiver.notices, seen), ([('backup_failed', 'firing')], []))
 
 
 @unittest.skipUnless(DSN, 'PostgreSQL')
@@ -542,15 +655,27 @@ class DatabaseTests(AlertsFixture):
                       (str(uuid.uuid4()), project))
         self.addCleanup(self.clean, store, project)
         monitor = alerts.Monitor(alerts.settings(self.environment), self.folder, clock=time.time, store=alerts.open_store({'MEMORY_DSN': DSN}))
-        waited, idle = monitor.queue()
+        waited, done = monitor.queue()
         self.assertAlmostEqual(waited, 2*24*HOUR, delta=60)
-        self.assertIsNone(idle, 'no job has ever ended well')
-        self.assertLess(monitor.observe()['queue_stuck'], time.time()-1.9*24*HOUR)
+        self.assertIs(monitor.observe()['queue_stuck'], False, 'it has just begun to look, whatever ended before')
+        found, looks = False, 0
+        while found is False and looks < 30:  # a connection that another test left open may add its counts some seconds later: that is a queue that moves, and it is looked at again
+            looks += 1
+            time.sleep(0.5)
+            monitor.clock = lambda: time.time() + looks*11*MINUTE
+            found = monitor.observe()['queue_stuck']
+        self.assertIsNot(found, False, 'nothing ended in eleven minutes')
+        self.assertAlmostEqual(found, monitor.clock()-2*24*HOUR, delta=60)
+        done = monitor.queue()[1]
         with store.transaction() as c:  # what `complete_job` writes
             c.execute("""INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,destination,resource_type,operation,state) VALUES(%s,%s,'y',1,'h','embed','item','upsert','succeeded')""", (project, project))
             c.execute("INSERT INTO memory.projection_receipts(job_id,project_id,item_id,version,canonical_hash,destination,receipt) VALUES(%s,%s,'y',1,'h','embed','{}')", (project, project))
-        self.assertLess(monitor.queue()[1], 60, 'the real end of a job leaves its date')
+            c.execute('SELECT pg_stat_force_next_flush()')
+        self.assertGreater(monitor.queue()[1], done, 'the real end of a job is counted')
         self.assertIs(monitor.observe()['queue_stuck'], False)
+        with store.transaction() as c:  # nothing of the table is read: with millions of rows it would take longer than the time it has, twice a minute
+            c.execute('LOCK TABLE memory.projection_receipts IN ACCESS EXCLUSIVE MODE')
+            self.assertGreater(monitor.queue()[1], done)
 
     @staticmethod
     def clean(store, project):

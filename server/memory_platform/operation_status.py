@@ -28,7 +28,7 @@ def _path(kind, folder):
 
 
 def _read(path):
-    """What the file has; {} without one. ValueError if it is not what this module writes."""
+    """What the file has; {} without one, or after `forget`. ValueError if it is not what this module writes."""
     try:
         with open(path, 'rb') as file:
             raw = file.read(MAX_BYTES + 1)
@@ -39,6 +39,8 @@ def _read(path):
     found = json.loads(raw)
     if not isinstance(found, dict):
         raise ValueError('not an object')
+    if found.get('forgotten') is True:
+        return {}
     kept = {name: found[name] for name in TIMES if found.get(name) is not None}
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value < 1e11 for value in kept.values()):
         raise ValueError('not a time')
@@ -87,13 +89,23 @@ def finished(kind, ok, code=None, *, now=None, folder=None):
 
 
 def forget(kind, *, folder=None):
-    """For a service that was retired on purpose: without this it would be late for ever. Says whether there was something."""
+    """For a service that was retired on purpose: without this it would be late for ever. Says whether there was something. It leaves a mark, because a file that is just
+    not there may have been lost, and the alerts say so."""
     path = _path(kind, folder)
-    try:
-        path.unlink()
-    except (AttributeError, FileNotFoundError):
+    if path is None:
         return False
-    return True
+    try:
+        there = bool(_read(path))
+    except (ValueError, RecursionError):
+        there = True
+    write_atomic(path, b'{"forgotten": true}', 0o644)
+    return there
+
+
+def written(kind, *, folder=None):
+    """Whether there is a file, also the mark of `forget`."""
+    path = _path(kind, folder)
+    return path is not None and path.exists()
 
 
 def summary(kind, now=None, *, folder=None):

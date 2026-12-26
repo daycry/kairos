@@ -92,6 +92,7 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `alerts_disabled` | Avisos | No hay dirección: no avisa a nadie |
 | `alert_setting_ignored` | Avisos | Un ajuste prescindible no vale (`code`); sigue sin él |
 | `alert_check_unreadable` | Avisos | No puede leer la cola, la copia o la sonda (`reason`). Si dura, avisa |
+| `alert_kind_failed` | Avisos | Lo que sabía de un tipo (`kind`) lo hizo fallar. Empieza ese tipo de nuevo y los demás siguen |
 | `alert_state_unreadable` | Avisos | `alerts.json` está dañado. Lo que ya se avisó puede repetirse |
 | `alerts_standby` | Avisos | Otro proceso ya avisa; este espera |
 | `alert_state_failed` | Avisos | No puede escribir en `memory-status`. Sigue avisando, pero un reinicio puede repetir un aviso |
@@ -110,9 +111,14 @@ El servicio opcional `memory-alerts` envía un aviso a una dirección tuya cuand
 | `backup_late` | Han pasado más de dos intervalos y una hora sin que termine una copia. Espera 15 minutos más |
 | `probe_failed` | `memory-probe` lleva 10 minutos fallando |
 | `probe_late` | La sonda no ha terminado en tres intervalos. Espera 15 minutos más |
-| `unreadable` | Lleva 15 minutos sin poder leer la cola o el resultado de la copia o de la sonda, o ese resultado tiene una fecha futura. Su registro dice cuál (`alert_check_unreadable`) |
+| `unreadable` | Lleva 15 minutos sin poder leer la cola o el resultado de la copia o de la sonda, o ese resultado tiene una fecha futura o ha desaparecido. Su registro dice cuál (`alert_check_unreadable`) |
 
-La base y la sonda avisan además, por corto que sea cada fallo, la tercera vez que fallan en una hora.
+La base y la sonda avisan además cuando fallan menos tiempo pero varias veces:
+
+- Tres fallos en una hora, o cinco en 24 horas, por cortos que sean.
+- Dos fallos cortos separados por menos de 5 minutos, si desde el primero pasan más de 2 minutos en la base o 10 en la sonda: un momento sin fallar no reinicia la cuenta.
+
+**Antes de un mantenimiento largo, para `memory-alerts`** con `docker compose --profile alerts stop memory-alerts`, y arráncalo al terminar.
 
 **Usa también la sonda.** La copia y la sonda cuentan solo si usas sus servicios. Sin `memory-probe`, nadie vigila la API, la búsqueda ni los embeddings: este servicio solo mira la base y la cola. Los trabajos que fallan tampoco cuentan como cola atascada; quien lo nota es la sonda.
 
@@ -160,7 +166,7 @@ Un `POST` con un JSON pequeño y nada más: ningún texto de memorias, título, 
 
 `state` es `firing` (falla), `reminder` (recordatorio), `resolved` (se acabó) o `test`. `since` es cuándo empezó el fallo, en UTC. `installation` solo está si pusiste un nombre. Cualquier respuesta de la clase 2xx cuenta como recibida; no se siguen redirecciones.
 
-- **Un aviso por incidente.** Llega un recordatorio cada 24 horas (`MEMORY_ALERT_REMINDER_HOURS`). Se da por acabado tras 5 minutos sin fallar. Si vuelve a fallar antes de una hora, avisa enseguida, y entonces tiene que pasar una hora sin fallar para darse por acabado: así algo que va y viene no te inunda.
+- **Un aviso por incidente.** Llega un recordatorio cada 24 horas (`MEMORY_ALERT_REMINDER_HOURS`). Se da por acabado tras 5 minutos sin fallar. Si vuelve a fallar antes de una hora, avisa enseguida, y entonces tiene que pasar una hora sin fallar para darse por acabado: así algo que va y viene no te inunda. Tras cinco fallos en 24 horas tienen que pasar 6 horas sin fallar.
 - **Si el webhook no contesta**, lo intenta de nuevo a los 30 s, 1 min, 2 min... hasta una vez por hora. Si el fallo termina mientras tanto, solo recibes el aviso de que se acabó, con la hora en que empezó. Un webhook que no contesta nunca solo se ve en el registro (`alert_failed`).
 - **Un reinicio no repite nada**: lo enviado se guarda en el volumen `memory-status`. Con dos procesos, solo uno envía. Si el servicio muere justo entre enviar y anotarlo, ese aviso puede llegar dos veces.
 - **Con la base caída** solo se avisa de la base: la cola y la sonda esperan.
@@ -171,7 +177,7 @@ Un `POST` con un JSON pequeño y nada más: ningún texto de memorias, título, 
 
 ### Si dejas de usar la copia o la sonda
 
-Parar `memory-backup` o `memory-probe` para siempre parece un retraso. Díselo a Kairos, con `backup` o `probe`:
+Parar `memory-backup` o `memory-probe` para siempre parece un retraso, y borrar su fichero de `memory-status` parece una pérdida. Díselo a Kairos, con `backup` o `probe`:
 
 ```sh
 docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
@@ -179,7 +185,13 @@ docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
 
 ### Qué no puede ver
 
-`docker compose ps` tiene que mostrar `memory-alerts` en `healthy`. Si un ajuste esencial está mal (la dirección o su host), se reinicia sin parar y no avisa a nadie. Un error en el nombre, el recordatorio o la firma no lo para: sigue sin ello y registra `alert_setting_ignored`; `test` sí lo rechaza.
+`docker compose ps` tiene que mostrar `memory-alerts` en `healthy`. Si un ajuste esencial está mal (la dirección o su host), se reinicia sin parar y no avisa a nadie. Un error en el nombre, el recordatorio o el secreto no lo para. Registra `alert_setting_ignored` y sigue; `test` sí lo rechaza:
+
+- Un nombre o un recordatorio inválidos: sigue sin nombre, o recuerda cada 24 horas.
+- Un secreto de menos de 16 caracteres: firma con él igualmente. Cámbialo por uno más largo.
+- Un secreto que no se puede leer: los avisos salen sin firma y el contenedor aparece `unhealthy` hasta que lo arregles y lo recrees.
+
+Una copia que termina bien no avisa aunque haya fallado la poda de filas antiguas que la acompaña (`--prune-tables`). Eso solo se ve en la salida de `memory-backup`.
 
 Tampoco aparece una copia o una sonda que nunca ha llegado a arrancar porque Docker no puede crear su contenedor: no hay con qué compararla. Comprueba los dos servicios al activarlos.
 

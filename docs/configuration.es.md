@@ -393,7 +393,7 @@ Apagados por defecto. El servicio opcional `memory-alerts` (perfil `alerts`) avi
 | `MEMORY_ALERT_WEBHOOK_HOST` | Vacía | El host de esa dirección, como `hooks.example.com`: solo el nombre. Es el único que `memory-egress` añade para los avisos, así que recréalo si lo cambias. Si no es un nombre de host, `memory-egress` lo ignora y lo registra, y la entrada con Google sigue. Vacía con un webhook privado |
 | `MEMORY_ALERT_NAME` | Vacía | Nombre de la instalación en los avisos: como mucho 60 letras, cifras, espacios, puntos, guiones o paréntesis |
 | `MEMORY_ALERT_REMINDER_HOURS` | `24` | Horas entre recordatorios mientras dura el fallo, de 0 a 999. `0`: ninguno |
-| `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | La fija el Compose: es el fichero `alert_webhook_secret` de `MEMORY_SECRETS_DIR`, que tiene que existir. Vacío: sin firma. Con 16 caracteres o más: los avisos van firmados |
+| `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | La fija el Compose: es el fichero `alert_webhook_secret` de `MEMORY_SECRETS_DIR`, que tiene que existir. Vacío: sin firma. Los avisos se firman con lo que tenga: usa al menos 16 caracteres |
 | `MEMORY_ALERT_PRIVATE` | Apagada | La pone `docker-compose.alert-private.yml`, para un webhook de tu red privada |
 
 El servicio usa además `MEMORY_QUEUE_STUCK_SECONDS`, de la tabla anterior. `MEMORY_STATUS_DIR` (`/status`, que fija el Compose) es donde `memory-backup` y `memory-probe` escriben cómo han terminado, para los avisos y el portal.

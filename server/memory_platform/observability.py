@@ -369,14 +369,16 @@ def oldest_pending_seconds(store):
     return None if rows is None else oldest_of(rows)
 
 
-def queue_progress(store, threshold):
-    """`(waited, idle)`: how long the oldest waiting job has waited and, only if that is more than `threshold`, how long ago a job ended well (None: never, or it could not be read, which does not
-    excuse the queue). None when the queue could not be read. For `memory-alerts`."""
+def queue_progress(store):
+    """`(waited, done)`: how long the oldest waiting job has waited, and a count that changes when a job ends well (None: it could not be read). None when the queue could not be read. For
+    `memory-alerts`, which asks twice a minute: `done` is what PostgreSQL counts of the writes of `projection_receipts` (`complete_job` writes one), so the table, which has no index by date, is not
+    read. Without `track_counts` there is no count."""
     waited = oldest_pending_seconds(store)
-    if waited is None or waited <= threshold:
-        return waited if waited is None else (waited, 0.0)
-    rows = _read(store, 'SELECT EXTRACT(EPOCH FROM clock_timestamp()-max(recorded_at)) AS idle FROM memory.projection_receipts', 'queue_progress_unavailable')
-    return waited, float(rows[0]['idle']) if rows and rows[0]['idle'] is not None else None
+    if waited is None:
+        return None
+    rows = _read(store, "SELECT CASE WHEN current_setting('track_counts')::boolean THEN pg_stat_get_tuples_inserted(r) + pg_stat_get_tuples_updated(r) END AS done "
+                        "FROM (SELECT 'memory.projection_receipts'::regclass AS r) AS t", 'queue_progress_unavailable')
+    return waited, rows[0]['done'] if rows else None
 
 
 def database_answers(store):
