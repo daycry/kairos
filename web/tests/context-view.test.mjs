@@ -36,8 +36,8 @@ test('the category is chosen from the ones of the projects in view, once each', 
 const measuring = { ...session, features: { observation_state: true, usage: true } };
 const index = '[episodic:alpha:1:1] <i>Cola</i> · 2026-12-20 · validated · ~120 tokens\n  Usa "leases"…\n';
 const answer = (more = {}) => ({ items: [], backends: { episodic: { status: 'ok' } }, partial: false, context: index, warnings: [], truncated: false,
-  budget: { max_tokens: 800, estimated_tokens: 640, chars_per_token: 4, split: { recent: { items: 1, tokens: 60 }, validated: { items: 3, tokens: 210 }, relevant: { items: 0, tokens: 0 } } }, ...more });
-const budgeted = async (more, budget = '800') => {
+  budget: { max_tokens: 1000, estimated_tokens: 640, chars_per_token: 2, split: { recent: { items: 1, tokens: 60 }, validated: { items: 3, tokens: 210 }, relevant: { items: 0, tokens: 0 } } }, ...more });
+const budgeted = async (more, budget = '1000') => {
   const app = await portal({ route: '?view=search&tab=context&project=alpha', capabilities: measuring, handler: path => path === '/v1/context' ? answer(more) : undefined });
   app.named('budget').value = budget; await app.fill('q', 'preparar tarea'); await app.submit('q'); return app;
 };
@@ -45,8 +45,8 @@ const words = node => node.textContent.replace(/\s+/g, ' ');
 
 test('with a budget the page says what the text takes and how it is shared out, and copies that same text', async () => {
   const app = await budgeted(); const { body } = app.calls.find(call => call.path === '/v1/context');
-  assert.equal(body.max_tokens, 800); assert.equal(body.max_chars, 32000, 'the characters do not cut before the tokens');
-  assert.match(words(app.mount), /la respuesta entera ocupa unos 640 tokens de los 800.*Lo que copias aquí son unos 270/); assert.match(words(app.mount), /Reciente: 1 \(unos 60 tokens\)/); assert.match(words(app.mount), /Validado: 3 \(unos 210 tokens\)/); assert.match(words(app.mount), /Relevante para tu tarea: nada/);
+  assert.equal(body.max_tokens, 1000); assert.equal('max_chars' in body, false, 'the default of the server holds any budget');
+  assert.match(words(app.mount), /la respuesta entera ocupa unos 640 tokens de los 1000.*Lo que copias aquí son unos 270/); assert.match(words(app.mount), /Reciente: 1 \(unos 60 tokens\)/); assert.match(words(app.mount), /Validado: 3 \(unos 210 tokens\)/); assert.match(words(app.mount), /Relevante para tu tarea: nada/);
   assert.doesNotMatch(words(app.mount), /0 resultados|No hay coincidencias|No ha cabido todo/); assert.equal(app.mount.querySelectorAll('i').length, 0);
   const copied = []; app.context.navigator.clipboard.writeText = async value => { copied.push(value); }; await app.click('Copiar'); assert.deepEqual(copied, [index]);
 });
@@ -67,5 +67,5 @@ test('Limpiar filtros also takes the budget back to the whole texts', async () =
 });
 
 test('the budget chosen is still there after a look at Buscar', async () => {
-  const app = await budgeted(); await app.click('Buscar'); await app.click('Contexto'); assert.equal(app.named('budget').value, '800');
+  const app = await budgeted(); await app.click('Buscar'); await app.click('Contexto'); assert.equal(app.named('budget').value, '1000');
 });

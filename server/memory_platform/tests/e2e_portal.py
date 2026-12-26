@@ -1839,7 +1839,7 @@ def conflict_flow(page, other, store, admin):
 
 
 def budget_flow(page, _other, store, admin):
-    """E2E-01 of the memory-learning test plan: a context within 800 tokens, copied as it is seen, with the keyboard and on a phone."""
+    """E2E-01 of the memory-learning test plan: a context within 1000 tokens, copied as it is seen, with the keyboard and on a phone."""
     from memory_platform.tests.test_store import event
     pid = 'budget-e2e'
     review_project(store, admin, pid, 'Con presupuesto')
@@ -1851,12 +1851,12 @@ def budget_flow(page, _other, store, admin):
     login(page, 'reviewer-one', keyboard=True)
     page.goto(BASE + f'/portal.html?project={pid}&view=search&tab=context')
     type_field(page.get_by_label('¿Qué necesitas resolver?', exact=True), 'fencing')
-    choose(page.get_by_label('Cuánto puede ocupar', exact=True), 'Hasta 800 tokens')
+    choose(page.get_by_label('Cuánto puede ocupar', exact=True), 'Hasta 1000 tokens')
     activate(button(page, 'Preparar contexto para la tarea'))
     box = page.locator('.context-text')
-    expect(box).to_contain_text('de los 800 que has elegido')
-    taken, text = map(int, re.search(r'ocupa unos (\d+) tokens de los 800 que has elegido\. Lo que copias aquí son unos (\d+)', box.inner_text()).groups())
-    assert 0 < text < taken <= 800, (text, taken)
+    expect(box).to_contain_text('de los 1000 que has elegido')
+    taken, text = map(int, re.search(r'ocupa unos (\d+) tokens de los 1000 que has elegido\. Lo que copias aquí son unos (\d+)', box.inner_text()).groups())
+    assert 0 < text < taken <= 1000, (text, taken)
     for group in ('Reciente', 'Validado', 'Relevante para tu tarea'):
         expect(box.get_by_role('listitem').filter(has_text=group)).to_have_text(re.compile(r': \d+ \(unos \d+ tokens\)$'))
     expect(box).to_contain_text('No ha cabido todo.')

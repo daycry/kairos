@@ -17,9 +17,9 @@ El servidor y kairos-mcp están en la versión 0.10.0. El cliente anterior, el C
 
 ### Added — Contexto con un tope de tokens (memory-learning, T-04, T-05, T-06)
 
-- **`max_tokens` (de 400 a 8000) en `POST /v1/context` y en la herramienta `context`.** La respuesta es una lista corta con lo reciente, lo validado y lo relevante para la tarea, y dice cómo se repartió el espacio. El agente abre lo que necesite. Sin `max_tokens`, la respuesta es la de antes.
+- **`max_tokens` (de 800 a 8000) en `POST /v1/context` y en la herramienta `context`.** La respuesta es una lista corta con lo reciente, lo validado y lo relevante para la tarea, y dice cómo se repartió el espacio. El agente abre lo que necesite. Sin `max_tokens`, la respuesta es la de antes.
 - **«Contexto» tiene «Cuánto puede ocupar»**, enseña el reparto y dice si algo no cupo.
-- **Recomendamos 800.** En el banco de 72 preguntas siguen llegando todas las memorias útiles, y la respuesta ocupa casi seis veces menos tokens que sin tope. Lo que un agente gasta después al abrir memorias no está en esa cifra.
+- **Recomendamos 1000.** En el banco de 72 preguntas siguen llegando todas las memorias útiles, y la respuesta ocupa nueve veces menos tokens que sin tope, contados con la misma estimación de 2 caracteres por token. Lo que un agente gasta después al abrir memorias no está en esa cifra.
 
 ### Fixed
 

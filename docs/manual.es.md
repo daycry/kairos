@@ -126,7 +126,7 @@ Un resultado vacío no demuestra que el conocimiento no exista. Revisa el proyec
 
 **Preparar contexto para la tarea** devuelve un texto de hasta 12.000 caracteres, con la procedencia de cada parte, listo para dárselo a un agente: **Copiar** lo lleva al portapapeles. Si el navegador no lo permite, como en una dirección sin HTTPS, el texto queda seleccionado para que lo copies tú. Lee sus avisos: dicen si una capa no respondió o si algo no cabía. Es una selección, no una garantía de que esté todo lo relevante.
 
-**Cuánto puede ocupar** pone un límite: 800, 2000, 4000 u 8000 tokens. En lugar de textos enteros recibes una lista corta, con una línea por memoria, de lo **reciente**, lo **validado** y lo **relevante** para tu tarea. El agente abre en Kairos lo que necesite. La página dice cuántos tokens ocupa la respuesta entera, con los avisos que recibe un agente; cuántos ocupa lo que copias, que es menos, y cómo se reparten; y si algo no ha cabido. Son estimaciones.
+**Cuánto puede ocupar** pone un límite: 1000 (el que recomendamos), 2000, 4000 u 8000 tokens. En lugar de textos enteros recibes una lista corta, con una línea por memoria, de lo **reciente**, lo **validado** y lo **relevante** para tu tarea. El agente abre en Kairos lo que necesite. La página dice cuántos tokens ocupa la respuesta entera, con los avisos que recibe un agente; cuántos ocupa lo que copias, que es menos, y cómo se reparten; y si algo no ha cabido. Son estimaciones.
 
 ### Preguntar
 

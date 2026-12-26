@@ -17,9 +17,9 @@ The server and kairos-mcp are at version 0.10.0. The earlier client, the `@daycr
 
 ### Added — Context with a limit of tokens (memory-learning, T-04, T-05, T-06)
 
-- **`max_tokens` (400 to 8000) in `POST /v1/context` and in the `context` tool.** The answer is a short list with what is recent, what is validated and what is relevant for the task, and says how the space was shared. The agent opens what it needs. Without `max_tokens`, the answer is the same as before.
+- **`max_tokens` (800 to 8000) in `POST /v1/context` and in the `context` tool.** The answer is a short list with what is recent, what is validated and what is relevant for the task, and says how the space was shared. The agent opens what it needs. Without `max_tokens`, the answer is the same as before.
 - **“Contexto” has “Cuánto puede ocupar”**, shows how it was shared and says when something did not fit.
-- **We suggest 800.** In the test set of 72 questions, every useful memory still arrives, and the answer takes almost six times fewer tokens than without a limit. What an agent spends opening memories later is not in that figure.
+- **We suggest 1000.** In the test set of 72 questions, every useful memory still arrives, and the answer takes nine times fewer tokens than without a limit, counted by the same estimate of 2 characters per token. What an agent spends opening memories later is not in that figure.
 
 ### Fixed
 

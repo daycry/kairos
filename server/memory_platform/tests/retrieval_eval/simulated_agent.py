@@ -8,7 +8,8 @@ excerpt holds the answer, nor what opening a memory costs.
 
 With and without a budget, compare `answer_tokens` (the whole answer in the longest form in which it is sent), not `injected_tokens` (only the text): without one, `items` repeats
 each excerpt. `mrr` and `recall@5` follow the order of the text, and with a budget the text starts with the recent, not with the most relevant: they do not compare either.
-The corpus has no validated memories, so their share goes to the others.
+The corpus has no validated memories, so their share goes to the others. The suggested budget, 1000, is the smallest round one that also reaches the 72 with 20 validated memories
+added and names of project of up to 40 characters (measured apart, T-05).
 """
 from __future__ import annotations
 
@@ -20,7 +21,8 @@ from memory_platform.retrieval import decode_ref
 from memory_platform.tests.retrieval_eval.default_abstention import request_for
 from memory_platform.tests.retrieval_eval.run import aggregate
 
-BUDGETS = {'no_budget': None, 'budget_400': 400, 'budget_800': 800, 'budget_1600': 1600}  # name in the report -> `max_tokens` of the request; each one has its row in baseline.json
+# Name in the report -> `max_tokens` of the request: the minimum and the four the portal offers. Each one has its row in baseline.json.
+BUDGETS = {'no_budget': None, 'budget_800': 800, 'budget_1000': 1000, 'budget_2000': 2000, 'budget_4000': 4000, 'budget_8000': 8000}
 NAMED = re.compile(r'^\[([^\]\s]+)\] +\S', re.MULTILINE)
 
 

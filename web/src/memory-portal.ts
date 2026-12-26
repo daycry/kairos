@@ -452,7 +452,7 @@ function categoryChoices(asked: string): [string, string][] {
   return [['', 'Todas las categorías'], ...[...known].sort((a, b) => a.localeCompare(b, 'es')).map((name): [string, string] => [name, name])];
 }
 function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '', budget: '' }; }
-const budgets: [string, string][] = [['', 'Textos enteros, hasta 12.000 caracteres'], ...[800, 2000, 4000, 8000].map((size): [string, string] => [String(size), `Hasta ${size.toLocaleString('es')} tokens`])];
+const budgets: [string, string][] = [['', 'Textos enteros, hasta 12.000 caracteres'], ...[1000, 2000, 4000, 8000].map((size): [string, string] => [String(size), `Hasta ${size.toLocaleString('es')} tokens`])];
 function searchView(contextMode: boolean): void {
   const kept = draft ?? emptyDraft();
   const form = el('form', 'search-panel panel'); const searchLine = el('div', 'search-line');
@@ -484,7 +484,7 @@ function searchView(contextMode: boolean): void {
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
     go.disabled = true;
     try {
-      const response = await api.request<SearchResult | ContextResult>(contextMode ? '/v1/context' : '/v1/search', 'POST', contextMode ? { ...input, max_chars: input.max_tokens ? 32000 : 12000 } : input, signal);
+      const response = await api.request<SearchResult | ContextResult>(contextMode ? '/v1/context' : '/v1/search', 'POST', contextMode && !input.max_tokens ? { ...input, max_chars: 12000 } : input, signal);
       if (signal.aborted || requestId !== request) return;
       if (!Array.isArray(response.items)) throw new MemoryApiError(502, 'invalid_response');
       const shared = contextMode ? (response as ContextResult).budget : undefined;

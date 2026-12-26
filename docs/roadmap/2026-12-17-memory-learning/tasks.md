@@ -164,7 +164,12 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Tiempo de la transacción añadida**, con PostgreSQL local y sin HTTP: 31 ms de mediana con un proyecto de 100.000 memorias sin ninguna validada y 55 ms con 20 proyectos de 5.000. El peor caso medido de lo validado, 100.000 validadas y una etiqueta que nadie tiene, son 0,8 s.
 - **Cuándo el plan no lo usa** (la prueba del plan, roja en GitHub). Si el último `ANALYZE` vio unas pocas memorias, una por proyecto y una sola validada, y el índice crece después, PostgreSQL lo cree más caro que otro y recorre el proyecto entero. Reproducido, con el plan del fallo. El resultado es el mismo y dura hasta el siguiente autoanalyze. Con 100.000 memorias tarda de 0,3 a 0,5 s; con 300.000, hasta 1,2 s; con 50.000 de 8 KB, de 1 a 3,8 s (de 2 a 15 ms tras `ANALYZE`). Tras una restauración sin estadísticas usa el índice (2 ms). La consulta no cambia; la prueba hace `ANALYZE` antes y acepta el índice también como bitmap. 20 pasadas seguidas sin fallos, y otras 20 detrás de `test_store`, `test_erasure`, `test_usage` y `test_portal_collections`; sin el índice o con otra condición, falla.
 - **Suites** tras la unión: 450 pruebas de 18 módulos del servidor, 0 fallos y 0 saltadas (entre ellos `test_usage`, `test_erasure`, `test_migrations_additive` y los de contratos); 33 de tres módulos de `mcp/tests` y 99 de documentación y CI en `scripts/tests`, 0 fallos. Antes de la unión pasaron otras 57 de `mcp/tests`. `test_auth_cache` no arranca aquí: falta `pglast`.
-- **Pendiente:** `CHARS_PER_TOKEN = 4` es provisional hasta T-01. La suite entera y `mcp/tests`, en GitHub.
+- **Estimador medido por T-01** (sustituye a las cifras de arriba, que son con 4 caracteres por token). `CHARS_PER_TOKEN = 2`: contra el recuento real del proveedor, 16 textos sintéticos, 4 se quedaba corto en todos. Las líneas de índice gastan 1,85 (es) y 1,97 (en) caracteres por token; con 2, la estimación queda un 8 % y un 2 % por debajo de media. Las líneas medidas eran las de `kairos-mem`: **las de Kairos están sin medir**.
+- **Mínimo de `max_tokens`: 800.** Los campos fijos ocupan de 826 a 998 caracteres, de 413 a 499 tokens. Con 700 y capas con fallo, los títulos quedan en 1 carácter y, con un proyecto de 64, falta un grupo. Con 800 salen los tres, con títulos corrientes enteros; en el peor caso (proyecto de 64 caracteres y títulos de 103), con 30 caracteres de título.
+- **Los avisos fijos no se acortan.** Lo único repetido es el aviso de datos no fiables (80 caracteres, 40 tokens), y en `/v1` solo va en `warnings`. Quitar las capas en `ok` no ahorra nada en el peor caso, que es el que fija el mínimo.
+- **`max_chars`.** `context` nunca es más largo que la respuesta, y 8.000 tokens son 16.000 caracteres: su valor por defecto ya no corta. Sobran la frase de la descripción, los 32.000 del portal y el aviso de la guía.
+- **Contratos** exportados otra vez en `python:3.13`: cambian solo la descripción y el mínimo de `max_tokens`.
+- **Pendiente:** la suite entera, `mcp/tests` y `e2e_portal.py` (Chromium), en GitHub. `design.md` e `improvement-plan.md` siguen con 4 y 400.
 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
@@ -221,7 +226,22 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - Con 400 y validadas solo caben 3 líneas de lo relevante. Sin validadas llegan con extracto 31, 28 y 72 útiles con 400, 800 y 1.600; el resto trae solo su línea y hay que abrirla, coste que el banco no cuenta.
 - **El simulador lee el índice**: reconoce las líneas de memorias, documentos y hechos (`native:`); las de extracto no cuentan, aunque citen una referencia. La puerta de 10 puntos se aplica a cada presupuesto, con su prueba.
 - **Pruebas**: banco completo, salida 0, con dos ejecuciones iguales y lo de hoy idéntico al informe de antes; `test_simulated_agent`, `test_metrics`, `test_default_abstention` y `test_context_budget`, 94 pruebas, 0 fallos, 0 saltadas. `KAIROS_MIN_TESTS` sube de 3165 a 3167.
-- **Pendiente**: pasar las cifras a «Valores medidos» con la tasa real de T-01.
+- **Medida nueva, con 2 caracteres por token** (sustituye a las dos tablas de arriba). Presupuestos: el mínimo y los cuatro del portal. La parte con validadas es la misma sonda aparte, con 20 inventadas:
+
+| Presupuesto | Nombradas | Útiles | Tokens de la respuesta por útil | Con 20 validadas: nombradas | Útiles | Tokens por útil |
+|---|---|---|---|---|---|---|
+| Sin presupuesto | 720 | 72 de 72 | 9.068 | — | — | — |
+| 800 | 393 | 72 de 72 | 783 | 360 | 70 de 72 | 809 |
+| 900 (solo sonda) | 504 | 72 de 72 | 880 | 504 | 72 de 72 | 878 |
+| 1.000 | 641 | 72 de 72 | 982 | 576 | 72 de 72 | 976 |
+| 2.000 | 1.730 | 72 de 72 | 1.984 | 1.584 | 72 de 72 | 1.984 |
+| 4.000 | 2.050 | 72 de 72 | 3.741 | 3.490 | 72 de 72 | 3.986 |
+| 8.000 | 2.050 | 72 de 72 | 3.788 | 3.490 | 72 de 72 | 7.976 |
+
+- **Valor recomendado: 1.000.** 900 tampoco pierde ninguna con el proyecto del banco, de 19 caracteres, pero va justo: con un nombre de 40 caracteres y validadas pierde una (`d-lg-03`), y 1.000 no. Con uno de 64, el máximo, 1.000 pierde esa misma y hacen falta 1.100.
+- **Ahorro**: 9.068 frente a 982 tokens por memoria útil, nueve veces menos. Con el divisor de antes salían casi seis con 800.
+- **Pruebas de este cambio**: banco completo, salida 0 con la referencia nueva; 179 pruebas del servidor (`test_context_budget`, contratos y banco), con un fallo en `test_the_estimate_rounds_up`, que tenía el 4 escrito; corregida, `test_simulated_agent` pasa entero (12). `mcp/tests`: 15 de contrato y herramientas. Portal: 553 pruebas, tipos y compilación. Documentación y CI, 0 fallos. El número de pruebas no cambia, ni su mínimo.
+- **Pendiente**: pasar las cifras a «Valores medidos».
 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 

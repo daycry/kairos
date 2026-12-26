@@ -40,8 +40,8 @@ class SimulatedAgentTests(unittest.TestCase):
     def test_the_metrics_of_two_questions_computed_by_hand(self):
         texts = {'a': section('m2') + section('m1'), 'b': section('m3') + section('m4')}
         row, fake = measure(texts, questions(('a', ['m1']), ('b', ['m5'])))
-        tokens = sum(-(-len(text) // 4) for text in texts.values())
-        whole = sum(-(-context_budget.sent({'items': [{'item_id': 'i-m1'}], 'context': text}) // 4) for text in texts.values())
+        tokens = sum(-(-len(text) // sa.CHARS_PER_TOKEN) for text in texts.values())
+        whole = sum(-(-context_budget.sent({'items': [{'item_id': 'i-m1'}], 'context': text}) // sa.CHARS_PER_TOKEN) for text in texts.values())
         self.assertEqual(row, {'max_tokens': None, 'questions': 2, 'recall@5': 0.5, 'mrr': 0.25, 'injected': 4, 'used': 1, 'missed': ['b'], 'injected_tokens': tokens, 'answer_tokens': whole,
                                'usage_rate': 0.25, 'answered_rate': 0.5, 'tokens_per_useful': float(tokens), 'answer_tokens_per_useful': float(whole)})
         self.assertGreater(whole, tokens)
@@ -64,7 +64,7 @@ class SimulatedAgentTests(unittest.TestCase):
 
     def test_the_estimate_rounds_up(self):
         self.assertIs(sa.CHARS_PER_TOKEN, context_budget.CHARS_PER_TOKEN)
-        self.assertEqual([sa.estimate_tokens(n) for n in (0, 1, 4, 5)], [0, 1, 1, 2])
+        self.assertEqual([sa.estimate_tokens(n) for n in (0, 1, 2, 3)], [0, 1, 1, 2])
 
     def test_a_budget_reaches_the_request(self):
         row, fake = measure({'a': section('m1')}, questions(('a', ['m1'])), max_tokens=800)
@@ -137,7 +137,7 @@ class UsageGateTests(unittest.TestCase):
 
     def test_every_budget_that_is_measured_has_its_reference_and_its_gate(self):
         reference = json.loads((HERE / 'baseline.json').read_text(encoding='utf-8'))['usage']
-        self.assertEqual(sa.BUDGETS, {'no_budget': None, 'budget_400': 400, 'budget_800': 800, 'budget_1600': 1600})
+        self.assertEqual(sa.BUDGETS, {'no_budget': None, 'budget_800': 800, 'budget_1000': 1000, 'budget_2000': 2000, 'budget_4000': 4000, 'budget_8000': 8000})
         self.assertEqual({name: row['max_tokens'] for name, row in reference.items()}, sa.BUDGETS)
         for name, row in reference.items():
             with self.subTest(name):

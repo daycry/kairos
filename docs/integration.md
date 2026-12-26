@@ -75,17 +75,17 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 | `exclude_categories` | empty | Categories you do not want back, for example `agent-activity` (the technical noise of automatic capture) |
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
-| `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 400 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
+| `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 800 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
 | `abstain` (`search` only) | that of the server | Asks for [abstention](#order-confidence-and-abstention), or turns it off |
 
 `semantic_budget_ms` is validated by its JSON type: `true`, `"1100"`, `1.5` and also `500.0` are an error (422 in REST). Send `500`, without a decimal point or scientific notation. When the budget runs out, the answer keeps the lexical hits and brings `degraded` with `reason: timeout`. The server cancels its request to the provider; Ollama may finish the calculation it had started.
 
 #### Context with a token budget
 
-Without `max_tokens`, `context` answers as always. With it, you get an index of what is worth opening, and the whole answer fits:
+Without `max_tokens`, `context` answers as always. With it, you get an index of what is worth opening, and the whole answer fits. We suggest 1000:
 
 ```json
-{"project_ids": ["my-project"], "q": "order of the locks", "max_tokens": 800}
+{"project_ids": ["my-project"], "q": "order of the locks", "max_tokens": 1000}
 ```
 
 Each memory is one line of `context`, with its reference, its title (up to 100 characters), its date, its state and about what its content costs:
@@ -106,8 +106,8 @@ A document says `documento` and has no date or state. A fact of the `temporal` l
 - **Every group with something to say has at least one line**, unless what it brings is already in another group or `max_chars` is too small. What a group does not use goes to the others, and what is left at the end goes to excerpts of up to 300 characters, on an indented line under the memory. The lines go in the order of the table, and a memory appears once.
 - **The filters hold in the three groups:** permissions, `categories`, `tags` and `exclude_categories`. The technical captures (`agent-activity`) stay out unless you ask for them in `categories`. Without the `episodic` layer in `layers`, there is no `recent` or `validated`.
 - **`budget`** gives `max_tokens`, `estimated_tokens`, `chars_per_token` and `split`, with the `items` and `tokens` of each group. `items` is empty, `backends` only gives the `status` and the `reason` of each layer, and `truncated: true` says that something of the three groups did not fit. It does not tell of what the groups never brought: more than 20 memories per project, the recent ones beyond their window or the results beyond `limit`.
-- **The estimate** is the characters of the answer divided by `chars_per_token`, today 4. It is a provisional value, not the count of a model. It measures the text of the MCP tool, the longest form; `/v1` sends the same without indentation. The MCP repeats the answer in `structuredContent`, which is not counted: use one of the two.
-- **`max_chars` still bounds `context`**, with its default of 16,000 characters. Above some 4,000 tokens, raise it too, up to 32,000.
+- **The estimate** is the characters of the answer divided by `chars_per_token`, today 2. It is not the count of a model: measured against the real count of one, lines like these took between 1.85 characters per token (Spanish) and 1.97 (English), so on average the real figure is some 8 % and 2 % higher; prose takes fewer tokens than estimated. The references of Kairos itself are still to be measured. It measures the text of the MCP tool, the longest form; `/v1` sends the same without indentation. The MCP repeats the answer in `structuredContent`, which is not counted: use one of the two.
+- **`max_chars` still bounds `context`** if you lower it. Its default, 16,000 characters, holds any `max_tokens`.
 - **With an older version in between.** A 0.10.0 server refuses `max_tokens` with 422 `invalid_request`. An older kairos-mcp ignores it and gives the answer of always: if there is no `budget`, nobody applied it.
 
 **Your own automatic capture.** Before you store an automatic event, call `capture_policy(project_id)` and respect the local and the remote ceiling. After an uncertain delivery, `event_status(event_id, project_id)` needs current read and write permissions and can confirm `{found: false, event_id, project_id}`. Only that confirmed absence allows you to repeat the exact event; an MCP error is not an absence. The form `event_status(event_id)` keeps its contract.
