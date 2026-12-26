@@ -8,7 +8,7 @@ from .auth import SCOPES
 from .passwords import EXTERNAL_PASSWORD_HASH
 from .privacy import has_sensitive
 from .errors import Conflict, Forbidden, MemoryError, NotFound, Unauthorized
-from .auth_scope import _cached, _identity, invalidate_auth, require_each
+from .auth_scope import _cached, _identity, _uncached, invalidate_auth, require_each
 from .store_common import as_dict, canonical, new_id, clean
 from .store_graph import STRUCTURAL_PREDICATES_VERSION
 
@@ -164,6 +164,21 @@ class AuthMixin:
             actor['session_id'] = credential_id
         actor['permissions'] = actor['scopes']
         return actor
+
+    def _preload(self, c, actor, project_ids):
+        """Leaves in the cache of the transaction what `_require` would read project by project for these ones, in one statement. It refuses nothing: `_require` decides."""
+        row, key = self._active(c, actor)
+        if row['is_admin'] and not key:
+            if missing := _uncached(c, ('exists',), project_ids):
+                known = {project['id'] for project in c.execute('SELECT id FROM memory.projects WHERE id=ANY(%s)', (missing,))}
+                for project_id in missing:
+                    _cached(c, ('exists', project_id), lambda: project_id in known)
+        elif missing := _uncached(c, ('grants', actor['id']), project_ids):
+            grants = {}
+            for grant in c.execute('SELECT project_id,permission FROM memory.project_grants WHERE actor_id=%s AND project_id=ANY(%s)', (actor['id'], missing)):
+                grants.setdefault(grant['project_id'], set()).add(grant['permission'])
+            for project_id in missing:
+                _cached(c, ('grants', actor['id'], project_id), lambda: frozenset(grants.get(project_id, ())))
 
     def _visible_projects(self, c, actor):
         """The project rows the caller sees (before the page limit): all of them for an administrator without key, the key's for an administrator's key, else the granted ones."""

@@ -1,4 +1,6 @@
 """K-15: latency and answers of the API in `/metrics`, by declared route, method and class of status. A URL as it was asked, with its ids and its query, is never a label."""
+import asyncio
+import io
 import unittest
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -46,7 +48,6 @@ class HttpMetricsTests(unittest.TestCase):
         stats, job = '/v1/stats', '/v1/jobs/{job_id}'
         self.grows(stats, 'GET', '2xx', lambda: self.client.get(stats, params={'project_id': SECRET}))
         self.grows(stats, 'GET', '4xx', lambda: self.client.get(stats))
-        self.grows(stats, 'POST', '4xx', lambda: self.client.post(stats))
         self.store.stats.side_effect = RuntimeError('unforeseen')
         self.assertEqual(self.grows(stats, 'GET', '5xx', lambda: self.client.get(stats, params={'project_id': SECRET})).status_code, 503)
         self.store.get_job.return_value = {'id': 'x'}
@@ -65,8 +66,50 @@ class HttpMetricsTests(unittest.TestCase):
             self.assertIn(found['route'], declared)
             self.assertIn(found['method'], (*observability.HTTP_METHODS, observability.OTHER))
             self.assertIn(found.get('status', '2xx'), observability.HTTP_CLASSES)
-        self.assertGreater(requests('/v1/stats', observability.OTHER, '4xx'), 0, 'a method nobody knows is `other`')
+        self.assertGreater(requests('unmatched', observability.OTHER, '4xx'), 0, 'a method nobody knows is `other`')
         self.assertNotIn(SECRET, observability.render_metrics().decode().lower())
+
+    def test_a_method_the_route_does_not_have_adds_no_series_of_its_own(self):
+        """Nobody has to sign in to get a 405: with the template of the route, trying every method on every path would fill the registry."""
+        before = {(found['route'], found['method']) for found in labels()}
+        for route in [route for route in self.app.routes if route.path.startswith('/v1/')][::12]:
+            for method in (*observability.HTTP_METHODS, 'PROPFIND'):
+                if method not in route.methods:
+                    self.client.request(method, route.path.replace('{', '').replace('}', ''))
+        new = {(found['route'], found['method']) for found in labels()} - before
+        served = {(route.path, method) for route in self.app.routes for method in getattr(route, 'methods', None) or ()}
+        self.assertEqual({pair for pair in new if pair[0] != 'unmatched'} - served, set())
+        self.grows('unmatched', 'POST', '4xx', lambda: self.client.post('/v1/stats'))
+
+    def cut(self, *received):
+        """A request whose client goes away: `received` is what the server gets from it before the end."""
+        pending = [*received]
+
+        async def receive():
+            return pending.pop(0) if pending else {'type': 'http.disconnect'}
+
+        async def send(message):
+            pass
+        scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.0'}, 'http_version': '1.1', 'method': 'POST', 'scheme': 'http', 'path': '/v1/events', 'raw_path': b'/v1/events',
+                 'query_string': b'', 'headers': [(b'host', b'localhost'), (b'authorization', b'Bearer fixture')], 'client': ('127.0.0.1', 12345), 'server': ('localhost', 8790)}
+        asyncio.run(self.app(scope, receive, send))
+
+    def test_a_client_that_goes_away_while_it_sends_is_not_a_failure(self):
+        log = io.StringIO()
+        observability.configure_logging(log)
+        self.addCleanup(observability.remove_logging)
+        for name, received in (('halfway', [{'type': 'http.request', 'body': b'{"event', 'more_body': True}]), ('already gone', [])):
+            with self.subTest(name):
+                before = requests('unmatched', 'POST', '5xx'), requests('unmatched', 'POST', 'aborted'), timed('unmatched', 'POST')
+                self.cut(*received)
+                after = requests('unmatched', 'POST', '5xx'), requests('unmatched', 'POST', 'aborted'), timed('unmatched', 'POST')
+                self.assertEqual(after, (before[0], before[1]+1, before[2]), 'counted apart, and its time is not a latency of the API')
+        self.assertNotIn('unhandled_exception', log.getvalue())
+        self.assertEqual(log.getvalue().count('"status": 499') + log.getvalue().count('"status":499'), 2, log.getvalue())
+
+    def test_a_failure_with_the_client_there_still_counts(self):
+        self.store.stats.side_effect = RuntimeError('unforeseen')
+        self.assertEqual(self.grows('/v1/stats', 'GET', '5xx', lambda: self.client.request('GET', '/v1/stats', params={'project_id': 'a'}, content=b'a body')).status_code, 503)
 
     def test_metrics_publishes_them(self):
         self.client.get('/health/live')

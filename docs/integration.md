@@ -71,7 +71,7 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 
 | Field | Default | Effect |
 |---|---|---|
-| `match_mode` | `all` | `all` requires every word; `any`, some of them. With `any`, a query with no words (only signs or emoji) finds nothing by text |
+| `match_mode` | `all` | `all` requires every word; `any`, some of them. With `any`, a query with no words (only signs, emoji or spaces) finds nothing by text; only an empty query lists |
 | `exclude_categories` | empty | Categories you do not want back, for example `agent-activity` (the technical noise of automatic capture) |
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |

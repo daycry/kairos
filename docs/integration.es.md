@@ -71,7 +71,7 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 
 | Campo | Por defecto | Efecto |
 |---|---|---|
-| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos o emoji) no encuentra nada por texto |
+| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos, emoji o espacios) no encuentra nada por texto; solo la consulta vacía lista |
 | `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |

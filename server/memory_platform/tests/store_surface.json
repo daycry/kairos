@@ -153,6 +153,11 @@
       "kind": "function",
       "signature": "(self, c, username)"
     },
+    "_preload": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, c, actor, project_ids)"
+    },
     "_project_quota": {
       "contextmanager": false,
       "kind": "function",
