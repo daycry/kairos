@@ -545,7 +545,7 @@ Lo de `kairos-mem` está leído en su código, no ejecutado. T-16 debe probarlo.
 | **La elegida**, 51.000, todas con la versión N borrada | 5 ms | 10 ms | 25 ms |
 
 - El índice ocupa 72 KB con 1.000 retiradas y 2,5 MB con 51.000. Crearlo sobre 100.000 memorias tardó de 0,2 a 0,5 s.
-- **Carrera** con el `erase-text` y la ingesta reales, y una recuperación prototipo con estos bloqueos: 100 rondas (los dos órdenes, forzados, con `--memory` y con `--version`), siempre con una extraída. Ninguna tabla conservó el texto. Recuperar esperó 1,2 s como mucho.
+- **Carrera** con la ingesta real, `erase-text` real salvo el cambio propuesto en `_with_same_text`, y una recuperación prototipo con estos bloqueos (aún con el id de evento calculado): 100 rondas (los dos órdenes, forzados, con `--memory` y con `--version`), siempre con una extraída. Ninguna tabla conservó el texto. Recuperar esperó 1,2 s como mucho.
 - **Repetir:** 25 rondas de 8 recuperaciones a la vez, decididas por `item_versions`. Las 8 dieron el mismo recibo y quedó una sola versión nueva. Repetir una vieja después de volver a retirar devolvió su recibo y no la recuperó.
 - Una retirada tardía, con una versión anterior, dio siempre 409. Lo borrado y lo inexistente dieron el mismo 404 y el mismo mensaje.
 - **Extraídas:** vuelve la extraída con su vector vigente, también si la memoria se validó después de extraer; no vuelve la de un texto corregido ni la retirada a propósito.
