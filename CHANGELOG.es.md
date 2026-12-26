@@ -6,6 +6,51 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 
 ## [Sin publicar]
 
+**Un texto se puede borrar de verdad, el paquete rápido se copia y se restaura con una orden, y un webhook te avisa cuando algo se para.** El portal pide menos y carga menos.
+
+**Esta versión lleva la base de datos a la versión 21 del esquema.** Añade tres columnas y no quita nada. No borres textos mientras haya un worker o una API de la 0.9.0 en marcha: no saben que un texto se borró y pueden volver a guardarlo. [Cómo borrar un texto](docs/operations-erase.es.md).
+
+### Añadido — Borrar un texto de verdad (production-ready, T-15)
+
+- **`memory-admin erase-text`** borra el texto de una memoria, de una de sus versiones, de un evento, de un documento o de un proyecto entero, con todo lo que Kairos hizo con él. Sin `--confirm` solo enseña qué borraría. También renueva las estadísticas en las que PostgreSQL guarda muestras del texto.
+- **Lo que una persona cambió en una memoria extraída se nombra y no se borra**, salvo con `--whole-project`. Una versión que solo la validó, con el mismo texto, se borra también.
+- **Las copias anteriores y los equipos con kairos-mem conservan el texto.** [La guía](docs/operations-erase.es.md) dice dónde mirar y en qué orden.
+- **Para los clientes.** Un evento borrado que se vuelve a enviar recibe su recibo con `erased: true` y no se guarda nada. `get_observations` con `include_state` devuelve `erased: true` cuando se borró la versión actual. Los dos campos son opcionales. [Qué hace un cliente con su propia copia](docs/integration.es.md).
+
+### Añadido — Copiar y restaurar el paquete rápido (production-ready, T-17)
+
+- **Una orden lo copia y otra lo restaura.** `kairos-backup.ps1` (Windows) y `kairos-backup.sh` (Linux y macOS) solo necesitan Docker. Antes comprueban que Docker puede escribir en la carpeta; después paran Kairos, copian sus seis volúmenes, los comparan y vuelven a arrancarlo, también si algo falla o pulsas Ctrl+C.
+- **`restore` nunca escribe en un volumen que exista.** Restaura al lado, con otro nombre de proyecto, y al final muestra cómo volver al Kairos que estaba en marcha.
+- Vienen en el ZIP y en la release. [Copiar el paquete rápido](docs/operations-backup.es.md#copiar-el-paquete-rápido).
+
+### Añadido — Avisos y métricas (production-ready, T-05 y T-16)
+
+- **Avisos por webhook.** El servicio opcional `memory-alerts` avisa a una dirección tuya cuando la base no responde, la cola está parada, una copia programada o la sonda falla, se retrasa o no arranca, o su estado no se puede leer, y cuando se resuelve. También avisa de los fallos cortos que se repiten. Está apagado por defecto, es para el despliegue avanzado y nunca envía el texto de una memoria. [Prepararlo](docs/operations-monitoring.es.md#avisos-por-webhook).
+- **«Diagnóstico › Salud» muestra cómo terminaron la última copia programada y la última sonda.**
+- **`/metrics` publica la latencia y las respuestas de la API** por ruta, método y clase de estado. Un cliente que corta antes de terminar de enviar cuenta como `aborted`, no como un fallo.
+
+### Cambiado — Portal (production-ready, T-06 a T-10)
+
+- **Una memoria nueva solo necesita título y texto.** Los campos técnicos van plegados en «Avanzado» con valores por defecto, entre ellos una sesión por persona y día. La memoria que corrige se elige con un buscador, así que quien solo puede escribir ya no la indica a mano.
+- **«Contexto» tiene un botón «Copiar»**, y la categoría se elige entre las conocidas.
+- **«Desde tu última visita» parte de tu visita anterior**, guardada en el navegador para cada cuenta.
+- **Una lectura rechazada por un límite se reintenta sola una vez** al acabar la espera, con cuenta atrás.
+- **Abre con una lista ligera de proyectos**, carga las categorías solo cuando pides verlas y avisa si hay más de 100 proyectos.
+- **Sigue la actividad desde que se carga**, sin recorrer el historial del proyecto. Una pestaña oculta suelta su flujo a los 10 segundos y, al volver, sigue donde estaba.
+
+### Cambiado — Servidor (production-ready, T-01 a T-05 y T-15)
+
+- **`GET /v1/activity` acepta `start=now`**: una página nueva sigue el proyecto desde ese momento, sin volver a recibir toda su historia.
+- **`GET /v1/projects?view=summary`** lista los proyectos sin contar sus memorias y dice si hay más de 100.
+- **Buscar en muchos proyectos ya no comprueba los permisos uno a uno**, tampoco en documentos ni en vectores.
+- **Con `match_mode=any`, una consulta de solo signos, emoji o espacios ya no devuelve toda la memoria.**
+- **Mientras se borra un texto, las escrituras de ese proyecto esperan como mucho 2 segundos** y después reciben un 503 `store_timeout` que hay que repetir.
+- **La versión 21 del esquema** añade tres columnas que admiten nulo. `prune-tables` no borra nunca los identificadores de los eventos borrados.
+
+### Cambiado — Publicación (production-ready, T-11 a T-14)
+
+- **Las imágenes se prueban antes de publicarse.** El workflow de la release pasa la prueba de integración a las imágenes del ZIP y solo las sube si la supera; después comprueba que el registro tiene esas mismas imágenes.
+
 ## [0.9.0] - 2026-12-25
 
 **Un mapa que se lee, avisos más claros cuando falla la conexión y una parte justa del servidor para cada usuario.** El cliente anterior sale del repositorio. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-080).
