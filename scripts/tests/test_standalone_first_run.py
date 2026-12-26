@@ -1619,7 +1619,10 @@ class StackSettingsTests(unittest.TestCase):
                     self.assertEqual(services['memory-api']['environment'][name], advanced['memory-api']['environment'][name])
                     for file in ('README.md', 'README.es.md', 'variables.env'):
                         self.assertIn(name, (ROOT/'packaging'/'standalone'/file).read_text(encoding='utf-8'))
-            self.assertEqual(services['memory-egress']['environment'], advanced['memory-egress']['environment'], 'the proxy lets through the same hosts')
+            proxy = dict(advanced['memory-egress']['environment'])
+            self.assertEqual(proxy.pop('MEMORY_EGRESS_ALERT_HOST'), '${MEMORY_ALERT_WEBHOOK_HOST:-}')
+            self.assertEqual(services['memory-egress']['environment'], proxy, 'the proxy lets through the same hosts, except the one of the alerts, which the package does not have')
+            self.assertNotIn('MEMORY_ALERT', json.dumps(services))
 
     def digests(self):
         return '\n'.join(f'ghcr.io/daycry/kairos:{self.stack.VERSION}-{role}@sha256:{str(index) * 64}' for index, role in enumerate(self.stack.TAGS, 1)) + '\n'

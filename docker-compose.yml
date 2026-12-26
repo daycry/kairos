@@ -182,7 +182,8 @@ services:
     cpus: ${MEMORY_EGRESS_CPUS:-0}
     entrypoint: [python, -m, memory_platform.egress_proxy]
     environment:
-      MEMORY_EGRESS_ALLOW: "accounts.google.com,oauth2.googleapis.com,www.googleapis.com${MEMORY_OAUTH_CIMD_HOSTS:+,${MEMORY_OAUTH_CIMD_HOSTS}}${MEMORY_ALERT_WEBHOOK_HOST:+,${MEMORY_ALERT_WEBHOOK_HOST}}"
+      MEMORY_EGRESS_ALLOW: "accounts.google.com,oauth2.googleapis.com,www.googleapis.com${MEMORY_OAUTH_CIMD_HOSTS:+,${MEMORY_OAUTH_CIMD_HOSTS}}"
+      MEMORY_EGRESS_ALERT_HOST: ${MEMORY_ALERT_WEBHOOK_HOST:-}  # apart: a mistake here closes the way out of the alerts and not the one to Google
     networks:
       oidc-egress: {aliases: [oidc-listener]}
       egress: {gw_priority: 100}
