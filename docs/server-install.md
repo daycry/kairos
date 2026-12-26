@@ -2,7 +2,7 @@
 
 # Install the server from scratch
 
-This guide installs a new instance. To update a quick install that already has data, go to [update from 0.8.0](#update-from-080), [from 0.7.0](#update-from-070), [from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
+This guide installs a new instance. To update a quick install that already has data, go to [update from 0.10.0](#update-from-090), [from 0.8.0](#update-from-080), [from 0.7.0](#update-from-070), [from 0.6.0](#update-from-060) or [from 0.5.0](#update-from-050); for an advanced deployment, use [operations and recovery](operations-upgrade.md#update). To connect an agent to a server that already works, use [client installation](install.md).
 
 | Kind | For whom | Embeddings |
 |---|---|---|
@@ -56,17 +56,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Offline installation with the ZIP
 
-[**Download Kairos 0.9.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-0.9.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
+[**Download Kairos 0.10.0 · Linux x86-64 · 420 MB ZIP**](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
 In [GitHub Releases](https://github.com/daycry/kairos/releases/latest), open **Assets** and choose the ZIP that ends in `-linux-amd64.zip`. The **Source code** files contain only the source. Download also the `.sha256` file of the same version if you want to verify the ZIP before you extract it.
 
 On Linux, save both files together and run this command from the download folder.
 
 ```sh
-sha256sum -c kairos-0.9.0-linux-amd64.zip.sha256
+sha256sum -c kairos-0.10.0-linux-amd64.zip.sha256
 ```
 
-In PowerShell, compare the result of `Get-FileHash .\kairos-0.9.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
+In PowerShell, compare the result of `Get-FileHash .\kairos-0.10.0-linux-amd64.zip -Algorithm SHA256` with the value in the `.sha256` file. If they differ, download both files again.
 
 Extract the ZIP into a new folder and choose one of the two ways below. For local use you do not need to set variables or install Python, Ollama or another model.
 
@@ -91,6 +91,20 @@ If the API is still starting, wait a few seconds and repeat the last command.
 ### Finish the setup
 
 Follow the steps of the [first access](#first-access). Search and agents work without a connection. To sign in to the portal, the server and the browser must reach Google.
+
+## Update from 0.9.0
+
+> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+
+Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.9.0.yaml`. There is nothing to change in your `.env`.
+
+To go back, from the same folder and with the same `.env`:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.9.0.yaml up -d
+```
+
+You lose no data. If you erased a text for good, read first [what an earlier version does with it](operations-erase.md#with-an-earlier-version-of-kairos). The [package guide](../packaging/standalone/README.md#update-from-090) has the details, also for the ZIP and Portainer.
 
 ## Update from 0.8.0
 
@@ -312,7 +326,7 @@ On an existing installation, get the code of the new version as in [Update Kairo
 python scripts/deploy-memory.py --apply
 ```
 
-The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.9.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
+The procedure keeps configuration, secrets, models and volumes; it does not change the capture policy or send sources again. To go from 0.4.x to 0.10.0, add `--stop-services-before-migrate` and plan a maintenance window. `--rollback` returns to the previous images ([rollback](operations-upgrade.md#go-back-to-the-previous-version---rollback)). To diagnose without changing services:
 
 ```powershell
 python scripts/diagnose-deployment.py

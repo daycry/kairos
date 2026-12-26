@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -274,6 +274,8 @@ docker compose --profile alerts up -d memory-alerts
 ```
 
 Con la variante privada, añade sus dos `-f`. La copia y la sonda de la 0.9.0 no escriben cómo terminan, así que hasta que termine la siguiente el portal y los avisos pueden decir que van con retraso.
+
+**Si borraste un texto de verdad**, lee antes de volver [qué hace con él una versión anterior](operations-erase.es.md#con-una-versión-anterior-de-kairos).
 
 ### Volver a la 0.7.0
 

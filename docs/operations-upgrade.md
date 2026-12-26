@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -274,6 +274,8 @@ docker compose --profile alerts up -d memory-alerts
 ```
 
 With the private override, add its two `-f`. The copy and the probe of 0.9.0 do not write how they ended, so until the next one ends the portal and the alerts may say that they are late.
+
+**If you erased a text for good**, read before you go back [what an earlier version does with it](operations-erase.md#with-an-earlier-version-of-kairos).
 
 ### Go back to 0.7.0
 
