@@ -127,15 +127,28 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
 - **Previsión IA**: 1,66M in / 0,14M out tok · 2.880 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-01 (estimador), T-02; se integra después de T-03
-- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
+- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mp/tests/test_contract_additive.py`, `scripts/export-contracts.py`, `mcp/tests/test_contract_identity.py`, `mcp/tests/test_tools_t41.py`, `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_context_budget.py`, `test_contract_additive.py` y `test_mcp_contract_copy.py` · suite de `mcp/tests` en GitHub → verde
 
 **Criterios de aceptación**
-- [ ] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
-- [ ] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
-- [ ] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
-- [ ] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
-- [ ] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+- [x] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
+- [x] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
+- [x] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
+- [x] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
+- [x] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+
+**Evidencia** (2026-12-26)
+
+- **RED:** `test_context_budget` falló con `ImportError: cannot import name 'context_budget'`. Después, 22 pruebas, 0 fallos y 0 saltadas, con PostgreSQL 17 aislado.
+- **CA-15.** Se mide lo que sale por `/v1`, por el MCP interno y por `kairos-mcp`, con 400, 800 y 8.000 tokens y con títulos normales, largos, no ASCII, con comillas y barras y con caracteres de control. Siempre cabe, `estimated_tokens` es exacto y los tres grupos salen. El JSON no escapa lo que no es ASCII; sí las comillas, las barras y los caracteres de control, y así se cuentan.
+- **Sin `max_tokens`.** Las 72 preguntas de `dataset-v1`, con tres juegos de opciones y por las tres puertas: 648 respuestas (12,3 MB) del commit base `460a4ee`, que en `server/` y `mcp/` es la 0.10.0, contra las del código nuevo en la misma base de datos. 0 diferentes. También 0 con `kairos-mcp` anterior y API nueva, y al revés.
+- **Versiones cruzadas con `max_tokens`.** `kairos-mcp` nuevo contra la API anterior: error `invalid_request`, «Request does not match the API contract». `kairos-mcp` anterior contra la API nueva: ignora el parámetro y da la respuesta de siempre, sin `budget`.
+- **CA-16.** Con 200 memorias y 800 tokens, el índice nombra 14. Con texto caben 5 si solo se cuenta el texto, y 1 si se cuenta la respuesta entera de hoy, que lo repite en `items`.
+- **CA-17.** Prueba con 400 tokens: salen el resumen reciente, la regla validada de hace 400 días y una relevante. No entran la sustituida, la retirada, la de otro proyecto, lo excluido ni las capturas técnicas. El permiso y la versión se vuelven a comprobar al leer los grupos.
+- **CA-25.** Contratos exportados en `python:3.13`: 34 herramientas y `compatible()` sin violaciones contra las tres bases, con dos entradas en `contract_growth.json`.
+- **Tiempo de la transacción añadida**, en un contenedor con otros en marcha: 33 ms de mediana con un proyecto de 15.000 memorias sin ninguna validada, 35 ms con uno de 5.000 casi todas capturas técnicas y 68 ms con 20 proyectos de 500. Son funciones con PostgreSQL local, sin HTTP.
+- **Suites:** 427 pruebas de 20 módulos del servidor, 0 fallos (`test_auth_cache` no arranca aquí: falta `pglast`); 57 de seis módulos de `mcp/tests` y 21 de documentación en `scripts/tests`, 0 fallos.
+- **Pendiente:** `CHARS_PER_TOKEN = 4` es provisional hasta T-01. La suite entera y `mcp/tests`, en GitHub.
 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
