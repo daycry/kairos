@@ -2,7 +2,7 @@
 
 # Monitoring and alerts
 
-Kairos publishes state, logs and metrics, but it **sends no alert to anybody**. Connect them to your own system. This page is for the advanced deployment; the quick package only has the Docker healthchecks and logs.
+Kairos publishes state, logs and metrics. By default it **sends no alert to anybody**: turn on the [alerts by webhook](#alerts-by-webhook), or connect those signals to your own system. This page is for the advanced deployment; the quick package only has the Docker healthchecks and logs.
 
 ## What to watch
 
@@ -35,6 +35,7 @@ An answer from `/health/ready` does not prove that Kairos remembers: a stopped w
 | `memory-mcp` | `GET /health/live` | 15 s | 5 s | 6 | 90 s |
 | `memory-web` | `GET /health/live` of nginx itself; it does not call the API | 15 s | 5 s | 6 | 90 s |
 | `memory-probe` | The heartbeat of the loop is recent; start margin of 120 s | 60 s | 5 s | 3 | 180 s |
+| `memory-alerts` | Its loop looked less than 240 s ago; start margin of 60 s | 60 s | 5 s | 3 | 180 s |
 | `memory-worker` | The deadline written in `/tmp/kairos-worker-heartbeat` has not passed; start margin of 60 s | 30 s | 5 s | 3 | 90 s after the deadline of the last heartbeat |
 
 "`unhealthy` after" is `interval × retries`, plus the time each check takes. **Docker does not restart an `unhealthy` container**: it is a signal for you.
@@ -85,7 +86,90 @@ Even so, review any log before you share it.
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Worker | It lost the job or could not store the result. The job will be repeated |
 | `heartbeat_failed`, `heartbeat_file_failed` | Worker | It could not renew its turn or write the heartbeat |
 | `worker_loop_error` | Worker | Unexpected error. It waits and goes on |
+| `operation_status_failed` | Backup, probe | It could not write how it ended: the portal and the alerts do not hear about it |
+| `alert_sent`, `alert_failed` | Alerts | A notice, with its type in `kind`. A failure adds `code`, `status` and how many tries (`count`) |
+| `alerts_disabled` | Alerts | There is no address: it alerts nobody |
+| `alerts_standby` | Alerts | Another process already alerts; this one waits |
+| `alert_state_failed` | Alerts | It cannot write in `memory-status`. It goes on alerting, but a restart may repeat a notice |
+| `alerts_turn_failed` | Alerts | Unexpected error. It waits and goes on |
 | `backup_cycle_failed`, `backup_offsite_failed` | Backup | See [backups](operations-backup.md#error-codes) |
+
+## Alerts by webhook
+
+The optional service `memory-alerts` sends a notice to an address of yours when something fails, and another one when it is over. It is a process of its own: it goes on when the API, the worker or the database fall, and a slow webhook does not hold them back.
+
+| `type` | When it alerts |
+|---|---|
+| `database_down` | PostgreSQL has not answered for 2 minutes |
+| `queue_stuck` | A job has waited longer than `MEMORY_QUEUE_STUCK_SECONDS` |
+| `backup_failed` | The last cycle of `memory-backup` failed |
+| `backup_late` | More than two intervals and an hour have gone by without a copy ending. It waits 15 more minutes |
+| `probe_failed` | `memory-probe` has failed for 10 minutes |
+| `probe_late` | The probe has not ended in three intervals. It waits 15 more minutes |
+
+The copy and the probe count only if their services are used: they are optional too.
+
+### Turn them on
+
+1. Write in `.env` the address and its host:
+
+   ```dotenv
+   MEMORY_ALERT_WEBHOOK_URL=https://hooks.example.com/services/your-path
+   MEMORY_ALERT_WEBHOOK_HOST=hooks.example.com
+   MEMORY_ALERT_NAME=Office 1
+   ```
+
+2. Create the file `alert_webhook_secret` in `MEMORY_SECRETS_DIR`, next to the others and with the same permissions. Leave it empty if you do not want a signature.
+3. Send a test, and start the service when it arrives:
+
+   ```sh
+   docker compose up -d memory-egress
+   docker compose --profile alerts run --rm --no-deps memory-alerts test
+   docker compose --profile alerts up -d memory-alerts
+   ```
+
+The test prints `"status": "sent"`, and `signed` says whether it carries a signature. If it fails, it exits with `alert_test_failed` and a code: `egress_refused` (the host is not in `MEMORY_ALERT_WEBHOOK_HOST`, `memory-egress` was not recreated, or the address is private), `timeout`, `unreachable` or `http_status` with the status the webhook gave.
+
+**Webhook in a private network.** By default only `https` to a public address is accepted. For one of yours, inside your network, add the override; it also accepts `http` and any port, and does not go through `memory-egress`:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts up -d memory-alerts
+```
+
+### What it sends
+
+A `POST` with a small JSON and nothing else: no text of memories, titles, projects, users, internal addresses or error messages.
+
+```json
+{"type": "database_down", "state": "firing", "since": "2026-12-26T10:00:00Z", "version": "0.10.0", "text": "Kairos (Office 1): the database does not answer, since 2026-12-26T10:00:00Z.", "installation": "Office 1"}
+```
+
+`state` is `firing`, `reminder`, `resolved` or `test`. `since` is when the failure began, in UTC. `installation` is only there if you gave a name. Any answer of the 2xx class counts as received; redirects are not followed.
+
+- **One notice per incident.** A reminder comes every 24 hours (`MEMORY_ALERT_REMINDER_HOURS`). It is over after 5 minutes without failing. Something that comes and goes opens at most one incident an hour of each type.
+- **If the webhook does not answer**, it tries again after 30 s, 1 min, 2 min... up to once an hour. If the failure ends before anybody was told, nothing is sent.
+- **A restart repeats nothing**: what was sent is in the volume `memory-status`. With two processes, only one sends. If the service dies just between sending and writing it down, that notice may arrive twice.
+- **With the database down** you only hear about the database: the queue and the probe wait.
+
+**Slack** takes the notice as it is, in an incoming webhook: it shows `text`. **Microsoft Teams** asks for an adaptive card, so it needs a flow that receives the JSON and writes `text` in the channel. For anything else, read the fields.
+
+**Signature.** With a secret, each notice carries `X-Kairos-Timestamp` and `X-Kairos-Signature`. The second one is `sha256=` and the HMAC-SHA256, in hexadecimal, of the timestamp, a dot and the body as received. Compare it in constant time and refuse old timestamps.
+
+### If you stop using the copy or the probe
+
+Stopping `memory-backup` or `memory-probe` for good looks like a delay. Tell Kairos, with `backup` or `probe`:
+
+```sh
+docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
+```
+
+### What it cannot see
+
+If the whole machine, Docker or its Internet access falls, nobody alerts. Watch the public address from outside too. The free space of the disk and the certificates are not watched either.
+
+### In the portal
+
+**Diagnostics › Health** shows a general administrator when the last scheduled copy and the last probe ended, whether they went well and whether they are late. An installation without those services says so, and it is not a failure. Copies made by hand do not appear.
 
 ## Metrics
 

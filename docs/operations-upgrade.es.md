@@ -122,7 +122,7 @@ Un fallo detiene las fases siguientes. El resultado y la ruta de la copia (`back
 
 El script no importa fuentes ni cambia políticas de captura, modelos o puertos. Si el contenido cambia mientras lo compara, pide conciliarlo en vez de dar por bueno el despliegue.
 
-`memory-probe` y `memory-backup` son opcionales. Si estaban en marcha, el despliegue los recrea con la imagen nueva (`probe_recreated`, `backup_recreated`). Si no puede saber con qué ficheros Compose se crearon, no los toca, lo anota (`probe_recreate_skipped`, `backup_recreate_skipped`) y escribe la orden que debes ejecutar.
+`memory-probe`, `memory-backup` y `memory-alerts` son opcionales. Si estaban en marcha, el despliegue los recrea con la imagen nueva (`probe_recreated`, `backup_recreated`, `alerts_recreated`). Si no puede saber con qué ficheros Compose se crearon, no los toca, lo anota (`probe_recreate_skipped`, `backup_recreate_skipped`, `alerts_recreate_skipped`) y escribe la orden que debes ejecutar.
 
 ### Opciones
 

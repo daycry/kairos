@@ -339,7 +339,7 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | See the activity log | `GET /v1/activity-log` | Read | — |
 | See the operations | `GET /v1/jobs` | Read | — |
 | Retry an operation | `POST /v1/jobs/{job_id}/retry` | Write | — |
-| See the queue and its workers | `GET /v1/queue` | General administration, with a session | — |
+| See the queue, its workers, and how the last scheduled copy and the last probe ended | `GET /v1/queue` | General administration, with a session | — |
 | See the documents in force | `GET /v1/projects/{project_id}/manifest` | Read | — |
 | Publish a document | `POST /v1/projects/{project_id}/documents` | Publish and validate | — |
 | Retire a document | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publish and, for validated documents, validate | — |

@@ -150,9 +150,14 @@ export interface SessionSummary {
   touched: { kind: 'initiative' | 'task' | 'artifact' | (string & {}); name: string; memories: number }[];
   documents: { document_id: string; title: string; version: number; ref: string; memories: number }[]; truncated: boolean;
 }
+/** How the last scheduled copy or the last probe ended. `not_scheduled` is not a failure: the installation does not repeat it. */
+export interface ScheduledCheck {
+  state: 'not_scheduled' | 'waiting' | 'ok' | 'failed' | 'late' | 'unknown' | (string & {}); code?: string | null; interval_seconds?: number | null; last_run_at?: string | null; last_success_at?: string | null;
+}
 /** `GET /v1/queue`: a worker without a job leaves no trace, so only the busy ones come. */
 export interface QueueHealth {
   generated_at: string; depth: { state: string; destination: string; count: number }[]; oldest_pending_at?: string | null;
   failed: { destination: string; error_code?: string | null; count: number }[];
   workers: { worker_id?: string | null; running: number; lease_until?: string | null; lease_expired: boolean }[]; idle_workers_visible: boolean;
+  checks?: { backup: ScheduledCheck; probe: ScheduledCheck } | null;
 }

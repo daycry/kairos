@@ -1,4 +1,4 @@
-# Example Prometheus alerting rules for Kairos (the channel of an alert in this release is a metric, a log event and an exit code; sending it to a person is yours).
+# Example Prometheus alerting rules for Kairos (for whoever already has Prometheus; without it, the service `memory-alerts` tells a webhook: docs/operations-monitoring.md).
 # Load it with `rule_files:` in prometheus.yml and adjust the thresholds and `for:` to your installation. Nothing here is read by Kairos.
 #
 # - kairos_probe_*              the textfile written by `admin probe` (service `memory-probe`, see docs/operations-monitoring.md, "Round-trip probe and queue"): scrape it with node_exporter's textfile collector.

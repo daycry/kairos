@@ -54,6 +54,29 @@ class DeploymentTests(unittest.TestCase):
             run.assert_not_called()
             self.assertNotIn('synthetic-secret', str(caught.exception))
 
+    def test_an_installation_from_before_the_alerts_gets_their_volume_and_no_other_one(self):
+        """T-16: `memory-status` does not exist yet when an installation is updated, and the data volumes are still the ones of the installation."""
+        import yaml
+        written = {volume['name'] for volume in yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text(encoding='utf-8'))['volumes'].values()}
+        with workspace() as work:
+            root, directory = work / 'checkout', work / 'secrets'
+            root.mkdir()
+            directory.mkdir()
+            for name in ('postgres_password', 'dsn'):
+                (directory / name).write_bytes(b'synthetic')
+            args = arguments()
+            args.secret_dir = str(directory)
+            instance = deploy.Deployment(args, root)
+            self.assertEqual(written - set(instance.volumes), {'knowledge-graphs_memory-status'})
+            for names, refused in ((written, False), (written | {'another_memory-status'}, True), (written - {instance.volumes[0]}, True)):
+                effective = {'secrets': {'memory_postgres': {'file': str(directory / 'postgres_password')}}, 'volumes': {name: {'name': name} for name in names}}
+                with self.subTest(names=sorted(names)), patch.object(instance, 'run', return_value=json.dumps(effective)):
+                    if refused:
+                        with self.assertRaisesRegex(deploy.DeploymentError, 'data volumes'):
+                            instance.prepare()
+                    else:
+                        instance.prepare()
+
     def test_compose_matches_recorded_network_hashes_without_recreating_shared_networks(self):
         import yaml
         networks = yaml.safe_load((Path(__file__).parents[3]/'docker-compose.yml').read_text())['networks']

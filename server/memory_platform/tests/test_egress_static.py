@@ -40,7 +40,7 @@ DIAL = {'open_connection', 'create_connection', 'connect_tcp', 'sock_connect', '
         'create_subprocess_exec', 'create_subprocess_shell'}
 
 
-CONSUMERS = {'memory_platform/oidc.py', 'memory_platform/oauth_clients.py'}
+CONSUMERS = {'memory_platform/oidc.py', 'memory_platform/oauth_clients.py', 'memory_platform/alerts.py'}
 
 
 def restricted(name):

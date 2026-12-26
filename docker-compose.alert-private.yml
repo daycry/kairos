@@ -1,0 +1,7 @@
+# Override for a webhook of the alerts (T-16) in a private network. By default memory-alerts only gets out through memory-egress, with https and to a public address; this file lets it go straight
+# to the address of MEMORY_ALERT_WEBHOOK_URL, also with http and any port. For a webhook of yours, never for one on the Internet:
+#   docker compose -f docker-compose.yml -f docker-compose.alert-private.yml --profile alerts up -d memory-alerts
+services:
+  memory-alerts:
+    networks: [egress]
+    environment: {MEMORY_ALERT_PRIVATE: '1'}

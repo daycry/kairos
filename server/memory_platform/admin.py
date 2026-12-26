@@ -12,7 +12,7 @@ import tempfile
 import time
 import hashlib
 
-from . import generation, observability
+from . import generation, observability, operation_status
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
@@ -530,6 +530,8 @@ def main(argv=None):
         def run_once():
             """One probe: its report is printed and the verdict is the message an exit would carry (None: all fine)."""
             report = round_trip.probe_command(args.url, args.key_file, args.metrics_file, store_factory=open_store)
+            if report.get('code') not in ('interrupted', 'busy'):  # those two did not get to check anything
+                operation_status.finished('probe', report['status'] == 'probe_ok', report.get('code'))
             print(json.dumps(report, sort_keys=True), flush=True)
             if report['status'] != 'probe_ok':
                 hint = ' (the proxy in front of the API refused the request, not the key: see Cloudflare in docs/server-install.md)' if report['code'] == 'blocked_by_proxy' else ''  # T-11 (CA-01)
@@ -548,6 +550,11 @@ def main(argv=None):
             interval = round_trip.probe_interval()
         except round_trip.ProbeError as error:
             raise SystemExit('%s: %s' % (error.code, error)) from None
+        try:
+            limit = round_trip.probe_timeout()
+        except round_trip.ProbeError:  # each run fails and says so; the longest one allowed gives the margin
+            limit = round_trip.TIMEOUT_RANGE[1]
+        operation_status.started('probe', interval, 3 * interval + round_trip.cycle_bound(limit))
         beat = round_trip.heartbeat_path(args.metrics_file, args.heartbeat_file)
         done, stopped = 0, False
         try:
@@ -576,6 +583,7 @@ def main(argv=None):
     except Exception:
         if args.command == 'backup-cycle':  # a setting of the environment that is invalid (MEMORY_MAX_ATTEMPTS=0): nothing ran, and the metric of the last good cycle must not stay at 1
             record_failure(Path(args.output_dir).resolve())
+            operation_status.finished('backup', False, 'settings_invalid')
         raise
     if args.command == 'migrate':
         store.migrate()
@@ -704,11 +712,14 @@ def main(argv=None):
 
         def one_cycle():
             try:
-                return cycle_body()
+                report = cycle_body()
             except Exception as error:  # a failure before `run_cycle` took over (the recipients, the service file): the metric of the cycle says so too
                 if not getattr(error, 'offsite_recorded', False):
                     record_failure(output_dir)
+                operation_status.finished('backup', False, getattr(error, 'code', None))
                 raise
+            operation_status.finished('backup', True)
+            return report
 
         def cycle_body():
             recipients = encryption_plan(recipients_file, require_encryption)  # each cycle: a rotated recipients file is picked up
@@ -734,6 +745,7 @@ def main(argv=None):
             return dict(report, **tables)
         try:
             if args.loop:
+                operation_status.started('backup', interval, 2 * interval + 3600)
                 with terminate_as_exit():
                     run_loop(one_cycle, interval, cycles=LOOP_CYCLES)
             else:

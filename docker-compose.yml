@@ -182,7 +182,7 @@ services:
     cpus: ${MEMORY_EGRESS_CPUS:-0}
     entrypoint: [python, -m, memory_platform.egress_proxy]
     environment:
-      MEMORY_EGRESS_ALLOW: "accounts.google.com,oauth2.googleapis.com,www.googleapis.com${MEMORY_OAUTH_CIMD_HOSTS:+,${MEMORY_OAUTH_CIMD_HOSTS}}"
+      MEMORY_EGRESS_ALLOW: "accounts.google.com,oauth2.googleapis.com,www.googleapis.com${MEMORY_OAUTH_CIMD_HOSTS:+,${MEMORY_OAUTH_CIMD_HOSTS}}${MEMORY_ALERT_WEBHOOK_HOST:+,${MEMORY_ALERT_WEBHOOK_HOST}}"
     networks:
       oidc-egress: {aliases: [oidc-listener]}
       egress: {gw_priority: 100}
@@ -227,7 +227,9 @@ services:
       MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES: ${MEMORY_RATE_LIMIT_WRITE_BLOCK_BYTES:-32768}
       MEMORY_LARGE_BODY_CONCURRENCY: ${MEMORY_LARGE_BODY_CONCURRENCY:-1}
       MEMORY_PROJECTS_PER_USER: ${MEMORY_PROJECTS_PER_USER:-10}
+      MEMORY_STATUS_DIR: /status
     secrets: [memory_dsn, memory_google_client_secret]
+    volumes: ['memory-status:/status:ro']  # how the last copy and the last probe ended, for the portal; never the copies nor the key of the probe
     networks:
       memory-data: {}
       webui: {}
@@ -370,6 +372,7 @@ services:
       MEMORY_BACKUP_RECIPIENTS_FILE: /config/recipients.txt
       RCLONE_CONFIG: /config/rclone.conf
       HOME: /tmp
+      MEMORY_STATUS_DIR: /status
     secrets: [memory_dsn]
     entrypoint: [python, -m, memory_platform.admin]
     command: [backup-cycle, --loop]
@@ -377,6 +380,7 @@ services:
       - memory-backups:/backups
       - ${MEMORY_BACKUP_CONFIG_DIR:-./backup-config}:/config:ro
       - ${MEMORY_BACKUP_OFFSITE_DIR:-./offsite}:/offsite
+      - memory-status:/status
     networks: [memory-data]  # `dir:` needs no outside: docker-compose.backup-rclone.yml adds `egress` for an `rclone:` destination (T-54)
     init: true
     stop_grace_period: 60s
@@ -400,6 +404,7 @@ services:
       MEMORY_PROBE_INTERVAL: ${MEMORY_PROBE_INTERVAL:-300}
       MEMORY_PROBE_TIMEOUT: ${MEMORY_PROBE_TIMEOUT:-120}
       MEMORY_QUEUE_STUCK_SECONDS: ${MEMORY_QUEUE_STUCK_SECONDS:-900}
+      MEMORY_STATUS_DIR: /status
     secrets: [memory_dsn]
     entrypoint: [python, -m, memory_platform.admin]
     command: [probe, --loop]
@@ -407,6 +412,7 @@ services:
     # path the defaults of the command use. The encrypted copies of memory-backup, next to it in the volume, are not visible to this service.
     volumes:
       - {type: volume, source: memory-backups, target: /backups/probe, volume: {subpath: probe}}
+      - memory-status:/status
     networks: [memory-data]
     init: true
     # Healthy while the loop beats: the heartbeat file (only `probe --loop` writes it, at the start and the end of every cycle; an `admin probe` by hand writes the .prom but not this) is younger than
@@ -418,6 +424,42 @@ services:
       retries: 3
       start_period: 120s
     stop_grace_period: 15s  # the retirement after a SIGTERM has 8 s (docs/operations-monitoring.md, "How long it can take")
+
+  # Alerts by webhook (T-16), opt-in: `docker compose --profile alerts up -d memory-alerts`, with MEMORY_ALERT_WEBHOOK_URL and MEMORY_ALERT_WEBHOOK_HOST in `.env`. A process of its own, so that it
+  # is there when the API, the worker or the database fall. It has no way out but memory-egress, which only lets out the hosts of its list; docker-compose.alert-private.yml is for a webhook in a
+  # private network. Only this service has the address. Its file `alert_webhook_secret` in MEMORY_SECRETS_DIR has to exist: empty, the notices are not signed.
+  memory-alerts:
+    <<: *process
+    image: kairos-operator:latest
+    mem_limit: ${MEMORY_ALERTS_MEM_LIMIT:-128m}
+    cpus: ${MEMORY_ALERTS_CPUS:-0}
+    build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: operator}
+    profiles: [alerts]
+    restart: unless-stopped
+    environment:
+      MEMORY_DSN_FILE: /run/secrets/memory_dsn
+      MEMORY_LOG_LEVEL: ${MEMORY_LOG_LEVEL:-INFO}
+      MEMORY_EGRESS_PROXY: http://memory-egress:3128
+      MEMORY_STATUS_DIR: /status
+      MEMORY_ALERT_WEBHOOK_URL: ${MEMORY_ALERT_WEBHOOK_URL:-}
+      MEMORY_ALERT_WEBHOOK_HOST: ${MEMORY_ALERT_WEBHOOK_HOST:-}  # memory-egress has it in its list
+      MEMORY_ALERT_NAME: ${MEMORY_ALERT_NAME:-}
+      MEMORY_ALERT_REMINDER_HOURS: ${MEMORY_ALERT_REMINDER_HOURS:-24}
+      MEMORY_ALERT_SECRET_FILE: /run/secrets/memory_alert_webhook_secret
+      MEMORY_QUEUE_STUCK_SECONDS: ${MEMORY_QUEUE_STUCK_SECONDS:-900}
+    secrets: [memory_dsn, memory_alert_webhook_secret]
+    entrypoint: [python, -m, memory_platform.alerts]
+    command: [run]
+    volumes: ['memory-status:/status']
+    networks: [memory-data, oidc-egress]
+    init: true
+    healthcheck:
+      test: [CMD, python, -m, memory_platform.alerts, health]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 20s
 
 networks:
   memory-data: {internal: true}
@@ -444,8 +486,10 @@ networks:
 volumes:
   memory-postgres-data: {name: knowledge-graphs_memory-postgres-data}
   memory-backups: {name: knowledge-graphs_memory-backups}
+  memory-status: {name: knowledge-graphs_memory-status}  # small files: how the last copy and the last probe ended, and which alerts were sent. Nothing that has to be kept
 
 secrets:
   memory_google_client_secret: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/google_client_secret'}
+  memory_alert_webhook_secret: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/alert_webhook_secret'}
   memory_postgres: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/postgres_password'}
   memory_dsn: {file: '${MEMORY_SECRETS_DIR:?Set MEMORY_SECRETS_DIR outside the repository and synchronized folders}/dsn'}

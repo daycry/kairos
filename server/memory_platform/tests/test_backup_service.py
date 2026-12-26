@@ -68,7 +68,7 @@ class BackupServiceTests(unittest.TestCase):
     def test_it_reaches_only_the_database_and_mounts_only_the_copies_the_public_recipients_and_the_destination(self):
         self.assertEqual(sorted(self.service['networks']), ['memory-data'], 'no way out by default: docker-compose.backup-rclone.yml adds `egress` for an `rclone:` destination (T-54)')
         targets = sorted(re.search(r':(/\w+)(?::\w+)?$', v).group(1) for v in self.service['volumes'])
-        self.assertEqual(targets, ['/backups', '/config', '/offsite'])
+        self.assertEqual(targets, ['/backups', '/config', '/offsite', '/status'])
         config_mount = next(v for v in self.service['volumes'] if ':/config' in v)
         self.assertTrue(config_mount.endswith(':ro'), 'recipients and the rclone configuration are read, never written')
         self.assertFalse([v for v in self.service['volumes'] if 'ollama-proxy' in v or 'web/' in v], 'the files the installed project mounts are not this service\'s')

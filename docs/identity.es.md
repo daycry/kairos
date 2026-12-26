@@ -333,7 +333,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Consultar actividad | `GET /v1/activity-log` | Lectura | — |
 | Consultar operaciones | `GET /v1/jobs` | Lectura | — |
 | Reintentar una operación | `POST /v1/jobs/{job_id}/retry` | Escritura | — |
-| Ver la cola y sus procesos | `GET /v1/queue` | Administración general, con sesión | — |
+| Ver la cola, sus procesos y cómo terminaron la última copia programada y la última sonda | `GET /v1/queue` | Administración general, con sesión | — |
 | Ver los documentos vigentes | `GET /v1/projects/{project_id}/manifest` | Lectura | — |
 | Publicar documento | `POST /v1/projects/{project_id}/documents` | Publicación y validación | — |
 | Retirar documento | `DELETE /v1/projects/{project_id}/documents/{document_id}` | Publicación y, para documentos validados, validación | — |

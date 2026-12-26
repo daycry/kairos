@@ -104,7 +104,7 @@ The audit keeps who asked for each change and when it was applied (`generation.r
 | `ollama` | Proxy to your Ollama server |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Prepare the schema, the first user and the folder of the copies, and end |
 | `memory-admin` | Console of the operator. It runs command by command |
-| `memory-backup`, `memory-probe` | Optional: external copy and probe |
+| `memory-backup`, `memory-probe`, `memory-alerts` | Optional: external copy, probe and alerts |
 
 The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173` set `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1`, and register the new return address in your Google client ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
 

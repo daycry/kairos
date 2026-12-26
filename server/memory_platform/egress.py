@@ -1,4 +1,4 @@
-"""Bounded HTTPS for OIDC and CIMD. Use with async with client() as http."""
+"""Bounded HTTPS for OIDC, CIMD and the alerts. Use with async with client() as http."""
 import asyncio
 import os
 
@@ -18,9 +18,10 @@ class Refused(ValueError):
 
 class _Transport(httpx.AsyncHTTPTransport):
     limit = MAX_BODY
+    private = False
 
     async def handle_async_request(self, request):
-        if request.url.scheme != 'https' or request.url.port not in (None, 443):
+        if not self.private and (request.url.scheme != 'https' or request.url.port not in (None, 443)):
             raise ValueError('HTTPS on port 443 required')
         request.headers['Accept-Encoding'] = 'identity'
         async with asyncio.timeout(30):
@@ -40,10 +41,10 @@ class _Transport(httpx.AsyncHTTPTransport):
                 await response.aclose()
 
 
-def client(limit=MAX_BODY):
-    """`limit`: the bytes of the longest answer."""
-    proxy = os.environ.get('MEMORY_EGRESS_PROXY', 'http://memory-egress:3128')
+def client(limit=MAX_BODY, private=False):
+    """`limit`: the bytes of the longest answer. `private`: straight to the address, without `memory-egress` and also with http; only for one that the operator wrote and said that is private."""
+    proxy = None if private else os.environ.get('MEMORY_EGRESS_PROXY', 'http://memory-egress:3128')
     transport = _Transport(proxy=proxy, trust_env=False)
-    transport.limit = limit
+    transport.limit, transport.private = limit, private
     return httpx.AsyncClient(transport=transport, trust_env=False,
                              follow_redirects=False, timeout=httpx.Timeout(30, connect=5))

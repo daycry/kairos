@@ -104,7 +104,7 @@ La auditoría guarda quién pidió cada cambio y cuándo se aplicó (`generation
 | `ollama` | Proxy hacia tu servidor Ollama |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Preparan esquema, primer usuario y carpeta de copias, y terminan |
 | `memory-admin` | Consola del operador. Se ejecuta por órdenes |
-| `memory-backup`, `memory-probe` | Opcionales: copia externa y sonda |
+| `memory-backup`, `memory-probe`, `memory-alerts` | Opcionales: copia externa, sonda y avisos |
 
 Los puertos solo escuchan en el propio equipo. Para entrar desde fuera pon un proxy HTTPS delante de `5173`, define `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` y `MEMORY_COOKIE_SECURE=1` y registra la nueva dirección de retorno en tu cliente de Google ([servidor remoto](server-install.es.md#instalar-en-un-servidor-remoto)). No publiques `8790`.
 

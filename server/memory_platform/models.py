@@ -794,6 +794,18 @@ class QueueWorker(Model):
     lease_until: AwareDatetime | None = None
     lease_expired: bool
 
+class ScheduledCheck(Model):
+    """How the last scheduled copy, or the last round-trip probe, ended. `not_scheduled`: this installation does not repeat it, which is not a failure. `late`: another one should have ended."""
+    state: Annotated[Literal['not_scheduled', 'waiting', 'ok', 'failed', 'late', 'unknown'], Field(json_schema_extra=OPEN)]
+    code: str | None = None
+    interval_seconds: float | None = None
+    last_run_at: AwareDatetime | None = None
+    last_success_at: AwareDatetime | None = None
+
+class ScheduledChecks(Model):
+    backup: ScheduledCheck
+    probe: ScheduledCheck
+
 class QueueHealth(Model):
     """`GET /v1/queue` (A9), for the global administrator. `workers` only knows the ones that hold a job: `idle_workers_visible` is false because an idle worker leaves no trace in the database."""
     generated_at: AwareDatetime
@@ -802,6 +814,7 @@ class QueueHealth(Model):
     failed: list[QueueFailure]
     workers: list[QueueWorker]
     idle_workers_visible: bool
+    checks: ScheduledChecks | None = None
 
 class GenerationInput(Model):
     """`POST /v1/generation/requests` (CA-76). Without a field for a key on purpose: the job `reconfigure` asks for it in the terminal. `endpoint` only counts for `local`."""

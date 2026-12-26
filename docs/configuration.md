@@ -87,7 +87,7 @@ The sign-in always ends at `MEMORY_PUBLIC_URL`, so that origin must also be in `
 
 **Without Google nobody enters the portal.** The API still starts, but if the origin, the identifier or a valid secret is missing, **Entrar con Google** (Sign in with Google) answers 503 `oidc_not_configured`. Open sessions last until they expire, and API keys keep working.
 
-**Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`. Compose sets it up by itself; see [operations](operations-access.md#way-out-to-google).
+**Way out to the Internet.** `memory-api` does not go out directly: it talks to Google through `memory-egress`, a proxy that only accepts `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`, plus the hosts you add with `MEMORY_OAUTH_CIMD_HOSTS` and `MEMORY_ALERT_WEBHOOK_HOST`. Compose sets it up by itself; see [operations](operations-access.md#way-out-to-google).
 
 ### OAuth metadata
 
@@ -168,7 +168,9 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
 | `MEMORY_RETENTION_*_DAYS` | `memory-admin` and `memory-backup` |
 | `MEMORY_BACKUP_*` | `memory-backup` |
-| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe` |
+| `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe`; the last one, `memory-alerts` too |
+| `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` and `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
+| `MEMORY_ALERT_WEBHOOK_HOST` | `memory-alerts` and `memory-egress` |
 
 **Until 0.8.0, many of these did nothing in `.env`.** If you wrote one there and forgot it, it counts from the next version on. Check yours before you update:
 
@@ -182,7 +184,7 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 
 **The `MEMORY_BACKUP_*` of `.env` are only for the scheduled copy.** `memory-admin` does not receive them: with them, a copy made by hand would fail because it has no public keys, or `--prune` would keep another number of copies. To use one in a copy made by hand, give it with `-e`; [encrypt a manual copy](operations-backup.md#encrypt-a-manual-copy) has the whole command.
 
-These do not come from `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL` and `MEMORY_EMBED_ENABLED`, which Compose fixes, and the paths of the probe, which are options of its command.
+These do not come from `.env`: `MEMORY_DSN_FILE`, `MEMORY_OIDC_GOOGLE_CLIENT_SECRET_FILE`, `MEMORY_PROJECT_MAP_FILE`, `MEMORY_OLLAMA_URL`, `MEMORY_EMBED_ENABLED`, `MEMORY_STATUS_DIR`, `MEMORY_ALERT_SECRET_FILE` and `MEMORY_ALERT_PRIVATE`, which the Compose files fix, and the paths of the probe, which are options of its command.
 
 For one command of `memory-admin`, `-e` wins over `.env`:
 
@@ -389,6 +391,21 @@ The budgets of generated answers are not variables: they are in `AnswerLimits`, 
 
 <a id="límites-de-memoria-y-cpu-de-los-servicios"></a>
 
+### Alerts by webhook (`memory-alerts`)
+
+Off by default. The optional service `memory-alerts` (profile `alerts`) tells a webhook of yours about failures; how to start it and what it sends are in [monitoring](operations-monitoring.md#alerts-by-webhook). An invalid value stops only this service. Neither the portal nor the API can read or change any of this.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MEMORY_ALERT_WEBHOOK_URL` | Empty: it alerts nobody | Address of the webhook, with `https://`, a host name and port 443. Treat it as a secret: it may carry a token. It never appears in the logs |
+| `MEMORY_ALERT_WEBHOOK_HOST` | Empty | The host of that address, such as `hooks.example.com`. `memory-egress` only lets that one out, so recreate it after a change |
+| `MEMORY_ALERT_NAME` | Empty | Name of the installation in the notices: at most 60 letters, digits, spaces, dots, hyphens or brackets |
+| `MEMORY_ALERT_REMINDER_HOURS` | `24` | Hours between reminders while the failure goes on, from 0 to 999. `0`: none |
+| `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | Compose fixes it: it is the file `alert_webhook_secret` of `MEMORY_SECRETS_DIR`, which has to exist. Empty: unsigned. With at least 16 characters: the notices are signed |
+| `MEMORY_ALERT_PRIVATE` | Off | `docker-compose.alert-private.yml` sets it, for a webhook in your private network |
+
+The service also uses `MEMORY_QUEUE_STUCK_SECONDS`, from the table above. `MEMORY_STATUS_DIR` (`/status`, fixed by Compose) is where `memory-backup` and `memory-probe` write how they ended, for the alerts and the portal.
+
 ## Memory and CPU limits of the services
 
 Each service of the Compose file has two variables: `MEMORY_<SERVICE>_MEM_LIMIT` (a size such as `512m` or `2g`) and `MEMORY_<SERVICE>_CPUS` (a decimal such as `0.5`). If a container goes over its memory, Docker kills it and starts it again.
@@ -425,8 +442,10 @@ The VPS column is a proposal for 4 GB of memory and 2 vCPUs. An installation tha
 | `MEMORY_BACKUP_CPUS` | `0` | `0.5` | |
 | `MEMORY_PROBE_MEM_LIMIT` | `256m` | `256m` | `memory-probe` (profile `probe`) |
 | `MEMORY_PROBE_CPUS` | `0` | `0.5` | |
+| `MEMORY_ALERTS_MEM_LIMIT` | `128m` | `128m` | `memory-alerts` (profile `alerts`) |
+| `MEMORY_ALERTS_CPUS` | `0` | `0.5` | |
 
-**Limits are caps, not reservations.** Docker does not set that memory aside. In the VPS column the long-running services add up to 4.375 GB of caps (3.875 GB without `memory-backup`), more than the machine has, and that is on purpose: the peaks do not coincide. At rest the whole takes about 1.3 GB, and the realistic worst case is around 3.2 GB. On a 4 GB VPS add 1-2 GB of *swap*, and do not start the vector backfill during heavy use. With less than 4 GB, make the copies on another machine, and do not lower `memory-postgres` below `1536m` or `memory-worker` below `512m`.
+**Limits are caps, not reservations.** Docker does not set that memory aside. In the VPS column the long-running services add up to 4.5 GB of caps (4 GB without `memory-backup`), more than the machine has, and that is on purpose: the peaks do not coincide. At rest the whole takes about 1.3 GB, and the realistic worst case is around 3.2 GB. On a 4 GB VPS add 1-2 GB of *swap*, and do not start the vector backfill during heavy use. With less than 4 GB, make the copies on another machine, and do not lower `memory-postgres` below `1536m` or `memory-worker` below `512m`.
 
 **Backfill (`memory-postgres` and `memory-worker`).** If a limit kills one of the two while the vectors are created, the job returns to the queue and can repeat for ever. PostgreSQL needs about 1.5 GB while it builds the indexes with 256 MB of `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`. If you raise that variable or `MEMORY_CHUNK_MAX`, raise these two limits too.
 
