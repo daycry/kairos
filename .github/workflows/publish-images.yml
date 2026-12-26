@@ -62,6 +62,13 @@ jobs:
           for role in postgres inference mcp web api; do
             test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "kairos-local/$role:$VERSION")" = linux/amd64
           done
+      - name: The backup scripts of the ZIP are the ones of this commit
+        run: |
+          set -euo pipefail
+          # `release-files` takes them from the commit, to publish them next to the Compose file.
+          for name in kairos-backup.sh kairos-backup.ps1; do
+            unzip -p "kairos-$VERSION-linux-amd64.zip" "$name" | cmp - "packaging/standalone/$name"
+          done
       - name: Render the release stack with the images of the ZIP
         run: |
           set -euo pipefail

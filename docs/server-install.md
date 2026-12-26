@@ -129,7 +129,14 @@ Data, accounts, keys, settings and the Google client are kept. **Do not run `con
    docker compose -p kairos -f kairos-compose.yaml pull
    ```
 
-3. Stop the stack and copy its six volumes with [one command](operations-backup.md#copy-the-quick-package), giving it `kairos-compose-0.6.0.yaml`. Agents and the portal stop until step 4 ends.
+3. Stop the stack and copy its six volumes with [`kairos-backup`](operations-backup.md#copy-the-quick-package), giving it the Compose file of the earlier version. The copy leaves the stack stopped. Agents and the portal stop until step 4 ends. On Linux or macOS:
+
+   ```sh
+   docker compose -p kairos stop
+   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml
+   ```
+
+   On Windows, the second line is `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-0.6.0.yaml`.
 4. From the same folder and with the same `.env`, run:
 
    ```sh
@@ -138,7 +145,7 @@ Data, accounts, keys, settings and the Google client are kept. **Do not run `con
 
 The portal can take two or three minutes to come back. People and agents enter as before.
 
-With the ZIP, extract it into another folder and copy your `.env` there. In step 2 run `docker image load -i images.tar` in it, and in step 4 leave out `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back. With Portainer, update the stack with the new Compose file.
+With the ZIP, extract it into another folder and copy your `.env` there. In step 2 run `docker image load -i images.tar` in it, in step 3 leave out `--compose` and its file, and in step 4 leave out `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back. With Portainer, update the stack with the new Compose file.
 
 **To go back**, first revoke the `mpo_` tokens you have created, because [0.6.0 does not treat them well](operations-upgrade.md#go-back-to-060). Then run the same command with `kairos-compose-0.6.0.yaml`. The [package guide](../packaging/standalone/README.md#go-back-to-060) has the details.
 
@@ -171,16 +178,16 @@ The ZIP and its extracted folder are left in `.cache/`. Use `SHA256SUMS` to chec
 
 ### Publish the registry file of a release
 
-Run the **Publish Kairos images** workflow with the SHA-256 of the ZIP of the release. It tests the images of that ZIP first: it starts Kairos with a stand-in for the embeddings and runs the integration test, and it starts the `inference` image on its own, without network, and asks it for one embedding. If something fails, it uploads no tag. Then it publishes those same images and compares what the registry holds with what was tested. It never replaces a tag that exists. When it ends, its `kairos-compose` artifact holds `kairos-compose.yaml` and `kairos-compose.yaml.sha256`, made from the published digests. Attach **both** to the release:
+Run the **Publish Kairos images** workflow with the SHA-256 of the ZIP of the release. It tests the images of that ZIP first: it starts Kairos with a stand-in for the embeddings and runs the integration test, and it starts the `inference` image on its own, without network, and asks it for one embedding. If something fails, it uploads no tag. Then it publishes those same images and compares what the registry holds with what was tested. It never replaces a tag that exists. When it ends, its `kairos-compose` artifact holds five files: `kairos-compose.yaml`, made from the published digests, the two backup scripts, which are the ones of that ZIP, and their hashes, `kairos-compose.yaml.sha256` and `kairos-backup.sha256`. Attach **all five** to the release:
 
 ```sh
 gh run download <run> --name kairos-compose --dir kairos-compose
 cd kairos-compose
-sha256sum -c kairos-compose.yaml.sha256
-gh release upload v<version> kairos-compose.yaml kairos-compose.yaml.sha256 --repo daycry/kairos
+sha256sum -c kairos-compose.yaml.sha256 kairos-backup.sha256
+gh release upload v<version> kairos-compose.yaml kairos-compose.yaml.sha256 kairos-backup.sh kairos-backup.ps1 kairos-backup.sha256 --repo daycry/kairos
 ```
 
-To make them by hand, save the five `image@sha256:…` lines of the workflow summary in `digests.txt` and run `python packaging/standalone/bundle.py registry --digests digests.txt`. Both files are left in `.cache/kairos-<version>-linux-amd64/`. Without `--digests`, the bundler refuses to generate them.
+To make them by hand, save the five `image@sha256:…` lines of the workflow summary in `digests.txt` and run `python packaging/standalone/bundle.py registry --digests digests.txt`. The five files are left in `.cache/kairos-<version>-linux-amd64/`. Without `--digests`, the bundler refuses to generate them.
 
 ### Change the recommended version of kairos-mem
 
