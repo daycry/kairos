@@ -10,9 +10,13 @@ param([Parameter(Position = 0)][string]$Action, [Parameter(Position = 1)][string
 $ErrorActionPreference = 'Stop'
 $volumes = 'memory-postgres-data', 'db-password', 'api-dsn', 'settings', 'provider', 'identity'
 
-# These four jobs run in a container without a network, from the API image that the installation already has. kairos-backup.sh holds the same text:
+# These five jobs run in a container without a network, from the API image that the installation already has. kairos-backup.sh holds the same text:
 # neither quotes nor backslashes, because Windows PowerShell 5.1 does not pass them whole to a program.
 # The hash of each volume is read from the volume, and the file is checked against it. Blocks of 1 MB: with those of tar, 10 kB, Docker Desktop writes to the disk of Windows fourteen times slower.
+$seeJob = @'
+set -eu
+[ -f /copy/INVALID.txt ] && touch /copy/seen || exit 9
+'@
 $spaceJob = @'
 set -eu
 need=$(du -sk --apparent-size $1 | cut -f1)
@@ -37,9 +41,10 @@ chown --reference=. .env * || true
 $verifyJob = @'
 set -eu
 cd /copy
+[ -f SHA256SUMS ] || { echo Docker does not see the files of this copy; exit 1; }
 names() { echo compose.yaml .env kairos-copy.txt; for v in $V; do echo $v.tar; done; }
-for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 1; }; done
-sha256sum -c --strict --quiet SHA256SUMS
+for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 9; }; done
+sha256sum -c --strict --quiet SHA256SUMS || exit 9
 '@
 $restoreJob = @'
 set -eu
@@ -51,7 +56,8 @@ for v in $V; do
 done
 '@
 
-$script:env = ''; $script:image = ''; $script:helper = ''; $script:running = @(); $script:warning = ''; $script:privacy = ' Only your user can open its folder.'
+$script:env = ''; $script:image = ''; $script:helper = ''; $script:running = @(); $script:warning = ''; $script:privacy = ' Only your user can open its folder.'; $script:result = 0
+$unchecked = 'The copy was not checked: do not delete it. Nothing was restored.'
 $code = 0; $interrupted = $true
 
 # The lines that Docker answers. A failure of Docker ends the command.
@@ -63,7 +69,16 @@ function Get-Answer([string[]]$Arguments) {
 function Assert-Name([string]$Name) { if ($Name -cnotmatch '^[a-z0-9][a-z0-9_-]*$') { throw "'$Name' is not a project name: use lower-case letters, digits, - and _." } }
 function Get-Label([string]$Name, [string]$Container) { "$(Get-Answer 'inspect', '--format', ('{{index .Config.Labels `com.docker.compose.project.' + $Name + '`}}'), $Container)" }
 function Get-Container([string]$Of, [string[]]$More) { Get-Answer (@('ps', '-q', '--filter', "label=com.docker.compose.project=$Of", '--filter', 'label=com.docker.compose.oneoff=False') + $More) }
-function Get-Full([string]$Path) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
+# Without a separator at the end. `-File` gives 'C:\my copies"' when somebody writes "C:\my copies\", with the quotes.
+function Get-Full([string]$Path) {
+  if ($env:OS -eq 'Windows_NT') { $Path = $Path.TrimEnd('"') }
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+  $short = $full.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+  if ($short.Length -lt [IO.Path]::GetPathRoot($full).Length) { $full } else { $short }
+}
+# A path between single quotes, for a command that is pasted: PowerShell changes nothing inside.
+function Get-Quoted([string]$Path) { "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Path) + "'" }
+function Test-Image { $ErrorActionPreference = 'Continue'; docker image inspect $script:image 2>&1 | Out-Null; -not $LASTEXITCODE }
 function Write-Text([string]$Path, [string]$Text) { [IO.File]::WriteAllText($Path, $Text) }  # UTF-8 without a mark, and the line ends as they are
 
 function Get-ComposeArgument {
@@ -86,19 +101,35 @@ function Invoke-Job([string]$Mode, [string]$Access, [string]$Script, [string[]]$
   $arguments += '-v', "${Folder}:/copy:$Access", $script:image, '-c', $Script.Replace("`r", ''), 'sh'
   if ($More) { $arguments += $More }
   docker @arguments | Out-Host
-  if ($LASTEXITCODE) { throw 'the job in the container failed.' }
+  $script:result = $LASTEXITCODE
+  if ($script:result) { throw 'the job in the container failed.' }
 }
 
 function New-PrivateFolder([string]$Path) {
   if (Test-Path -LiteralPath $Path) { throw "$Path already exists. It must be a new folder." }
   New-Item -ItemType Directory -Path $Path | Out-Null
   if ($env:OS -eq 'Windows_NT') {
-    icacls $Path /inheritance:r /grant:r "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(OI)(CI)F" /Q | Out-Null
-  } else { chmod 700 $Path }
-  if ($LASTEXITCODE) {
-    $script:privacy = ''
-    Write-Host "WARNING: this disk has no permissions: whoever can read it can read the passwords in $Path." -ForegroundColor Yellow
+    $format = ''
+    try { $format = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Path))).DriveFormat } catch { }  # a network path has none
+    if ($format -notlike '*FAT*') {
+      try {
+        $acl = New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule ([Security.Principal.WindowsIdentity]::GetCurrent().User), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+        Set-Acl -LiteralPath $Path -AclObject $acl
+        if (-not (Get-Acl -LiteralPath $Path).AreAccessRulesProtected) { throw 'the disk ignores the permissions' }
+        return
+      } catch {
+        [IO.Directory]::Delete($Path)
+        throw "$Path cannot be made private ($($_.Exception.Message)). Nothing was written there: choose a folder on a local disk."
+      }
+    }
+  } else {
+    chmod 700 $Path
+    if (-not $LASTEXITCODE) { return }
   }
+  $script:privacy = ''
+  Write-Host "WARNING: this disk has no permissions: whoever can read it can read the passwords in $Path." -ForegroundColor Yellow
 }
 
 function Copy-Kairos {
@@ -140,12 +171,25 @@ function Copy-Kairos {
   if (-not $Folder) { $script:Folder = 'kairos-copy-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
   $script:Folder = Get-Full $Folder
   New-PrivateFolder $Folder
-  $script:helper = "kairos-backup-$PID"
-  try { Invoke-Job ro rw $spaceJob '/volumes', '/copy' } catch { [IO.Directory]::Delete($Folder); throw 'nothing was stopped and nothing was copied.' }
-
   $mark = Join-Path $Folder 'INVALID.txt'
   Write-Text $mark "This copy was not finished. Do not restore it.`n"
   $script:warning = "The copy in $Folder is NOT valid: it holds INVALID.txt. Delete it and repeat."
+  $script:helper = "kairos-backup-$PID"
+  # Before anything stops and before any secret is written: Docker can be on another machine, or not be allowed to write in this folder.
+  $reason = ''; $seen = Join-Path $Folder 'seen'
+  try {
+    Invoke-Job none rw $seeJob
+    if (-not (Test-Path -LiteralPath $seen)) { $script:result = 9; throw 'not here' }
+    Invoke-Job ro rw $spaceJob '/volumes', '/copy'
+  } catch {
+    if ($script:result -eq 9) { $reason = "Docker does not see $Folder, or cannot write in it. Use a folder on a disk of the machine where Docker runs. " }
+    foreach ($f in $seen, $mark) { [IO.File]::Delete($f) }
+    [IO.Directory]::Delete($Folder)
+    $script:warning = ''
+    throw "${reason}Nothing was stopped and nothing was copied."
+  }
+  [IO.File]::Delete($seen)
+
   Copy-Item -LiteralPath $Compose -Destination (Join-Path $Folder 'compose.yaml')
   if (Test-Path -LiteralPath $script:env -PathType Leaf) { Copy-Item -LiteralPath $script:env -Destination (Join-Path $Folder '.env') }
   else { Write-Text (Join-Path $Folder '.env') ''; Write-Host "There is no .env next to ${Compose}: the copy has an empty one, with the default port and network." }
@@ -190,15 +234,20 @@ function Restore-Kairos {
     if ($existing -ccontains "${Project}_$v") { throw "the volume ${Project}_$v already exists, and this command never writes in it. Choose another name with -Project." }
   }
   if (@(Get-Container $Project '-a')) { throw "there is already a project called $Project. Choose another name with -Project." }
-  if ($script:image.StartsWith('kairos-local/') -and -not @(Get-Answer 'image', 'ls', '-q', $script:image)) {
-    throw "the image $($script:image) is missing. In the folder of that version of the ZIP, run: docker image load -i images.tar"
+  if (-not (Test-Image)) {
+    if ($script:image.StartsWith('kairos-local/')) { throw "the image $($script:image) is missing. In the folder of that version of the ZIP, run: docker image load -i images.tar. $unchecked" }
+    docker pull $script:image | Out-Host
+    if ($LASTEXITCODE) { throw "Docker could not download the image $($script:image). $unchecked" }
   }
   $target = Get-Full $Project
   if (Test-Path -LiteralPath $target) { throw "$target already exists. Run the command from another folder, or choose another name with -Project." }
 
   $script:helper = "kairos-backup-$PID"
   Write-Host 'Checking the copy...'
-  try { Invoke-Job none ro $verifyJob } catch { throw 'the copy is damaged. Nothing was restored.' }
+  try { Invoke-Job none ro $verifyJob } catch {
+    if ($script:result -eq 9) { throw 'the copy is damaged. Nothing was restored.' }
+    throw "the check could not run. $unchecked"
+  }
   try { Invoke-Job none ro $spaceJob '/copy', '/' } catch { throw 'nothing was restored.' }
   New-PrivateFolder $target
   $script:warning = "The restore did not end. Do not use the volumes ${Project}_* nor ${target}: repeat with another -Project."
@@ -206,24 +255,36 @@ function Restore-Kairos {
   foreach ($f in 'compose.yaml', '.env') { Copy-Item -LiteralPath (Join-Path $Folder $f) -Destination $target }
   $script:warning = ''
 
-  $file = Join-Path $target 'compose.yaml'
+  $file = Get-Quoted (Join-Path $target 'compose.yaml')
   Write-Host ''
   Write-Host "Restored next to what you had, as the project $Project. It has not started. Its Compose file and its .env are in $target"
-  $installed = ''
-  $api = @(Get-Container $old '-a', '--filter', 'label=com.docker.compose.service=memory-api')[0]
-  if ($api) {
-    $installed = Get-Label 'config_files' $api
-    if ($installed -and (Test-Path -LiteralPath $installed -PathType Leaf)) { $installed = " -f `"$installed`"" } else { $installed = '' }
-    Write-Host "$old is still installed, with the same port and network. Remove its containers first. Never add -v, which deletes the data:"
-    Write-Host "  docker compose -p $old$installed down"
+  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. The one of the copy can hold older data.
+  $back = @()
+  $installed = Get-Answer 'ps', '-a', '--filter', 'label=com.docker.compose.service=memory-api', '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{.Label `com.docker.compose.project`}}'
+  foreach ($other in @($installed | Sort-Object -Unique)) {
+    if (-not @(Get-Answer 'ps', '-q', '--filter', "label=com.docker.compose.project=$other")) {
+      Write-Host "$other is installed too, and stopped. If its network clashes, remove its containers, and never add -v: docker compose -p $other down"
+      continue
+    }
+    $api = @(Get-Container $other '-a', '--filter', 'label=com.docker.compose.service=memory-api')[0]
+    $itsFile = Get-Label 'config_files' $api
+    $itsEnv = Get-Label 'environment_file' $api
+    $files = ''
+    if ($itsFile -and (Test-Path -LiteralPath $itsFile -PathType Leaf)) {
+      if ($itsEnv) { $files = " --env-file $(Get-Quoted $itsEnv)" }
+      $files += " -f $(Get-Quoted $itsFile)"
+    }
+    Write-Host "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
+    Write-Host "  docker compose -p $other$files down"
+    if (-not $files) { $files = ' -f <its Compose file>' }
+    $back += "  docker compose -p $other$files up -d"
   }
   Write-Host 'To start what was restored (Compose warns that it did not create the volumes: it is expected):'
-  Write-Host "  docker compose -p $Project -f `"$file`" up -d"
-  if ($old -cne $Project) {
-    if (-not $installed) { $installed = ' -f <its Compose file>' }
-    Write-Host "To go back to ${old}:"
-    Write-Host "  docker compose -p $Project -f `"$file`" down"
-    Write-Host "  docker compose -p $old$installed up -d"
+  Write-Host "  docker compose -p $Project -f $file up -d"
+  if ($back) {
+    Write-Host 'To go back to what runs now:'
+    Write-Host "  docker compose -p $Project -f $file down"
+    $back | ForEach-Object { Write-Host $_ }
   }
 }
 

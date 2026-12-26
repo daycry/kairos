@@ -70,6 +70,32 @@ class RestoreGuideTests(unittest.TestCase):
                     with self.subTest(guide=name, order=order):
                         self.assertIn(order, text)
 
+    def test_a_copy_by_hand_never_writes_over_another(self):
+        for _, copy in self.each():
+            self.assertRegex(copy, r'\nmkdir -m 700 \S+ &&\nfor v in ', 'without a new folder there is no loop')
+            self.assertRegex(copy, r'\nif \(New-Item -ItemType Directory \S+\) \{\n +foreach ')
+
+    def test_a_restore_is_discarded_by_the_full_names_of_its_volumes(self):
+        volumes = [f'kairos2_{name}' for name in stack.stack('model', 384)['volumes']]
+        for _, copy in self.each():
+            order, = re.findall(r'(?m)^docker volume rm (.*)$', copy)
+            self.assertEqual(sorted(order.split()), sorted(volumes))
+            users, = re.findall(r'(?m)^docker ps -a (.*)$', copy)
+            self.assertEqual(sorted(users.split()), sorted(value for name in volumes for value in ('--filter', 'volume=' + name)), 'first, that nothing uses them')
+            self.assertLess(copy.index(users), copy.index(order))
+            self.assertNotRegex(copy, r'(?m)^\s*docker (volume|system) prune')
+
+    def test_the_message_and_the_mark_say_whether_a_copy_is_valid(self):
+        """With code 1, a copy can be good: Kairos did not start again."""
+        for _, copy in self.each():
+            verdict = next(line for line in copy.splitlines() if '`The copy is valid`' in line)
+            self.assertRegex(verdict, r'`INVALID\.txt`.*(even if the code is not 0|aunque el código no sea 0)')
+
+    def test_an_update_stops_kairos_before_the_copy(self):
+        for name in ('docs/server-install.md', 'docs/server-install.es.md', 'packaging/standalone/README.md', 'packaging/standalone/README.es.md'):
+            with self.subTest(guide=name):
+                self.assertIn('   docker compose -p kairos stop\n   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml\n', (ROOT / name).read_text(encoding='utf-8'))
+
     def test_the_copy_of_the_quick_package_is_compared_with_its_volume(self):
         for _, copy in self.each():
             self.assertEqual(copy.count("alpine sh -c 'tar -C /source -cpf /copy/$V.tar . && tar -C /source -cpf - . | cmp - /copy/$V.tar'"), 2, 'in sh and in PowerShell')

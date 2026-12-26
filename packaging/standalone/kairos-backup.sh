@@ -7,11 +7,14 @@
 # Guide: https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#copy-the-quick-package
 set -eu
 umask 077
+unset CDPATH  # with it, `cd` can go to another folder and write its name
 volumes='memory-postgres-data db-password api-dsn settings provider identity'
 
-# These four jobs run in a container without a network, from the API image that the installation already has. kairos-backup.ps1 holds the same text:
+# These five jobs run in a container without a network, from the API image that the installation already has. kairos-backup.ps1 holds the same text:
 # neither quotes nor backslashes, because Windows PowerShell 5.1 does not pass them whole to a program.
 # The hash of each volume is read from the volume, and the file is checked against it. Blocks of 1 MB: with those of tar, 10 kB, Docker Desktop writes to the disk of Windows fourteen times slower.
+see_job='set -eu
+[ -f /copy/INVALID.txt ] && touch /copy/seen || exit 9'
 space_job='set -eu
 need=$(du -sk --apparent-size $1 | cut -f1)
 need=$((need + need / 10 + 65536))
@@ -31,9 +34,10 @@ echo Every file is identical to its volume.
 chown --reference=. .env * || true'
 verify_job='set -eu
 cd /copy
+[ -f SHA256SUMS ] || { echo Docker does not see the files of this copy; exit 1; }
 names() { echo compose.yaml .env kairos-copy.txt; for v in $V; do echo $v.tar; done; }
-for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 1; }; done
-sha256sum -c --strict --quiet SHA256SUMS'
+for f in $(names); do cut -c67- SHA256SUMS | grep -qxF $f || { echo SHA256SUMS does not list $f; exit 9; }; done
+sha256sum -c --strict --quiet SHA256SUMS || exit 9'
 restore_job='set -eu
 for v in $V; do [ $(ls -A /volumes/$v | wc -l) = 0 ] || { echo Not empty, left as it was: $v; exit 1; }; done
 for v in $V; do
@@ -43,6 +47,7 @@ for v in $V; do
 done'
 
 project='' compose='' env='' folder='' image='' helper='' running='' warning='' privacy=' Only your user can open its folder.'
+unchecked='The copy was not checked: do not delete it. Nothing was restored.'
 
 say() { printf '%s\n' "$*"; }  # not echo: that of some shells reads the backslashes of a path
 die() { say "ERROR: $*" >&2; exit 1; }
@@ -101,6 +106,16 @@ job() {
     -v "$folder:/copy:$access" "$image" -c "$script" sh "$@"
 }
 
+# A path between single quotes, for a command that is pasted: the shell changes nothing inside.
+quote() { printf "'%s'" "$(printf '%s\n' "$1" | sed "s/'/'\\\\''/g")"; }
+
+# The full path. Never an empty one: with a folder that was deleted, `pwd` of some shells writes nothing and ends well, and the files would go to the root.
+full() {
+  path=$(cd -- "$1" && pwd -P) || path=''
+  [ -n "$path" ] || die "the folder '$1' is no longer there. Go into another folder, and repeat."
+  printf '%s\n' "$path"
+}
+
 private_folder() {
   mkdir -m 700 "$1" || die "cannot create $1. It must be a new folder, inside one that exists."
   case $(ls -ld "$1") in drwx------*) ;; *) privacy=''; say "WARNING: this disk has no permissions: whoever can read it can read the passwords in $1." >&2 ;; esac
@@ -144,12 +159,27 @@ copy() {
 
   folder=${folder:-kairos-copy-$(date +%Y%m%d-%H%M%S)}
   private_folder "$folder"
-  folder=$(cd "$folder" && pwd -P)
-  helper=kairos-backup-$$
-  job ro rw "$space_job" /volumes /copy || { rmdir "$folder"; die 'nothing was stopped and nothing was copied.'; }
-
+  folder=$(full "$folder")
   say 'This copy was not finished. Do not restore it.' > "$folder/INVALID.txt"
   warning="The copy in $folder is NOT valid: it holds INVALID.txt. Delete it and repeat."
+  helper=kairos-backup-$$
+  # Before anything stops and before any secret is written: Docker can be on another machine, or not be allowed to write in this folder.
+  reason=''
+  code=0
+  job none rw "$see_job" || code=$?
+  if [ $code = 9 ] || { [ $code = 0 ] && [ ! -f "$folder/seen" ]; }; then
+    reason="Docker does not see $folder, or cannot write in it. Use a folder on a disk of the machine where Docker runs. "
+  elif [ $code = 0 ]; then
+    job ro rw "$space_job" /volumes /copy || code=1
+  fi
+  rm -f "$folder/seen"
+  if [ $code != 0 ] || [ -n "$reason" ]; then
+    rm "$folder/INVALID.txt"
+    rmdir "$folder"
+    warning=''
+    die "${reason}Nothing was stopped and nothing was copied."
+  fi
+
   cp "$compose" "$folder/compose.yaml"
   if [ -f "$env" ]; then cp "$env" "$folder/.env"; else : > "$folder/.env"; say "There is no .env next to $compose: the copy has an empty one, with the default port and network."; fi
   version=$(printf '%s\n' "$image" | sed 's/@.*//; s/.*:\([0-9][0-9.]*[0-9]\).*/\1/')
@@ -174,7 +204,7 @@ copy() {
 
 restore() {
   [ -d "$folder" ] || die "there is no copy in '$folder'."
-  folder=$(cd "$folder" && pwd -P)
+  folder=$(full "$folder")
   [ ! -e "$folder/INVALID.txt" ] || die "the copy in $folder is not valid: it was not finished."
   for f in SHA256SUMS kairos-copy.txt; do [ -f "$folder/$f" ] || die "$folder is not a copy of this command: it has no $f."; done
   old=$(sed -n 's/^project=//p' "$folder/kairos-copy.txt")
@@ -189,15 +219,19 @@ restore() {
     ! has_line "$existing" "${project}_$v" || die "the volume ${project}_$v already exists, and this command never writes in it. Choose another name with --project."
   done
   [ -z "$(of_project -a)" ] || die "there is already a project called $project. Choose another name with --project."
-  case $image in
-    kairos-local/*) [ -n "$(docker image ls -q "$image")" ] || die "the image $image is missing. In the folder of that version of the ZIP, run: docker image load -i images.tar" ;;
-  esac
-  target=$(pwd -P)/$project
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    case $image in kairos-local/*) die "the image $image is missing. In the folder of that version of the ZIP, run: docker image load -i images.tar. $unchecked" ;; esac
+    docker pull "$image" || die "Docker could not download the image $image. $unchecked"
+  fi
+  target=$(full .)
+  target=$target/$project
   [ ! -e "$target" ] || die "$target already exists. Run the command from another folder, or choose another name with --project."
 
   helper=kairos-backup-$$
   say 'Checking the copy...'
-  job none ro "$verify_job" || die 'the copy is damaged. Nothing was restored.'
+  code=0
+  job none ro "$verify_job" || code=$?
+  case $code in 0) ;; 9) die 'the copy is damaged. Nothing was restored.' ;; *) die "the check could not run. $unchecked" ;; esac
   job none ro "$space_job" /copy / || die 'nothing was restored.'
   private_folder "$target"
   warning="The restore did not end. Do not use the volumes ${project}_* nor $target: repeat with another --project."
@@ -207,20 +241,28 @@ restore() {
 
   say ''
   say "Restored next to what you had, as the project $project. It has not started. Its Compose file and its .env are in $target"
-  installed=''
-  api=$(docker ps -a -q --filter "label=com.docker.compose.project=$old" --filter label=com.docker.compose.service=memory-api | head -1)
-  if [ -n "$api" ]; then
-    installed=$(label config_files "$api")
-    if [ -f "$installed" ]; then installed=" -f \"$installed\""; else installed=''; fi
-    say "$old is still installed, with the same port and network. Remove its containers first. Never add -v, which deletes the data:"
-    say "  docker compose -p $old$installed down"
-  fi
+  # Any other Kairos of this machine, whatever its name: the one that runs is the one to remove first and to go back to. The one of the copy can hold older data.
+  back=''
+  for other in $(docker ps -a --filter label=com.docker.compose.service=memory-api --filter label=com.docker.compose.oneoff=False --format '{{.Label `com.docker.compose.project`}}' | sort -u); do
+    if [ -z "$(docker ps -q --filter "label=com.docker.compose.project=$other")" ]; then
+      say "$other is installed too, and stopped. If its network clashes, remove its containers, and never add -v: docker compose -p $other down"
+      continue
+    fi
+    api=$(docker ps -a -q --filter "label=com.docker.compose.project=$other" --filter label=com.docker.compose.service=memory-api | head -1)
+    file=$(label config_files "$api")
+    env=$(label environment_file "$api")
+    files=''
+    if [ -f "$file" ]; then files=" ${env:+--env-file $(quote "$env") }-f $(quote "$file")"; fi
+    say "$other is running. If it uses the same port or network, remove its containers first. Never add -v, which deletes the data:"
+    say "  docker compose -p $other$files down"
+    back="$back
+  docker compose -p $other${files:- -f <its Compose file>} up -d"
+  done
   say 'To start what was restored (Compose warns that it did not create the volumes: it is expected):'
-  say "  docker compose -p $project -f \"$target/compose.yaml\" up -d"
-  if [ "$old" != "$project" ]; then
-    say "To go back to $old:"
-    say "  docker compose -p $project -f \"$target/compose.yaml\" down"
-    say "  docker compose -p $old${installed:- -f <its Compose file>} up -d"
+  say "  docker compose -p $project -f $(quote "$target/compose.yaml") up -d"
+  if [ -n "$back" ]; then
+    say 'To go back to what runs now:'
+    say "  docker compose -p $project -f $(quote "$target/compose.yaml") down$back"
   fi
 }
 

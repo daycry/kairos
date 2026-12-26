@@ -129,7 +129,14 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
    docker compose -p kairos -f kairos-compose.yaml pull
    ```
 
-3. Para el stack y copia sus seis volúmenes con [una orden](operations-backup.es.md#copiar-el-paquete-rápido), dándole `kairos-compose-0.6.0.yaml`. Los agentes y el portal se paran hasta que termina el paso 4.
+3. Para el stack y copia sus seis volúmenes con [`kairos-backup`](operations-backup.es.md#copiar-el-paquete-rápido), dándole el fichero Compose de la versión anterior. La copia deja el stack parado. Los agentes y el portal se paran hasta que termina el paso 4. En Linux o macOS:
+
+   ```sh
+   docker compose -p kairos stop
+   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml
+   ```
+
+   En Windows, la segunda línea es `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-0.6.0.yaml`.
 4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
 
    ```sh
@@ -138,7 +145,7 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
 
 El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
 
-Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejecuta en ella `docker image load -i images.tar`, y en el paso 4 omite `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás. Con Portainer, actualiza el stack con el Compose nuevo.
+Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejecuta en ella `docker image load -i images.tar`, en el paso 3 quita `--compose` y su fichero, y en el paso 4 omite `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás. Con Portainer, actualiza el stack con el Compose nuevo.
 
 **Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
 
@@ -171,16 +178,16 @@ El ZIP y su carpeta descomprimida quedan en `.cache/`. Consulta `SHA256SUMS` par
 
 ### Publicar el archivo del registro de una release
 
-Ejecuta el workflow **Publish Kairos images** con el SHA-256 del ZIP de la release. Primero prueba las imágenes de ese ZIP: arranca Kairos con un sustituto de los embeddings y pasa la prueba de integración, y arranca la imagen `inference` aparte, sin red, y le pide un embedding. Si algo falla, no sube ninguna etiqueta. Después publica esas mismas imágenes y compara lo que tiene el registro con lo probado. Nunca sustituye una etiqueta que ya existe. Al terminar, su artefacto `kairos-compose` contiene `kairos-compose.yaml` y `kairos-compose.yaml.sha256`, generados con los digests publicados. Adjunta **los dos** a la release:
+Ejecuta el workflow **Publish Kairos images** con el SHA-256 del ZIP de la release. Primero prueba las imágenes de ese ZIP: arranca Kairos con un sustituto de los embeddings y pasa la prueba de integración, y arranca la imagen `inference` aparte, sin red, y le pide un embedding. Si algo falla, no sube ninguna etiqueta. Después publica esas mismas imágenes y compara lo que tiene el registro con lo probado. Nunca sustituye una etiqueta que ya existe. Al terminar, su artefacto `kairos-compose` contiene cinco archivos: `kairos-compose.yaml`, generado con los digests publicados, los dos guiones de copia, que son los de ese ZIP, y sus huellas, `kairos-compose.yaml.sha256` y `kairos-backup.sha256`. Adjunta **los cinco** a la release:
 
 ```sh
 gh run download <ejecución> --name kairos-compose --dir kairos-compose
 cd kairos-compose
-sha256sum -c kairos-compose.yaml.sha256
-gh release upload v<versión> kairos-compose.yaml kairos-compose.yaml.sha256 --repo daycry/kairos
+sha256sum -c kairos-compose.yaml.sha256 kairos-backup.sha256
+gh release upload v<versión> kairos-compose.yaml kairos-compose.yaml.sha256 kairos-backup.sh kairos-backup.ps1 kairos-backup.sha256 --repo daycry/kairos
 ```
 
-Para generarlos a mano, guarda en `digests.txt` las cinco líneas `imagen@sha256:…` del resumen del workflow y ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Los dos quedan en `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generarlos.
+Para generarlos a mano, guarda en `digests.txt` las cinco líneas `imagen@sha256:…` del resumen del workflow y ejecuta `python packaging/standalone/bundle.py registry --digests digests.txt`. Los cinco quedan en `.cache/kairos-<versión>-linux-amd64/`. Sin `--digests` el empaquetador se niega a generarlos.
 
 ### Cambiar la versión recomendada de kairos-mem
 

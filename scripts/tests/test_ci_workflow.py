@@ -16,6 +16,7 @@ import tempfile
 import textwrap
 from threading import Thread
 import unittest
+import zipfile
 from unittest import mock
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github' / 'workflows' / 'ci.yml'
@@ -1161,6 +1162,19 @@ class ReleaseScriptTests(unittest.TestCase):
         result, _ = self.step('release-files', self.PIN, STACK='0' * 64)
         self.assertNotEqual(result.returncode, 0, 'a stack that is not the tested one')
 
+    def test_the_backup_scripts_of_the_release_are_the_ones_of_the_zip(self):
+        """`release-files` takes them from the commit: before anything is published, they must be the ones of the ZIP."""
+        names = ('kairos-backup.sh', 'kairos-backup.ps1')
+        for changed in (None, *names):
+            with self.subTest(changed=changed):
+                with zipfile.ZipFile(self.folder / f'work/kairos-{self.VERSION}-linux-amd64.zip', 'w') as archive:
+                    for name in names:
+                        text = (self.ROOT / 'packaging/standalone' / name).read_bytes()
+                        (self.folder / 'work/packaging/standalone' / name).write_bytes(text)
+                        archive.writestr(name, text + b'#' * (name == changed))
+                result, _ = self.step('kairos-it', 'The backup scripts of the ZIP are the ones of this commit')
+                self.assertEqual(result.returncode == 0, changed is None, result.stdout + result.stderr)
+
     def test_nothing_is_uploaded_if_one_image_is_not_the_tested_one(self):
         values = self.zip_tested()
         self.image('local', f'kairos-local/api:{self.VERSION}', 'another image')  # the last one of the list
@@ -1353,6 +1367,16 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertRegex(upload, r'/kairos-backup\.sh\n[^\n]*/kairos-backup\.ps1\n[^\n]*/kairos-backup\.sha256\n')
         self.assertIn('sha256sum --check kairos-compose.yaml.sha256 kairos-backup.sha256', job)
         self.assertIn('if-no-files-found: error', upload)
+
+    def test_the_guide_checks_and_uploads_every_file_of_the_artifact(self):
+        text = WORKFLOW.with_name('publish-images.yml').read_text(encoding='utf-8')
+        files = re.findall(r'(?m)^            release/(\S+)$', text)
+        check = re.search(r'sha256sum --check (.*)', jobs(text)['release-files'])[1]
+        for name in ('server-install.md', 'server-install.es.md'):
+            with self.subTest(guide=name):
+                guide = (WORKFLOW.parents[2] / 'docs' / name).read_text(encoding='utf-8')
+                self.assertEqual(sorted(re.search(r'(?m)^gh release upload \S+ (.*) --repo daycry/kairos$', guide)[1].split()), sorted(files))
+                self.assertIn(f'\nsha256sum -c {check}\n', guide)
 
     def test_rendered_release_has_no_tags_builds_or_deployment_resources(self):
         root = WORKFLOW.parents[2]
