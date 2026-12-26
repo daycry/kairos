@@ -61,7 +61,7 @@ ENDPOINTS = {
     'revoke_document': ('DELETE', P + '/documents/{document_id}', {'project_id': path('project_id'), 'document_id': path('document_id'), 'version': query('version')}),
     'search': ('POST', '/v1/search', same('body', 'project_ids', 'q', 'layers', 'limit', 'semantic', 'semantic_budget_ms', 'abstain')),
     'details': ('POST', '/v1/details', same('body', 'refs', 'max_chars')),
-    'context': ('POST', '/v1/context', same('body', 'project_ids', 'q', 'layers', 'limit', 'max_chars', 'semantic', 'match_mode', 'exclude_categories', 'semantic_budget_ms')),
+    'context': ('POST', '/v1/context', same('body', 'project_ids', 'q', 'layers', 'limit', 'max_chars', 'semantic', 'match_mode', 'exclude_categories', 'semantic_budget_ms', 'max_tokens')),
     'timeline': ('POST', '/v1/timeline', same('body', 'project_ids', 'anchor_ref', 'before', 'after', 'limit')),
     'work_state_write': ('POST', P + '/work-state', {**PROJECT, **same('body', 'list', 'fields', 'request_id', 'expected_version')}),
     'work_state_read': ('GET', P + '/work-state', {**PROJECT, 'list': query('list'), 'includeClosed': query('include_closed')}),
