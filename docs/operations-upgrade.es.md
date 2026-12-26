@@ -199,7 +199,7 @@ Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dep
 - Versión 9: 87 s con 20.000 documentos y 20.000 notas.
 - Versión 16: de 2 a 14 s por índice con 1 a 2 millones de filas.
 - Versión 22: de 1 a 4 s con 400.000 memorias.
-- Una migración repetida, sin versiones pendientes: décimas de segundo.
+- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, de 7 a 14 segundos en una máquina ocupada: cada vez busca recuentos de memorias borradas.
 
 Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
 
@@ -277,7 +277,7 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 
 ### Volver a la 0.10.0
 
-No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) mientras tanto. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
+No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Mientras tanto, un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) por `/v1`, y la respuesta entera, sin el límite, por `/mcp/`. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
 
 ### Volver a la 0.9.0
 

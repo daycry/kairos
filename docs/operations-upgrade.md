@@ -199,7 +199,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
 - Version 22: 1 to 4 s with 400,000 memories.
-- A repeated migration with no pending versions: tenths of a second.
+- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, from 7 to 14 seconds on a busy machine: each time, it looks for counts of erased memories.
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 
@@ -277,7 +277,7 @@ To go forward again, correct the problem and run `--apply`: it will build again.
 
 ### Go back to 0.10.0
 
-Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget). If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
+Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget) from `/v1`, and the whole answer, without the limit, from `/mcp/`. If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
 
 ### Go back to 0.9.0
 
