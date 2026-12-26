@@ -2677,6 +2677,10 @@
                 "deleted": {
                   "type": "boolean"
                 },
+                "erased": {
+                  "description": "Present, and true, only when an administrator erased for good the text of the current version. Delete your own copy.",
+                  "type": "boolean"
+                },
                 "id": {
                   "type": "string"
                 },

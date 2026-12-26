@@ -22,11 +22,12 @@ from memory_platform.app import create_app
 from memory_platform.chunking import embedding_text
 from memory_platform.config import Settings
 from memory_platform.corpus_answers import CorpusAnswers
-from memory_platform.errors import Conflict, MemoryError, NotFound
+from memory_platform.errors import STORE_TIMEOUT_MESSAGE, Conflict, MemoryError, NotFound, public_store_failure
 from memory_platform.extended_store import ExtendedStore
 from memory_platform.store import Store
 from memory_platform.store_common import digest
 from memory_platform.store_jobs import reprocess_extraction
+from memory_platform.store_pool import StorePool
 from memory_platform.tests.accounts import Fixture, sign_in
 from memory_platform.tests.test_store import event
 
@@ -131,6 +132,11 @@ class ErasureFixture(Fixture):
             for needle in (SECRET, *hashes):
                 self.assertNotIn(needle, output)
 
+    def statistics_with(self, *needles):
+        """The samples of the columns that the planner of PostgreSQL keeps."""
+        found = self.sql("SELECT tablename,attname,concat(most_common_vals::text,histogram_bounds::text,most_common_elems::text) AS sample FROM pg_stats WHERE schemaname='memory'")
+        return sorted({row['tablename'] for row in found if any(needle in row['sample'].lower() for needle in needles)})
+
     def run_command(self, *argv):
         settings = Mock(dsn=self.dsn, project_maps={}, invite_ttl=259200)
         out, err = io.StringIO(), io.StringIO()
@@ -150,7 +156,7 @@ class ErasureFixture(Fixture):
         self.assertEqual(self.dump(), before)
         self.assertNotIn(SECRET, json.dumps(rehearsal))
         done = self.run_command(*argv, '--confirm', '--as', 'root-user', '--reason', REASON)
-        self.assertEqual(done, {**rehearsal, 'status': 'erased'})
+        self.assertEqual(done, {**rehearsal, 'status': 'erased', 'statistics': 'refreshed'})
         return done
 
     def audited(self):
@@ -221,7 +227,7 @@ class EraseTests(ErasureFixture):
         hashes = [self.sql('SELECT canonical_hash FROM memory.item_versions WHERE item_id=%s AND version=1', item)[0]['canonical_hash']]
         done = self.erase('--project', 'p1', '--memory', item, '--version', '1')
         self.assert_gone(*hashes)
-        self.assertEqual((done['memories'][0]['withdrawn'], done['not_included']['versions']), (False, [2]))
+        self.assertEqual((done['memories'][0]['withdrawn'], done['not_included']['versions']), (False, [{'id': item, 'version': 2, 'extracted': False}]))
         self.assertEqual(self.store.get_item(self.admin, 'p1', item)['version'], 2)
         self.assertEqual(self.sql('SELECT version FROM memory.embeddings WHERE item_id=%s', item), [{'version': 2}])
         self.ingest(OTHER, item, 3)  # it still takes new versions
@@ -232,7 +238,7 @@ class EraseTests(ErasureFixture):
         self.ingest(SECRET, item, 2)
         done = self.erase('--project', 'p1', '--memory', item, '--version', '2')
         self.assert_gone()
-        self.assertEqual((done['memories'][0]['withdrawn'], done['not_included']['versions']), (True, [1]))
+        self.assertEqual((done['memories'][0]['withdrawn'], done['not_included']['versions']), (True, [{'id': item, 'version': 1, 'extracted': False}]))
         with self.assertRaises(NotFound):
             self.store.get_item(self.admin, 'p1', item)
 
@@ -253,6 +259,126 @@ class EraseTests(ErasureFixture):
         self.erase('--project', 'p1', '--memory', item, '--version', '1')
         self.assert_gone()
         self.assertIn(OTHER, self.store.get_item(self.admin, 'p1', child)['payload']['content'])
+        receipts = {row['version']: row['receipt'] for row in self.sql("SELECT version,receipt FROM memory.projection_receipts WHERE item_id=%s AND destination='extract'", item)}
+        self.assertEqual((receipts[1], receipts[2]['derived_item_id']), ({'status': 'erased', 'erased': True}, child))  # the receipt of the other extraction stays whole
+
+    def test_the_receipt_of_an_extraction_goes_with_the_memory_it_made(self):
+        first, _ = self.ingest(OTHER, generate=True)
+        job = self.running(first['item_id'], 'extract')
+        self.assertTrue(self.store.complete_job(job['id'], 5, {**self.extraction(SECRET), 'payload': {'title': 'Extracted', 'content': f'The model wrote {SECRET}', 'facts': []}}))
+        child = self.sql('SELECT id FROM memory.memory_items WHERE parent_item_id=%s', first['item_id'])[0]['id']
+        self.erase('--project', 'p1', '--memory', child, '--version', '1')
+        self.assert_gone()
+        self.assertIn(OTHER, self.store.get_item(self.admin, 'p1', first['item_id'])['payload']['content'])
+
+    def test_what_a_person_wrote_over_an_extracted_memory_is_named_and_not_erased(self):
+        first, _ = self.ingest(SECRET, generate=True)
+        item = first['item_id']
+        child = self.extract(item, SECRET)
+        self.ingest(OTHER, child, 2)
+        parent_hashes = self.hashes(item)
+        done = self.erase('--project', 'p1', '--memory', item)
+        self.assert_gone(*parent_hashes)  # the link of the child held the hash of its parent
+        self.assertEqual(done['memories'], [{'id': item, 'versions': [1], 'withdrawn': True, 'extracted': False}, {'id': child, 'versions': [1], 'withdrawn': True, 'extracted': True}])
+        self.assertEqual(done['not_included']['versions'], [{'id': child, 'version': 2, 'extracted': False}])
+        row = self.sql('SELECT version,payload,deleted,erased_at FROM memory.memory_items WHERE id=%s', child)[0]  # withdrawn with its source, as `Withdraw` does; its text stays
+        self.assertEqual((row['version'], row['payload']['content'], row['deleted'], row['erased_at']), (2, text(OTHER)['content'], True, None))
+        again = self.run_command('--project', 'p1', '--memory', item)
+        self.assertEqual((again['status'], again['not_included']), ('nothing_to_erase', done['not_included']))
+        self.erase('--project', 'p1', '--memory', child, '--version', '2')  # the other order
+        self.assertNotIn(child, [found['id'] for found in self.run_command('--project', 'p1', '--memory', item)['not_included']['versions']])
+
+    def test_the_whole_project_takes_what_a_person_wrote_too(self):
+        first, _ = self.ingest(OTHER, generate=True)
+        self.ingest(SECRET, self.extract(first['item_id'], OTHER), 2)
+        self.erase('--project', 'p1', '--whole-project')
+        self.assert_gone()
+
+    def test_the_corrections_of_everything_it_reaches_are_named(self):
+        first, _ = self.ingest(SECRET, generate=True)
+        item = first['item_id']
+        child = self.extract(item, SECRET)
+        before, _ = self.ingest(OTHER)
+        correction, _ = self.ingest(SECRET, event_type='correction', payload=text(SECRET, supersedes=child))
+        chain, _ = self.ingest(OTHER, event_type='correction', payload=text(OTHER, supersedes=before['item_id']))
+        done = self.erase('--project', 'p1', '--memory', item)
+        self.assertEqual(done['not_included'], {'versions': [], 'replaced': [], 'replaced_by': [{'id': correction['item_id'], 'replaces': child}], 'extracted_from': None})
+        self.assertEqual(self.tables_with(SECRET), ['events', 'item_versions', 'memory_items'])  # the correction repeats it: that is why it is named
+        done = self.erase('--project', 'p1', '--memory', correction['item_id'])
+        self.assertEqual(done['not_included']['replaced'], [])  # what it replaced is erased already
+        self.assert_gone()
+        done = self.erase('--project', 'p1', '--memory', chain['item_id'])
+        self.assertEqual(done['not_included']['replaced'], [{'id': before['item_id'], 'replaced_by': chain['item_id']}])
+
+    def test_the_link_of_a_child_erased_before_its_source_loses_the_hash(self):
+        first, _ = self.ingest(SECRET, generate=True)
+        child = self.extract(first['item_id'], SECRET)
+        hashes = self.hashes(first['item_id'], child)
+        self.erase('--project', 'p1', '--memory', child)
+        self.erase('--project', 'p1', '--memory', first['item_id'])
+        self.assert_gone(*hashes)
+
+    def test_a_document_with_the_identifier_of_the_memory_is_not_touched(self):
+        same = str(uuid.uuid4())
+        self.ingest(SECRET, same)
+        self.store.publish_document(self.admin, 'p1', document(OTHER, document_id=same))
+        job = self.sql("SELECT * FROM memory.jobs WHERE item_id=%s AND resource_type='document' AND destination='embed'", same)[0]
+        self.sql("UPDATE memory.jobs SET state='running',fence=5,attempts=1,lease_until=clock_timestamp()+interval '10 minutes' WHERE id=%s", job['id'])
+        self.store.complete_job(job['id'], 5, {'vector': [1.0, 0.5], 'model': MODEL, 'verified': True, 'canonical_hash': job['canonical_hash']})
+        look = lambda: (self.sql('SELECT * FROM memory.projection_receipts WHERE job_id=%s', job['id']), self.sql('SELECT * FROM memory.documents'))
+        before = look()
+        self.erase('--project', 'p1', '--memory', same)
+        self.assert_gone()
+        self.assertEqual(look(), before)
+
+    def test_the_questions_to_a_collection_and_its_hashes(self):
+        """A question that found nothing, and the hash of a collection: with the rest known, either confirms a guess."""
+        first, _ = self.ingest('content')
+        self.agent.build_corpus(self.admin, 'p1', 'kept', query='nothing-has-this')
+        self.agent.prime_corpus(self.admin, 'p1', 'kept')
+        self.agent.query_corpus(self.admin, 'p1', 'kept', 'another question')
+        self.agent.build_corpus(self.admin, 'p1', 'all')
+        primed = self.agent.prime_corpus(self.admin, 'p1', 'all')
+        self.agent.query_corpus(self.admin, 'p1', 'all', f'nada {SECRET}')
+        answer = asyncio.run(self.answers.answer(self.admin, 'p1', 'all', f'zzz {SECRET}', 'request-1', primed['session_id'], primed['version']))
+        self.assertEqual(answer['status'], 'no_evidence')
+        self.ingest(OTHER)
+        self.agent.build_corpus(self.admin, 'p1', 'stale')
+        self.agent.prime_corpus(self.admin, 'p1', 'stale')
+        self.ingest(OTHER, first['item_id'], 2)
+        self.agent.rebuild_corpus(self.admin, 'p1', 'stale')  # primed for a generation that held version 1, and no longer
+        stale = self.sql("SELECT primed_hash FROM memory.agent_corpora WHERE name='stale'")[0]['primed_hash']
+        self.erase('--project', 'p1', '--memory', first['item_id'], '--version', '1')
+        self.assert_gone(primed['hash'], stale)
+        self.assertEqual(self.sql("SELECT k.name FROM memory.agent_corpus_queries q JOIN memory.agent_corpora k ON k.id=q.corpus_id"), [{'name': 'kept'}])
+
+    def test_the_statistics_of_the_planner_forget_it(self):
+        value, _ = self.ingest(SECRET)
+        self.ingest(OTHER)
+        for name in ('all', 'more'):
+            self.corpus(name, f'content {SECRET}')
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        self.assertTrue({'memory_items', 'item_versions', 'events', 'corpus_answers'} <= set(self.statistics_with(SECRET)), self.statistics_with(SECRET))
+        done = self.erase('--project', 'p1', '--memory', value['item_id'])
+        self.assertEqual(self.statistics_with(SECRET), [])
+        self.assertIn('pg_catalog.pg_statistic', done['vacuum'])
+
+    def test_the_statistics_that_fail_do_not_undo_the_erasure(self):
+        value, _ = self.ingest(SECRET)
+        self.ingest(OTHER)
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        argv = ('--project', 'p1', '--memory', value['item_id'], '--confirm', '--as', 'root-user', '--reason', REASON)
+        with patch.object(erasure, 'STATISTICS_TIMEOUT', '200ms'), self.store.transaction() as c:
+            c.execute('LOCK TABLE memory.item_versions IN SHARE UPDATE EXCLUSIVE MODE')  # another ANALYZE or a VACUUM
+            done = self.run_command(*argv)
+        self.assertEqual((done['status'], done['statistics']), ('erased', 'failed'))
+        self.assert_gone()
+        self.assertEqual(self.statistics_with(SECRET), ['item_versions'])
+        done = self.run_command(*argv)  # the same order again finishes it
+        self.assertEqual((done['status'], done['statistics']), ('nothing_to_erase', 'refreshed'))
+        self.assertEqual(self.statistics_with(SECRET), [])
 
     def test_a_document(self):
         value = document(SECRET)
@@ -268,6 +394,10 @@ class EraseTests(ErasureFixture):
         self.assertEqual((again['status'], again['erased'], again['jobs']), ('accepted', True, []))
         with self.assertRaises(Conflict):
             self.store.publish_document(self.admin, 'p1', dict(value, version=2))
+        self.assertTrue(self.store.delete_document(self.admin, 'p1', value['document_id'], 1)['erased'])
+        with self.assertRaises(Conflict):
+            self.store.delete_document(self.admin, 'p1', value['document_id'], 2)
+        self.assertEqual(self.sql('SELECT version FROM memory.document_versions'), [{'version': 1}])
         content_manifest(self.store)
         self.assert_gone(*hashes)
 
@@ -293,8 +423,12 @@ class EraseTests(ErasureFixture):
             for column in [name for name, kind in columns.items() if kind == erasure_schema.TEXT]:
                 holds = 'true' if 'embedding' in table else f"{column}::text LIKE '%{SECRET}%'"
                 self.assertTrue(self.sql(f'SELECT 1 FROM memory.{table} WHERE {column} IS NOT NULL AND {holds} LIMIT 1'), (table, column))
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        self.assertIn('agent_corpora', self.statistics_with(SECRET))
         done = self.erase('--project', 'p1', '--whole-project')
         self.assert_gone(*hashes)
+        self.assertEqual(self.statistics_with(SECRET, *hashes), [])  # also of the tables that were left empty, which ANALYZE does not touch
         self.assertEqual(self.store.get_item(self.admin, 'p2', kept['item_id'])['payload']['content'], text('ajena')['content'])
         self.assertTrue({'projects', 'agent_work_lists', 'team_work_entries', 'documents'} <= set(done['rows']))
         # The requests already made are recognised and store nothing.
@@ -457,7 +591,7 @@ class RaceTests(ErasureFixture):
             inside.set()
             go.wait(30)
             return real(c, plan)
-        with patch.object(erasure, '_counts', slow):
+        with patch.object(erasure, '_counts', slow), patch.object(erasure, 'WAIT', '60s'):
             eraser, erased = self.start(self.eraser(item))
             self.assertTrue(inside.wait(30))
             writer, written = self.start(lambda: self.ingest(SECRET, item, 2))
@@ -514,6 +648,62 @@ class RaceTests(ErasureFixture):
         self.assertEqual(erased['result']['documents'], [{'id': paper['document_id'], 'versions': [1, 2]}], erased)
         self.assert_gone()
 
+    def test_a_document_or_a_collection_made_meanwhile_waits(self):
+        """Both take the project as an ingestion does: neither can add a row the erasure does not see."""
+        self.ingest(SECRET)
+        paper, gone = document(SECRET), document(SECRET)
+        self.store.publish_document(self.admin, 'p1', gone)
+        self.agent.build_corpus(self.admin, 'p1', 'old')
+        writers = {'publish': lambda: self.store.publish_document(self.admin, 'p1', paper), 'delete': lambda: self.store.delete_document(self.admin, 'p1', gone['document_id'], 2),
+                   'build': lambda: self.agent.build_corpus(self.admin, 'p1', 'new'), 'rebuild': lambda: self.agent.rebuild_corpus(self.admin, 'p1', 'old', force=True)}
+        for name, write in writers.items():
+            with self.subTest(name), patch.object(erasure, 'WAIT', '60s'):
+                with self.store.transaction() as c:
+                    c.execute("SELECT 1 FROM memory.projects WHERE id='p1' FOR NO KEY UPDATE")
+                    writer, written = self.start(write)
+                    self.waiting()
+                    self.assertEqual(written, {})
+                writer.join(60)
+                self.assertIn('result', written)
+
+    def test_a_document_published_while_the_whole_project_is_erased(self):
+        self.ingest(SECRET)
+        self.store.publish_document(self.admin, 'p1', document(SECRET))
+        real, started = erasure._counts, []
+        def counts(c, plan):
+            if not started:
+                started.append(self.start(lambda: self.store.publish_document(self.admin, 'p1', document(OTHER))))
+                self.waiting()
+            return real(c, plan)
+        with patch.object(erasure, '_counts', counts), patch.object(erasure, 'WAIT', '60s'):
+            done = erasure.erase(self.store, {'kind': 'project', 'project_id': 'p1'}, self.admin, REASON)
+        started[0][0].join(60)
+        self.assertEqual((done['status'], started[0][1]['result']['status']), ('erased', 'accepted'))
+        self.assert_gone()
+
+    def test_who_waits_for_the_project_is_told_to_try_again(self):
+        """The writes of a project being erased must not keep every connection of the API: its other projects would stop."""
+        self.store.create_project(self.admin, {'id': 'p2', 'title': 'Other'})
+        self.ingest(SECRET)
+        api = Store(self.dsn)
+        api.pool = StorePool(self.dsn, min_size=1, max_size=4, timeout=5.0, connect_timeout=5, statement_timeout_ms=15000)
+        self.addCleanup(api.pool.close)
+        real, seen, writers = erasure._counts, {}, []
+        def counts(c, plan):
+            if not writers:
+                writers.extend(self.start(lambda: api.ingest_event(self.admin, event('p1', generate=False, payload=text(OTHER)))) for _ in range(4))
+                self.waiting(4)
+                seen['other'] = api.search_items(self.admin, ['p2'], 'x')
+                for thread, _ in writers:  # all of them are told while the erasure still holds the project
+                    thread.join(60)
+            return real(c, plan)
+        with patch.object(erasure, '_counts', counts), patch.object(erasure, 'WAIT', '300ms'):
+            done = erasure.erase(self.store, {'kind': 'project', 'project_id': 'p1'}, self.admin, REASON)
+        self.assertEqual((done['status'], list(seen['other'])), ('erased', []))
+        for _, outcome in writers:
+            self.assertEqual(public_store_failure(outcome['error']), ('store_timeout', STORE_TIMEOUT_MESSAGE))  # a 503 for the client
+        self.ingest(OTHER)
+
     def test_a_busy_database_changes_nothing(self):
         value, _ = self.ingest(SECRET)
         before = self.dump()
@@ -529,8 +719,10 @@ class RaceTests(ErasureFixture):
         before = self.dump()
         steps = [step for step in erasure.STEPS['memory']]
         broken = erasure.Step('item_versions', 't.project_id=%(project)s', 'version=t.version')
-        with patch.dict(erasure.STEPS, {'memory': [*steps, broken]}), self.assertRaises(RuntimeError):
+        with patch.dict(erasure.STEPS, {'memory': [*steps, broken]}), self.assertRaises(MemoryError) as caught:
             self.eraser(value['item_id'])()
+        self.assertEqual(caught.exception.code, 'erase_incomplete')
+        self.assertIn('item_versions', str(caught.exception))
         self.assertEqual(self.dump(), before)
 
 
@@ -612,6 +804,25 @@ class ReadTests(ErasureFixture):
             asyncio.run(self.answers.answer(self.admin, 'p1', 'all', 'content', 'request-1', primed['session_id'], primed['version']))
         self.assert_gone()
 
+    def test_the_state_of_an_observation_says_that_its_current_version_was_erased(self):
+        old, _ = self.ingest(SECRET)
+        self.ingest(OTHER, old['item_id'], 2)
+        whole, _ = self.ingest(SECRET, generate=True)
+        child = self.extract(whole['item_id'], SECRET)
+        withdrawn, _ = self.ingest(OTHER)
+        self.ingest(OTHER, withdrawn['item_id'], 2, event_type='delete')
+        ids = [old['item_id'], whole['item_id'], child, withdrawn['item_id'], str(uuid.uuid4())]
+        ask = lambda **options: self.agent.observations(self.admin, 'p1', ids=ids, include_state=True, **options)['states']
+        before = ask()
+        self.assertFalse([state for state in before if 'erased' in state])
+        self.erase('--project', 'p1', '--memory', old['item_id'], '--version', '1')
+        self.erase('--project', 'p1', '--memory', whole['item_id'])
+        after = ask()
+        self.assertEqual([state.get('erased') for state in after], [None, True, True, None, None])
+        self.assertEqual([('erased' in state, state['state']) for state in after], [(False, 'live'), (True, 'deleted'), (True, 'deleted'), (False, 'deleted'), (False, 'unknown')])
+        self.assertEqual((after[0], after[3]), (before[0], before[3]))
+        self.assertEqual(ask(include_content=False), after)
+
     def test_a_memory_that_was_only_withdrawn_says_nothing_new(self):
         value, _ = self.ingest(OTHER)
         self.ingest(OTHER, value['item_id'], 2, event_type='delete')
@@ -671,6 +882,18 @@ class CommandTests(ErasureFixture):
                 self.assertIn(expected, str(self.run_command(*argv)))
         self.assertEqual(self.dump(), before)
         self.assertEqual(self.audited(), [])
+
+    def test_a_reason_that_repeats_the_text_is_refused(self):
+        value, _ = self.ingest(SECRET, payload=text(SECRET, title='Teléfono de Gumersindo', content=f'Line\n{SECRET} belongs to a person'))
+        item, before = value['item_id'], self.dump()
+        confirm = ('--project', 'p1', '--memory', item, '--confirm', '--as', 'root-user', '--reason')
+        for reason in (f'It held {SECRET}', f'It held {SECRET.upper()}.', 'Lo pidió Gumersindo', 'Data of GUMERSÍNDO'):
+            with self.subTest(reason):
+                answer = str(self.run_command(*confirm, reason))
+                self.assertIn('invalid_reason', answer)
+                self.assertNotIn(SECRET, answer.lower())
+        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.run_command(*confirm, 'A person asked for it: personal data, teléfono')['status'], 'erased')  # common words say nothing
 
     def test_a_second_run_changes_nothing_and_leaves_no_second_audit(self):
         value, _ = self.ingest(SECRET)

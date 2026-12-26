@@ -30,18 +30,27 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 The identifier of a memory is the third part of the `ref` that `search` returns: `episodic:<project>:<identifier>:<version>`. That of a document is in the same place of `documental:…`.
 
-The command does not look for the text in other memories. Search for it first, and erase each one that has it.
+What was extracted from a memory goes with it. With `--version N`, so does what was extracted from an **earlier** version: that extraction may have read a later one, and Kairos cannot tell.
+
+**What a person wrote is only erased if you name it.** If somebody edited an extracted memory, their version keeps its text, although the memory is withdrawn with its source. The answer names it in `not_included`. `--whole-project` does erase everything.
 
 ## Erase it
 
-1. **Stop it from coming back.** If automatic capture sent it, correct its source or set the capture of the project to `off`.
-2. **Rehearse.** Without `--confirm` it changes nothing:
+1. **Stop it from coming back.** If automatic capture sent it, correct its source or set the capture of the project to `off`. Check that the API and the worker run this version: [one from before 0.10.0](#with-an-earlier-version-of-kairos) can bring it back.
+2. **Look for every copy.** The command does not look for the text in other memories. This order gives every memory and document that has it, with their old, withdrawn and replaced versions, which `search` does not show. Write only a piece of the text, without quotes or line breaks, because the order stays in the history of your console:
+
+   ```sh
+   docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT 'memory' AS kind, item_id AS id, version FROM memory.item_versions WHERE project_id = 'my-project' AND body::text ILIKE '%piece%' UNION ALL SELECT 'document', document_id, version FROM memory.document_versions WHERE project_id = 'my-project' AND body::text ILIKE '%piece%'"
+   ```
+
+   In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. Without access to the database, `GET /v1/history?project_id=my-project&q=…` also sees those versions, but it only looks in the **titles** of the memories.
+3. **Rehearse.** Without `--confirm` it changes nothing:
 
    ```sh
    docker compose --profile memory-admin run --rm --no-deps memory-admin erase-text --project my-project --memory 6f1d0c52-0000-4000-8000-000000000001
    ```
 
-3. **Read the answer.** It holds counts and identifiers, never the text:
+4. **Read the answer.** It holds counts and identifiers, never the text:
 
    | Field | Meaning |
    |---|---|
@@ -50,17 +59,19 @@ The command does not look for the text in other memories. Search for it first, a
    | `memories` | Versions that will be erased. `withdrawn`: the memory will no longer be available. `extracted`: Kairos made it from the text you are erasing |
    | `events`, `documents` | Their identifiers. Each list shows at most 200; `rows` always has the whole count |
    | `erased_whole` | Answers and queries of knowledge collections that mix several memories. The erased part cannot be taken out of them, so they go whole |
-   | `not_included` | What stays and may hold the same text: other versions, memories that this one replaced or that replaced it, and the memory it was extracted from |
+   | `not_included` | What stays and may hold the same text, of every memory in `memories`: `versions` (`extracted: false`: a person wrote it), memories that they replaced (`replaced`) or that replaced them (`replaced_by`), and the memory it was extracted from |
+| `statistics` | Only when erasing. `refreshed`, or `failed` if PostgreSQL still keeps [samples of the text](#what-postgresql-still-keeps): repeat the same command |
    | `vacuum` | The order of [the last step](#what-postgresql-still-keeps) |
 
-4. **Confirm.** Say who you are and why. `--as` is the name of an active general administrator:
+5. **Look at `not_included`.** Rehearse and erase one by one the ones that hold the text.
+6. **Confirm.** Say who you are and why. `--as` is the name of an active general administrator:
 
    ```sh
    docker compose --profile memory-admin run --rm --no-deps memory-admin erase-text --project my-project --memory 6f1d0c52-0000-4000-8000-000000000001 --confirm --as ana --reason "Personal data stored by mistake"
    ```
 
    **It cannot be undone.** It does everything or nothing. Do not write in `--reason` what you are erasing: the audit keeps it.
-5. **Search for the text again**, and do [the last step](#what-postgresql-still-keeps).
+7. **Repeat the search of step 2**, which must give no rows, and do [the last step](#what-postgresql-still-keeps).
 
 If it fails, it prints `erase_text_failed: <code>` and nothing has been erased:
 
@@ -68,10 +79,15 @@ If it fails, it prints `erase_text_failed: <code>` and nothing has been erased:
 |---|---|
 | `not_found` | Check the project, the identifier and the version |
 | `operator_unknown` | `--as` must be an active general administrator |
-| `invalid_reason` | Write from 3 to 300 characters, without anything that looks like a secret |
+| `invalid_reason` | Write from 3 to 300 characters, without anything that looks like a secret. If it repeats an uncommon word of the text, say it in another way |
 | `erase_busy` | Something is writing in the project. Repeat it in a while |
+| `erase_incomplete` | A table still had the text, so everything was undone. Stop the API and the worker and repeat it |
 
-While it works, the writes of that project wait. In a large project, do it at a quiet time.
+While it works, the writes of that project wait up to 2 seconds. After that they get a 503 `store_timeout`, which the client has to repeat, so that the other projects go on. **For `--whole-project`, stop `memory-api` and `memory-worker` first**: in a large project it can take minutes. In the quick package, with the API stopped, write `run --rm --no-deps --entrypoint python memory-api` in place of `exec memory-api python`.
+
+### With an earlier version of Kairos
+
+A worker or an API from before 0.10.0 does not know that a text was erased, and can store it again. Do not erase while one is running, for example in the middle of an update. If you go back to 0.9.0 after erasing, do not send again the events of what you erased nor extract again its sources, and repeat the search of step 2 when you return.
 
 ## What stays
 
@@ -86,7 +102,7 @@ While it works, the writes of that project wait. In a large project, do it at a 
 
 Kairos cannot erase these places. Check them one by one:
 
-- **Earlier backups**, including `kairos-before-*`, the external copies and the copies of volumes. Delete them, or let them expire. **If you restore one, the text comes back**: repeat the erasure. Keep the answer of the command outside Kairos, because the restored audit will not have it.
+- **Earlier backups**, including `kairos-before-*`, the external copies and the copies of volumes. Delete them, or let them expire. A copy that was being made during the erasure also has it. **If you restore one, the text comes back**: repeat the erasure. Keep the answer of the command outside Kairos, because the restored audit will not have it.
 - **The machines with `kairos-mem`.** It keeps its own copy and its queue of pending sends. Erase it there as well.
 - **What an agent already read**: its conversation, its files and the logs of its provider.
 - **Files made from Kairos**, such as the result of `content-manifest` or what somebody copied.
@@ -94,13 +110,15 @@ Kairos cannot erase these places. Check them one by one:
 
 ## What PostgreSQL still keeps
 
-After the command, no query returns the text. But PostgreSQL does not clean the disk at once: the old rows stay in the files of the tables until a `VACUUM`, and the changes stay in its log (WAL) until it reuses those files. Somebody with access to the disk could read them. Kairos does not start this cleaning by itself, because it blocks.
+After the command, no table holds the text. PostgreSQL also keeps samples of the columns to plan its queries (`pg_stats`): the command refreshes them when it ends, and `statistics` says whether it could. If it is `failed`, the text is erased from the tables but may still be in those samples: repeat the same command.
+
+But PostgreSQL does not clean the disk at once: the old rows stay in the files of the tables until a `VACUUM`, and the changes stay in its log (WAL) until it reuses those files. Somebody with access to the disk could read them. Kairos does not start this cleaning by itself, because it blocks.
 
 The field `vacuum` of the answer has the exact order. `VACUUM (FULL, ANALYZE)` rewrites the tables and their indexes: **it blocks each table while it works** and needs free space for a copy of it. Stop the services first:
 
 ```sh
 docker compose --profile memory --profile backup --profile probe stop memory-web memory-mcp memory-api memory-worker memory-backup memory-probe
-docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items"
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "VACUUM (FULL, ANALYZE) memory.events, memory.item_versions, memory.memory_items, pg_catalog.pg_statistic"
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT pg_switch_wal()" -c "CHECKPOINT"
 ```
 

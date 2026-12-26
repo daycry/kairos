@@ -119,8 +119,9 @@ class DocumentsMixin:
             # Authority is authenticated, never taken from caller's claimed validated_by.
             data['validation']['validated_by'] = actor['id']
             c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('doc:'+project_id+':'+iid,))
+            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR SHARE',(project_id,))  # as an ingestion does: a project being erased (`admin erase-text`) takes nothing new meanwhile
             old = c.execute('SELECT * FROM memory.documents WHERE project_id=%s AND id=%s FOR UPDATE',(project_id,iid)).fetchone()
-            invalidate_auth(c)  # the advisory lock and the row lock may have waited for a revocation: publishing is decided by what the database says NOW (CWE-367)
+            invalidate_auth(c)  # the advisory lock and the row locks may have waited for a revocation: publishing is decided by what the database says NOW (CWE-367)
             self._require(c,actor,project_id,'publish')
             self._require(c,actor,project_id,'validate')
             if old and old['version']==data['version'] and old['canonical_hash']==content_hash:
@@ -141,8 +142,9 @@ class DocumentsMixin:
     def delete_document(self, actor, project_id, document_id, version):
         with self.transaction() as c:
             self._require(c,actor,project_id,'publish')
+            c.execute('SELECT 1 FROM memory.projects WHERE id=%s FOR SHARE',(project_id,))  # as in `publish_document`
             old=c.execute('SELECT * FROM memory.documents WHERE project_id=%s AND id=%s FOR UPDATE',(project_id,document_id)).fetchone()
-            invalidate_auth(c)  # the row lock may have waited for a revocation (CWE-367)
+            invalidate_auth(c)  # the row locks may have waited for a revocation (CWE-367)
             self._require(c,actor,project_id,'publish')
             if not old:
                 raise NotFound()
@@ -150,8 +152,8 @@ class DocumentsMixin:
                 self._require(c,actor,project_id,'validate')
             if old['deleted'] and old['version']==version:
                 jobs=c.execute("SELECT id FROM memory.jobs WHERE project_id=%s AND item_id=%s AND version=%s AND resource_type='document'",(project_id,document_id,version)).fetchall()
-                return {'event_id':document_id,'item_id':document_id,'version':version,'status':'accepted','jobs':sorted(j['id'] for j in jobs)}
-            if version != old['version']+1:
+                return {'event_id':document_id,'item_id':document_id,'version':version,'status':'accepted','jobs':sorted(j['id'] for j in jobs),**({'erased':True} if old['erased_at'] else {})}
+            if version != old['version']+1 or old['erased_at']:  # an erased document is closed: it takes no version, not even this one
                 raise Conflict()
             body=dict(old['body'], deleted=True, version=version)
             content_hash=digest(body)
