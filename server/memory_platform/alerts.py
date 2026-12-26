@@ -39,7 +39,10 @@ SEND_SECONDS = 15.0  # the whole request, answer included
 RETRY_FIRST, RETRY_MAX = 30.0, 3600.0  # a webhook that fails is asked again after 30 s, 1 min, 2 min... and then once an hour
 CLEAR_SECONDS = 300.0  # it has to be well for this long to be over
 REOPEN_SECONDS = 3600.0  # an incident that comes back within this time is told at once, and then it has to be well for this long to be over: no burst, and nothing is kept quiet
-FALLS = 3  # what falls this many times within REOPEN_SECONDS is told, however short each fall is
+DAY = 86400.0
+OFTEN = ((3, REOPEN_SECONDS, REOPEN_SECONDS), (5, DAY, DAY/4))  # what falls this many times within these seconds is told, however short each fall is, and then has to be well for the last ones to
+# be over. Five in a day may be six hours apart: with less, each of them would be an incident of its own. The restarts of a maintenance are two or three.
+FALLS = OFTEN[-1][0]  # those that are remembered
 QUEUE_STILL = 600.0  # a queue is stuck if no job has ended well for this long; one that is only old may be catching up
 QUEUE_PATIENCE = 21600.0  # but one that never catches up is told after this
 HEARTBEAT_FILE = '/tmp/kairos-alerts-heartbeat'  # its date is the beat
@@ -52,7 +55,7 @@ WHAT = {'database_down': ('the database does not answer', 120.0), 'queue_stuck':
         'probe_failed': ('the round-trip probe fails', 600.0), 'probe_late': ('the round-trip probe is late', 900.0),
         'unreadable': ('the alerts cannot read the queue, the last backup or the last probe', 900.0)}
 COMES_AND_GOES = ('database_down', 'probe_failed')  # those of FALLS
-PAST = ('since', 'told_at', 'opened_at', 'bad_from', 'bad_since', 'good_from', 'seen_at', 'over_from')  # dates of an entry
+PAST = ('since', 'told_at', 'opened_at', 'bad_from', 'bad_since', 'good_from', 'seen_at', 'over_from', 'moved_at')  # dates of an entry
 GONE = 'gone'  # nobody watches it any more: it is neither well nor bad
 
 
@@ -64,6 +67,7 @@ class AlertSettings:
     name: str = ''
     reminder: float = 86400.0
     threshold: float = 900.0
+    unsigned: bool = False  # there is a secret and it cannot be read
 
 
 def _address(environ, private):
@@ -112,17 +116,18 @@ def settings(environ=None, strict=True):
     hours = environ.get('MEMORY_ALERT_REMINDER_HOURS', '').strip() or '24'
     if not re.fullmatch('[0-9]{1,3}', hours, re.ASCII):
         hours = refuse('MEMORY_ALERT_REMINDER_HOURS', 'must be a whole number of hours between 0 and 999', '24')
-    key, path = None, environ.get('MEMORY_ALERT_SECRET_FILE', '').strip()
+    key, unsigned, path = None, False, environ.get('MEMORY_ALERT_SECRET_FILE', '').strip()
     if path:
         try:
             key = Path(path).read_bytes().strip() or None  # the signature is optional: the file may be empty or missing
         except FileNotFoundError:
             pass
         except OSError:
+            unsigned = True
             refuse('MEMORY_ALERT_SECRET_FILE', 'cannot be read', None)
         if key and len(key) < MIN_SECRET:
             refuse('MEMORY_ALERT_SECRET_FILE', f'must have at least {MIN_SECRET} characters', None)
-    return AlertSettings(url, key, choice == '1', name, int(hours)*3600.0, queue_stuck_threshold(environ))
+    return AlertSettings(url, key, choice == '1', name, int(hours)*3600.0, queue_stuck_threshold(environ), unsigned)
 
 
 def version():
@@ -186,14 +191,16 @@ def valid(entry):
     """An entry of `alerts.json` as this module writes it, or None."""
     if not isinstance(entry, dict):
         return None
-    kept = {name: entry.get(name) for name in PAST + ('next_try', 'clear', 'tries')}
+    kept = {name: entry.get(name) for name in PAST + ('next_try', 'clear', 'tries', 'moved')}
     falls = entry.get('falls') or []
     if not isinstance(falls, list) or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value < 1e11 for value in [*(value for value in kept.values() if value is not None), *falls]):
         return None
     opened, told, outbox = entry.get('open') is True, entry.get('told') is True, entry.get('outbox')
-    if outbox not in (None, 'firing', 'reminder', 'resolved') or (opened or outbox) and kept['since'] is None or told and kept['told_at'] is None:
+    if outbox not in (None, 'firing', 'reminder', 'resolved') or (opened or outbox) and kept['since'] is None or told and kept['told_at'] is None or kept['bad_from'] is not None and kept['bad_since'] is None:
         return None
-    return dict(kept, open=opened, told=told, outbox=outbox, bad=entry.get('bad') is True, falls=falls[-FALLS:], good_from=None)
+    if opened != (outbox != 'resolved') if outbox else opened and not told:  # open, and nothing would ever be said of it
+        return None
+    return dict(kept, open=opened, told=told, outbox=outbox, bad=entry.get('bad') is True, watched=entry.get('watched') is True, falls=sorted(falls)[-FALLS:], good_from=None)
 
 
 def counted(entry, start, now):
@@ -202,13 +209,19 @@ def counted(entry, start, now):
     return start+gap-TURN_SECONDS if gap > CLEAR_SECONDS else start
 
 
+def often(falls, now):
+    """`(since, clear)` of the widest rule of OFTEN these falls meet, or None."""
+    met = [(falls[-count], clear) for count, within, clear in OFTEN if len(falls) >= count and falls[-count] > now-within]
+    return met[-1] if met else None
+
+
 class Monitor:
-    """`database()` says whether it answers, and `queue()` how many seconds its oldest job has waited and how many have gone by since one ended well (None: never), or None if it cannot be read."""
+    """`database()` says whether it answers, and `queue()` how many seconds its oldest job has waited and a count that changes when one ends well (None: it could not be read), or None if it cannot be read."""
 
     def __init__(self, settings, folder, *, clock=time.time, store=None, database=None, queue=None):
         self.settings, self.folder, self.clock = settings, Path(folder), clock
         self.database = database or (lambda: observability.database_answers(store))
-        self.queue = queue or (lambda: observability.queue_progress(store, settings.threshold))
+        self.queue = queue or (lambda: observability.queue_progress(store))
         self.entries, self.lock, self.unwritten, self.standby, self.blind = None, None, False, False, ()
 
     # ---- what is told survives a restart, and only one process tells it ----
@@ -267,16 +280,22 @@ class Monitor:
         return self.entries.setdefault(kind, {'open': False, 'told': False, 'outbox': None})
 
     def queue_stuck(self, now):
-        """Old is not enough: after the machine was off, a restore or a long backfill, the oldest job is days old and the worker is at it."""
+        """Old is not enough: after the machine was off, a restore or a long backfill, the oldest job is days old and the worker is at it. `(since, whether everything could be read)`."""
         read = self.queue()
         if read is None:
-            return None
-        (waited, idle), entry = read, self.entry('queue_stuck')
+            return None, False
+        (waited, done), entry = read, self.entry('queue_stuck')
+        if done is not None and (entry.get('moved_at') is None or done != entry.get('moved')):
+            entry.update(moved=done, moved_at=now)
         if waited <= self.settings.threshold:
             entry['over_from'] = None
-            return False
+            return False, True
         entry['over_from'] = now if entry.get('over_from') is None else counted(entry, entry['over_from'], now)
-        return now-waited if idle is None or idle >= QUEUE_STILL or now-entry['over_from'] >= QUEUE_PATIENCE else False
+        if now-entry['over_from'] >= QUEUE_PATIENCE:
+            return now-waited, done is not None
+        if done is None:  # it is not known whether it moves: neither good nor bad
+            return None, False
+        return now-waited if now-entry['moved_at'] >= QUEUE_STILL else False, True
 
     def observe(self):
         """kind -> since when it is bad, False (it is well), None (it cannot be known now) or GONE."""
@@ -286,12 +305,22 @@ class Monitor:
         up = self.database()
         found['database_down'] = False if up else now
         if up:
-            found['queue_stuck'] = self.queue_stuck(now)
-            if found['queue_stuck'] is None:
+            read = False
+            try:
+                found['queue_stuck'], read = self.queue_stuck(now)
+            except Exception as error:
+                observability.log_failure('alert_kind_failed', error, kind='queue_stuck')
+                self.entries.pop('queue_stuck', None)
+            if not read:
                 blind.append('queue')
         for kind in operation_status.KINDS:
             last = operation_status.summary(kind, now, folder=self.folder)
             state = last['state']
+            entry = self.entry(kind+'_late')
+            if state == 'not_scheduled' and entry.get('watched') and not operation_status.written(kind, folder=self.folder):
+                blind.append(kind)  # there was a result and `forget` did not take it away: if its service is dead too, nobody else would say it
+                continue
+            entry['watched'] = state != 'not_scheduled'
             if state == 'not_scheduled':
                 found[kind+'_failed'] = found[kind+'_late'] = GONE
             elif state == 'unknown':
@@ -314,8 +343,9 @@ class Monitor:
         for name in PAST:  # the clock was ahead when it was written: a date of the future would keep quiet until it comes
             if (entry.get(name) or 0) > now:
                 entry[name] = now
-        entry['falls'] = [at for at in entry.get('falls') or [] if now-REOPEN_SECONDS < at <= now]
+        entry['falls'] = [at for at in entry.get('falls') or [] if now-DAY < at <= now]
         entry['next_try'] = min(entry.get('next_try') or 0, now+RETRY_MAX)
+        entry['clear'] = min(entry.get('clear') or CLEAR_SECONDS, OFTEN[-1][2])
         if entry.get('bad_from') is not None:
             entry['bad_from'] = counted(entry, entry['bad_from'], now)
         if since is GONE:
@@ -326,7 +356,7 @@ class Monitor:
             entry['bad'] = False
             if entry.get('good_from') is None:
                 entry['good_from'] = now
-            if now-entry['good_from'] >= (entry.get('clear') or CLEAR_SECONDS if entry['open'] else CLEAR_SECONDS):  # one good look among bad ones takes nothing away
+            if now-entry['good_from'] >= (entry['clear'] if entry['open'] else CLEAR_SECONDS):  # one good look among bad ones takes nothing away
                 entry['bad_from'] = None
                 if entry['open']:
                     entry.update(open=False, outbox='resolved', next_try=now, tries=0)  # also if nobody took the first notice: this is the only one they will have
@@ -334,20 +364,23 @@ class Monitor:
             if kind in COMES_AND_GOES and not entry.get('bad'):
                 entry['falls'] = entry['falls'][1-FALLS:] + [now]
             entry.update(bad=True, good_from=None)
+            pattern = often(entry['falls'], now)
             if entry['open']:
+                if pattern:
+                    entry['clear'] = max(entry['clear'], pattern[1])
                 if self.settings.reminder and entry['told'] and not entry['outbox'] and now-entry['told_at'] >= self.settings.reminder:
                     entry.update(outbox='reminder', next_try=now, tries=0)
             else:
                 if entry.get('bad_from') is None:
                     entry.update(bad_from=now, bad_since=since)
-                if now-entry['bad_from'] >= WHAT[kind][1] or len(entry['falls']) >= FALLS:
-                    again = entry.get('opened_at') is not None and now-entry['opened_at'] < REOPEN_SECONDS or len(entry['falls']) >= FALLS
-                    entry.update(open=True, told=False, outbox='firing', since=min(entry['bad_since'], now, *entry['falls'][:1]), opened_at=now, clear=REOPEN_SECONDS if again else CLEAR_SECONDS,
-                                 bad_from=None, next_try=now, tries=0)
+                if now-entry['bad_from'] >= WHAT[kind][1] or pattern:
+                    again = entry.get('opened_at') is not None and now-entry['opened_at'] < REOPEN_SECONDS
+                    since, clear = pattern or (now, REOPEN_SECONDS if again else CLEAR_SECONDS)
+                    entry.update(open=True, told=False, outbox='firing', since=min(entry['bad_since'], since, now), opened_at=now, clear=clear, bad_from=None, next_try=now, tries=0)
         entry['seen_at'] = now if entry.get('bad_from') is not None or entry.get('over_from') is not None else None
 
     async def deliver(self, kind, now):
-        entry = self.entries[kind]
+        entry = self.entry(kind)
         if not entry['outbox'] or now < (entry.get('next_try') or 0):
             return False
         tries = int(entry.get('tries') or 0)
@@ -363,14 +396,27 @@ class Monitor:
             return
         if self.entries is None:
             self.load()
-        now, before = self.clock(), json.dumps(self.entries, sort_keys=True)
-        for kind, since in self.observe().items():
-            self.decide(kind, since, now)
+        now, before, failed = self.clock(), json.dumps(self.entries, sort_keys=True), None
+        for kind, since in self.observe().items():  # what is known of a kind may make the code fail: that one begins again, and the others go on
+            try:
+                self.decide(kind, since, now)
+            except Exception as error:
+                failed = error
+                observability.log_failure('alert_kind_failed', error, kind=kind)
+                self.entries.pop(kind, None)
         if json.dumps(self.entries, sort_keys=True) != before:
             self.save()
         for kind in WHAT:
-            if await self.deliver(kind, now):
+            try:
+                sent = await self.deliver(kind, now)
+            except Exception as error:
+                sent, failed = True, error
+                observability.log_failure('alert_kind_failed', error, kind=kind)
+                self.entries.pop(kind, None)
+            if sent:
                 self.save()  # at once: a restart must not repeat it
+        if failed:
+            raise failed  # the others were told, and the container is not healthy
 
 
 def beat():
@@ -390,13 +436,14 @@ def healthy(now=None):
 def run(settings, folder, stopping):
     monitor = Monitor(settings, folder, store=open_store()) if settings.url else None
     observability.log_event('alerts_started' if monitor else 'alerts_disabled')
-    beat()
+    well = beat if not (monitor and settings.unsigned) else lambda: None  # the notices go out without the signature that was asked for: Docker shows it as unhealthy
+    well()
     try:
         while not stopping.is_set():
             try:
                 if monitor:
                     asyncio.run(monitor.turn())
-                beat()  # turns that fail one after another are not healthy
+                well()  # turns that fail one after another are not healthy
             except Exception as error:  # the one that watches does not fall
                 observability.log_failure('alerts_turn_failed', error)
             stopping.wait(TURN_SECONDS)

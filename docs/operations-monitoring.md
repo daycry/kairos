@@ -91,6 +91,7 @@ Even so, review any log before you share it.
 | `alerts_disabled` | Alerts | There is no address: it alerts nobody |
 | `alert_setting_ignored` | Alerts | A setting it can do without is not valid (`code`); it goes on without it |
 | `alert_check_unreadable` | Alerts | It cannot read the queue, the copy or the probe (`reason`). If it lasts, it alerts |
+| `alert_kind_failed` | Alerts | What it knew of one type (`kind`) made it fail. It starts that type again and the others go on |
 | `alert_state_unreadable` | Alerts | `alerts.json` is damaged. What was already told may be told again |
 | `alerts_standby` | Alerts | Another process already alerts; this one waits |
 | `alert_state_failed` | Alerts | It cannot write in `memory-status`. It goes on alerting, but a restart may repeat a notice |
@@ -109,9 +110,14 @@ The optional service `memory-alerts` sends a notice to an address of yours when 
 | `backup_late` | More than two intervals and an hour have gone by without a copy ending. It waits 15 more minutes |
 | `probe_failed` | `memory-probe` has failed for 10 minutes |
 | `probe_late` | The probe has not ended in three intervals. It waits 15 more minutes |
-| `unreadable` | For 15 minutes the service has not been able to read the queue or the result of the copy or the probe, or that result has a date in the future. Its log says which (`alert_check_unreadable`) |
+| `unreadable` | For 15 minutes the service has not been able to read the queue or the result of the copy or the probe, or that result has a date in the future or has disappeared. Its log says which (`alert_check_unreadable`) |
 
-The database and the probe also alert, however short each failure is, the third time they fail within an hour.
+The database and the probe also alert when they fail for less time but several times:
+
+- Three failures within an hour, or five within 24 hours, however short they are.
+- Two short failures less than 5 minutes apart, if more than 2 minutes go by from the first one for the database, or 10 for the probe: a moment without failing does not start the count again.
+
+**Before a long maintenance, stop `memory-alerts`** with `docker compose --profile alerts stop memory-alerts`, and start it when you finish.
 
 **Use the probe too.** The copy and the probe count only if their services are used. Without `memory-probe`, nobody watches the API, the search or the embeddings: this service only looks at the database and the queue. Jobs that fail do not count as a stuck queue either; the probe is what notices.
 
@@ -159,7 +165,7 @@ A `POST` with a small JSON and nothing else: no text of memories, titles, projec
 
 `state` is `firing`, `reminder`, `resolved` or `test`. `since` is when the failure began, in UTC. `installation` is only there if you gave a name. Any answer of the 2xx class counts as received; redirects are not followed.
 
-- **One notice per incident.** A reminder comes every 24 hours (`MEMORY_ALERT_REMINDER_HOURS`). It is over after 5 minutes without failing. If it fails again within the hour, it alerts at once, and then it has to go an hour without failing to be over: that way something that comes and goes does not flood you.
+- **One notice per incident.** A reminder comes every 24 hours (`MEMORY_ALERT_REMINDER_HOURS`). It is over after 5 minutes without failing. If it fails again within the hour, it alerts at once, and then it has to go an hour without failing to be over: that way something that comes and goes does not flood you. After five failures in 24 hours it has to go 6 hours without failing.
 - **If the webhook does not answer**, it tries again after 30 s, 1 min, 2 min... up to once an hour. If the failure ends meanwhile, you only get the notice that it is over, with the time it began. A webhook that never answers only shows in the log (`alert_failed`).
 - **A restart repeats nothing**: what was sent is in the volume `memory-status`. With two processes, only one sends. If the service dies just between sending and writing it down, that notice may arrive twice.
 - **With the database down** you only hear about the database: the queue and the probe wait.
@@ -170,7 +176,7 @@ A `POST` with a small JSON and nothing else: no text of memories, titles, projec
 
 ### If you stop using the copy or the probe
 
-Stopping `memory-backup` or `memory-probe` for good looks like a delay. Tell Kairos, with `backup` or `probe`:
+Stopping `memory-backup` or `memory-probe` for good looks like a delay, and deleting its file in `memory-status` looks like a loss. Tell Kairos, with `backup` or `probe`:
 
 ```sh
 docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
@@ -178,7 +184,13 @@ docker compose --profile alerts run --rm --no-deps memory-alerts forget backup
 
 ### What it cannot see
 
-`docker compose ps` has to show `memory-alerts` as `healthy`. If an essential setting is wrong (the address, its host), it keeps restarting and alerts nobody. A mistake in the name, the reminder or the signature does not stop it: it goes on without it and logs `alert_setting_ignored`; `test` does refuse it.
+`docker compose ps` has to show `memory-alerts` as `healthy`. If an essential setting is wrong (the address, its host), it keeps restarting and alerts nobody. A mistake in the name, the reminder or the secret does not stop it. It logs `alert_setting_ignored` and goes on; `test` does refuse it:
+
+- An invalid name or reminder: it goes without a name, or reminds every 24 hours.
+- A secret with fewer than 16 characters: it signs with it all the same. Change it for a longer one.
+- A secret that cannot be read: the notices go out unsigned, and the container shows as `unhealthy` until you fix it and recreate it.
+
+A copy that ends well alerts nobody, even if the pruning of old rows that goes with it (`--prune-tables`) failed. That only shows in the output of `memory-backup`.
 
 A copy or a probe that has never got to start, because Docker cannot create its container, does not appear either: there is nothing to compare it with. Check both services when you turn them on.
 
