@@ -990,6 +990,7 @@ def sharing_flow(page, other, _client):
     page.goto(BASE + '/portal.html?project=shared-e2e&view=project&tab=share')
     expect(access_row(page, 'share-owner')).to_contain_text('Tú')
     activate(button(other, 'Actualizar la lista'))
+    expect(other.locator('main')).to_contain_text('Lista actualizada.')  # the list is painted again: a key pressed before would be lost
     former = access_row(other, 'share-owner')
     expect(former).to_contain_text('Administra')
     activate(button(former, 'Quitar acceso'))
