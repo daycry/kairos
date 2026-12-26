@@ -1,13 +1,15 @@
 import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
 import { tagName, typeName, typeNames } from './server-names.ts';
-import type { NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { badge, button, date, dialog, el, empty, field, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, statusName, text, waitClock } from './portal-ui.ts';
+import type { ItemUsage, NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
+import { badge, button, date, day, dialog, el, empty, field, figure, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, showUse, statusName, text, waitClock } from './portal-ui.ts';
 
 /** What the card needs of the portal, the same from every view. */
 export interface MemoryTools {
   api: MemoryApi; projects: Project[]; author: string;
   may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
   announce: (message: string) => void;
+  /** The server counts how each memory is used. */
+  measures: boolean;
   /** Opens the form of the next version; `saved` runs when the server has it. */
   correct: (memory: Row, saved: () => void) => void;
   openSession: (projectId: string, sessionId: string) => void;
@@ -65,6 +67,16 @@ export function extractedNote(start: string, derived: NoteVersions['derived'] | 
   if (!derived?.total) return ''; const { total, validated } = derived;
   if (total === 1) return `${start} se retira la memoria que Kairos extrajo de ella${validated ? ', que ya está validada' : ''}.`;
   return `${start} se retiran ${total} memorias que Kairos extrajo de ella${validated ? `: ${validated} ya ${validated === 1 ? 'está validada' : 'están validadas'}` : ''}.`;
+}
+
+/** «Aún sin medir» is not a zero: nobody has counted what the agents receive and cite. What they open, the server counts by itself. */
+function useOf({ measured_since: since, injected, cited, opened, last_used_at: last }: ItemUsage): HTMLElement[] {
+  const times = (word: string, count: number) => count ? `${word} ${count.toLocaleString('es')} ${count === 1 ? 'vez' : 'veces'}.` : `${word}: ninguna vez.`;
+  const open = () => figure(times('Abierta', opened), 'Dice si interesa: un agente pidió el texto entero. Lo que abres tú en el portal no cuenta.');
+  if (!since) return [el('p', '', 'Aún sin medir: ningún agente ha contado todavía si la recibe o la cita.'), ...(opened ? [open()] : [])];
+  return [figure(times('Entregada', injected), 'Dice si llega a los agentes: la recibieron en su contexto.'),
+    figure(times('Citada', cited), 'Dice si les sirve: la nombraron en su respuesta. Es un mínimo, porque pueden usarla sin nombrarla.'), open(),
+    el('p', 'hint', `Se mide desde el ${day(since)}. ${last ? `Último uso: ${day(last)}.` : 'Todavía no se ha usado.'}`)];
 }
 
 /** The only card of a memory: its state, its text, where it comes from, its history and what this person may do with it. */
@@ -148,6 +160,10 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     card.append(shown); now();
     card.append(origin(ref, versions, memory));
     if (versions) card.append(past(ref, versions, number, shown, actions, now));
+    if (tools.measures) {
+      const use = el('section'); use.append(el('h3', '', 'Uso')); card.append(use);
+      void showUse(use, closed.signal, api.request<ItemUsage>(`/v1/notes/${encodeURIComponent(ref.item_id)}/usage?${new URLSearchParams({ project_id: ref.project_id })}`, 'GET', undefined, closed.signal), useOf);
+    }
     if (partial) {
       card.append(el('p', 'callout', versions ? 'Falta una parte: el problema, la evidencia y las acciones no se pudieron cargar.' : 'El historial no se pudo cargar.'), button('Volver a intentar', () => void read(ref), 'button secondary'));
     }

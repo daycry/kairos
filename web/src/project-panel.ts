@@ -1,8 +1,8 @@
 import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
-import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project, type ProjectList } from './memory-types.ts';
+import { canOpenDiagnostics, type Capabilities, type CapturePolicy, type Policy, type Project, type ProjectList, type ProjectUsage } from './memory-types.ts';
 import { permissionNames } from './credentials.ts';
 import type { View } from './portal-routes.ts';
-import { button, check, doneUnread, el, field, formatError, formError, isolated, panel, paragraph, pendingHere, projectChoice, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
+import { button, check, day, doneUnread, el, field, figure, formatError, formError, isolated, panel, paragraph, pendingHere, projectChoice, showUse, submitButton, confirmAction, type Sentence } from './portal-ui.ts';
 
 interface CapturePanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; capabilities: Capabilities; projects: Project[]; projectId: string; actorId: string;
@@ -40,6 +40,17 @@ interface Doubt { actorId: string; made: string; names: string[]; chosen: string
 // Out of the form, which goes away with its view: whoever comes back goes on with the same project, and does not make another one.
 let doubt: Doubt | undefined; let making: { name: string; end: Promise<void> } | undefined;
 pendingHere(() => !!making || !!doubt?.unread);
+/** In the last days, how much of what is saved is used: the least it can be, and never a mark. */
+function useOf({ days, measured_since: since, injected, cited, items_used: used, rate }: ProjectUsage): HTMLElement[] {
+  const inUse = !used ? figure('Ninguna memoria en uso.', 'En ese tiempo ningún agente citó una ni pidió su texto entero.')
+    : used === 1 ? figure('1 memoria en uso.', 'Un agente la citó o pidió su texto entero. Es la que más conviene tener al día.')
+    : figure(`${used.toLocaleString('es')} memorias en uso.`, 'Un agente las citó o pidió su texto entero. Son las que más conviene tener al día.');
+  if (!since) return [el('p', '', 'Aún sin medir: ningún agente ha contado todavía qué memorias recibe o cita.'), ...(used ? [inUse] : [])];
+  const share = Math.round((rate ?? 0) * 100); const count = (n: number) => n === 1 ? '1 vez' : `${n.toLocaleString('es')} veces`;
+  return [rate === null ? figure(`Sin entregas en ${days} días.`, 'Ninguna memoria llegó al contexto de un agente, así que no hay porcentaje.')
+    : figure(`Citadas: ${cited && !share ? 'menos del 1' : share} %.`, `Dice si lo guardado ayuda. En ${days} días, los agentes recibieron memorias ${count(injected)} y ${cited ? `las nombraron ${count(cited)}` : 'no nombraron ninguna'}. Es un mínimo, no una nota: pueden usar una sin nombrarla.`),
+  inUse, el('p', 'hint', `Se mide desde el ${day(since)}.`)];
+}
 const extractions = (count: number) => count === 1 ? '1 extracción' : `${count} extracciones`;
 
 /** «Proyecto › Captura»: what a project keeps, for whoever decides it; what it is and one's own access, for the rest; and a new project. */
@@ -61,6 +72,10 @@ export function mountCapture({ target, api, signal, capabilities, projects, proj
     if (may?.leave) box.append(leaving(known));
     grid.append(box);
   } else if (projects.length) grid.append(panel('Qué se guarda', 'Elige un proyecto en el menú para ver qué guarda.'));
+  if (known && capabilities.features?.usage && capabilities.projects?.[known.id]?.permissions.includes('read')) {
+    const use = panel('Uso de la memoria'); grid.append(use);
+    void showUse(use, signal, api.request<ProjectUsage>(`/v1/projects/${encodeURIComponent(known.id)}/usage?days=30`, 'GET', undefined, signal), useOf);
+  }
   if (capabilities.actions.includes('projects.create')) { const place = el('div'); place.append(creation(place)); grid.append(place); }
 
   function leaving(project: Project): HTMLElement {

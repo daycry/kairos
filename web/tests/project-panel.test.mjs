@@ -198,3 +198,28 @@ test('pressing twice makes one project', async () => {
   let release; const { app, posts } = await maker({ post: () => new Promise(resolve => { release = () => resolve(undefined); }) });
   const one = app.submit('id'); const two = app.submit('id'); await tick(); assert.equal(posts.length, 1); release(); await one; await two; assert.equal(posts.length, 1);
 });
+
+/** «Captura» with this use of the project, or with what the server answers instead. */
+const withUse = async (found, more = {}) => {
+  const app = await open('capture', { capabilities: caps({ features: { observation_state: true, usage: true } }), handler: path => /^\/v1\/projects\/[a-z]+\/usage\?days=30$/.test(path) ? found instanceof Response ? found : { days: 30, ...found } : undefined, ...more });
+  return { app, said: words(app.mount), asked: app.calls.filter(call => call.path.includes('/usage')).map(call => call.path) };
+};
+
+test('the project says how much of its memory is used, as the least it can be and not as a mark', async () => {
+  const { said, asked } = await withUse({ measured_since: '2026-12-03', injected: 240, cited: 29, opened: 4, items_used: 8, rate: 0.1208 }); assert.deepEqual(asked, ['/v1/projects/alpha/usage?days=30']);
+  assert.match(said, /Citadas: 12 %\..*240 veces.*29.*mínimo, no una nota/); assert.match(said, /8 memorias en uso\./); assert.match(said, /Se mide desde el 3 dic 2026\./);
+  assert.match((await withUse({ measured_since: '2026-12-03', injected: 1000, cited: 1, opened: 0, items_used: 1, rate: 0.001 })).said, /Citadas: menos del 1 %\..*1 memoria en uso\./);
+  assert.match((await withUse({ measured_since: '2026-12-03', injected: 5, cited: 0, opened: 0, items_used: 0, rate: 0 })).said, /Citadas: 0 %\..*no nombraron ninguna.*Ninguna memoria en uso\. En ese tiempo ningún agente/);
+});
+
+test('without measures the project says so and gives no percentage; a month without deliveries is another thing', async () => {
+  const none = (await withUse({ measured_since: null, injected: 0, cited: 0, opened: 0, items_used: 0, rate: null })).said; assert.match(none, /Aún sin medir/); assert.doesNotMatch(none, /\d %|en uso/);
+  const opened = (await withUse({ measured_since: null, injected: 0, cited: 0, opened: 5, items_used: 2, rate: null })).said; assert.match(opened, /Aún sin medir.*2 memorias en uso\./); assert.doesNotMatch(opened, /\d %/);
+  const quiet = (await withUse({ measured_since: '2026-10-03', injected: 0, cited: 0, opened: 0, items_used: 0, rate: null })).said; assert.match(quiet, /Sin entregas en 30 días\./); assert.doesNotMatch(quiet, /sin medir|\d %/);
+});
+
+test('without the use the rest of the page is the same, and an older server is not asked', async () => {
+  const { app, said } = await withUse(failed(500, 'internal_error')); assert.match(said, /El uso no se ha podido cargar\./); assert.ok(app.button('Guardar política'));
+  const old = await withUse({}, { capabilities: caps() }); assert.deepEqual(old.asked, []); assert.doesNotMatch(old.said, /Uso de la memoria/);
+  assert.deepEqual((await withUse({ measured_since: null, injected: 0, cited: 0, opened: 0, items_used: 0, rate: null }, { project: 'beta' })).asked, ['/v1/projects/beta/usage?days=30'], 'whoever only reads it sees it too');
+});

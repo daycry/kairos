@@ -20,6 +20,18 @@ export function date(value: unknown): string {
   const raw = typeof value === 'string' || typeof value === 'number' ? String(value) : ''; const d = new Date(raw); return raw && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(d) : 'Fecha no disponible';
 }
 
+/** A day without an hour (`2026-12-03`), which is of UTC: read with the hour of here, it could be the day before. */
+export function day(value: string): string { return new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value)); }
+
+/** A figure and what it is for. */
+export function figure(said: string, use: string): HTMLElement { const p = el('p'); p.append(el('strong', '', said), el('span', '', ` ${use}`)); return p; }
+/** How much something is used, in a place of its own: it comes after the rest of the page, which does not wait for it nor needs it. */
+export async function showUse<T>(box: HTMLElement, signal: AbortSignal, read: Promise<T>, draw: (found: T) => HTMLElement[]): Promise<void> {
+  const place = el('div'); place.append(el('p', 'hint', 'Cargando el uso…')); box.append(place); let said: HTMLElement[];
+  try { said = draw(await read); } catch { said = [el('p', 'hint', 'El uso no se ha podido cargar.')]; }
+  if (!signal.aborted) place.replaceChildren(...said);
+}
+
 export function formatError(error: unknown): string {
   if (error instanceof MemoryApiError) {
     const remaining = Math.ceil(((error.retryAt ?? 0) - Date.now()) / 1000);
