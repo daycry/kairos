@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Fecha** | 2026-12-25 |
 | **Análisis** | [Auditoría de la 0.9.0 y plan](analysis.md) |
 
@@ -14,10 +14,10 @@
 |---|---|---|---|
 | Fase 1 — Rendimiento y búsqueda | 5 | 5 | 100.0% |
 | Fase 2 — Portal | 5 | 5 | 100.0% |
-| Fase 3 — CI y publicación | 3 | 4 | 75.0% |
+| Fase 3 — CI y publicación | 4 | 4 | 100.0% |
 | Fase 4 — Producción | 3 | 3 | 100.0% |
-| Fase 5 — Cierre | 1 | 3 | 33.3% |
-| **TOTAL** | **17** | **20** | **85.0%** |
+| Fase 5 — Cierre | 3 | 3 | 100.0% |
+| **TOTAL** | **20** | **20** | **100.0%** |
 
 ## Fase 1 — Rendimiento y búsqueda
 
@@ -146,15 +146,18 @@
 
 ## Fase 3 — CI y publicación
 
-**Estado**: en-revision
+**Estado**: completado
 
 ### T-11 — Las imágenes se prueban antes de publicarse (K-06)
 
-- **Estado**: en-revision
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `.github/workflows/publish-images.yml`
 
 **Criterios de aceptación**
-- [ ] Si `kairos-it` falla, no se sube ninguna etiqueta.
+- [x] Si `kairos-it` falla, no se sube ninguna etiqueta.
+
+**Evidencia**: `publish` y `release-files` dependen de `kairos-it` (`needs`), que prueba las imágenes del ZIP y no tiene permiso para escribir paquetes; lo vigila `test_ci_workflow.py`. Primera publicación por este camino: ejecución 51913658682, los tres trabajos en verde. No se ha provocado un fallo de `kairos-it` en una publicación real.
 
 ### T-12 — Pruebas de navegador cada noche y a demanda (K-07)
 
@@ -233,7 +236,7 @@
 
 ## Fase 5 — Cierre
 
-**Estado**: en-progreso
+**Estado**: completado
 
 ### T-18 — Mejora del filtro de secretos
 
@@ -249,19 +252,23 @@
 
 ### T-19 — Revisión independiente del diff y ensayo del paquete
 
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `docs/roadmap/2026-12-25-production-ready/tasks.md`
 
 **Criterios de aceptación**
-- [ ] Sin Critical ni Important abiertos; CI en verde.
+- [x] Sin Critical ni Important abiertos; CI en verde.
 - [x] Instalación nueva y actualización desde la 0.9.0 sin perder datos.
 
 **Evidencia**: revisión del conjunto sin Critical; sus tres Important eran avisos de las guías y este ledger, corregidos en `eabfe32`. Ensayo del paquete en contenedores aislados: instalación nueva, 0.9.0 con datos copiada con `kairos-backup`, restaurada al lado y actualizada (comparación fila a fila: solo cambian el contador diario de escrituras y las tres columnas nuevas), borrado de una memoria y un documento sin rastro en ninguna tabla, vuelta a la 0.9.0 y otra vez a la 0.10.0. Cero fallos.
 
 ### T-20 — Publicar Kairos 0.10.0
 
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Archivos**: `server/VERSION`, `CHANGELOG.md`, `CHANGELOG.es.md`
 
 **Criterios de aceptación**
-- [ ] ZIP, imágenes, Compose y arranque de cero comprobados con lo publicado.
+- [x] ZIP, imágenes, Compose y arranque de cero comprobados con lo publicado.
+
+**Evidencia**: PR 24 en `main` (`768852c`, mismo árbol que `e71da0d`, con `ci` y `e2e` en verde), etiqueta `v0.10.0`. ZIP publicado con sha256 `68a75196…`, el mismo que pasó el ensayo; cinco imágenes en GHCR; Compose, guiones de copia y sumas en la release. Lo publicado se descargó sin credenciales y arrancó desde cero: primera entrada, proyecto, clave, MCP con 34 herramientas, memoria indexada y encontrada, 0 fallos.
