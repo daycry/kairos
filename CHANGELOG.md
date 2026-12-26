@@ -6,6 +6,10 @@ The server and kairos-mcp are at version 0.9.0. The earlier client, the `@daycry
 
 ## [Unreleased]
 
+### Changed
+
+- **The filter of secrets also reads names with Markdown format** (bold, italics, a code span) and the Markdown lists, quotes and code blocks under a name, and the values under the YAML anchors and tags of a name. The rules and their limits are in [Configuration](docs/configuration.md#redaction-of-secrets).
+
 ## [0.9.0] - 2026-12-25
 
 **A map that can be read, clearer notices when a connection fails, and a fair share of the server for each user.** The earlier client leaves the repository. [How to update](packaging/standalone/README.md#update-from-080).

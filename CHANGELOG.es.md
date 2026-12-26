@@ -6,6 +6,10 @@ El servidor y kairos-mcp están en la versión 0.9.0. El cliente anterior, el CL
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **El filtro de secretos lee también los nombres con formato de Markdown** (negrita, cursiva, código) y las listas, citas y bloques de código de Markdown bajo un nombre, y los valores bajo las anclas y etiquetas YAML de un nombre. Las reglas y sus límites están en [Configuración](docs/configuration.es.md#redacción-de-secretos).
+
 ## [0.9.0] - 2026-12-25
 
 **Un mapa que se lee, avisos más claros cuando falla la conexión y una parte justa del servidor para cada usuario.** El cliente anterior sale del repositorio. [Cómo actualizar](packaging/standalone/README.es.md#actualizar-desde-la-080).

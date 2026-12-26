@@ -583,6 +583,9 @@ It also protects `<private>` blocks, PEM private keys, `PGP PRIVATE KEY BLOCK` b
 - What has no known end (a quote or a `$(` that is not closed) is redacted up to the next separator or the end of the line. When in doubt, it redacts too much.
 - A name followed by `[` or `{` redacts the whole value up to its closing; if it does not close, up to the end of the text.
 - A YAML list under a secret name is redacted item by item, and the dashes stay.
+- A name with Markdown marks, in bold, italics or a code span, is read as the name without them, even if they close after the colon (`**password**: value`, `**password:** value`). The next line, code blocks, quotes (`>`) and lists (`-`, `*`, `+`, `•`, `1.`, `1)`) after the name are read too. The mark or the bullet right before the value can end up inside `[REDACTADO]`.
+- The anchor (`&a`) and the tag (`!t`) of YAML can be on lines of their own between the name and the value, with comments and blank lines between them.
+- A line under a name that is itself a field (`user: ana`) is not the value of that name. A word that only starts a sentence (`` `token`: the value of… ``) is not one either.
 - A placeholder such as `${PW}` stays only if it is the whole value.
 
 <a id="límites-conocidos-de-la-redacción"></a>
@@ -597,6 +600,9 @@ When it does not understand a text, the redaction refuses it, hides it or remove
 - `set` with a lower-case name (`set password value`), and the command written `Set`.
 - Calls whose value is a variable, `ENV.store('NAME', value)` and `os.environ.__setitem__('NAME', value)`.
 - XML: a `<NAME>` element with children or comments inside its text, one with escaped quotes inside a string, compound prefixes (`<a:b:password>`), and a `value` between two `key` or `name` attributes.
+- Markdown without a separator next to the name: a row of a table (`| password | value |`), a heading with the value under it, `**password** - value`, `**password (prod):** value`, and prose.
+- Markdown: a name in a code span that ends in `=` (`` `password=` value ``), a name in quotes inside the bold with the colon inside too (`**"password:"** "value"`), and the next lines of a code block or a string that starts indented under `*name:*` and goes on without the indentation.
+- Names of two words, such as `**API key:** value`, unless the [entropy](#contextual-entropy) of the value gives it away.
 - Names with escaped quotes in raw text (`[\"NAME\"] =`).
 - A YAML value written as a comment without a space (`#value`) between the name and its items, or an item indented with a tab that falls to the left of the name.
 

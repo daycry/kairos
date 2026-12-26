@@ -565,6 +565,9 @@ También se protegen los bloques `<private>`, las claves privadas PEM, los bloqu
 - Lo que no se sabe dónde acaba (una comilla o un `$(` sin cerrar) se redacta hasta el siguiente separador o el final de la línea. Ante la duda se redacta de más.
 - Un nombre seguido de `[` o `{` redacta el valor entero hasta su cierre; si no cierra, hasta el final del texto.
 - Una lista YAML bajo un nombre de secreto se redacta elemento a elemento, conservando los guiones.
+- Un nombre con marcas de Markdown, en negrita, en cursiva o como código, se lee como el nombre sin ellas, aunque se cierren después de los dos puntos (`**password**: valor`, `**password:** valor`). También se leen la línea siguiente, los bloques de código, las citas (`>`) y las listas (`-`, `*`, `+`, `•`, `1.`, `1)`) que siguen al nombre. La marca o la viñeta que va justo delante del valor puede quedar dentro de `[REDACTADO]`.
+- El ancla (`&a`) y la etiqueta (`!t`) de YAML pueden ir en líneas propias entre el nombre y el valor, con comentarios y líneas en blanco entre ellas.
+- Una línea bajo un nombre que es a su vez un campo (`user: ana`) no es el valor de ese nombre. Una palabra que solo inicia una frase (`` `token`: el valor de… ``) tampoco.
 - Un marcador como `${PW}` se conserva solo si ocupa todo el valor.
 
 ### Límites conocidos de la redacción
@@ -577,6 +580,9 @@ Cuando no entiende un texto, la redacción lo rechaza, lo oculta o borra de más
 - `set` con un nombre en minúsculas (`set password valor`) y la orden escrita `Set`.
 - Las llamadas cuyo valor es una variable, `ENV.store('NOMBRE', valor)` y `os.environ.__setitem__('NOMBRE', valor)`.
 - XML: un elemento `<NOMBRE>` con hijos o comentarios dentro del texto, el que va con comillas escapadas dentro de una cadena, los prefijos compuestos (`<a:b:password>`) y un `value` entre dos atributos `key` o `name`.
+- Markdown sin un separador junto al nombre: una fila de tabla (`| password | valor |`), un encabezado con el valor debajo, `**password** - valor`, `**password (prod):** valor` y la prosa.
+- Markdown: un nombre como código que termina en `=` (`` `password=` valor ``), un nombre entre comillas dentro de la negrita con los dos puntos también dentro (`**"password:"** "valor"`), y las líneas siguientes de un bloque de código o de una cadena que empieza con sangría bajo `*nombre:*` y sigue sin ella.
+- Nombres de dos palabras, como `**API key:** valor`, salvo que los delate la [entropía](#entropía-contextual) del valor.
 - Nombres con comillas escapadas en texto crudo (`[\"NOMBRE\"] =`).
 - Un valor YAML escrito como comentario sin espacio (`#valor`) entre el nombre y sus elementos, o un elemento con una sangría de tabulador que queda a la izquierda del nombre.
 

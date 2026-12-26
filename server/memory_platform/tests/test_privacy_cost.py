@@ -1382,6 +1382,11 @@ class MarkdownOracleTests(unittest.TestCase):
         # that does not close to the end of the line (fix 13: the value is never cut short of what is not understood).
         # (It is found by its first words, not by its digest: the paragraph is edited with every rule that is added.)
         'paragraph of configuration.md': 'a line of 14 KB of examples of unclosed strings: read to its end',
+        # A name with Markdown format has a value, as the plain name does (`token`: word, **Token**: word): the word after it is hidden.
+        **dict.fromkeys((
+            '38ff82afbf 7471844b41 5b2be8a3af f710ffdd24 bc4015484f 36944cf0d8 a44e97ff0b 4997157e6d d9830cc7ce '
+            'ef7630924d fd7d7e6da5 4aaf3d7abc d1b581c9e4 8c1486fcd1 d4e7113bfe 1a4c9127bb 7374bfe589'
+        ).split(), 'the word after a name with Markdown format is its value'),
     }
     PARAGRAPH = '- **Asignaciones y miembros JSON.** Reconocen nombres como'
 
