@@ -13,9 +13,10 @@ from unittest.mock import Mock, patch
 import uuid
 
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import erasure, erasure_schema
+from memory_platform import erasure, erasure_schema, observability
 from memory_platform.admin import RETENTION_TABLES, content_manifest, main, prune_tables
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -132,6 +133,27 @@ class ErasureFixture(Fixture):
             for needle in (SECRET, *hashes):
                 self.assertNotIn(needle, output)
 
+    def owner(self):
+        """A store that enters as the owner of the tables, who is not a superuser."""
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute("CREATE ROLE erasure_owner LOGIN PASSWORD 'synthetic'")
+            c.execute('ALTER SCHEMA memory OWNER TO erasure_owner')
+            for (name,) in c.execute("SELECT tablename FROM pg_tables WHERE schemaname='memory'").fetchall():
+                c.execute(f'ALTER TABLE memory.{name} OWNER TO erasure_owner')
+
+        def forget():
+            with self.psycopg.connect(self.dsn, autocommit=True) as c:
+                c.execute('REASSIGN OWNED BY erasure_owner TO CURRENT_USER')
+                c.execute('DROP OWNED BY erasure_owner')
+                c.execute('DROP ROLE erasure_owner')
+        self.addCleanup(forget)
+        return Store(make_conninfo(self.dsn, user='erasure_owner', password='synthetic'))
+
+    def traces(self, stream):
+        """(event, type, code, table) of each line of a log, which never has the text."""
+        self.assertNotIn(SECRET, stream.getvalue())
+        return [tuple(json.loads(line).get(name) for name in ('event', 'exc_type', 'code', 'reason')) for line in stream.getvalue().splitlines()]
+
     def statistics_with(self, *needles):
         """The samples of the columns that the planner of PostgreSQL keeps."""
         found = self.sql("SELECT tablename,attname,concat(most_common_vals::text,histogram_bounds::text,most_common_elems::text) AS sample FROM pg_stats WHERE schemaname='memory'")
@@ -140,6 +162,8 @@ class ErasureFixture(Fixture):
     def run_command(self, *argv):
         settings = Mock(dsn=self.dsn, project_maps={}, invite_ttl=259200)
         out, err = io.StringIO(), io.StringIO()
+        self.stderr = err
+        self.addCleanup(observability.remove_logging)
         with patch('memory_platform.admin.Settings.from_env', return_value=settings), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 main(['erase-text', *argv])
@@ -288,6 +312,34 @@ class EraseTests(ErasureFixture):
         self.erase('--project', 'p1', '--memory', child, '--version', '2')  # the other order
         self.assertNotIn(child, [found['id'] for found in self.run_command('--project', 'p1', '--memory', item)['not_included']['versions']])
 
+    def test_a_version_with_the_same_text_as_an_extracted_one_goes_with_it(self):
+        """A person who only validates an extracted memory writes no text: that version is the extracted one again."""
+        first, _ = self.ingest(SECRET, generate=True)
+        item = first['item_id']
+        child = self.extract(item, SECRET)
+        made = {name: value for name, value in self.sql('SELECT payload FROM memory.memory_items WHERE id=%s', child)[0]['payload'].items() if name != 'provenance'}
+        self.ingest('', child, 2, payload={**made, 'validation_status': 'validated', 'evidence': ['reviewed'], 'category': 'checked', 'tags': ['mine']})
+        self.ingest(OTHER, child, 3, payload={**text(OTHER), 'validation_status': 'validated'})
+        self.ingest('', child, 4, payload={**made, 'validation_status': 'validated', 'evidence': ['reviewed'], 'facts': []}, generate=True)  # neither the one before nor with everything
+        grandchild = self.extract(child, SECRET, 4)
+        done = self.erase('--project', 'p1', '--memory', item)
+        self.assert_gone()
+        self.assertEqual({row['id']: row['versions'] for row in done['memories']}, {item: [1], child: [1, 2, 4], grandchild: [1]})
+        self.assertEqual(done['not_included']['versions'], [{'id': child, 'version': 3, 'extracted': False}])
+        self.assertEqual(self.run_command('--project', 'p1', '--memory', item)['status'], 'nothing_to_erase')
+
+    def test_a_version_with_any_other_text_is_of_the_person(self):
+        changes = ({'title': 'Mine'}, {'content': f'Content with {SECRET} inside, and mine'}, {'problem': 'Mine'}, {'correction': 'Mine'},
+                   {'facts': [{'subject': 'Mine', 'predicate': 'is', 'object': 'inside', 'evidence_quote': f'Content with {SECRET} inside'}]})
+        for change in changes:
+            with self.subTest(change=change):
+                first, _ = self.ingest(SECRET, generate=True)
+                child = self.extract(first['item_id'], SECRET)
+                made = {name: value for name, value in self.sql('SELECT payload FROM memory.memory_items WHERE id=%s', child)[0]['payload'].items() if name != 'provenance'}
+                self.ingest('', child, 2, payload={**made, **change})
+                done = self.erase('--project', 'p1', '--memory', first['item_id'])
+                self.assertEqual(done['not_included']['versions'], [{'id': child, 'version': 2, 'extracted': False}])
+
     def test_the_whole_project_takes_what_a_person_wrote_too(self):
         first, _ = self.ingest(OTHER, generate=True)
         self.ingest(SECRET, self.extract(first['item_id'], OTHER), 2)
@@ -364,6 +416,37 @@ class EraseTests(ErasureFixture):
         self.assertEqual(self.statistics_with(SECRET), [])
         self.assertIn('pg_catalog.pg_statistic', done['vacuum'])
 
+    def test_without_superuser_it_only_fails_while_there_are_samples(self):
+        value, _ = self.ingest(SECRET)
+        self.ingest(OTHER)
+        target = {'kind': 'memory', 'project_id': 'p1', 'id': value['item_id'], 'version': None}
+        self.corpus('one')
+        owner = self.owner()
+        done = erasure.erase(owner, target, self.admin, REASON)
+        self.assertEqual((done['status'], done['rows']['agent_corpus_queries'], done['statistics']), ('erased', 1, 'refreshed'))  # that table is empty now, and it had no samples
+        self.agent.build_corpus(self.admin, 'p1', 'kept', f'about {OTHER}')
+        self.agent.build_corpus(self.admin, 'p1', 'more', f'about {SECRET}')
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        whole = {'kind': 'project', 'project_id': 'p1'}
+        self.assertEqual(erasure.erase(owner, whole, self.admin, REASON)['statistics'], 'failed')
+        self.assertIn('agent_corpora', self.statistics_with(SECRET))
+        self.assertEqual(erasure.erase(self.store, whole, self.admin, REASON)['statistics'], 'refreshed')
+        self.assertEqual(self.statistics_with(SECRET), [])
+
+    def test_what_is_erased_already_does_not_count_the_collections_of_the_others(self):
+        value, _ = self.ingest(SECRET)
+        self.ingest(OTHER)
+        self.erase('--project', 'p1', '--memory', value['item_id'])
+        self.corpus('all')
+        self.ingest(OTHER)
+        self.agent.rebuild_corpus(self.admin, 'p1', 'all')  # primed, asked and answered for an earlier generation, which could not hold it
+        before = self.dump()
+        again = self.run_command('--project', 'p1', '--memory', value['item_id'])
+        self.assertEqual((again['status'], again['rows']), ('nothing_to_erase', {}))
+        self.run_command('--project', 'p1', '--memory', value['item_id'], '--confirm', '--as', 'root-user', '--reason', REASON)
+        self.assertEqual(self.dump(), before)
+
     def test_the_statistics_that_fail_do_not_undo_the_erasure(self):
         value, _ = self.ingest(SECRET)
         self.ingest(OTHER)
@@ -374,6 +457,7 @@ class EraseTests(ErasureFixture):
             c.execute('LOCK TABLE memory.item_versions IN SHARE UPDATE EXCLUSIVE MODE')  # another ANALYZE or a VACUUM
             done = self.run_command(*argv)
         self.assertEqual((done['status'], done['statistics']), ('erased', 'failed'))
+        self.assertEqual(self.traces(self.stderr), [('erase_statistics_failed', 'LockNotAvailable', '55P03', 'item_versions')])
         self.assert_gone()
         self.assertEqual(self.statistics_with(SECRET), ['item_versions'])
         done = self.run_command(*argv)  # the same order again finishes it
@@ -703,6 +787,64 @@ class RaceTests(ErasureFixture):
         for _, outcome in writers:
             self.assertEqual(public_store_failure(outcome['error']), ('store_timeout', STORE_TIMEOUT_MESSAGE))  # a 503 for the client
         self.ingest(OTHER)
+
+    def held(self, store, wait, meanwhile):
+        """Erase the whole project and call `meanwhile` with everything changed and not committed."""
+        real, calls = erasure._counts, []
+        def counts(c, plan):
+            calls.append(plan)
+            if len(calls) == 2:
+                meanwhile()
+            return real(c, plan)
+        with patch.object(erasure, '_counts', counts), patch.object(erasure, 'WAIT', wait):
+            return erasure.erase(store, {'kind': 'project', 'project_id': 'p1'}, self.admin, REASON)
+
+    def statement(self, query):
+        def run():
+            with self.psycopg.connect(self.dsn, autocommit=True) as c:
+                c.execute(query)
+        return self.start(run)
+
+    def test_only_the_time_that_it_waits_counts(self):
+        self.ingest(SECRET)
+        started = []
+        def meanwhile():  # works for 4 seconds and then waits for the project
+            started.append(self.statement("DO $$BEGIN PERFORM pg_sleep(4); PERFORM 1 FROM memory.projects WHERE id='p1' FOR SHARE; END$$"))
+            self.waiting()
+            threading.Event().wait(1)
+        self.assertEqual(self.held(self.store, '3s', meanwhile)['status'], 'erased')
+        started[0][0].join(60)
+        self.assertEqual(started[0][1], {'result': None})
+
+    def test_who_waits_for_a_whole_table_is_left_alone(self):
+        """`VACUUM FULL` and the ALTER TABLE of a migration."""
+        self.ingest(SECRET)
+        started = []
+        def meanwhile():
+            started.append(self.statement('VACUUM (FULL, ANALYZE) memory.item_versions'))
+            self.waiting()
+            threading.Event().wait(1.5)
+        self.assertEqual(self.held(self.store, '300ms', meanwhile)['status'], 'erased')
+        started[0][0].join(60)
+        self.assertEqual(started[0][1], {'result': None})
+
+    def test_one_that_cannot_be_cancelled_does_not_save_the_others(self):
+        self.ingest(SECRET)
+        owner, started = self.owner(), []
+        def meanwhile():
+            for store in (self.store, owner):  # who erases may not cancel the statement of a superuser
+                started.append(self.start(lambda store=store: store.ingest_event(self.admin, event('p1', generate=False, payload=text(OTHER)))))
+                self.waiting(len(started))
+                threading.Event().wait(1)
+            started[1][0].join(20)
+        stream = io.StringIO()
+        observability.configure_logging(stream)
+        self.addCleanup(observability.remove_logging)
+        self.assertEqual(self.held(owner, '300ms', meanwhile)['status'], 'erased')
+        self.assertEqual([trace for trace in self.traces(stream) if trace[0] == 'erase_watch_failed'], [('erase_watch_failed', 'InsufficientPrivilege', '42501', None)])  # once
+        started[0][0].join(60)
+        self.assertIn('result', started[0][1])
+        self.assertIsInstance(started[1][1].get('error'), self.psycopg.errors.QueryCanceled)
 
     def test_a_busy_database_changes_nothing(self):
         value, _ = self.ingest(SECRET)

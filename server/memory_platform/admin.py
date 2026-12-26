@@ -616,6 +616,7 @@ def main(argv=None):
         else:
             print(json.dumps(dict(backfill_chunks(store, settings.embedding_model, batch=args.batch, max_jobs=args.max_jobs, project=args.project, retry_failed=args.retry_failed), status='backfilled'), sort_keys=True))
     elif args.command == 'erase-text':
+        observability.configure_logging()  # `erase_statistics_failed` and `erase_watch_failed` go to stderr as one JSON line
         try:
             target = erasure.resolve(store, project=args.project, event=args.event, memory=args.memory, version=args.version, document=args.document, whole_project=args.whole_project)
             report = erasure.erase(store, target, round_trip.admin_actor(store, args.operator), args.reason) if args.confirm else erasure.rehearse(store, target)

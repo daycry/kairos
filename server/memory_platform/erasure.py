@@ -3,6 +3,7 @@
 «Withdraw» only hides a memory. This replaces its text, in every place `erasure_schema.COLUMNS` lists, by a fixed notice, and leaves the rows that keep the rest coherent: the identifier of the event (a
 client that sends it again gets its receipt with `erased: true` and stores nothing), the version numbers and the links. What was computed from the text goes away (vectors, fragments, cached
 answers), and every hash of it, because the hash of a short text can be guessed. What a PERSON wrote over an extracted memory is not computed from it: it stays, and the report names it.
+A version of a person with the same text as an extracted one (a validation) is not written by anybody: it goes with it.
 
 One table of steps serves the rehearsal and the erasure: each step has ONE condition that says which rows still hold something. The rehearsal counts them in a READ ONLY transaction. The erasure counts
 them, changes them and counts them again under the same locks, and nothing is committed unless the second count is zero.
@@ -18,6 +19,9 @@ import threading
 import unicodedata
 import uuid
 
+from . import observability
+from .auth_scope import savepoint
+from .erasure_schema import COLUMNS, HASH, TEXT
 from .errors import MemoryError, NotFound
 from .privacy import has_sensitive
 from .store_common import canonical
@@ -125,16 +129,17 @@ def _corpus_steps(whole):
         return [Step('corpus_answers', 't.project_id=%(project)s'), Step('agent_corpus_queries', of_project), Step('agent_corpus_entries', of_project), Step('agent_corpora', 't.project_id=%(project)s')]
     entry = f"SELECT 1 FROM memory.agent_corpus_entries e WHERE e.corpus_id=k.id AND {_within('e.item_id', 'e.version', False)}"
     held = f"EXISTS({entry.replace('k.id', 't.id')})"
+    # `pending`: an erasure takes every earlier generation with it, because nobody knows what it held. What is erased already is in none of the later ones, and they stay.
     return [
         # A generated answer does not say which memories the model read. It is clean only when its generation is the current one and that generation holds nothing erased; any other goes whole, with
         # its question (also the one that found nothing) and the hash of its generation, which confirms a guess of the only text that is missing. The same for a query.
-        Step('corpus_answers', f"""t.project_id=%(project)s AND (t.question<>'' OR t.result IS NOT NULL OR t.request_hash<>%(blank)s OR t.generation_hash<>%(blank)s) AND NOT EXISTS(SELECT 1 FROM memory.agent_corpora k
+        Step('corpus_answers', f"""t.project_id=%(project)s AND %(pending)s AND (t.question<>'' OR t.result IS NOT NULL OR t.request_hash<>%(blank)s OR t.generation_hash<>%(blank)s) AND NOT EXISTS(SELECT 1 FROM memory.agent_corpora k
               WHERE k.id=t.corpus_id AND k.version=t.generation AND k.canonical_hash=t.generation_hash AND NOT EXISTS({entry}))""",
              "question='',result=NULL,request_hash=%(blank)s,generation_hash=%(blank)s,state='invalidated',error_code='corpus_answer_invalidated',finished_at=COALESCE(t.finished_at,clock_timestamp())"),
-        Step('agent_corpus_queries', f"""t.corpus_id IN (SELECT id FROM memory.agent_corpora WHERE project_id=%(project)s) AND NOT EXISTS(SELECT 1 FROM memory.agent_corpora k
+        Step('agent_corpus_queries', f"""t.corpus_id IN (SELECT id FROM memory.agent_corpora WHERE project_id=%(project)s) AND %(pending)s AND NOT EXISTS(SELECT 1 FROM memory.agent_corpora k
               WHERE k.id=t.corpus_id AND k.canonical_hash=t.result->'corpus'->>'hash' AND NOT EXISTS({entry}))"""),
         # With one of its memories gone it already had to be rebuilt. `primed_hash` may be of an earlier generation: then it was not primed any more.
-        Step('agent_corpora', f"t.project_id=%(project)s AND ((t.canonical_hash<>%(blank)s AND {held}) OR t.primed_hash<>t.canonical_hash)",
+        Step('agent_corpora', f"t.project_id=%(project)s AND ((t.canonical_hash<>%(blank)s AND {held}) OR (%(pending)s AND t.primed_hash<>t.canonical_hash))",
              f'canonical_hash=CASE WHEN {held} THEN %(blank)s ELSE t.canonical_hash END,primed_hash=NULL,primed_version=NULL'),
         Step('agent_corpus_entries', f"t.corpus_id IN (SELECT id FROM memory.agent_corpora WHERE project_id=%(project)s) AND {_within('t.item_id', 't.version', False)} AND t.canonical_hash<>%(blank)s", 'canonical_hash=%(blank)s'),
     ]
@@ -183,15 +188,37 @@ def _versions(c, project, item):
         FROM memory.item_versions WHERE project_id=%s AND item_id=%s ORDER BY version""", (project, item)).fetchall()
 
 
+def _wrote(payload):
+    """The text of a version, without its spacing, and its facts. The rest (state, evidence, tags, category, source) says something about the text."""
+    return ([' '.join(str(payload.get(name) or '').split()) for name in ('title', 'content', 'problem', 'correction')],
+            [{name: value for name, value in fact.items() if value is not None} for fact in payload.get('facts') or []], payload.get('structured') or None)
+
+
+def _with_same_text(c, project, item, versions):
+    """`versions` and every other version of the memory that says what an extracted one of them says. Whoever validates an extracted memory sends its text again, perhaps with fewer facts."""
+    history = _versions(c, project, item)
+    if not any(row['extracted'] and row['version'] in versions for row in history) or all(row['erased'] or row['version'] in versions for row in history):
+        return versions
+    wrote = {row['version']: _wrote(row['payload']) for row in c.execute("SELECT version,body->'payload' AS payload FROM memory.item_versions WHERE project_id=%s AND item_id=%s", (project, item)).fetchall()}
+    made = [wrote[row['version']] for row in history if row['extracted'] and row['version'] in versions]
+
+    def same(version):
+        text, facts, structured = wrote[version]
+        return any(text == other and all(fact in known for fact in facts) and structured in (None, document) for other, known, document in made)
+    return versions | {row['version'] for row in history if not row['erased'] and row['version'] not in versions and same(row['version'])}
+
+
 def _closure(c, project, item, only=None):
     """`{memory: versions}` of the memory and of what Kairos extracted from those versions, however far. An extraction read the version of its job or a later one, so one made for an earlier version may
-    have read the erased one: it goes as well. One made for a later version could not. What a person wrote over an extracted version is not reached: `_plan` names it."""
+    have read the erased one: it goes as well. One made for a later version could not. What a person wrote over an extracted version is not reached, unless it is
+    the same text: `_plan` names it."""
     found, waiting = {}, [(item, None if only is None else {only})]
     while waiting:
         current, versions = waiting.pop()
         if versions is None:
             versions = {row['version'] for row in _versions(c, project, current)}
             versions |= {row['version'] for row in c.execute('SELECT version FROM memory.memory_items WHERE project_id=%s AND id=%s', (project, current)).fetchall()}
+        versions = _with_same_text(c, project, current, versions)
         if versions <= found.get(current, set()):
             continue
         found[current] = found.get(current, set()) | versions
@@ -246,7 +273,8 @@ def _plan(c, target):
     plan['touched'] = sorted({*reached, *([row['parent_item_id']] if row['parent_item_id'] else [])})
     plan['values'].update(items=[found for found, _ in pairs], versions=[number for _, number in pairs], withdrawn=withdrawn, closed=[item] if item in withdrawn else [], derived=sorted(reached),
                           emptied=[found for found in sorted(reached) if {row['version'] for row in history[found]} <= reached[found]],
-                          sources=[found for found, _ in sources], source_versions=[number for _, number in sources])
+                          sources=[found for found, _ in sources], source_versions=[number for _, number in sources],
+                          pending=any(not history[found] or any(not row['erased'] and row['version'] in reached[found] for row in history[found]) for found in reached))
     plan['report'] = {'memories': [{'id': found, 'versions': sorted(reached[found]), 'withdrawn': found in withdrawn or found in following, 'extracted': found != item}
                                    for found in [item, *sorted(set(reached) - {item})]][:LISTED],
                       'not_included': _not_included(c, project, item, history, reached)}
@@ -349,16 +377,34 @@ def _refuse_repeated(c, plan, reason):
 @contextlib.contextmanager
 def _short_waits(store, holder):
     """While `holder` (the process of PostgreSQL that erases) works, nobody waits for it more than WAIT. A writer of the project waits with its connection taken, and a few of them would leave the API
-    without connections for its other projects. PostgreSQL cancels the statement that waits: the client gets a 503 `store_timeout`, which it repeats, and the worker repeats it by itself. It is only a
-    courtesy: a role that may not cancel leaves them waiting, up to their own `statement_timeout`."""
-    done = threading.Event()
+    without connections for its other projects. PostgreSQL cancels the statement that waits: the client gets a 503 `store_timeout`, which it repeats, and the worker repeats it by itself. Only who waits for
+    a ROW counts, from the moment it began to wait: a `VACUUM FULL` or a migration waits for a whole table and is left alone. It is a courtesy: whoever this role may not cancel goes on waiting, up to
+    its own `statement_timeout`."""
+    from psycopg import Error
+    done, told = threading.Event(), set()
+
+    def new(exc):  # each kind of failure is told once, not at every look
+        return type(exc) not in told and not told.add(type(exc))
+
+    def look():
+        with store.transaction() as c:
+            while not done.wait(WATCH):
+                for row in c.execute("""SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid','tuple') AND clock_timestamp()-waitstart>%s::interval
+                        AND %s=ANY(pg_blocking_pids(pid))""", (WAIT, holder)).fetchall():
+                    try:
+                        with savepoint(c):
+                            c.execute('SELECT pg_cancel_backend(%s)', (row['pid'],))
+                    except Error as exc:  # this one may not be cancelled: go on with the others
+                        if new(exc):
+                            observability.log_failure('erase_watch_failed', exc, 'warning', code=exc.sqlstate)
 
     def watch():
-        with contextlib.suppress(Exception), store.transaction() as c:
-            while not done.wait(WATCH):
-                c.execute('SELECT pg_stat_clear_snapshot()')
-                c.execute("""SELECT pg_cancel_backend(a.pid) FROM pg_stat_activity a WHERE a.datname=current_database() AND a.wait_event_type='Lock'
-                    AND clock_timestamp()-a.query_start>%s::interval AND %s=ANY(pg_blocking_pids(a.pid))""", (WAIT, holder))
+        while not done.wait(WATCH):
+            try:
+                look()
+            except Exception as exc:  # a lost connection is opened again
+                if new(exc):
+                    observability.log_failure('erase_watch_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     try:
@@ -368,20 +414,32 @@ def _short_waits(store, holder):
         watcher.join(5)
 
 
+# What the planner keeps of the columns of a table that can hold a text, and of the expressions of its indexes.
+SAMPLES = """SELECT 1 FROM pg_catalog.pg_stats s WHERE s.schemaname='memory' AND COALESCE(s.most_common_vals::text,s.histogram_bounds::text,s.most_common_elems::text) IS NOT NULL
+    AND ((s.tablename=%(name)s AND s.attname=ANY(%(columns)s)) OR s.tablename IN (SELECT k.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class k ON k.oid=i.indexrelid WHERE i.indrelid=%(table)s::regclass)) LIMIT 1"""
+
+
 def _refresh_statistics(store, steps):
     """The planner of PostgreSQL keeps samples of the columns, whole short texts among them, until the next ANALYZE. After the COMMIT: whatever happens here, the text is erased. It says `failed` when a
     table could not be done; the same command again, with nothing left to erase, does all of them."""
     failed = []
+
+    def warned(notice):
+        failed.append(step.table)
+        observability.log_event('erase_statistics_failed', 'warning', reason=step.table)
     for step in {step.table: step for step in steps}.values():
         try:
             with store.transaction() as c:
                 c.execute("SELECT set_config('lock_timeout',%s,true)", (STATISTICS_TIMEOUT,))
-                c.add_notice_handler(failed.append)  # without permission it only warns and skips the table
+                c.add_notice_handler(warned)  # without permission it only warns and skips the table
                 c.execute(step.analyze)
-                if not c.execute(step.holds_rows).fetchone():  # ANALYZE leaves the samples of an empty table as they were
-                    c.execute('DELETE FROM pg_catalog.pg_statistic WHERE starelid=%(table)s::regclass OR starelid IN (SELECT indexrelid FROM pg_catalog.pg_index WHERE indrelid=%(table)s::regclass)', {'table': step.name})
-        except Exception as error:
-            failed.append(error)
+                table = {'table': step.name, 'name': step.table, 'columns': [name for name, kind in COLUMNS[step.table].items() if kind in (TEXT, HASH)]}
+                # ANALYZE leaves the samples of an empty table as they were, and only a superuser may delete them.
+                if not c.execute(step.holds_rows).fetchone() and c.execute(SAMPLES, table).fetchone():
+                    c.execute('DELETE FROM pg_catalog.pg_statistic WHERE starelid=%(table)s::regclass OR starelid IN (SELECT indexrelid FROM pg_catalog.pg_index WHERE indrelid=%(table)s::regclass)', table)
+        except Exception as exc:
+            failed.append(step.table)
+            observability.log_failure('erase_statistics_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None), reason=step.table)  # never the message: it may carry the text
     return 'failed' if failed else 'refreshed'
 
 
