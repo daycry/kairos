@@ -178,7 +178,7 @@ Los rellenan T-01, T-05 y T-10.
 | Sesiones con alguna cita | pendiente | T-01 |
 | Sesiones con alguna apertura | pendiente | T-01 |
 | Error del estimador, español e inglés | pendiente | T-01 |
-| Tasa de uso y tokens por memoria útil, simulados | pendiente | T-05 |
+| Tasa de uso y tokens por memoria útil, simulados | Sin presupuesto: 72 útiles de 720 nombradas (0,1) y 4.534 tokens de respuesta por memoria útil. Con 800: 72 de 1.296 (0,056) y 795. Con 800 y con 1.600 no se pierde ninguna de las 72; con 400 y 20 validadas en una sonda aparte se pierden 2 | 2026-12-26, T-05 |
 | p95 de `search`, `context` y `get_observations` frente a la 0.10.0 | pendiente | T-10 |
 
 ---
