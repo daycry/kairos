@@ -601,8 +601,8 @@ function removeDocumentDialog(hit: Hit): void {
   }, 'button danger'); body.append(remove);
 }
 
-/** The session of what a person writes here: no agent opened one. */
-const portalSession = 'portal';
+/** The session of what a person writes here, where no agent opened one: theirs, of today. A session belongs to one agent, so it cannot be the same for all. */
+function portalSession(author: string): string { const now = new Date(); const two = (part: number) => String(part).padStart(2, '0'); return `portal-${author}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; }
 function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   const editing = !!existing; const opened = existing ? payload(existing) : undefined;
   /** The version that this form follows: the one that was opened or, if somebody wrote another one meanwhile, that one. */
@@ -618,7 +618,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
   // The rest already has a value. None is `required`: the browser cannot point at a field that is folded.
   const advanced = el('details', 'form-advanced'); advanced.open = editing; advanced.append(el('summary', '', 'Avanzado')); fields.append(advanced); const author = actor?.username ?? actor?.id ?? 'portal';
   const type = field(advanced, 'Tipo de memoria', { name: 'event_type', value: text(opened?.event_type, 'note'), choices: [['note', 'Nota'], ['learning', 'Aprendizaje'], ['correction', 'Corrección'], ['summary', 'Resumen de sesión']] });
-  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', max: 200, value: text(opened?.session_id, portalSession) });
+  const row = el('div', 'field-grid'); const session = field(row, 'Sesión de origen', { name: 'session_id', max: 200, value: text(opened?.session_id, portalSession(author)) });
   const agent = field(row, 'Agente o autor', { name: 'agent_id', max: 200, value: text(opened?.agent_id, author) }); advanced.append(row);
   const problem = field(advanced, 'Problema observado', { name: 'problem', multiline: true, max: 10000, value: text(opened?.problem) });
   const correction = field(advanced, 'Corrección o decisión', { name: 'correction', multiline: true, max: 10000, value: text(opened?.correction) });
@@ -712,7 +712,7 @@ function memoryDialog(existing?: Row, rule = false, saved?: () => void): void {
         if (projects.find(p => p.id === project.value)?.capture_mode === 'off') throw new Error('La captura está desactivada en este proyecto. Un administrador debe activarla en Proyecto › Captura antes de guardar memoria.');
         if ((type.value === 'learning' || type.value === 'correction') && (!problem.value.trim() || !correction.value.trim())) lacks(problem.value.trim() ? correction : problem, 'Indica el problema observado y su corrección para guardar un aprendizaje.');
         if (validation.value === 'validated' && !lines(evidence.value).length) lacks(evidence, 'Un aprendizaje validado necesita evidencia.');
-        return createEvent({ projectId: project.value, sessionId: session.value.trim() || portalSession, agentId: agent.value.trim() || author, type: type.value, payload: draft(),
+        return createEvent({ projectId: project.value, sessionId: session.value.trim() || portalSession(author), agentId: agent.value.trim() || author, type: type.value, payload: draft(),
           itemId: editing ? text(existing?.item_id) : undefined, version: editing ? number + 1 : 1 });
       });
       // From the card, the card itself shows the new version; only what was hidden needs saying here.

@@ -179,12 +179,12 @@ Notes, learnings, corrections and session summaries that are current. **Validaci
 | Validado (Validated, `validated`) | A person validated it, with evidence |
 | Sustituido (Replaced, `superseded`) | Look at the version or the correction that replaces it |
 
-**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory), write a descriptive title and the content, with the case in which it is useful, and press **Guardar memoria** (Save the memory). Nothing else is needed.
+**Save a memory.** You need `write`, and capture on in the project. Press **+ Nueva memoria** (New memory), check the project that is chosen, write a descriptive title and the content, with the case in which it is useful, and press **Guardar memoria** (Save the memory). Nothing else is needed. If a category is chosen in the side bar, the memory is saved with it; you can change it in **Avanzado** (Advanced).
 
 The rest is in **Avanzado** (Advanced), already filled in, in case you want to be precise:
 
 - The type. A learning and a correction also need the problem and the correction.
-- The session it comes from (`portal`, unless you write another one) and the agent or author (you).
+- The session it comes from (unless you write another one, yours of today, such as `portal-ana-2026-12-25`) and the agent or author (you).
 - The evidence, one reference per line. The state **Validado** requires it, and the `validate` permission.
 - The category, the tags (one per line) and the reference of origin.
 - **Memoria que corrige** (Memory it corrects). Write something of the earlier memory, press **Buscar memoria** (Find a memory) and choose it. The new one replaces it. You need `read`; if the earlier one is validated, also `validate`.

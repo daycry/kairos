@@ -179,12 +179,12 @@ Notas, aprendizajes, correcciones y resúmenes de sesión vigentes. **Validació
 | Validado (`validated`) | Una persona la validó, con evidencia |
 | Sustituido (`superseded`) | Mira la versión o la corrección que la sustituye |
 
-**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria**, escribe un título descriptivo y el contenido, con el caso en el que sirve, y pulsa **Guardar memoria**. No hace falta nada más.
+**Guardar una memoria.** Necesitas `write`, y la captura activada en el proyecto. Pulsa **+ Nueva memoria**, comprueba el proyecto elegido, escribe un título descriptivo y el contenido, con el caso en el que sirve, y pulsa **Guardar memoria**. No hace falta nada más. Si tienes una categoría elegida en la barra lateral, la memoria se guarda con ella; puedes cambiarla en **Avanzado**.
 
 El resto está en **Avanzado**, ya relleno, por si quieres precisar:
 
 - El tipo. Un aprendizaje y una corrección necesitan además el problema y la corrección.
-- La sesión de origen (`portal`, si no pones otra) y el agente o autor (tú).
+- La sesión de origen (si no pones otra, la tuya de hoy, como `portal-ana-2026-12-25`) y el agente o autor (tú).
 - La evidencia, una referencia por línea. El estado **Validado** la exige, y también el permiso `validate`.
 - La categoría, las etiquetas (una por línea) y la referencia de origen.
 - **Memoria que corrige.** Escribe algo de la memoria anterior, pulsa **Buscar memoria** y elígela. La nueva la sustituye. Necesitas `read`; si la anterior está validada, también `validate`.

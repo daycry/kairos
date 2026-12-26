@@ -253,6 +253,7 @@ def run_browser(store,admin):
             assert d.get_by_label('Proyecto',exact=True).evaluate('(s)=>s.tagName')=='SELECT'
             d.get_by_label('Título',exact=True).fill('Prueba <b>literal</b> ñ, memoria')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('Evidencia sintética sin secretos. Persistencia después de recarga.')
+            unfold_advanced(d)
             d.get_by_label('Sesión de origen',exact=True).fill('qa-session')
             d.get_by_label('Etiquetas',exact=True).fill('coma, conservada\nUnicode ñ')
             d.get_by_label('Categoría',exact=True).fill('Arquitectura')
@@ -273,6 +274,7 @@ def run_browser(store,admin):
             expect(d).to_contain_text('Captura desactivada')
             d.get_by_label('Título',exact=True).fill('Nota que no debe transmitirse')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('No guardar con captura off')
+            unfold_advanced(d)
             d.get_by_label('Sesión de origen',exact=True).fill('off-session')
             submitted=[]
             listener=lambda request:submitted.append(request.url) if request.url.endswith('/v1/events') else None
@@ -291,14 +293,18 @@ def run_browser(store,admin):
             page.goto(BASE+'/portal.html?project=project-a&view=memory')
             page.get_by_role('button',name='Nueva memoria',exact=False).click()
             d=page.get_by_role('dialog')
-            d.get_by_label('Tipo de memoria',exact=True).select_option('correction')
             d.get_by_label('Título',exact=True).fill('Corrección vigente QA')
             d.get_by_label('Contenido y contexto aplicable',exact=True).fill('La regla vigente usa leases.')
+            unfold_advanced(d)
+            d.get_by_label('Tipo de memoria',exact=True).select_option('correction')
             d.get_by_label('Sesión de origen',exact=True).fill('qa-correction')
             d.get_by_label('Problema observado',exact=True).fill('Regla antigua incompleta')
             d.get_by_label('Corrección o decisión',exact=True).fill('Usar leases')
             d.get_by_label('Evidencia',exact=True).fill('fixture://correction')
-            d.get_by_label('Elemento que corrige (opcional)',exact=True).fill(original['item_id'])
+            d.get_by_label('Memoria que corrige (opcional)',exact=True).fill('Aprendizaje anterior QA')
+            d.get_by_role('button',name='Buscar memoria',exact=True).click()
+            d.get_by_role('button',name='Aprendizaje anterior QA',exact=True).click()
+            assert d.locator('input[name=supersedes]').input_value()==original['item_id']
             assert 'validated' not in d.get_by_label('Estado de validación',exact=True).evaluate('(s)=>Array.from(s.options).map(o=>o.value)')
             d.get_by_role('button',name='Guardar memoria',exact=True).click()
             expect(d.locator('.form-status')).to_contain_text('Recibido')
@@ -641,6 +647,7 @@ def run_feature_views(store, admin):
             page.get_by_role('button', name='Nueva regla', exact=True).click()
             page.get_by_label('Título', exact=True).fill('Asterion rule: "sí", árbol 🌳')
             page.get_by_label('Contenido y contexto aplicable', exact=True).fill('Text <script>must stay text</script>')
+            unfold_advanced(page.locator('.memory-form'))
             page.get_by_label('Sesión de origen', exact=True).fill('asterion-rules')
             page.get_by_role('button', name='Guardar memoria', exact=True).click()
             # The receipt stays in the dialog; the announcement gives way to the one of the list, read again behind it.
@@ -709,6 +716,14 @@ def type_field(field, value):
     tab_to(field)
     field.page.keyboard.press('Control+a')
     field.page.keyboard.type(value)
+
+
+def unfold_advanced(form):
+    """The technical fields of a new memory are folded, with a value each."""
+    advanced = form.locator('.form-advanced')
+    expect(advanced).not_to_have_attribute('open', '')
+    activate(advanced.locator('summary'))
+    expect(advanced).to_have_attribute('open', '')
 
 
 def toggle(field):
@@ -934,6 +949,7 @@ def sharing_flow(page, other, _client):
     form = other.locator('.memory-form')
     type_field(form.get_by_label('Título', exact=True), 'Acuerdo del equipo')
     type_field(form.get_by_label('Contenido y contexto aplicable', exact=True), 'Lo que decide el nuevo propietario')
+    unfold_advanced(form)
     type_field(form.get_by_label('Sesión de origen', exact=True), 'qa-shared')
     activate(button(form, 'Guardar memoria'))
     expect(other.get_by_role('dialog').locator('.form-status')).to_contain_text('Recibido')
@@ -1954,6 +1970,7 @@ def two_pages_flow(page, other, store, admin):
     def write(tab, title):
         activate(tab.get_by_role('button', name='Nueva memoria'))
         form = tab.locator('.memory-form')
+        unfold_advanced(form)
         for label, value in (('Título', title), ('Contenido y contexto aplicable', 'Escrito en una de las dos'), ('Sesión de origen', 'qa-pages')):
             type_field(form.get_by_label(label, exact=True), value)
         return form
@@ -2092,6 +2109,7 @@ def lost_answers_flow(page, _other, store, admin):
     page.route('**/memory-api/v1/events', done_and_lost)
     activate(page.get_by_role('button', name='Nueva memoria'))
     form = page.locator('.memory-form')
+    unfold_advanced(form)
     for label, value in (('Título', 'Guardada sin respuesta'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-lost')):
         type_field(form.get_by_label(label, exact=True), value)
     activate(button(form, 'Guardar memoria'))
@@ -2145,6 +2163,7 @@ def own_change_flow(page, _other, store, admin):
     expect(bar).to_contain_text('Actividad en vivo conectada')
     activate(page.get_by_role('button', name='Nueva memoria'))
     form = page.locator('.memory-form')
+    unfold_advanced(form)
     for label, value in (('Título', 'Escrita por mí'), ('Contenido y contexto aplicable', 'Sintética'), ('Sesión de origen', 'qa-own')):
         type_field(form.get_by_label(label, exact=True), value)
     activate(button(form, 'Guardar memoria'))
