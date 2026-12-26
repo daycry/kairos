@@ -9,7 +9,9 @@ from datetime import timezone
 from .agent_tools import WARNING, untrusted
 from .auth_scope import require_each
 
-CHARS_PER_TOKEN = 4  # PROVISIONAL until T-01 calibrates it, also with the lines of this index: more than a third of each one is an identifier. If it goes down, the minimum of `max_tokens` goes up
+# Measured by T-01 with the real count of the provider, over 16 synthetic texts: index lines with an identifier take 1.85 characters per token in Spanish and 1.97 in English; prose, 2.58 and 3.71.
+# The lines measured were those of kairos-mem: the ones of this index (`[episodic:project:uuid:version]`) are still to be measured. The minimum of `max_tokens` follows from it.
+CHARS_PER_TOKEN = 2
 TECHNICAL = 'agent-activity'  # the lifecycle of the client, never knowledge
 PER_PROJECT = 20
 RECENT_WINDOW = 2000  # the newest memories of each project looked at for PER_PROJECT that pass the filters; the scan stops when it has them

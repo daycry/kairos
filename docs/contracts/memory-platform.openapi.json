@@ -527,9 +527,9 @@
           "max_tokens": {
             "anyOf": [
               {
-                "description": "Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`. `max_chars` (16000 by default) still bounds `context`: raise it above some 4000 tokens",
+                "description": "Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`",
                 "maximum": 8000.0,
-                "minimum": 400.0,
+                "minimum": 800.0,
                 "type": "integer"
               },
               {

@@ -640,7 +640,7 @@ class Details(Model):
     refs: Annotated[list[Annotated[str, Field(max_length=4000)]], Field(max_length=20, min_length=1)]
     max_chars: Annotated[int, Field(ge=100, le=32000)] = 16000
 
-ContextTokens = Annotated[int, Field(strict=True, ge=400, le=8000, description='Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`. `max_chars` (16000 by default) still bounds `context`: raise it above some 4000 tokens')]
+ContextTokens = Annotated[int, Field(strict=True, ge=800, le=8000, description='Optional: tokens the whole answer may take. The answer is then an index of recent, validated and relevant memories, one line each, with `items` empty and the real sharing out in `budget`')]
 
 class Context(Model):
     match_mode: Literal['all','any'] = 'all'
