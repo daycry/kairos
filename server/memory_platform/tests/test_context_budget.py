@@ -377,10 +377,12 @@ class DoorTests(unittest.TestCase):
         self.bury(3000)
         values = {'projects': [self.pid], 'limit': 20, 'categories': None, 'tags': None, 'excluded': ['agent-activity'], 'window': None}
         with self.store.transaction() as c:
+            # The plan must not depend on when the autovacuum looked: statistics of a moment with one validated memory make its index, once grown, look dearer than `memory_items_occurred`.
+            c.execute('ANALYZE memory.memory_items')
             for mode in ('force_custom_plan', 'force_generic_plan'):
                 c.execute('SET LOCAL plan_cache_mode=' + mode)
                 plan = ' '.join(line['QUERY PLAN'] for line in c.execute('EXPLAIN ' + context_budget.VALIDATED_SQL, values, prepare=True))
-                self.assertIn('using memory_items_validated', plan, mode)
+                self.assertIn('memory_items_validated', plan, mode)  # in order, or as a bitmap when the rows are few
         for projects, window in ((1, 2000), (5, 2000), (20, 500)):
             sent = []
             store = MagicMock()
