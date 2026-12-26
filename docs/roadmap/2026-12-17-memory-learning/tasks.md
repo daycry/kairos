@@ -348,7 +348,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-10 — Cierre y publicación de la entrega 1 (Kairos y kairos-mem)
 
 - **Descripción**: Revisión independiente de todo lo cambiado desde la 0.10.0, ensayo del paquete y publicación de Kairos 0.11.0 y `kairos-mem` 1.11.0 (números propuestos).
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 20,4h · real —
 - **Tiempo IA (ejec.)**: est. 7,7h · real —
 - **Supervisión**: est. 1,9h (≈25 % IA) · real —
