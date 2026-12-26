@@ -1,7 +1,7 @@
 name: e2e
 
-# Browser tests of the portal (server/memory_platform/tests/e2e_portal.py) in a real Chromium. They take long, so they do not run on every push: every night on main, on demand on any
-# branch and in the pull requests that change the harness itself. The container has no network: PostgreSQL, the API, the portal, Google and the model are inside it, the last two simulated.
+# Browser tests of the portal (server/memory_platform/tests/e2e_portal.py) in a real Chromium. They do not run on every push: every night on main, on demand on any branch and in the
+# pull requests that change the portal or the harness. The container has no network: PostgreSQL, the API, the portal, Google and the model are inside it, the last two simulated.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -12,6 +12,7 @@ on:
       - .github/e2e/**
       - server/memory_platform/Dockerfile.e2e
       - server/memory_platform/tests/e2e_*.py
+      - web/**
 
 permissions:
   contents: read

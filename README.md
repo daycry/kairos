@@ -221,7 +221,7 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 
 The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 3080 tests or skips one. It runs on every push to a branch other than `main`; if the branch has an open pull request, it runs once, in the pull request. In that case the run of the push also ends in `success`, but with its jobs skipped: the result to read is the one of `gh run list --workflow ci.yml --commit <sha> --event pull_request`. Never run the tests against a database in use.
 
-The [browser tests of the portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) run every night on `main`, in a real Chromium without network and with Google simulated. To run them on a branch: `gh workflow run e2e.yml --ref <branch>`. If they fail, the `e2e-portal` artifact has the pictures and the log.
+The [browser tests of the portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) run every night on `main` and in the pull requests that change the portal, in a real Chromium without network and with Google simulated. To run them on a branch: `gh workflow run e2e.yml --ref <branch>`. If they fail, the `e2e-portal` artifact has the pictures and the log.
 
 Every Monday, the [dependency report](https://github.com/daycry/kairos/actions/workflows/dependency-audit.yml) looks for known vulnerabilities in the Python and npm dependencies and in the base images. The result is in the summary of the run. It blocks nothing.
 

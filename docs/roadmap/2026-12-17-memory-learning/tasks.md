@@ -1,0 +1,403 @@
+---
+generacion:             # ventana compartida con improvement-plan.md
+  inicio: 2026-12-26T07:31:32Z
+  fin: 2026-12-26T07:44:28Z
+  fuente: estimado        # usage-meter degradó: «carpeta de transcripciones no disponible»; tokens y horas estimados a juicio
+  tokens_reales: { entrada: 0, salida: 50000, cache_creacion: 280000, cache_lectura: 4000000 }  # estimado
+  eur: null               # sin coste: sin medida ni tarifa verificada
+  horas_ia: 1.10          # estimado: 330.000 facturables ÷ 300.000 tok/h
+  duracion: 13m           # reloj según usage-meter
+  ratio_usado: 300000     # default no calibrado
+verificacion: obligatoria
+---
+
+# Memoria que mejora con el uso — entregas 1 y 2
+
+| | |
+|---|---|
+| **Estado** | borrador |
+| **Fecha** | 2026-12-26 |
+| **Plan** | [`improvement-plan.md`](./improvement-plan.md), con el [contrato entre los dos repositorios](./improvement-plan.md#contrato-entre-kairos-y-kairos-mem) |
+| **Diseño** | `design.md`, lo escribe T-02 |
+
+> **Ledger canónico de progreso.** Cada tarea se marca aquí, también las que hace la sesión de `kairos-mem`. Los ledgers propios son espejo.
+
+**Cómo leerlo.** Cada título dice el repositorio. Las horas llevan el margen del 20 % y heredan la evaluación. `mp/` es `server/memory_platform/`. En `kairos-mem`, las rutas son las de su repositorio en la 1.9.0. Un fichero marcado «nuevo» lleva un nombre propuesto.
+
+**Reglas de todas las tareas.**
+
+- Cada tarea va en su rama y su PR. No se fusiona con una revisión abierta ni con la suite de GitHub en rojo.
+- La revisión independiente la hace otro Opus 5.6, que no ha escrito ese código. Se cierra cuando no queda ningún Critical; lo demás se corrige o se declara como límite.
+- «Suite del servidor» es `docker build --target test -f server/memory_platform/Dockerfile .`, leída en GitHub: 0 fallos y 0 saltadas. Quien añade pruebas sube `KAIROS_MIN_TESTS`.
+- «Navegador» es `e2e.yml`. Solo corre en una PR si cambia `mp/tests/e2e_*.py`; por eso toda tarea del portal pone al día `e2e_portal.py` y enlaza la ejecución en verde.
+- El contrato se regenera con `scripts/export-contracts.py`; no se edita ni se mezcla a mano.
+- Al cerrar, anota las horas y los tokens medidos: `CALIBRATION.md` sigue sin un ratio propio.
+
+## Resumen de progreso
+
+| Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
+|---|---|---|---|---|---|---|---|
+| Fase 1 — Entrega 1: contexto útil y medido | 0 | 10 | 0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **0** | **17** | **0%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+
+Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia.
+
+---
+
+## Fase 1 — Entrega 1: contexto útil y medido
+
+**Estado**: borrador · **Estimado**: 427,2h · **Real**: — · **Coste est.**: 21.360 € · **Tokens est.**: 15,51M
+
+### T-01 — Medir antes de construir (kairos-mem)
+
+- **Descripción**: Dos preguntas deciden parte de la entrega: cuántas veces cita o abre un agente una memoria que se le dio, y cuánto se equivoca `caracteres / 4` al estimar tokens en español. Un script manual, que no va en el paquete, las contesta sobre sesiones reales y textos sintéticos.
+- **Estado**: borrador
+- **Tiempo humano**: est. 8,4h · real —
+- **Tiempo IA (ejec.)**: est. 3,0h · real —
+- **Supervisión**: est. 0,8h (≈25 % IA) · real —
+- **Previsión IA**: 0,83M in / 0,07M out tok · 420 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: ninguna; permiso del usuario para leer en local sus transcripciones
+- **Archivos**: `scripts/measure-usage.mjs` (nuevo), `tests/measure-usage.test.mjs` (nuevo), `docs/audit-backlog.md`
+- **Verificación**: `node scripts/test.mjs tests/measure-usage.test.mjs` → todas pasan, incluida la que comprueba que la salida solo lleva números · lectura: los resultados están en «Valores medidos» del plan
+
+**Criterios de aceptación**
+- [ ] Lee en local y solo saca recuentos: sesiones con contexto, memorias inyectadas, citadas en la respuesta y abiertas. Ni un texto, id, ruta ni nombre de proyecto sale del equipo o llega al repositorio.
+- [ ] Mide al menos 30 sesiones con contexto inyectado. Con menos, lo dice y el resultado queda como provisional.
+- [ ] Separa por cliente; el que no guarde transcripciones legibles se declara sin medir.
+- [ ] Compara el estimador con el recuento real del proveedor en textos sintéticos en español y en inglés, y da el error medio y el peor.
+- [ ] La decisión tomada, según la [tabla del plan](./improvement-plan.md#qué-se-hace-según-lo-que-se-mida), queda escrita antes de empezar T-09 y de cerrar el diseño de T-04.
+
+### T-02 — Diseño de lo delicado, revisado antes de programar (Kairos)
+
+- **Descripción**: `design.md` fija el esquema 22 y el 23, cómo se cuenta al leer, qué borra `erase-text`, quién ve y resuelve la cola y la forma exacta del contrato. Lo revisan por separado una lente de seguridad y otra de rendimiento. Hasta que se cierran no se escribe código de T-03, T-04 ni T-11.
+- **Estado**: borrador
+- **Tiempo humano**: est. 21,6h · real —
+- **Tiempo IA (ejec.)**: est. 2,2h · real —
+- **Supervisión**: est. 0,6h (≈25 % IA) · real —
+- **Previsión IA**: 0,61M in / 0,05M out tok · 1.080 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: ninguna; la parte del estimador espera a T-01
+- **Archivos**: `docs/roadmap/2026-12-17-memory-learning/design.md` (nuevo), `docs/roadmap/2026-12-17-memory-learning/improvement-plan.md` (si cambia el contrato)
+- **Verificación**: lectura: las dos revisiones están en este ledger, con cada hallazgo corregido en `design.md` o declarado · lectura: `design.md` responde a cada punto de los criterios
+
+**Criterios de aceptación**
+- [ ] **Esquema.** Tablas, claves e índices de la 22 (uso) y la 23 (cola y archivado), todas aditivas, con cada columna de texto clasificada para el borrado.
+- [ ] **Recuento al leer.** Qué lecturas cuentan y cuáles no, tope de memoria del proceso, qué se pierde si se cae y cuánto tarda el volcado con 10.000 memorias; medido con un prototipo desechable en un PostgreSQL aislado.
+- [ ] **Borrado.** Orden de bloqueos entre `erase-text`, el volcado y la subida, sin interbloqueos, y por qué una señal tardía no vuelve a crear la fila.
+- [ ] **Permisos.** Tabla de acción, permiso y respuesta sin él, para uso, cola y archivado, con credencial de sesión, de clave y de OAuth.
+- [ ] **Contrato.** Confirma o corrige el del plan antes de que `kairos-mem` empiece T-09.
+- [ ] Ninguna de las dos lentes deja un Critical abierto.
+
+**Notas**: el diseño de la papelera no está aquí. Va en T-13 con sus propias lentes, para poder quitarla entera. Las horas del capítulo de la cola se cuentan en T-11.
+
+### T-03 — Contar qué memorias se usan (Kairos)
+
+- **Descripción**: Kairos guarda por memoria y día cuántas veces se inyectó, se citó y se abrió. `kairos-mem` sube las dos primeras por lotes; las aperturas las cuenta el propio servidor. No cambia ningún resultado de búsqueda.
+- **Estado**: borrador
+- **Tiempo humano**: est. 74,4h · real —
+- **Tiempo IA (ejec.)**: est. 7,7h · real —
+- **Supervisión**: est. 1,9h (≈25 % IA) · real —
+- **Previsión IA**: 2,13M in / 0,18M out tok · 3.720 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-02
+- **Archivos**: `mp/usage.py` y `mp/usage_schema.py` (nuevos), `mp/store_auth.py`, `mp/erasure.py`, `mp/erasure_schema.py`, `mp/agent_store.py`, `mp/retrieval.py` (solo `details`), `mp/models.py`, `mp/app.py`, `mp/limits.py`, `mp/admin.py`, `mp/observability.py`, `mp/tests/test_usage.py` (nuevo), `mp/tests/test_erasure.py`, `mp/tests/schema_history.py`, `.github/workflows/ci.yml`, `docs/contracts/memory-platform.openapi.json`, `docs/operations-erase.md`, `docs/operations-erase.es.md`, `docs/operations-monitoring.md`, `docs/operations-monitoring.es.md`
+- **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_usage.py`, `test_erasure.py` y `test_migrations_additive.py` · `python scripts/export-contracts.py` en `python:3.13` → sin diferencias con lo guardado
+
+**Criterios de aceptación**
+- [ ] `POST` y `GET /v1/projects/{id}/usage` y `GET /v1/notes/{id}/usage` cumplen el contrato del plan, errores incluidos; `/v1/auth/me` lo anuncia.
+- [ ] Repetir un lote con el mismo `event_id` no cambia ninguna cuenta, tampoco con dos envíos a la vez (CA-03).
+- [ ] Un id de otro proyecto y uno que no existe reciben la misma respuesta.
+- [ ] `opened` sube cuando un agente abre una memoria con `details` o `get_observations`. No sube por la ficha del portal, la sincronización de `kairos-mem` ni una lectura con `include_state`. Cuenta una vez por credencial, memoria y día.
+- [ ] Leer no espera a la escritura: una lectura hace las mismas sentencias que antes, y con la tabla de uso bloqueada contesta igual.
+- [ ] Un volcado de las tablas nuevas solo contiene ids, fechas y números, sin actor ni texto (CA-01, CA-23).
+- [ ] Tras `erase-text` no queda uso de esa memoria; un lote que llega después no lo crea; y actualizar tras haber borrado con la 0.10.0 limpia lo que quedara (CA-28).
+- [ ] Los recibos se limpian solos a los 90 días, sin depender de `prune-tables`.
+- [ ] Migrar una base de la 0.10.0 con datos no cambia ninguna fila existente.
+
+**Notas**: patrones que hay que seguir: `QuotaCounter` en `mp/limits.py` (acumular y volcar), `GRANT_SWEEP` en `mp/store_oauth.py` (barrido propio) y `extraction_enabled` (activar por atributo de instancia, porque `store_surface.json` congela `Store`).
+
+### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
+
+- **Descripción**: `context` acepta `max_tokens`. Reparte el espacio entre lo reciente, lo validado y lo relevante, y devuelve un índice con lo que cuesta abrir cada memoria. Quien no lo pide recibe exactamente lo de hoy.
+- **Estado**: borrador
+- **Tiempo humano**: est. 57,6h · real —
+- **Tiempo IA (ejec.)**: est. 6,0h · real —
+- **Supervisión**: est. 1,5h (≈25 % IA) · real —
+- **Previsión IA**: 1,66M in / 0,14M out tok · 2.880 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-01 (estimador), T-02; se integra después de T-03
+- **Archivos**: `mp/context_budget.py` (nuevo), `mp/retrieval.py` (solo `context`), `mp/models.py`, `mp/mcp.py`, `mp/tests/contract_growth.json`, `mp/tests/test_context_budget.py` (nuevo), `mcp/kairos_mcp/tools.py`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
+- **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_context_budget.py`, `test_contract_additive.py` y `test_mcp_contract_copy.py` · suite de `mcp/tests` en GitHub → verde
+
+**Criterios de aceptación**
+- [ ] Con 200 memorias y `max_tokens=800`, la respuesta entera estima 800 tokens o menos, dice el reparto real y lo que un grupo no usa pasa a los otros (CA-15).
+- [ ] Sin `max_tokens`, la respuesta es idéntica byte a byte a la de la 0.10.0 sobre `dataset-v1`.
+- [ ] Un resumen reciente, una regla validada y una memoria muy relevante caben juntos en un presupuesto justo; nada sustituido, retirado o de un proyecto sin permiso entra (CA-17).
+- [ ] Con el mismo presupuesto, el índice nombra al menos el doble de memorias que el texto; si la medida no llega, se anota la cifra y se decide (CA-16).
+- [ ] El MCP gana un parámetro opcional y campos de salida; siguen siendo 34 herramientas (CA-25).
+
+### T-05 — Un banco que mide si el contexto sirve (Kairos)
+
+- **Descripción**: Hoy el banco mide si se encuentra una memoria, no si sirvió. Un agente simulado y determinista «usa» las memorias esperadas que estén en el texto, y el informe da tokens inyectados, tasa de uso y tokens por memoria útil.
+- **Estado**: borrador
+- **Tiempo humano**: est. 43,2h · real —
+- **Tiempo IA (ejec.)**: est. 4,4h · real —
+- **Supervisión**: est. 1,1h (≈25 % IA) · real —
+- **Previsión IA**: 1,21M in / 0,11M out tok · 2.160 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: ninguna para el simulador; T-04 para medir con presupuesto
+- **Archivos**: `mp/tests/retrieval_eval/run.py`, `mp/tests/retrieval_eval/simulated_agent.py` (nuevo), `mp/tests/retrieval_eval/thresholds.json`, `mp/tests/retrieval_eval/baseline.json`, `.github/workflows/ci.yml`
+- **Verificación**: `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → pasa y publica las métricas nuevas; dos ejecuciones dan el mismo informe
+
+**Criterios de aceptación**
+- [ ] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
+- [ ] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
+- [ ] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
+- [ ] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01.
+
+### T-06 — Ver en el portal qué se usa (Kairos)
+
+- **Descripción**: La página «Contexto» deja elegir el presupuesto y enseña el reparto. La ficha dice cuántas veces se inyectó, se citó y se abrió una memoria, y el proyecto enseña su tasa de uso.
+- **Estado**: borrador
+- **Tiempo humano**: est. 28,8h · real —
+- **Tiempo IA (ejec.)**: est. 2,9h · real —
+- **Supervisión**: est. 0,7h (≈25 % IA) · real —
+- **Previsión IA**: 0,80M in / 0,07M out tok · 1.440 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-03, T-04
+- **Archivos**: `web/src/memory-portal.ts`, `web/src/memory-card.ts`, `web/src/project-panel.ts`, `web/src/memory-types.ts`, `web/src/memory-api.ts`, `web/tests/context-view.test.mjs`, `web/tests/memory-card.test.mjs`, `web/tests/project-panel.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`
+- **Cubre (tests)**: E2E-01, E2E-02, M-01
+- **Verificación**: `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
+
+**Criterios de aceptación**
+- [ ] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
+- [ ] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
+- [ ] Abrir la ficha no sube la cuenta de aperturas.
+- [ ] Si falla la lectura del uso, el resto de la ficha se ve igual.
+- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
+
+- **Descripción**: Cada línea del contexto inicial lleva fecha, estado, id y lo que cuesta abrirla. El contexto vuelve también tras `/clear` y tras compactar. No necesita un Kairos nuevo, así que sale en su propia versión (1.10.0 propuesta).
+- **Estado**: borrador
+- **Tiempo humano**: est. 67,2h · real —
+- **Tiempo IA (ejec.)**: est. 6,9h · real —
+- **Supervisión**: est. 1,7h (≈25 % IA) · real —
+- **Previsión IA**: 1,90M in / 0,17M out tok · 3.360 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: ninguna
+- **Archivos**: `lib/memory/context.mjs`, `lib/journal/context.mjs`, `lib/hook.mjs`, `lib/memory/provider.mjs`, `contracts/memory/v1/context.schema.json`, `skills/kairos-memory/SKILL.md`, `tests/memory-context.test.mjs`, `tests/contract-memory.test.mjs`, `scripts/clients-live.mjs`, `docs/how-it-works.md`, `docs/how-it-works.es.md`, `CHANGELOG.md`, `CHANGELOG.es.md`
+- **Verificación**: `node scripts/test.mjs` → 0 fallos · `node scripts/bench.mjs` → el inicio con 3.000 entradas no empeora más de un 10 % · `clients-live` → verde
+
+**Criterios de aceptación**
+- [ ] El tope sigue en 4.000 caracteres y las líneas se cortan enteras.
+- [ ] Con cualquier id del contexto, `memory show <id>` abre esa memoria.
+- [ ] Tras `/clear` y tras compactar se inyecta una vez, no dos. El cliente que no avise de esos momentos queda declarado en la documentación.
+- [ ] El hook sigue sin usar la red.
+- [ ] El contrato de proveedor v1 solo gana campos opcionales; un custom-agents que no los conozca funciona igual (CA-25).
+
+### T-08 — Lo que validó otra persona llega al agente (kairos-mem) · condicionada a la decisión del usuario
+
+- **Descripción**: **Decisión 2.** La sincronización en segundo plano trae las memorias validadas del proyecto, pocas y acotadas, y el arranque las mezcla. Se rehacen en cada pasada: lo que se retira, sustituye o borra desaparece en la siguiente.
+- **Estado**: borrador
+- **Tiempo humano**: est. 28,8h · real —
+- **Tiempo IA (ejec.)**: est. 3,0h · real —
+- **Supervisión**: est. 0,8h (≈25 % IA) · real —
+- **Previsión IA**: 0,83M in / 0,07M out tok · 1.440 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: decisión 2 del usuario; T-07. No necesita un Kairos nuevo: la lectura existe desde la 0.7.0
+- **Archivos**: `lib/memory/team.mjs` (nuevo), `lib/kairos-api.mjs` (nuevo, si T-09 no lo ha creado ya), `lib/memory/sync.mjs`, `lib/memory/context.mjs`, `lib/memory/curation.mjs`, `lib/auth/login.mjs`, `lib/doctor.mjs`, `tests/team.test.mjs` (nuevo), `tests/helpers/fake-kairos.mjs`, `docs/privacy.md`, `docs/privacy.es.md`, `docs/sync.md`, `docs/sync.es.md`
+- **Verificación**: `node scripts/test.mjs` → 0 fallos, con `team.test.mjs`
+
+**Criterios de aceptación**
+- [ ] Guarda como mucho 30 memorias, con título, fecha, id y 300 caracteres filtrados de secretos, en un fichero aparte del almacén. Nunca se suben ni cuentan como propias.
+- [ ] Una pasada a medias conserva la lista anterior; una completa la sustituye entera.
+- [ ] Cerrar sesión, cambiar de enlace o perder el acceso al proyecto (401, 403 o 404) borra la copia.
+- [ ] En el contexto se ve que la memoria es del equipo y no se repite la que ya está en local.
+- [ ] `memory forget` sobre una de ellas la quita y no vuelve en la pasada siguiente.
+- [ ] Las guías dicen que hay texto de otras personas en cada equipo hasta que sincronice otra vez.
+
+**Notas**: si no entra, no cambia nada más. T-09 cuenta por el id de Kairos, venga la línea de donde venga. En Kairos solo hay que añadir una frase a `docs/operations-erase.md` y `docs/operations-erase.es.md`, dentro de T-10.
+
+### T-09 — Contar lo inyectado, citado y abierto (kairos-mem)
+
+- **Descripción**: `kairos-mem` anota en local qué memorias inyectó, cuáles citó la respuesta y cuáles se abrieron con `memory show`. Las sube por lotes si Kairos lo admite, y `doctor` enseña la tasa.
+- **Estado**: borrador
+- **Tiempo humano**: est. 76,8h · real —
+- **Tiempo IA (ejec.)**: est. 7,9h · real —
+- **Supervisión**: est. 2,0h (≈25 % IA) · real —
+- **Previsión IA**: 2,18M in / 0,19M out tok · 3.840 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-01 (decide si se detectan citas), T-02 (contrato), T-07; la prueba real necesita T-03
+- **Archivos**: `lib/memory/usage.mjs` (nuevo), `lib/kairos-api.mjs` (nuevo), `lib/journal/context.mjs`, `lib/journal/result.mjs`, `lib/memory-cli.mjs`, `lib/memory/curation.mjs`, `lib/memory/sync.mjs`, `lib/authme.mjs`, `lib/doctor.mjs`, `scripts/vendor-kairos.mjs`, `tests/usage.test.mjs` (nuevo), `tests/helpers/fake-kairos.mjs`, `docs/privacy.md`, `docs/privacy.es.md`, `docs/sync.md`, `docs/sync.es.md`, `docs/cli.md`, `docs/cli.es.md`
+- **Verificación**: `node scripts/test.mjs` → 0 fallos, con `usage.test.mjs` · prueba contra un Kairos aislado con T-03 → las cuentas aparecen una sola vez
+
+**Criterios de aceptación**
+- [ ] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
+- [ ] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
+- [ ] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo.
+- [ ] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
+- [ ] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
+- [ ] `doctor` da la tasa y avisa de que citada es una cota mínima.
+
+**Notas**: en Claude Code el hook `Stop` es asíncrono y puede perder un turno; se declara. Si T-01 mide menos de un 2 % de sesiones con cita, no se construye la detección en `Stop`.
+
+### T-10 — Cierre y publicación de la entrega 1 (Kairos y kairos-mem)
+
+- **Descripción**: Revisión independiente de todo lo cambiado desde la 0.10.0, ensayo del paquete y publicación de Kairos 0.11.0 y `kairos-mem` 1.11.0 (números propuestos).
+- **Estado**: borrador
+- **Tiempo humano**: est. 20,4h · real —
+- **Tiempo IA (ejec.)**: est. 7,7h · real —
+- **Supervisión**: est. 1,9h (≈25 % IA) · real —
+- **Previsión IA**: 2,13M in / 0,18M out tok · 1.020 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-01 a T-07 y T-09; T-08 si entra
+- **Archivos**: `server/VERSION`, `mcp/VERSION`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/operations-upgrade.md`, `docs/operations-upgrade.es.md`, `docs/configuration.md`, `docs/configuration.es.md`; si entra T-08, una frase en `docs/operations-erase.md` y `docs/operations-erase.es.md`
+- **Verificación**: suite completa y navegador en GitHub sobre el commit que se publica → verde · ensayo con Docker aislado → los tres recorridos sin perder filas · descarga de lo publicado → arranca de cero
+
+**Criterios de aceptación**
+- [ ] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
+- [ ] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 con datos; y vuelta atrás, con un borrado hecho en la 0.10.0 y otra vez a la nueva, sin rastro de lo borrado.
+- [ ] Los cuatro cruces de versiones del contrato, probados con los programas reales.
+- [ ] Latencia de `search`, `context` y `get_observations` comparada con la 0.10.0 en el mismo equipo: el p95 no sube más de un 10 %.
+- [ ] Se publica en orden: Kairos, contrato adoptado por `kairos-mem` con su commit y su hash, y `kairos-mem`.
+- [ ] «Valores medidos» del plan está completo y dice si hay señal para planificar la entrega 3.
+
+---
+
+## Fase 2 — Entrega 2: papelera y revisión
+
+**Estado**: borrador · **Estimado**: 284,4h · **Real**: — · **Coste est.**: 14.220 € · **Tokens est.**: 9,39M
+
+### T-11 — Cola de revisión y archivado, en el servidor (Kairos)
+
+- **Descripción**: Kairos propone archivar lo que nadie usa y revisar lo validado que no se usa. Solo una persona decide. Lo archivado deja de salir en las búsquedas, no pierde nada y vuelve igual.
+- **Estado**: borrador
+- **Tiempo humano**: est. 96,0h · real —
+- **Tiempo IA (ejec.)**: est. 9,9h · real —
+- **Supervisión**: est. 2,5h (≈25 % IA) · real —
+- **Previsión IA**: 2,73M in / 0,24M out tok · 4.800 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-02 (diseño y lentes), T-03, T-10
+- **Archivos**: `mp/review.py` y `mp/review_schema.py` (nuevos), `mp/worker.py`, `mp/config.py`, `mp/models.py`, `mp/app.py`, `mp/limits.py`, `mp/observability.py`, `mp/erasure.py`, `mp/erasure_schema.py`, `mp/admin.py`, `mp/agent_store.py`, `mp/corpus_answers.py`, `mp/extended_store.py`, `mp/portal_store.py`, `mp/routes_overview.py`, `mp/session_headings.py`, `mp/store_auth.py`, `mp/store_documents.py`, `mp/store_graph.py`, `mp/store_vectors.py`, `mp/tests/test_review.py` y `mp/tests/test_archived_reads.py` (nuevos), `mp/tests/contract_growth.json`, `mcp/contract/kairos-mcp.json`, `docs/contracts/kairos-mcp.json`, `docs/contracts/memory-platform.openapi.json`, `docker-compose.yml`, `packaging/standalone/`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-erase.md`, `docs/operations-erase.es.md`
+- **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_review.py`, `test_archived_reads.py`, `test_erasure.py`, `test_migrations_additive.py` y `test_compose_environment.py` · `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → mismas métricas
+
+**Criterios de aceptación**
+- [ ] Una prueba recorre todas las lecturas (búsqueda, contexto, Mapa, corpus, sesiones, recuentos) y ninguna enseña lo archivado salvo que se pida. Falla si aparece una consulta nueva a `memory_items` sin clasificar.
+- [ ] Archivar y desarchivar dejan igual el contenido, el hash, las versiones y las relaciones, y quedan en la auditoría (CA-10).
+- [ ] Nunca propone archivar algo validado, con relaciones entrantes, de un proyecto que no envía uso o antes de `MEMORY_ARCHIVE_AFTER_DAYS` (180) desde el inicio de la medición. Una prueba por exclusión (CA-09).
+- [ ] Una memoria tiene como mucho una propuesta abierta, un proyecto como mucho 500, y una rechazada calla el doble del plazo.
+- [ ] Ver y resolver la cola, archivar y desarchivar exigen `validate`. Dos personas a la vez: una resuelve y la otra recibe un 409.
+- [ ] El código nuevo no cambia `validation_status`, `superseded_by` ni el archivado sin una acción autenticada (CA-24).
+- [ ] La tarea periódica corre en un solo worker, por lotes, y no retrasa los trabajos en cola más de un segundo; publica duración, propuestas y fallos (CA-26).
+- [ ] Tras `erase-text` no queda ninguna entrada de la cola que nombre la memoria (CA-28).
+
+**Notas**: son 27 líneas con `superseded_by IS NULL` en 11 módulos, y tres más que solo miran `deleted`. El campo del contrato es `archived: true` junto a `state: "live"`: un estado nuevo pararía la sincronización de la 1.9.0.
+
+### T-12 — La vista «Revisión» (Kairos)
+
+- **Descripción**: Una página del portal reúne lo que espera una decisión y lo archivado. Se acepta, se pospone o se rechaza con el título delante y la ficha a un clic.
+- **Estado**: borrador
+- **Tiempo humano**: est. 38,4h · real —
+- **Tiempo IA (ejec.)**: est. 3,9h · real —
+- **Supervisión**: est. 1,0h (≈25 % IA) · real —
+- **Previsión IA**: 1,08M in / 0,09M out tok · 1.920 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-11
+- **Archivos**: `web/src/review-panel.ts` (nuevo), `web/src/portal-routes.ts`, `web/src/home-panel.ts`, `web/src/memory-card.ts`, `web/src/memory-types.ts`, `web/src/memory-portal.css`, `web/tests/review-panel.test.mjs` (nuevo), `web/tests/portal-routes.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`
+- **Cubre (tests)**: E2E-03, E2E-04, M-02
+- **Verificación**: `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
+
+**Criterios de aceptación**
+- [ ] Cada propuesta dice en una frase por qué está ahí y qué pasará al aceptarla.
+- [ ] Quien no tiene `validate` no ve la entrada del menú; con la dirección a mano, recibe una explicación.
+- [ ] Vacía, dice desde cuándo se mide y cuándo puede aparecer la primera propuesta.
+- [ ] Archivar desde la ficha y desarchivar desde la lista funcionan, y la memoria vuelve a la búsqueda.
+- [ ] Si otra persona ya decidió, lo dice y recarga; no repite la acción.
+- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+### T-13 — Papelera: recuperar lo retirado por error (Kairos) · condicionada a la decisión del usuario
+
+- **Descripción**: **Decisión 1 (K-18).** Ver lo retirado de un proyecto y recuperarlo con sus versiones. Nunca enseña ni recupera un texto borrado de forma definitiva. Lleva su propio diseño, su migración (24) y su portal.
+- **Estado**: borrador
+- **Tiempo humano**: est. 57,6h · real —
+- **Tiempo IA (ejec.)**: est. 5,9h · real —
+- **Supervisión**: est. 1,5h (≈25 % IA) · real —
+- **Previsión IA**: 1,63M in / 0,14M out tok · 2.880 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: decisión 1 del usuario; T-11 y T-12
+- **Archivos**: `docs/roadmap/2026-12-17-memory-learning/design.md` (capítulo propio), `mp/trash.py` y `mp/trash_schema.py` (nuevos), `mp/store_ingest.py`, `mp/store_auth.py`, `mp/erasure.py`, `mp/erasure_schema.py`, `mp/models.py`, `mp/app.py`, `mp/limits.py`, `mp/tests/test_trash.py` (nuevo), `docs/contracts/memory-platform.openapi.json`, `web/src/trash-panel.ts` (nuevo), `web/src/portal-routes.ts`, `web/tests/trash-panel.test.mjs` (nuevo), `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`, `docs/operations-erase.md`, `docs/operations-erase.es.md`
+- **Cubre (tests)**: E2E-05
+- **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_trash.py`, `test_erasure.py` y `test_migrations_additive.py` · `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
+
+**Criterios de aceptación**
+- [ ] El capítulo de diseño pasa las lentes de seguridad y rendimiento, sin Critical, antes del primer commit de código.
+- [ ] Lo borrado con `erase-text` no aparece, y pedirlo por su id responde igual que algo que no existe.
+- [ ] Ver y recuperar exige `write`; si la versión que vuelve estaba validada, también `validate`. Se mira la versión anterior, porque la retirada sustituye el contenido actual.
+- [ ] Recuperar crea una versión nueva y un evento con auditoría, vuelve a la búsqueda y no toca las anteriores. Repetirlo no crea otra.
+- [ ] Vuelve también lo extraído que se retiró con ella desde esta versión. Para lo anterior, la pantalla ofrece volver a extraer.
+- [ ] Recuperar y borrar a la vez no deja texto: gana el borrado.
+- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+### T-14 — Diagnóstico con títulos (Kairos) · condicionada a la decisión del usuario
+
+- **Descripción**: **Decisión 1 (K-25).** Trabajos, historial y entregas enseñan el título de la memoria y un enlace a su ficha en vez de un identificador. Los datos técnicos quedan plegados.
+- **Estado**: borrador
+- **Tiempo humano**: est. 25,2h · real —
+- **Tiempo IA (ejec.)**: est. 2,6h · real —
+- **Supervisión**: est. 0,7h (≈25 % IA) · real —
+- **Previsión IA**: 0,72M in / 0,06M out tok · 1.260 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: decisión 1 del usuario; T-11 (comparten `portal_store.py`)
+- **Archivos**: `mp/portal_store.py`, `mp/store_documents.py` (`list_jobs`), `mp/models.py`, `mp/tests/test_portal_collections.py`, `docs/contracts/memory-platform.openapi.json`, `web/src/diagnostics-panel.ts`, `web/src/sessions-panel.ts`, `web/tests/diagnostics-panel.test.mjs` (nuevo), `web/tests/sessions-panel.test.mjs`, `mp/tests/e2e_portal.py`
+- **Cubre (tests)**: E2E-06
+- **Verificación**: suite del servidor → 0 fallos, 0 saltadas · `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
+
+**Criterios de aceptación**
+- [ ] Quien no puede leer el proyecto no recibe el título, tampoco en la respuesta de la API.
+- [ ] Una memoria retirada, borrada o de una versión antigua se dice como tal, sin enseñar su texto.
+- [ ] Una página hace las mismas sentencias con 1 fila que con 100.
+- [ ] Los identificadores siguen a un clic y se pueden copiar.
+- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+### T-15 — Revisar desde la terminal (kairos-mem)
+
+- **Descripción**: `kairos-mem memory review` lista la cola de Kairos y la resuelve. Una memoria archivada en Kairos deja de salir en el contexto y la búsqueda del equipo, y vuelve al desarchivarla.
+- **Estado**: borrador
+- **Tiempo humano**: est. 43,2h · real —
+- **Tiempo IA (ejec.)**: est. 4,4h · real —
+- **Supervisión**: est. 1,1h (≈25 % IA) · real —
+- **Previsión IA**: 1,21M in / 0,11M out tok · 2.160 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-09 (cliente de la API), T-11 (contrato)
+- **Archivos**: `lib/memory-cli.mjs`, `lib/memory/review.mjs` (nuevo), `lib/kairos-api.mjs`, `lib/memory/sync.mjs`, `lib/memory/search.mjs`, `lib/memory/context.mjs`, `lib/doctor.mjs`, `skills/kairos-memory/SKILL.md`, `scripts/vendor-kairos.mjs`, `tests/review.test.mjs` (nuevo), `tests/sync.test.mjs`, `docs/cli.md`, `docs/cli.es.md`, `docs/sync.md`, `docs/sync.es.md`
+- **Verificación**: `node scripts/test.mjs` → 0 fallos, con `review.test.mjs` · prueba contra un Kairos aislado con T-11 → aceptar, posponer y rechazar se ven en el portal
+
+**Criterios de aceptación**
+- [ ] `memory review` lista; `memory review accept|snooze|reject <id>` resuelve; con `--json`, un objeto. No resuelve nada sin un id.
+- [ ] La skill dice que el agente propone y la persona decide; no ejecuta `accept` por su cuenta.
+- [ ] Sin la capacidad `review`, sin sesión o sin permiso, dice cuál de las tres cosas pasa y sale con el código que ya usa ese error.
+- [ ] Archivada en Kairos: oculta en local en la siguiente pasada y visible con `--include-superseded`. Desarchivada: vuelve igual.
+
+### T-16 — Lo recuperado vuelve también al equipo (kairos-mem) · condicionada a la decisión del usuario
+
+- **Descripción**: **Decisión 1.** Hoy `kairos-mem` da por definitivo que una memoria se borró en Kairos. Con la papelera, si Kairos vuelve a decir que está viva, la copia local reaparece.
+- **Estado**: borrador
+- **Tiempo humano**: est. 9,6h · real —
+- **Tiempo IA (ejec.)**: est. 1,0h · real —
+- **Supervisión**: est. 0,2h (≈25 % IA) · real —
+- **Previsión IA**: 0,28M in / 0,02M out tok · 480 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: decisión 1 del usuario; T-13 y T-15
+- **Archivos**: `lib/memory/sync.mjs`, `lib/memory/transfer.mjs`, `tests/sync.test.mjs`, `tests/memory-transfer.test.mjs`, `docs/sync.md`, `docs/sync.es.md`
+- **Verificación**: `node scripts/test.mjs` → 0 fallos · prueba contra un Kairos aislado con T-13 → retirar, recuperar y sincronizar deja la memoria visible en los dos
+
+**Criterios de aceptación**
+- [ ] Solo vuelve si Kairos dice `live`; `unknown`, un error o un corte no cambian nada.
+- [ ] Lo que la persona olvidó en su equipo con `memory forget` no vuelve, aunque alguien lo recupere en Kairos.
+- [ ] Si cambió en los dos sitios, es un conflicto, como los de hoy.
+
+### T-17 — Cierre y publicación de la entrega 2 (Kairos y kairos-mem)
+
+- **Descripción**: Revisión independiente de todo lo cambiado desde la entrega 1, ensayo del paquete y publicación de Kairos 0.12.0 y `kairos-mem` 1.12.0 (números propuestos).
+- **Estado**: borrador
+- **Tiempo humano**: est. 14,4h · real —
+- **Tiempo IA (ejec.)**: est. 3,6h · real —
+- **Supervisión**: est. 0,9h (≈25 % IA) · real —
+- **Previsión IA**: 0,99M in / 0,09M out tok · 720 € sin tokens (⚠️ verificar precio)
+- **Dependencias**: T-11, T-12 y T-15; T-13, T-14 y T-16 si entran
+- **Archivos**: `server/VERSION`, `mcp/VERSION`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/operations-upgrade.md`, `docs/operations-upgrade.es.md`
+- **Verificación**: suite completa y navegador en GitHub sobre el commit que se publica → verde · ensayo con Docker aislado → los tres recorridos sin perder filas · descarga de lo publicado → arranca de cero
+
+**Criterios de aceptación**
+- [ ] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
+- [ ] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 y desde la 0.11.0; y vuelta atrás a la 0.11.0. La guía avisa de que una versión anterior vuelve a enseñar lo archivado.
+- [ ] Los cruces de versiones del contrato, probados con los programas reales, incluida la 1.9.0 frente a memorias archivadas.
+- [ ] Con un reloj adelantado 181 días, el paquete propone, y aceptar en el portal se ve en la terminal.
+- [ ] Se publica en orden: Kairos, contrato adoptado y `kairos-mem`.

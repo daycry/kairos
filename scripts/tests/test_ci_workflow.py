@@ -785,10 +785,11 @@ class BrowserTestsTests(unittest.TestCase):
         upload, = [step for step in jobs(self.text)['portal'].split('      - ') if 'actions/upload-artifact@' in step]
         self.assertRegex(upload, r'(?m)^        if: failure\(\)$')
 
-    def test_a_pull_request_runs_it_only_when_it_changes_the_harness(self):
+    def test_a_pull_request_runs_it_when_it_changes_the_portal_or_the_harness(self):
         paths = re.search(r'(?m)^  pull_request:\n    paths:\n((?:      - .*\n)+)', self.text).group(1)
         for line in paths.splitlines():
             self.assertTrue(list(self.ROOT.glob(line.strip()[2:].replace('/**', '/*'))), line)
+        self.assertIn('      - web/**\n', paths)
 
     def test_the_base_image_has_what_the_harness_takes_from_the_test_target(self):
         base = (self.ROOT / '.github/e2e/Dockerfile').read_text(encoding='utf-8')
