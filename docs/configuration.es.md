@@ -385,12 +385,12 @@ Los presupuestos de las respuestas generadas no son variables: están en `Answer
 
 ### Avisos por webhook (`memory-alerts`)
 
-Apagados por defecto. El servicio opcional `memory-alerts` (perfil `alerts`) avisa de los fallos a un webhook tuyo; cómo arrancarlo y qué envía está en [supervisión](operations-monitoring.es.md#avisos-por-webhook). Un valor inválido solo para este servicio. Ni el portal ni la API pueden leer ni cambiar nada de esto.
+Apagados por defecto. El servicio opcional `memory-alerts` (perfil `alerts`) avisa de los fallos a un webhook tuyo; cómo arrancarlo y qué envía está en [supervisión](operations-monitoring.es.md#avisos-por-webhook). Una dirección o un host inválidos paran este servicio y ningún otro; sin lo demás sigue, y lo registra. Ni el portal ni la API pueden leer ni cambiar nada de esto.
 
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `MEMORY_ALERT_WEBHOOK_URL` | Vacía: no avisa a nadie | Dirección del webhook, con `https://`, un nombre de host y el puerto 443. Trátala como un secreto: puede llevar un token. No aparece nunca en los registros |
-| `MEMORY_ALERT_WEBHOOK_HOST` | Vacía | El host de esa dirección, como `hooks.example.com`. `memory-egress` solo deja salir hacia ese, así que recréalo si lo cambias |
+| `MEMORY_ALERT_WEBHOOK_HOST` | Vacía | El host de esa dirección, como `hooks.example.com`: solo el nombre. Es el único que `memory-egress` añade para los avisos, así que recréalo si lo cambias. Si no es un nombre de host, `memory-egress` lo ignora y lo registra, y la entrada con Google sigue. Vacía con un webhook privado |
 | `MEMORY_ALERT_NAME` | Vacía | Nombre de la instalación en los avisos: como mucho 60 letras, cifras, espacios, puntos, guiones o paréntesis |
 | `MEMORY_ALERT_REMINDER_HOURS` | `24` | Horas entre recordatorios mientras dura el fallo, de 0 a 999. `0`: ninguno |
 | `MEMORY_ALERT_SECRET_FILE` | `/run/secrets/memory_alert_webhook_secret` | La fija el Compose: es el fichero `alert_webhook_secret` de `MEMORY_SECRETS_DIR`, que tiene que existir. Vacío: sin firma. Con 16 caracteres o más: los avisos van firmados |

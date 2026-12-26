@@ -265,6 +265,16 @@ The rollback is complete when the containers AND `:latest` point to the previous
 
 To go forward again, correct the problem and run `--apply`: it will build again.
 
+### Go back to 0.9.0
+
+Version 0.9.0 has no [alerts by webhook](operations-monitoring.md#alerts-by-webhook). If `memory-alerts` was running, `--rollback` stops it, says so and records it in the report (`alerts_stopped`): **nobody is told of a failure** until you update again. The update does not start it; do it yourself:
+
+```sh
+docker compose --profile alerts up -d memory-alerts
+```
+
+With the private override, add its two `-f`. The copy and the probe of 0.9.0 do not write how they ended, so until the next one ends the portal and the alerts may say that they are late.
+
 ### Go back to 0.7.0
 
 Version 0.7.0 does not know the archived work lists, so it shows them again with the others. Nothing is lost. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived).
