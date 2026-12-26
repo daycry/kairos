@@ -156,7 +156,7 @@ class ObservationIds(Model):
 
 class UsageItem(Model):
     """How many times a memory was used in one UTC day since the last batch. At least one count is above 0."""
-    item_id: Annotated[str, Field(min_length=1, max_length=200)]
+    item_id: Annotated[str, Field(min_length=1, max_length=200, description='The identifier exactly as Kairos gives it: another way of writing it, such as a UUID in capitals, is ignored.')]
     day: date
     injected: Annotated[int, Field(ge=0, le=100, description='Times it was put in the context of an agent.')] = 0
     cited: Annotated[int, Field(ge=0, le=100, description='Times an agent used it in its answer.')] = 0

@@ -66,7 +66,9 @@ def utc_now():
 
 
 class UsageCounter:
-    """The openings that this process has seen, kept in memory and saved every FLUSH_EVERY seconds, so a reading sends no statement for them. `create_app` hangs it from `store.usage`."""
+    """The openings that this process has seen, kept in memory and saved every FLUSH_EVERY seconds, so a reading sends no statement for them. `create_app` hangs it from `store.usage`.
+
+    What waits is known by its identifier only. If an extracted memory is opened, erased and extracted again with the same identifier before that is saved, the new one inherits the opening: a number, no text."""
 
     def __init__(self, store, *, wall=utc_now, clock=time.monotonic):
         self.store, self.wall, self.clock = store, wall, clock
@@ -75,6 +77,7 @@ class UsageCounter:
         self._lock, self._flushing = threading.Lock(), threading.Lock()
         self._tried = self._completed = clock()
         self._swept = None
+        self._stopping = threading.Event()
 
     def opened(self, actor, project_id, item_ids):
         """Somebody was given the whole text of these memories. Once per credential, memory and UTC day. It never raises: the reading is already answered."""
@@ -134,6 +137,8 @@ class UsageCounter:
                 USAGE_DROPPED.inc(sum(self._pending.pop(row) for row in expired))
             waiting = list(self._pending.items())
         for start in range(0, len(waiting), BATCH):
+            if within is None and self._stopping.is_set():
+                return  # `close` saves the rest
             left = None if within is None else within - (self.clock() - started)
             if left is not None and left <= 0:
                 return
@@ -156,12 +161,18 @@ class UsageCounter:
             return
         for statement, days in SWEEPS:
             while True:
+                if self._stopping.is_set():
+                    return
                 with self.store.transaction() as c:
                     c.execute("SET LOCAL lock_timeout = '1s'")
                     deleted = c.execute(statement, (now - timedelta(days=days), SWEEP_BATCH)).rowcount
                 if deleted < SWEEP_BATCH:
                     break
         self._swept = utc_day(now)
+
+    def stop(self):
+        """The process is ending: a save or a cleaning in progress ends with its batch, so that `close` comes soon."""
+        self._stopping.set()
 
     def close(self):
         self.flush(force=True, within=CLOSE_WITHIN)

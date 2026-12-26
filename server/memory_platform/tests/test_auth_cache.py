@@ -581,6 +581,9 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
+        ('usage.py', '_save'): 'the loop of this process: it saves the counts of openings that a reading already authorized (T-03 of memory-learning)',
+        ('usage.py', '_sweep'): 'the daily cleaning of old receipts and counts, in the same loop: no actor (T-03 of memory-learning)',
+        ('usage.py', 'forget_erased'): 'the end of `admin migrate`: deletes the use of what was erased, no request actor (T-03 of memory-learning)',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in

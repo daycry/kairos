@@ -6,14 +6,16 @@ import json
 from pathlib import Path
 import re
 import threading
+import time
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 import uuid
 
 from fastapi.testclient import TestClient
+from psycopg import errors as pg_errors
 from psycopg.conninfo import make_conninfo
 
-from memory_platform import erasure, mcp, observability, usage
+from memory_platform import erasure, limits, mcp, observability, usage
 from memory_platform.app import create_app
 from memory_platform.config import Settings
 from memory_platform.errors import MemoryError
@@ -27,7 +29,6 @@ from memory_platform.tests.test_migrations_additive import additive_violations, 
 
 ORIGIN = 'https://memory.example'
 PACKAGE = Path(usage.__file__).parent
-TODAY = datetime.now(timezone.utc).date()
 DAY = timedelta(days=1)
 
 
@@ -46,6 +47,7 @@ class UsageFixture(ErasureFixture):
         self.store.set_policy(self.admin, 'p2', {'capture_mode': 'full', 'temporal_projection': False})
         self.counter = self.store.usage = usage.UsageCounter(self.store)
         self.root = sign_in(self.auth, 'root-user')['actor']
+        self.today = datetime.now(timezone.utc).date()
 
     def key(self, *projects, scopes=('read',)):
         """A new key: `(actor, headers)`."""
@@ -60,9 +62,9 @@ class UsageFixture(ErasureFixture):
         found = self.sql('SELECT item_id,day,injected,cited,opened FROM memory.item_usage')
         return {(row['item_id'], row['day']): (row['injected'], row['cited'], row['opened']) for row in found if not items or row['item_id'] in items}
 
-    def upload(self, actor, *items, project='p1', event_id=None, day=TODAY, **counts):
+    def upload(self, actor, *items, project='p1', event_id=None, day=None, **counts):
         """A batch with the same counts for each memory."""
-        batch = {'event_id': event_id or str(uuid.uuid4()), 'items': [{'item_id': item, 'day': str(day), **(counts or {'injected': 3, 'cited': 1})} for item in items]}
+        batch = {'event_id': event_id or str(uuid.uuid4()), 'items': [{'item_id': item, 'day': str(day or self.today), **(counts or {'injected': 3, 'cited': 1})} for item in items]}
         return usage.record(self.store, actor, project, UsageBatch.model_validate(batch))
 
     def opened(self, *items):
@@ -87,6 +89,13 @@ class UsageFixture(ErasureFixture):
         thread.start()
         return thread, outcome
 
+    def waiting(self, sessions):
+        """Until that many sessions wait for a lock."""
+        deadline = time.monotonic() + 30
+        while self.sql('SELECT count(DISTINCT pid) AS n FROM pg_locks WHERE NOT granted')[0]['n'] < sessions:
+            self.assertLess(time.monotonic(), deadline, 'nobody waits')
+            time.sleep(0.02)
+
     def eraser(self, item, version=None):
         return lambda: erasure.erase(self.store, {'kind': 'memory', 'project_id': 'p1', 'id': item, 'version': version}, self.admin, REASON)
 
@@ -107,17 +116,17 @@ class RouteTests(UsageFixture):
         return self.web.get(f'/v1/notes/{item}/usage', params={'project_id': project}, headers=self.headers)
 
     def batch(self, *items, **changes):
-        return {'event_id': str(uuid.uuid4()), 'items': [{'item_id': item, 'day': str(TODAY), 'injected': 3, 'cited': 1} for item in items], **changes}
+        return {'event_id': str(uuid.uuid4()), 'items': [{'item_id': item, 'day': str(self.today), 'injected': 3, 'cited': 1} for item in items], **changes}
 
     def test_a_batch_is_counted_and_read_back(self):
         first, second = self.memory(), self.memory()
         body = self.batch(first, second)
-        body['items'].append({'item_id': first, 'day': str(TODAY - 2 * DAY), 'opened': 2})
+        body['items'].append({'item_id': first, 'day': str(self.today - 2 * DAY), 'opened': 2})
         answer = self.post(body)
         self.assertEqual((answer.status_code, answer.json()), (200, {'event_id': body['event_id'], 'accepted': 3, 'ignored': 0, 'duplicate': False}))
-        self.assertEqual(self.rows(), {(first, TODAY): (3, 1, 0), (first, TODAY - 2 * DAY): (0, 0, 2), (second, TODAY): (3, 1, 0)})
-        self.assertEqual(self.of_project().json(), {'project_id': 'p1', 'days': 30, 'measured_since': str(TODAY), 'injected': 6, 'cited': 2, 'opened': 2, 'items_used': 2, 'rate': 0.3333})
-        self.assertEqual(self.of_note(first).json(), {'item_id': first, 'measured_since': str(TODAY), 'injected': 3, 'cited': 1, 'opened': 2, 'last_used_at': str(TODAY)})
+        self.assertEqual(self.rows(), {(first, self.today): (3, 1, 0), (first, self.today - 2 * DAY): (0, 0, 2), (second, self.today): (3, 1, 0)})
+        self.assertEqual(self.of_project().json(), {'project_id': 'p1', 'days': 30, 'measured_since': str(self.today), 'injected': 6, 'cited': 2, 'opened': 2, 'items_used': 2, 'rate': 0.3333})
+        self.assertEqual(self.of_note(first).json(), {'item_id': first, 'measured_since': str(self.today), 'injected': 3, 'cited': 1, 'opened': 2, 'last_used_at': str(self.today)})
 
     def test_without_measures_it_says_so(self):
         """What Kairos counts by itself (`opened`) is not a measure: only a client says what was injected and cited."""
@@ -125,17 +134,17 @@ class RouteTests(UsageFixture):
         self.opened(item)
         self.counter.flush(force=True)
         self.assertEqual(self.of_project().json(), {'project_id': 'p1', 'days': 30, 'measured_since': None, 'injected': 0, 'cited': 0, 'opened': 1, 'items_used': 1, 'rate': None})
-        self.assertEqual(self.of_note(item).json(), {'item_id': item, 'measured_since': None, 'injected': 0, 'cited': 0, 'opened': 1, 'last_used_at': str(TODAY)})
+        self.assertEqual(self.of_note(item).json(), {'item_id': item, 'measured_since': None, 'injected': 0, 'cited': 0, 'opened': 1, 'last_used_at': str(self.today)})
         self.upload(self.actor, other, injected=2)  # injected and never used
-        self.assertEqual(self.of_note(other).json(), {'item_id': other, 'measured_since': str(TODAY), 'injected': 2, 'cited': 0, 'opened': 0, 'last_used_at': None})
+        self.assertEqual(self.of_note(other).json(), {'item_id': other, 'measured_since': str(self.today), 'injected': 2, 'cited': 0, 'opened': 0, 'last_used_at': None})
 
     def test_the_days_bound_the_counts_and_not_since_when_it_is_measured(self):
         item = self.memory()
         for back in (0, 1, 6, 7, 30):
-            self.upload(self.actor, item, day=TODAY - back * DAY, injected=1, cited=2)
+            self.upload(self.actor, item, day=self.today - back * DAY, injected=1, cited=2)
         self.assertEqual([self.of_project(days=days).json()['injected'] for days in (1, 7, 8, 180)], [1, 3, 4, 5])
         found = self.of_project(days=1).json()
-        self.assertEqual((found['measured_since'], found['rate']), (str(TODAY - 30 * DAY), 1.0))  # more citations than injections is never above 1
+        self.assertEqual((found['measured_since'], found['rate']), (str(self.today - 30 * DAY), 1.0))  # more citations than injections is never above 1
         self.assertEqual([self.of_project(days=days).status_code for days in (0, 181)], [422, 422])
 
     def test_what_the_contract_does_not_admit(self):
@@ -154,7 +163,7 @@ class RouteTests(UsageFixture):
         self.assertEqual((self.rows(), self.sql('SELECT * FROM memory.usage_batches')), ({}, []))
         self.assertEqual(self.post(self.batch(*(str(uuid.uuid4()) for _ in range(200)))).json()['ignored'], 200)
         both = self.batch(item)
-        both['items'].append({**both['items'][0], 'day': str(TODAY - DAY)})  # the same memory on another day is not a repetition
+        both['items'].append({**both['items'][0], 'day': str(self.today - DAY)})  # the same memory on another day is not a repetition
         self.assertEqual(self.post(both).json()['accepted'], 2)
 
     def test_what_does_not_count_never_says_why(self):
@@ -162,13 +171,13 @@ class RouteTests(UsageFixture):
         live, theirs, withdrawn, erased = self.memory(), self.memory(project_id='p2'), self.memory(), self.memory(SECRET)
         self.ingest(OTHER, withdrawn, 2, event_type='delete')
         self.eraser(erased)()
-        cases = [(theirs, TODAY), (str(uuid.uuid4()), TODAY), (withdrawn, TODAY), (erased, TODAY), (live, TODAY - 31 * DAY), (live, TODAY + 2 * DAY), (live, date.min), (live, date.max)]
+        cases = [(theirs, self.today), (str(uuid.uuid4()), self.today), (withdrawn, self.today), (erased, self.today), (live, self.today - 31 * DAY), (live, self.today + 2 * DAY), (live, date.min), (live, date.max)]
         def send(*chosen):
             answer = self.post({'event_id': str(uuid.uuid4()), 'items': [{'item_id': item, 'day': day.isoformat(), 'cited': 1} for item, day in chosen]})
             return answer.status_code, {**answer.json(), 'event_id': None}
         self.assertEqual([send(case) for case in cases], [(200, {'event_id': None, 'accepted': 0, 'ignored': 1, 'duplicate': False})] * len(cases))
-        self.assertEqual(send(*cases, (live, TODAY)), (200, {'event_id': None, 'accepted': 1, 'ignored': len(cases), 'duplicate': False}))
-        self.assertEqual(self.rows(), {(live, TODAY): (0, 1, 0)})
+        self.assertEqual(send(*cases, (live, self.today)), (200, {'event_id': None, 'accepted': 1, 'ignored': len(cases), 'duplicate': False}))
+        self.assertEqual(self.rows(), {(live, self.today): (0, 1, 0)})
         notes = [*(self.of_note(item) for item in (theirs, str(uuid.uuid4()), withdrawn, erased, 'not-an-id')), self.of_note(theirs, 'p2')]  # the last: a project that the key does not reach
         self.assertEqual({(note.status_code, json.dumps(note.json()['error'])) for note in notes}, {(404, json.dumps({'code': 'not_found', 'message': 'Resource not found'}))})
 
@@ -222,7 +231,7 @@ class BatchTests(UsageFixture):
         with ThreadPoolExecutor(8) as pool:
             answers = list(pool.map(lambda _: self.upload(self.actor, self.item, event_id=self.event_id), range(8)))
         self.assertEqual(sorted((answer['accepted'], answer['duplicate']) for answer in answers), [(0, True)] * 7 + [(1, False)])
-        self.assertEqual(self.rows(), {(self.item, TODAY): (3, 1, 0)})
+        self.assertEqual(self.rows(), {(self.item, self.today): (3, 1, 0)})
 
     def test_the_second_waits_a_second_for_the_first(self):
         with self.store.transaction() as c:
@@ -234,13 +243,13 @@ class BatchTests(UsageFixture):
     def test_a_count_stops_at_a_thousand(self):
         for _ in range(12):
             self.assertEqual(self.upload(self.actor, self.item, injected=100, cited=99)['accepted'], 1)
-        self.assertEqual(self.rows(), {(self.item, TODAY): (1000, 1000, 0)})
+        self.assertEqual(self.rows(), {(self.item, self.today): (1000, 1000, 0)})
 
     def test_a_corrected_memory_goes_on_with_its_counts(self):
         self.upload(self.actor, self.item)
         self.ingest(OTHER, self.item, 2)
         self.assertEqual(self.upload(self.actor, self.item)['accepted'], 1)
-        self.assertEqual(self.rows(), {(self.item, TODAY): (6, 2, 0)})
+        self.assertEqual(self.rows(), {(self.item, self.today): (6, 2, 0)})
 
 
 class OpeningTests(UsageFixture):
@@ -260,7 +269,7 @@ class OpeningTests(UsageFixture):
 
     def count(self, item=None):
         self.counter.flush(force=True)
-        return self.rows().get((item or self.item, TODAY), (0, 0, 0))[2]
+        return self.rows().get((item or self.item, self.today), (0, 0, 0))[2]
 
     def test_opening_it_counts_once_a_day_for_each_credential(self):
         first, _ = self.key()
@@ -429,6 +438,43 @@ class CounterTests(unittest.TestCase):
             counter.close()
         self.assertEqual((self.now, counter.pending()), (6, 3))
 
+    def test_when_the_process_ends_the_save_in_progress_stops_after_its_batch(self):
+        counter, calls = self.counter(BATCH=1), []
+        counter.opened(reader(), 'p1', ['m1', 'm2', 'm3'])
+        def write(c, rows, wait):
+            calls.append(rows)
+            counter.stop()
+            return [row[:3] for row in rows]
+        with patch.object(usage, '_write', write):
+            counter.flush(force=True)
+            self.assertEqual((len(calls), counter.pending()), (1, 2))
+            self.assertEqual(counter.store.transaction.call_count, 1)  # the cleaning did not begin
+            counter.close()
+        self.assertEqual((len(calls), counter.pending()), (3, 0))
+
+    def test_when_the_process_ends_the_cleaning_stops_after_its_batch(self):
+        counter = self.counter(SWEEP_BATCH=1)
+        def execute(statement, *args):
+            if 'DELETE' in statement:
+                counter.stop()
+            return MagicMock(rowcount=1)  # there is always more
+        counter.store.transaction.return_value.__enter__.return_value.execute.side_effect = execute
+        thread = threading.Thread(target=counter.flush, kwargs={'force': True}, daemon=True)
+        thread.start()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(counter.store.transaction.call_count, 1)
+
+    def test_the_log_of_a_failure_says_neither_who_nor_which_memory(self):
+        counter, error = self.counter(), pg_errors.LockNotAvailable('memory m1 of u1')
+        counter.opened(reader(), 'p1', ['m1'])
+        with patch.object(usage, '_write', side_effect=error), patch.object(usage, 'log_failure') as log:
+            counter.flush(force=True)
+        self.assertEqual(log.mock_calls, [call('usage_flush_failed', error, 'warning', code='55P03')])
+        with patch.object(counter, 'wall', side_effect=error), patch.object(usage, 'log_failure') as log:
+            counter.opened(reader(), 'p1', ['m2'])
+        self.assertEqual(log.mock_calls, [call('usage_not_counted', error, 'warning')])
+
 
 class FlushTests(UsageFixture):
     def test_only_what_was_saved_leaves_and_the_rest_is_tried_again(self):
@@ -437,10 +483,10 @@ class FlushTests(UsageFixture):
         with self.store.transaction() as c:
             c.execute('SELECT 1 FROM memory.memory_items WHERE id=%s FOR SHARE', (busy,))
             self.counter.flush(force=True)
-            self.assertEqual((self.rows(), self.counter.pending()), ({(free, TODAY): (0, 0, 1)}, 1))
+            self.assertEqual((self.rows(), self.counter.pending()), ({(free, self.today): (0, 0, 1)}, 1))
         self.opened(busy)
         self.counter.flush(force=True)
-        self.assertEqual((self.rows(), self.counter.pending()), ({(free, TODAY): (0, 0, 1), (busy, TODAY): (0, 0, 2)}, 0))
+        self.assertEqual((self.rows(), self.counter.pending()), ({(free, self.today): (0, 0, 1), (busy, self.today): (0, 0, 2)}, 0))
 
     def test_an_opening_that_arrives_while_it_saves_is_not_lost(self):
         item, real = self.memory(), usage._write
@@ -450,9 +496,9 @@ class FlushTests(UsageFixture):
             return real(c, rows, wait)
         with patch.object(usage, '_write', write):
             self.counter.flush(force=True)
-        self.assertEqual((self.rows(), self.counter.pending()), ({(item, TODAY): (0, 0, 1)}, 1))
+        self.assertEqual((self.rows(), self.counter.pending()), ({(item, self.today): (0, 0, 1)}, 1))
         self.counter.flush(force=True)
-        self.assertEqual(self.rows(), {(item, TODAY): (0, 0, 2)})
+        self.assertEqual(self.rows(), {(item, self.today): (0, 0, 2)})
 
     def test_a_batch_that_fails_stops_there_and_keeps_the_rest(self):
         self.opened(*(self.memory() for _ in range(5)))
@@ -485,7 +531,33 @@ class FlushTests(UsageFixture):
         with TestClient(create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False), store=self.store)) as client:
             self.assertEqual(client.post('/v1/details', json={'refs': [f'episodic:p1:{item}:1']}, headers=headers).status_code, 200)
             self.assertEqual(self.rows(), {})
-        self.assertEqual(self.rows(), {(item, TODAY): (0, 0, 1)})
+        self.assertEqual(self.rows(), {(item, self.today): (0, 0, 1)})
+
+    def test_at_the_end_the_database_cuts_a_statement_that_takes_too_long(self):
+        self.opened(self.memory())
+        real, found = usage._write, []
+        def write(c, rows, wait):
+            found.append(c.execute("SELECT setting::int AS ms FROM pg_settings WHERE name='statement_timeout'").fetchone()['ms'])
+            return real(c, rows, wait)
+        with patch.object(usage, '_write', write):
+            self.counter.close()
+        self.assertEqual(len(found), 1)
+        self.assertTrue(1 <= found[0] <= usage.CLOSE_WITHIN * 1000, found)
+
+    def test_the_application_tells_the_save_in_progress_that_it_ends(self):
+        item, inside, told = self.memory(), threading.Event(), []
+        app = create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False), store=self.store)
+        counter = self.counter = self.store.usage
+        self.opened(item)
+        def write(c, rows, wait):
+            if not told:
+                inside.set()
+                told.append(counter._stopping.wait(10))
+            return []
+        with patch.object(usage, '_write', write), patch.object(usage, 'FLUSH_EVERY', 0), patch.object(limits, 'QUOTA_SAVE_RETRY', 0.05):
+            with TestClient(app):
+                self.assertTrue(inside.wait(30))
+        self.assertEqual(told, [True])
 
     def test_the_metrics_are_published(self):
         text = self.client().get('/metrics').text
@@ -521,7 +593,7 @@ class ErasureTests(UsageFixture):
         self.upload(self.actor, *items)
         self.opened(*items)
         self.counter.flush(force=True)
-        self.assertEqual({item: self.rows()[item, TODAY] for item in items}, dict.fromkeys(items, (3, 1, 1)))
+        self.assertEqual({item: self.rows()[item, self.today] for item in items}, dict.fromkeys(items, (3, 1, 1)))
 
     def test_a_memory_takes_its_counts_and_only_its_own(self):
         item, other = self.memory(SECRET), self.memory()
@@ -532,7 +604,7 @@ class ErasureTests(UsageFixture):
         self.assertEqual(self.upload(self.actor, item)['ignored'], 1)
         self.opened(item)
         self.counter.flush(force=True)
-        self.assertEqual(self.rows(), {(other, TODAY): (3, 1, 1)})
+        self.assertEqual(self.rows(), {(other, self.today): (3, 1, 1)})
 
     def test_what_was_extracted_from_it_loses_them_too(self):
         parent = self.memory(SECRET, generate=True)
@@ -555,7 +627,7 @@ class ErasureTests(UsageFixture):
         self.ingest(OTHER, item, 2)
         self.used(item)
         self.assertNotIn('item_usage', self.erase('--project', 'p1', '--memory', item, '--version', '1')['rows'])
-        self.assertEqual(self.rows(), {(item, TODAY): (3, 1, 1)})
+        self.assertEqual(self.rows(), {(item, self.today): (3, 1, 1)})
 
     def test_withdrawn_first_and_the_version_before_erased_after(self):
         """S-M1: to withdraw is a version of its own, so the erasure of the one before withdraws nothing."""
@@ -573,7 +645,25 @@ class ErasureTests(UsageFixture):
         self.upload(other, there, project='p2')
         done = self.erase('--project', 'p1', '--whole-project')
         self.assertEqual((done['rows']['item_usage'], done['rows']['usage_batches']), (1, 1))
-        self.assertEqual((self.rows(), self.sql('SELECT project_id FROM memory.usage_batches')), ({(there, TODAY): (3, 1, 0)}, [{'project_id': 'p2'}]))
+        self.assertEqual((self.rows(), self.sql('SELECT project_id FROM memory.usage_batches')), ({(there, self.today): (3, 1, 0)}, [{'project_id': 'p2'}]))
+
+    def test_a_receipt_that_arrives_does_not_stop_the_repetition_that_ends_the_statistics(self):
+        """The samples of one table could not be refreshed. The same command finishes it, also with a new receipt, and adds nothing to the audit."""
+        self.used(self.memory(SECRET), self.memory())
+        with self.psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute('ANALYZE')
+        self.assertIn('item_versions', self.statistics_with(SECRET))
+        whole = {'kind': 'project', 'project_id': 'p1'}
+        with patch.object(erasure, 'STATISTICS_TIMEOUT', '200ms'), self.store.transaction() as c:
+            c.execute('LOCK TABLE memory.item_versions IN SHARE UPDATE EXCLUSIVE MODE')
+            done = erasure.erase(self.store, whole, self.admin, REASON)
+        self.assertEqual((done['status'], done['statistics'], self.statistics_with(SECRET)), ('erased', 'failed', ['item_versions']))
+        self.upload(self.actor, str(uuid.uuid4()))
+        rehearsal = erasure.rehearse(self.store, whole)
+        self.assertEqual((rehearsal['status'], rehearsal['rows']), ('nothing_to_erase', {}))
+        done = erasure.erase(self.store, whole, self.admin, REASON)
+        self.assertEqual((done['status'], done['rows'], done['statistics'], self.statistics_with(SECRET)), ('nothing_to_erase', {}, 'refreshed', []))
+        self.assertEqual(self.sql('SELECT count(*) AS n FROM memory.audit_events WHERE action=%s', erasure.AUDIT_ACTION), [{'n': 1}])
 
     def test_a_receipt_without_memories_does_not_undo_the_erasure_of_a_project(self):
         """Nothing stops it: it arrives between the two counts."""
@@ -618,11 +708,11 @@ class ErasureTests(UsageFixture):
                     pool.submit(self.upload, self.actor, item, other, event_id=event_id).result(5)
                 self.assertEqual((caught.exception.code, caught.exception.status_code), ('store_busy', 503))
         self.held(item, meanwhile)
-        self.assertEqual(self.rows(), {(other, TODAY): (0, 0, 1)})
+        self.assertEqual(self.rows(), {(other, self.today): (0, 0, 1)})
         self.counter.flush(force=True)
         # The client sends the same batch again, after the erasure.
         self.assertEqual(self.upload(self.actor, item, other, event_id=event_id), {'event_id': event_id, 'accepted': 1, 'ignored': 1, 'duplicate': False})
-        self.assertEqual(self.rows(), {(other, TODAY): (3, 1, 1)})
+        self.assertEqual(self.rows(), {(other, self.today): (3, 1, 1)})
 
     def test_without_the_lock_the_row_would_come_back(self):
         """The control of the test above: the foreign key alone does not stop it, because `erase-text` keeps the row of the memory."""
@@ -631,7 +721,7 @@ class ErasureTests(UsageFixture):
         self.assertNotEqual(naive, usage.WRITE)
         def meanwhile():
             sender.append(self.start(lambda: self.upload(self.actor, item)))
-            threading.Event().wait(0.5)
+            self.waiting(1)
         with patch.object(usage, 'WRITE', naive):
             self.held(item, meanwhile)
             sender[0][0].join(30)
@@ -659,17 +749,22 @@ class ErasureTests(UsageFixture):
     def test_a_statement_that_began_before_the_erasure_ended(self):
         """It saw the memory alive: PostgreSQL looks at `NOT deleted` again when it takes the lock."""
         item = self.memory(SECRET)
-        slow = usage.WRITE.replace('SELECT * FROM unnest(', 'SELECT t.* FROM (SELECT pg_sleep(8)) nap, unnest(')
-        self.assertNotEqual(slow, usage.WRITE)
+        gated, real = usage.WRITE.replace('SELECT * FROM unnest(', 'SELECT t.* FROM (SELECT pg_advisory_xact_lock_shared(CASE \'{wait}\' WHEN \'NOWAIT\' THEN 1 ELSE 2 END)) gate, unnest('), usage._write
+        self.assertNotEqual(gated, usage.WRITE)
         self.opened(item)
-        with patch.object(usage, 'WRITE', slow):
+        def write(c, rows, wait):
+            c.execute("SET LOCAL lock_timeout = '60s'")  # for the gate: neither statement waits for a memory
+            return real(c, rows, wait)
+        with patch.object(usage, 'WRITE', gated), patch.object(usage, '_write', write), self.psycopg.connect(self.dsn, autocommit=True) as gate:
+            gate.execute('SELECT pg_advisory_lock(1), pg_advisory_lock(2)')
             sender, sent = self.start(lambda: self.upload(self.actor, item))
             saver, _ = self.start(lambda: self.counter.flush(force=True))
-            threading.Event().wait(0.4)
+            self.waiting(2)  # both have begun, and see the memory alive
             self.eraser(item)()
-            self.assertTrue(sender.is_alive() and saver.is_alive(), 'the erasure has to end with both statements running')
-            sender.join(30)
-            saver.join(30)
+            self.assertTrue(sender.is_alive() and saver.is_alive())
+            for key, thread in ((1, sender), (2, saver)):  # one after the other: together, the batch may find the memory in the hands of the openings and give up
+                gate.execute('SELECT pg_advisory_unlock(%s)', (key,))
+                thread.join(30)
         self.assertEqual((sent.get('result', {}).get('accepted'), self.rows()), (0, {}), sent)
 
     def test_erasures_with_batches_and_openings_that_never_stop(self):
@@ -715,19 +810,20 @@ class ErasureTests(UsageFixture):
 class UpgradeTests(UsageFixture):
     def test_what_the_previous_release_erased_loses_its_counts(self):
         """Up, back to 0.10.0, erasures there (without the new steps) and up again."""
-        whole, partly, withdrawn, live = (self.memory(word) for word in (SECRET, SECRET, OTHER, OTHER))
+        whole, partly, corrected, withdrawn, live = (self.memory(word) for word in (SECRET, SECRET, SECRET, OTHER, OTHER))
         parent = self.memory(SECRET, generate=True)
         child = self.extract(parent, SECRET)
-        everything = {whole, partly, withdrawn, live, parent, child}
+        everything = {whole, partly, corrected, withdrawn, live, parent, child}
         self.upload(self.key()[0], *everything)
         self.ingest(OTHER, partly, 2, event_type='delete')
+        self.ingest(OTHER, corrected, 2)
         self.ingest(OTHER, withdrawn, 2, event_type='delete')
         with patch.dict(erasure.STEPS, {kind: [step for step in steps if step.table not in ('item_usage', 'usage_batches')] for kind, steps in erasure.STEPS.items()}):
-            for item, version in ((whole, None), (partly, 1), (parent, None)):
+            for item, version in ((whole, None), (partly, 1), (corrected, 1), (parent, None)):
                 self.eraser(item, version)()
         self.assertEqual({item for item, _ in self.rows()}, everything)
         self.store.migrate()
-        self.assertEqual({item for item, _ in self.rows()}, {withdrawn, live})
+        self.assertEqual({item for item, _ in self.rows()}, {corrected, withdrawn, live})  # of `corrected` only an old version was erased
 
     def test_the_cleaning_is_another_transaction_after_the_migration(self):
         order, transaction = [], Store.transaction
