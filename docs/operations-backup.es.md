@@ -381,7 +381,7 @@ Los mensajes están en inglés. La copia es buena si ves `The copy is valid` (la
 
 > La copia contiene contraseñas, claves de proveedor y el secreto del cliente de Google. El guion deja la carpeta abierta solo a tu usuario, pero no la cifra. Si el disco no tiene permisos, como muchas memorias USB, lo dice con `WARNING`. Guárdala cifrada y en otro equipo, y no la hagas en una carpeta que se sincronice con la nube, como OneDrive o Dropbox.
 
-**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.9.0.yaml`.
+**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.10.0.yaml`.
 
 **Con Portainer**, ejecuta la orden en una terminal del servidor, porque Portainer no puede parar un stack y copiar sus volúmenes en un solo paso. Reúne en una carpeta el fichero Compose que subiste y un `.env` con las variables que cambiaste en el stack. Después da el nombre del stack y ese fichero:
 

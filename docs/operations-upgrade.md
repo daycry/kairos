@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -101,6 +101,8 @@ Wait for the final line. `Kairos deployment verified.` means that it ended well.
 A `WARNING` after that line saying that `nobody can sign in to the portal` is not a failure, and the exit code is still 0: the update ended well, but the sign-in with Google is not set up. It names what is missing. If only agents use your server, you can ignore it.
 
 Then run the [functional check](operations.md#check-an-installation).
+
+If you import many memories at once, `context` with `max_tokens` can take a few seconds until PostgreSQL updates its statistics by itself; `docker compose exec memory-postgres psql -U memory -d agent_memory -c "ANALYZE memory.memory_items"` does it sooner.
 
 ### What each phase does
 
@@ -272,6 +274,10 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.10.0
+
+Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget). If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
 
 ### Go back to 0.9.0
 

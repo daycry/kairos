@@ -4,7 +4,7 @@
 
 Última actualización: 2026-12-24.
 
-[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.10.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-0.10.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.11.0 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-0.11.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 **¿Primera instalación?** Sigue la [ruta rápida para Docker o Portainer](server-install.es.md). Si ya tienes un servidor, ve directamente a [conectar tu agente](install.es.md).
 
@@ -38,7 +38,7 @@ Describe la implementación de este repositorio: 34 herramientas MCP de servidor
 
 | Componente | Versión | Cómo se distribuye |
 |---|---|---|
-| Servidor, portal y `kairos-mcp` | 0.10.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
+| Servidor, portal y `kairos-mcp` | 0.11.0 | [Release](https://github.com/daycry/kairos/releases/latest): Compose con las imágenes en `ghcr.io/daycry/kairos` y ZIP sin conexión |
 | Plugin `kairos-mem` | La suya | [Su propio repositorio](https://github.com/daycry/kairos-mem) |
 
 La rama `main` y las ramas de desarrollo pueden ir por delante de la versión publicada; el [registro de cambios](../CHANGELOG.es.md) dice qué pertenece a cada una. Comprueba la lista real de herramientas de tu servidor: una compilación preparada no cambia un contenedor que ya está en marcha. Un recibo, una prueba unitaria o un estado de salud no acreditan por separado una integración completa con un cliente real.
