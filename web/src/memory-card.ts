@@ -74,17 +74,19 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
   const { dialog: d, body, status } = dialog(first.title || 'Memoria'); const heading = d.querySelector('h2')!; heading.className = 'memory-title';
   const closed = new AbortController(); d.addEventListener('close', () => closed.abort(), { once: true });
   let generation = 0; let unsaved = false; let opened = false; let shownId = ''; let typed = { id: '', evidence: '' };
-  const area = el('div'); const queue = el('div', 'memory-queue'); queue.hidden = !next; const place = el('p', 'hint'); let step = next ? first as Step : undefined; let passed = 0; let handled = false; let looking = false;
+  const area = el('div', 'memory-area'); const queue = el('div', 'memory-queue'); queue.hidden = !next; const place = el('p', 'hint'); let step = next ? first as Step : undefined; let passed = 0; let handled = false; let looking = false;
   const pass = button('Siguiente', () => void advance(''), 'button secondary'); queue.append(place, pass); body.append(area, queue);
   d.addEventListener('cancel', event => { if (unsaved && !confirm('El envío aún no está confirmado. Si cierras, comprueba la memoria antes de repetirlo. ¿Cerrar?')) event.preventDefault(); });
   let sending = false; pendingWhile(d, () => sending || unsaved);
   void read(first);
 
-  async function read(ref: MemoryRef, said = ''): Promise<void> {
+  /** `alone`: nobody asked for it, so the focus moves only if what has it is about to go. */
+  async function read(ref: MemoryRef, said = '', alone = false): Promise<void> {
+    const held = document.activeElement?.closest('.memory-area') === area;
     const current = ++generation; unsaved = false; status.textContent = said; area.setAttribute('aria-busy', 'true');
     if (!said || shownId !== ref.item_id) { heading.textContent = ref.title || 'Memoria'; area.replaceChildren(el('p', 'loading', 'Abriendo la memoria…')); } shownId = ref.item_id;
     // What was pressed is about to go: the title stays, and says which memory this is.
-    if (opened) heading.focus(); opened = true;
+    if (opened && (held || !alone)) heading.focus(); opened = true;
     if (step) { queue.hidden = false; const last = !step.left && !step.more; place.textContent = last ? 'Es la última.' : `${step.left === 1 && !step.more ? 'Queda 1' : `Quedan ${step.left}${step.more ? ' o más' : ''}`} después de esta.`; pass.textContent = last ? 'Terminar' : 'Siguiente'; }
     const [history, whole] = await Promise.allSettled([
       api.request<NoteVersions>(`/v1/notes/${encodeURIComponent(ref.item_id)}/versions?${new URLSearchParams({ project_id: ref.project_id })}`, 'GET', undefined, closed.signal),
@@ -98,7 +100,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     area.replaceChildren(); const gone = (result: PromiseSettledResult<unknown>) => result.status === 'fulfilled' || result.reason instanceof MemoryApiError && result.reason.status === 404;
     if (gone(history) && gone(whole)) { handled = true; empty(area, 'Esta memoria ya no está', 'Puede que alguien la haya retirado. Vuelve a la lista y actualízala.'); return; }
     const error = [history, whole].find(result => result.status === 'rejected')?.reason; const words = el('p', 'state error'); const clock = waitClock(); const again = button('Volver a intentar', () => void read(ref), 'button secondary');
-    area.append(words, clock, again); words.textContent = reason(error) + retryAfterLimit({ error, clock, button: again, owner: area, retry: () => read(ref) }).said;
+    area.append(words, clock, again); words.textContent = reason(error) + retryAfterLimit({ error, clock, button: again, owner: area, retry: () => read(ref, '', true) }).said;
   }
 
   /** Goes to the next memory of the review. One that was not changed is passed, and the end says how many. */
