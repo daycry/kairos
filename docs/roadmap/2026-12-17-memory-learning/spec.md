@@ -5,7 +5,7 @@ estado: aprobada          # borrador | aprobada | implementada | obsoleta
 creado: 2026-12-17
 actualizado: 2026-12-26
 evaluacion: evaluation.md
-design: n/a
+design: design.md
 plan: improvement-plan.md
 dependencias: identity-oauth (CA-69 a CA-71, CA-77 a CA-81; el bloque K8 de kairos-mem)
 generacion:

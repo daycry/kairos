@@ -1,5 +1,5 @@
 ---
-design: n/a               # lo produce T-02 (design.md)
+design: design.md         # manda sobre el contrato de este plan (ver su apartado 4.6)
 test-plan: test-plan.md
 generacion:
   inicio: 2026-12-26T07:31:32Z
@@ -222,6 +222,8 @@ Los rellenan T-01, T-05 y T-10.
 ## Contrato entre Kairos y kairos-mem
 
 Es la propuesta que T-02 confirma o corrige. Una vez cerrada, `kairos-mem` la adopta con el commit y el hash, como hasta ahora.
+
+> **Corregido en el diseño (2026-12-26).** Hay diez cambios sobre lo que sigue, en [`design.md`](design.md#46-qué-cambia-del-contrato-del-plan), y manda el [contrato exacto](design.md#47-contrato-exacto) de ese documento.
 
 ### Cómo sabe el cliente qué admite el servidor
 
