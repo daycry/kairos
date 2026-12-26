@@ -204,16 +204,24 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Supervisión**: est. 0,7h (≈25 % IA) · real —
 - **Previsión IA**: 0,80M in / 0,07M out tok · 1.440 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-03, T-04
-- **Archivos**: `web/src/memory-portal.ts`, `web/src/memory-card.ts`, `web/src/project-panel.ts`, `web/src/memory-types.ts`, `web/src/memory-api.ts`, `web/tests/context-view.test.mjs`, `web/tests/memory-card.test.mjs`, `web/tests/project-panel.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`
+- **Archivos**: `web/src/memory-portal.ts`, `web/src/memory-card.ts`, `web/src/project-panel.ts`, `web/src/memory-types.ts`, `web/src/portal-ui.ts`, `web/src/memory-portal.css`, `web/tests/context-view.test.mjs`, `web/tests/memory-card.test.mjs`, `web/tests/project-panel.test.mjs`, `mp/tests/e2e_portal.py`, `docs/manual.md`, `docs/manual.es.md`, `docs/identity.md`, `docs/identity.es.md`
 - **Cubre (tests)**: E2E-01, E2E-02, M-01
 - **Verificación**: `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
 
 **Criterios de aceptación**
-- [ ] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
-- [ ] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
+- [x] «Copiar» copia el texto con presupuesto, y se ve cuántos tokens ocupa y cómo se reparte.
+- [x] Sin medidas, la ficha y el proyecto dicen «aún sin medir», no «0 %». Se explica que citada es una cota mínima.
 - [ ] Abrir la ficha no sube la cuenta de aperturas.
-- [ ] Si falla la lectura del uso, el resto de la ficha se ve igual.
+- [x] Si falla la lectura del uso, el resto de la ficha se ve igual.
 - [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+**Evidencia**:
+
+- **Suite del portal**: `npm --prefix web test` → 550 pruebas, 0 fallos, 0 saltadas. Las 11 nuevas están en `context-view`, `memory-card` y `project-panel`; antes del código fallaron 10 (la otra comprueba que un servidor sin `usage` no recibe ninguna petición nueva). `npm --prefix web run build` → correcto. `scripts/tests/test_portal_parity.py` → 3 de 3.
+- **Datos de los flujos nuevos, contra PostgreSQL 17 y el código del servidor** en un contenedor aislado: con 30 memorias y 800 tokens, la respuesta ocupa 785, con 3 recientes, 4 validadas y 9 relevantes; las cuentas 12, 3 y 2 dan una tasa de 0,25.
+- **Aspecto**, con el portal construido, una API simulada en `127.0.0.1` y Chrome sin ventana: ficha, proyecto y «Contexto» a 1280 y 375 px, con y sin medidas, sin desbordar.
+- **Archivos**: `memory-api.ts` no hizo falta. Entran `portal-ui.ts` y `memory-portal.css`, y la tabla de `identity.md` y `identity.es.md`, que nombra cada ruta que pide el portal.
+- **Pendiente**: los flujos `E2E-01-context-budget` y `E2E-02-usage` están escritos y no se han ejecutado. Al pasar en GitHub se marcan los dos criterios que faltan y se enlaza la ejecución. M-01 es de una persona.
 
 ### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
 
