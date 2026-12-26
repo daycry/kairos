@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 4 | 10 | 40.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 5 | 10 | 50.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **4** | **17** | **23.5%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **5** | **17** | **29.4%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -326,7 +326,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-09 — Contar lo inyectado, citado y abierto (kairos-mem)
 
 - **Descripción**: `kairos-mem` anota en local qué memorias inyectó, cuáles citó la respuesta y cuáles se abrieron con `memory show`. Las sube por lotes si Kairos lo admite, y `doctor` enseña la tasa.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 76,8h · real —
 - **Tiempo IA (ejec.)**: est. 7,9h · real —
 - **Supervisión**: est. 2,0h (≈25 % IA) · real —
@@ -336,14 +337,16 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos, con `usage.test.mjs` · prueba contra un Kairos aislado con T-03 → las cuentas aparecen una sola vez
 
 **Criterios de aceptación**
-- [ ] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
-- [ ] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
-- [ ] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo. Se admite una excepción: si hay cuentas esperando, releer `GET /v1/auth/me` como mucho una vez al día, para enterarse de que Kairos se ha actualizado.
-- [ ] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
-- [ ] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
-- [ ] `doctor` da la tasa y avisa de que citada es una cota mínima.
+- [x] Sin cuenta funciona igual en local. Al iniciar sesión, lo anotado sube una sola vez.
+- [x] Un corte tras enviar repite el mismo `event_id` con el mismo cuerpo.
+- [x] Con un Kairos sin la capacidad `usage` no hay ninguna llamada nueva y las cuentas se quedan en el equipo. Se admite una excepción: si hay cuentas esperando, releer `GET /v1/auth/me` como mucho una vez al día, para enterarse de que Kairos se ha actualizado.
+- [x] Lo que sube solo tiene ids, días y números: una prueba busca en el cuerpo textos y nombres sembrados (CA-23).
+- [x] `memory forget` borra también las cuentas y las quita del lote que esperaba (CA-28).
+- [x] `doctor` da la tasa y avisa de que citada es una cota mínima.
 
 **Notas**: en Claude Code el hook `Stop` es asíncrono y puede perder un turno; se declara. Si T-01 mide menos de un 2 % de sesiones con cita, no se construye la detección en `Stop`.
+
+**Evidencia**: hecha en `daycry/kairos-mem`, rama `ci/1.11-usage` (código `824d796`, con su CI en verde), sin publicar: saldrá con la 1.11.0. Contra un Kairos real, desde la 0.10.0 publicada y actualizado a `dd44e59`: run 51983875426, `usage-live` y `team-live` en verde, 78 comprobaciones y ningún fallo. La detección de citas se construye tal cual: T-01 no tuvo muestra para decidir otra cosa. Límite: en Claude Code, `Stop` es asíncrono y puede perder un turno.
 
 ### T-10 — Cierre y publicación de la entrega 1 (Kairos y kairos-mem)
 
