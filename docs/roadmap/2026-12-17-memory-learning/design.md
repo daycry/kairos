@@ -439,7 +439,7 @@ CREATE INDEX IF NOT EXISTS memory_items_trash ON memory.memory_items(project_id,
 
 -- 1. Extraídas que volvieron a extraerse después de que alguien las retirara
 UPDATE memory.memory_items i SET event_type = v.body->>'event_type' FROM memory.item_versions v
-    WHERE i.parent_item_id IS NOT NULL AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version
+    WHERE i.parent_item_id IS NOT NULL AND i.event_type = 'delete' AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version
       AND i.event_type <> v.body->>'event_type';
 -- 2. Retiradas cuya versión N se borró antes de la 0.12.0
 UPDATE memory.memory_items i SET payload = i.payload || '{"erased": true}' FROM memory.item_versions v
@@ -505,7 +505,9 @@ No se reutiliza `ingest_event`, que rechaza cualquier evento sobre algo retirado
 
 **Lo extraído.** Kairos hace **como mucho una** memoria de cada origen, con un id calculado. Mientras el origen vive, está enlazada a su versión actual. Por eso cayó con la retirada si cumple `parent_version = N`, `parent_hash` igual al de N y `event_type <> 'delete'`. Vuelve sin versión nueva, con `deleted = false` y el enlace a N+2, si además **ninguna versión suya está borrada y el filtro de hoy no le cambia nada**.
 
-- **Su vector.** Si no tiene uno de su versión actual, se encola con el `ON CONFLICT … pending` de `BACKFILL_ENQUEUE`. Hace falta: si se retiró el origen con ese trabajo en cola, quedó `failed/superseded` y nadie lo repetiría.
+- **Su vector.** Se encola **siempre** (con los embeddings activos), con el `ON CONFLICT … pending` de `BACKFILL_ENQUEUE`. Hace falta: si se retiró el origen con ese trabajo en cola, quedó `failed/superseded` y nadie lo repetiría. Que haya una fila en `memory.embeddings` no basta: puede estar sin fragmentos o ser de otro modelo. Un vector bueno sigue sirviendo mientras el trabajo espera.
+- **Ya sustituida.** Una extraída que otra memoria sustituyó no se veía antes de la retirada: se responde `null` y no se toca.
+- **Su fecha.** Vuelve sin evento propio, así que `updated_at` de `get_observations` toma además la fecha del evento que recuperó su origen (`r.version <= parent_version` en `CHILD_DATES`; con `=` retrocedería al validar el origen). `kairos-mem` no usa esa fecha.
 - Vale también para **lo retirado antes de la 0.12.0**: no depende de ninguna marca nueva. Va más allá de lo que pedía el criterio.
 - **Volver a extraer.** `stays_out` quiere decir que hubo una extraída, o que la N la pidió, y que no vuelve. Entonces `extract: true` crea el evento con `generate: true`. Si vuelve, `extract` no hace nada.
 - **`null`, sin ofrecer nada:** no la hubo ni se pidió, alguna versión suya está borrada, o no vuelve y ella o el origen están archivados. En esos casos `extract` tampoco pide la extracción.
@@ -514,7 +516,9 @@ No se reutiliza `ingest_event`, que rechaza cualquier evento sobre algo retirado
 **Carrera con `erase-text`: gana el borrado.** El borrado toma el proyecto en `NO KEY UPDATE` y recuperar en `SHARE`: nunca están los dos dentro.
 
 - **Recuperar entra primero:** el borrado espera, vuelve a calcular su plan y se lleva también la versión N+2 y lo extraído.
-- **El borrado entra primero:** recuperar espera, ve la versión borrada y responde 404.
+- **El borrado entra primero:** recuperar espera, ve la versión borrada y responde 404. Si la espera pasa de 2 s sobre una fila, el vigilante de `erase-text` cancela la sentencia: 503 `store_timeout`, y el 404 llega al repetir.
+- **Para qué es el `SHARE` del proyecto.** Que no quede texto lo aseguran ya los bloqueos de las filas y el plan que el borrado rehace al tenerlas. El proyecto evita que se crucen dos órdenes de bloqueo (el borrado, por identificador; recuperar, el origen antes que la extraída), es decir, un interbloqueo, y fija la política. Lo vigila una prueba: con el proyecto tomado como lo toma el borrado, recuperar no retiene ninguna memoria ni trabajo.
+- **El `version` de la papelera es el de la retirada.** `erase-text --memory ID --version` con él solo borra el aviso: el ensayo y el resultado lo dicen (`warning`, `text_left`). Para borrar algo de la papelera, `--memory` sin `--version`.
 
 **`erasure.py` tiene que cambiar.** `--memory` ya alcanza todas las versiones. Con `--version` o `--event` hay que seguir dos enlaces más en `_with_same_text`, antes de su salida temprana y hasta que no crezca:
 
@@ -543,6 +547,21 @@ No se reutiliza `ingest_event`, que rechaza cualquier evento sobre algo retirado
 | Volver a la 0.11.0 | Lo recuperado es una versión normal y sigue visible. El índice sobra y no molesta. **Allí hay que borrar con `--memory`**: su `--version` no sigue la copia ni la retirada, aunque las nombra en `not_included` |
 
 Lo de `kairos-mem` está leído en su código, no ejecutado. T-16 debe probarlo.
+
+**Desvíos aceptados al construirlo**
+
+- El cuerpo de la versión recuperada lleva además `restored_archived`: repetir responde lo que se respondió, aunque después se desarchive.
+- «La cola empieza de cero» se cumple borrando su fila al recuperar (`review.forget_proposals`).
+- El 503 del vigilante de `erase-text`, de arriba.
+- Repetir solo exige `write`, no `validate`: no escribe nada.
+- `ended_at` de la sesión no retrocede al recuperar un `session_end` antiguo.
+
+**Límites**
+
+- Quien solo tiene `write` y repite una recuperación recibe el recibo entero.
+- El filtro de secretos pasa con los bloqueos ya tomados: un texto largo alarga lo que esperan los demás.
+- Una extracción pendiente que venía de una versión anterior (la N es, por ejemplo, una validación y no la pidió) se da por `null`: no se ofrece volver a extraer.
+- Un `erase-text --version` de la 0.11.0 o anterior puede dejar el título en la retirada; `docs/operations-upgrade(.es).md` dice cómo encontrarlo y borrarlo.
 
 **Privacidad y plazo.** La papelera no guarda nada que no se guarde ya. Lo retirado **se conserva sin plazo**, y ese es el comportamiento documentado de Retirar. La pantalla de retirar, `docs/manual(.es).md` y `docs/operations-erase(.es).md` dicen lo mismo:
 

@@ -20,6 +20,15 @@ CLAIM_EXPIRED = "SELECT * FROM memory.jobs WHERE state='running' AND lease_until
 FAIL_EXHAUSTED = "UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id IN (SELECT id FROM memory.jobs WHERE state='running' AND lease_until<clock_timestamp() AND attempts>=%s AND destination IN ('extract','embed') FOR UPDATE SKIP LOCKED) AND state='running'"
 
 
+# Queue the job, or put a finished one (succeeded/failed) back in the queue with a fresh attempt budget; a job in flight is never touched.
+BACKFILL_ENQUEUE = """
+INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,priority)
+VALUES(%s,%s,%s,%s,%s,%s,'embed','upsert',1)
+ON CONFLICT(project_id,item_id,version,resource_type,destination,operation) DO UPDATE
+SET state='pending',attempts=0,available_at=clock_timestamp(),lease_until=NULL,worker_id=NULL,error_code=NULL,canonical_hash=EXCLUDED.canonical_hash,priority=1
+WHERE memory.jobs.state IN ('succeeded','failed') RETURNING id
+"""  # priority 1: the worker serves every live write (priority 0) first
+
 def vector_literal(values):
     return '['+','.join(repr(v) for v in values)+']'
 

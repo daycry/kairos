@@ -640,13 +640,13 @@ class ErasureTests(UsageFixture):
         self.assertEqual(self.rows(), {(item, self.today): (3, 1, 1)})
 
     def test_withdrawn_first_and_the_version_before_erased_after(self):
-        """S-M1: to withdraw is a version of its own, so the erasure of the one before withdraws nothing."""
+        """S-M1: to withdraw is not to erase, and the counts of what is withdrawn go with the erasure of the version before it, which takes the withdrawal too (T-13: it may hold the title)."""
         item = self.memory(SECRET)
         self.used(item)
         self.ingest(OTHER, item, 2, event_type='delete')
         self.assertEqual(len(self.rows(item)), 1)  # to withdraw is not to erase
         done = self.erase('--project', 'p1', '--memory', item, '--version', '1')
-        self.assertFalse(done['memories'][0]['withdrawn'])
+        self.assertEqual((done['memories'][0]['versions'], done['memories'][0]['withdrawn']), ([1, 2], True))
         self.assertEqual((done['rows']['item_usage'], self.rows()), (1, {}))
 
     def test_a_whole_project_takes_its_receipts_as_well(self):

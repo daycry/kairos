@@ -6,7 +6,14 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
-**Esta versión lleva la base de datos a la versión 23 del esquema.** Añade una columna, dos tablas y tres índices y no quita nada. Hay que parar los servicios antes de migrar. Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
+**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
+
+### Añadido — Recuperar lo retirado por error (memory-learning, T-13)
+
+- **Lo que alguien retiró se puede ver y recuperar.** Vuelve como versión nueva, con su texto, y con lo que Kairos había extraído de ella. Por ahora por la API; la pantalla del portal todavía no está. [Cómo funciona](docs/integration.es.md#papelera-ver-y-recuperar-lo-retirado).
+- **Retirar no borra el texto, y se guarda sin plazo.** Para borrarlo de forma definitiva sigue haciendo falta `erase-text`, que ahora alcanza también las copias recuperadas y el título que llevara la retirada. Lo borrado así no aparece en la papelera.
+- **No vuelve lo que hoy no se guardaría**: si el filtro de secretos cambiaría algo, o el proyecto no captura, se rechaza.
+- **Para los clientes.** `GET /v1/projects/{project_id}/trash` y `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` en las versiones de una memoria; `features.trash` en `/v1/auth/me`.
 
 ### Cambiado — Diagnóstico enseña títulos (memory-learning, T-14)
 

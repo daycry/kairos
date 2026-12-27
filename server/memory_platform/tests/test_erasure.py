@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import erasure, erasure_schema, observability
+from memory_platform import erasure, erasure_schema, observability, trash
 from memory_platform.admin import RETENTION_TABLES, content_manifest, main, prune_tables
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -1085,6 +1085,89 @@ class CommandTests(ErasureFixture):
         again = self.run_command('--project', 'p1', '--memory', value['item_id'], '--confirm', '--as', 'root-user', '--reason', REASON)
         self.assertEqual((again['status'], again['rows']), ('nothing_to_erase', {}))
         self.assertEqual(self.dump(), before)
+
+
+class TrashCopyTests(ErasureFixture):
+    """A recovery from the trash copies a text (`restored_from`) and a withdrawal may carry its title: erasing one version reaches them (T-13 of memory-learning)."""
+
+    def cycle(self, restorations=1):
+        """A memory withdrawn with its own title and recovered, so many times: versions 1, 2 (withdrawal), 3 (copy), 4, 5..."""
+        first, _ = self.ingest(SECRET)
+        item = first['item_id']
+        for number in range(restorations):
+            version = 2 + 2 * number
+            self.ingest(OTHER, item, version, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+            trash.restore(self.store, self.admin, 'p1', item, version)
+        return item, first['event_id']
+
+    def test_one_version_of_a_chain_takes_every_copy_and_every_withdrawal(self):
+        for named in ('1', '3', '5'):
+            with self.subTest(version=named):
+                item, _ = self.cycle(2)
+                hashes = self.hashes(item)
+                done = self.erase('--project', 'p1', '--memory', item, '--version', named)
+                self.assertEqual(done['memories'][0]['versions'], [1, 2, 3, 4, 5])
+                self.assert_gone(*hashes)
+                self.assertEqual({row['version']: row['body'].get('restored_from') for row in self.sql('SELECT version,body FROM memory.item_versions WHERE item_id=%s', item)},
+                                 {1: None, 2: None, 3: 1, 4: None, 5: 3}, 'the chain stays')
+
+    def test_the_event_of_the_first_version_takes_the_title_of_the_withdrawal_and_the_copy(self):
+        item, event = self.cycle()
+        self.ingest(OTHER, item, 4, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+        hashes = self.hashes(item)
+        self.erase('--event', event)
+        self.assert_gone(*hashes)
+        self.assertIs(self.sql('SELECT payload FROM memory.memory_items WHERE id=%s', item)[0]['payload']['erased'], True)
+        self.assertEqual(trash.page(self.store, self.admin, 'p1')['items'], [], 'it left the trash')
+
+    def test_naming_a_withdrawal_says_that_the_text_stays_under_it(self):
+        """The version that the trash gives is the one of the withdrawal."""
+        first, _ = self.ingest(SECRET)
+        item = first['item_id']
+        withdrawal, _ = self.ingest(OTHER, item, 2, event_type='delete', payload={'title': 'Withdrawn', 'content': ''})
+        for argv in (('--project', 'p1', '--memory', item, '--version', '2'), ('--event', withdrawal['event_id'])):
+            done = self.run_command(*argv)
+            self.assertEqual(done['text_left'], {'id': item, 'version': 1})
+            self.assertIn('--memory', done['warning'])
+        self.assertEqual(self.erase('--project', 'p1', '--memory', item, '--version', '2')['text_left'], {'id': item, 'version': 1})
+        for argv in (('--project', 'p1', '--memory', item), ('--project', 'p1', '--memory', item, '--version', '1')):
+            self.assertNotIn('warning', self.run_command(*argv))
+        self.erase('--project', 'p1', '--memory', item, '--version', '1')
+        self.assertNotIn('warning', self.run_command('--project', 'p1', '--memory', item, '--version', '2'), 'nothing is under it any more')
+
+    def test_a_long_chain_is_followed_from_either_end_in_a_few_passes(self):
+        reads = []
+
+        class Row(dict):
+            def __getitem__(self, name):
+                reads.append(name)
+                return dict.__getitem__(self, name)
+        history = [Row(version=v, restored_from=v - 2 if v % 2 and v > 1 else None, event_type='note' if v % 2 else 'delete') for v in range(1, 802)]
+        for start in (1, 401, 801):
+            del reads[:]
+            self.assertEqual(erasure._linked(history, {start}), set(range(1, 802)))
+            self.assertLess(len(reads), 40 * len(history), start)
+
+    def test_the_query_of_the_guide_finds_the_titles_that_an_older_erasure_left(self):
+        """0.11.0 with `--version` leaves the title of the withdrawal (operations-upgrade): the same command again takes it."""
+        left = """SELECT w.project_id, w.item_id, v.version
+            FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1
+            WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"""
+        first, _ = self.ingest(SECRET)
+        item = first['item_id']
+        self.ingest(OTHER, item, 2, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+        self.sql("""UPDATE memory.item_versions SET body=jsonb_set(body,'{payload}','{"erased":true,"title":"t","content":"c"}') WHERE item_id=%s AND version=1""", item)
+        self.store.migrate()
+        self.assertEqual(self.sql(left), [{'project_id': 'p1', 'item_id': item, 'version': 1}])
+        self.erase('--project', 'p1', '--memory', item, '--version', '1')
+        self.assertEqual(self.sql(left), [])
+        self.assert_gone()
+
+    def test_a_withdrawal_does_not_take_what_is_under_it(self):
+        first, _ = self.ingest(OTHER)
+        self.ingest(SECRET, first['item_id'], 2, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+        done = self.erase('--project', 'p1', '--memory', first['item_id'], '--version', '2')
+        self.assertEqual(done['memories'][0]['versions'], [2])
 
 
 if __name__ == '__main__':

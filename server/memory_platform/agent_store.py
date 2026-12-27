@@ -486,15 +486,15 @@ def _resolve_state_dates(c, project, rows):
         if not parent:
             continue
         invalidated = row['deleted'] and row['event_type'] != 'delete'
-        if row['event_at'] is None or invalidated:
-            # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90).
-            generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
-            children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version']))
+        # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90). A version that
+        # somebody wrote has its own event, and still asks: a recovery of the source may be later.
+        generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
+        children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version'], parent))
 
     dates = {}
     if children:
         columns = [list(column) for column in zip(*children)]
-        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project)).fetchall()}
+        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project, project)).fetchall()}
     for row in rows:
         changed = dates.get(row['id'])
         if changed and (not row['updated_at'] or changed > row['updated_at']):
@@ -526,16 +526,22 @@ ORDER BY i.occurred_at DESC,i.id
 # A later correction can replace the parent's superseded_by. Find its first change
 # after the child's event in activity index order, only for implicit deletions. The versions
 # the link followed (they said the same) deleted nothing: only one after them did.
+# A recovery of the source from the trash brings the child back without an event of its own (T-13): `back` is the date of the one that recovered a version the link has reached, so the date never
+# goes back. `<=` and not `=`: a validation of the source moves the link past the recovered version. It also bounds the search of a later withdrawal when the event of the extraction is gone.
 CHILD_DATES = """
-SELECT child.id, GREATEST(g.created_at, (
+SELECT child.id, GREATEST(g.created_at, back.at, (
     SELECT p.created_at FROM memory.events p
     WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
-      AND p.created_at > COALESCE(child.event_at, g.created_at)
+      AND p.created_at > COALESCE(child.event_at, g.created_at, back.at)
       AND ((p.receipt->>'item_id'=child.invalidated_parent AND COALESCE((p.receipt->>'version')::int > child.parent_version, true))
            OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
     ORDER BY p.created_at LIMIT 1
 )) AS updated_at
-FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[])
-     AS child(id, generation_id, invalidated_parent, event_at, parent_version)
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[], %s::text[])
+     AS child(id, generation_id, invalidated_parent, event_at, parent_version, parent)
 LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
+LEFT JOIN LATERAL (
+    SELECT max(b.created_at) AS at FROM memory.item_versions r JOIN memory.events b ON b.project_id=r.project_id AND b.id=r.body->>'event_id'
+    WHERE r.project_id=%s AND r.item_id=child.parent AND r.version<=child.parent_version AND r.body ? 'restored_from'
+) back ON true
 """

@@ -6,7 +6,14 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 
 ## [Unreleased]
 
-**This version updates the database to version 23 of the schema.** It adds one column, two tables and three indexes and removes nothing. Stop the services before you migrate. If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
+**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
+
+### Added — Recover what was withdrawn by mistake (memory-learning, T-13)
+
+- **What somebody withdrew can be seen and recovered.** It comes back as a new version, with its text, and with what Kairos had extracted from it. Through the API for now; the screen of the portal is not there yet. [How it works](docs/integration.md#trash-see-and-recover-what-was-withdrawn).
+- **To withdraw deletes no text, and it is kept with no time limit.** To erase it for good you still need `erase-text`, which now also reaches the recovered copies and the title that the withdrawal may carry. What was erased that way does not show in the trash.
+- **What could not be saved today does not come back**: if the secret filter would change something, or the project does not capture, it is refused.
+- **For clients.** `GET /v1/projects/{project_id}/trash` and `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` in the versions of a memory; `features.trash` in `/v1/auth/me`.
 
 ### Changed — Diagnóstico shows titles (memory-learning, T-14)
 

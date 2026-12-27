@@ -471,7 +471,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 
 **Límites declarados**
 
-- **M-02 pendiente**: es de una persona.
+- **M-02, visto bueno del usuario** (2026-12-27): «decidiría sin miedo». Lo juzgó con capturas de 4 propuestas; no se ha visto con 0, 3 ni 200 en la pantalla real.
 - Si la página queda abierta más de un día y la propuesta cambia de tipo, «Sigue valiendo» podría archivar. La página dice lo que ha pasado y se desarchiva.
 - Tras desarchivar, «Archivadas» vuelve a la primera página. Otras listas del portal conservan sus filas tras un 403.
 - Sin probar: lectores de pantalla, y el foco tras releer en un navegador real. El plazo 0 se ve con la respuesta alterada en el camino.
@@ -497,6 +497,14 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - [ ] Vuelve también lo extraído que se retiró con ella desde esta versión. Para lo anterior, la pantalla ofrece volver a extraer.
 - [ ] Recuperar y borrar a la vez no deja texto: gana el borrado.
 - [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+**Servidor, unido el 2026-12-27** (falta la pantalla)
+
+- **CI:** 3.516 pruebas, 0 fallos y 0 saltadas, sobre `b04cfb6` ([ejecución 52134360975](https://github.com/daycry/kairos/actions/runs/52134360975)).
+- **Dos revisiones independientes** (seguridad y borrado; concurrencia y migración): 0 Critical, 3 Important y 12 Minor. Ningún texto alcanzado por `erase-text` vuelve ni se ve, con 223 cadenas al azar. Corregidos los Important: lo extraído podía volver sin encontrarse por significado, su `updated_at` retrocedía, y el `version` de la papelera usado en `erase-text` borraba solo el aviso (ahora avisa).
+- **Quince defectos puestos a propósito**, los quince detectados.
+- **Pedidos de los clientes**, con prueba: el alta reenviada tras retirar y recuperar recibe su recibo original, y `get_observations` da título, contenido y fecha de lo recuperado.
+- **Desvíos y límites:** en `design.md` 4.10.
 
 ### T-14 — Diagnóstico con títulos (Kairos) · condicionada a la decisión del usuario
 

@@ -14,7 +14,7 @@ from memory_platform.tests.test_erasure import MODEL
 from memory_platform.tests.test_usage import UsageFixture
 
 PACKAGE = Path(store_common.__file__).parent
-SCHEMAS = {'erasure_schema.py', 'usage_schema.py', 'review_schema.py'}  # they create and complete the tables, they read nothing for anybody
+SCHEMAS = {'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py'}  # they create and complete the tables, they read nothing for anybody
 
 # Every place of the server that names `memory.memory_items`: (times it names it, conditions on `archived_at` there, why the rest does without one). A new query fails here until somebody
 # decides what it does with the archived. `unarchived(...)` counts as a condition: it is the one that `include_archived` removes.
@@ -58,7 +58,12 @@ PLACES = {
     # What writes, extracts and embeds
     ('store_ingest.py', 'IngestMixin._protect_validated'): (1, 0, 'a permission'),
     ('store_ingest.py', 'IngestMixin._materialize_extract'): (3, 0, 'it reads the whole row and refuses an archived source'),
-    ('store_ingest.py', 'IngestMixin.ingest_event'): (7, 0, 'a new version stays archived and says so'),
+    ('store_ingest.py', 'IngestMixin.ingest_event'): (6, 0, 'a new version stays archived and says so'),
+    ('store_ingest.py', 'write_version'): (1, 0, 'the one insert of an ingestion and of a recovery: it does not touch `archived_at`'),
+    ('trash.py', 'LIST'): (3, 0, 'what is withdrawn is listed archived or not; `archived_at` decides what is offered to extract'),
+    ('trash.py', '_lock'): (5, 0, 'by identifier: a recovery keeps `archived_at`'),
+    ('trash.py', '_restore'): (1, 0, 'by identifier: the link of an extracted memory'),
+    ('trash.py', '_bring_back'): (1, 0, 'by identifier: what was extracted comes back archived if it was'),
     ('store_jobs.py', 'JobsMixin._job_payload'): (1, 0, 'the archived is embedded; `claim_job` refuses its extraction'),
     ('store_jobs.py', 'JobsMixin.claim_job'): (1, 0, 'it reads `archived_at` and refuses an extraction'),
     ('store_jobs.py', 'JobsMixin._current_job'): (2, 0, 'the archived is embedded; `_materialize_extract` refuses its extraction'),
