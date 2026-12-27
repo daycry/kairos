@@ -462,6 +462,22 @@ class RouteTests(ReviewFixture):
             self.sql("UPDATE memory.api_keys SET scopes='[\"read\"]' WHERE id=%s", actor['key_id'])
             self.assertEqual((self.get(headers).status_code, self.post(path + 'unarchive', headers, **request).status_code), (403, 403))
 
+    def test_the_metrics_read_it_once_for_many_scrapes_and_not_with_the_database_down(self):
+        read, asked, down = observability._read, [], []
+        def counted(store, statement, *args):
+            asked.append(statement == observability.REVIEW_SQL)
+            return None if down else read(store, statement, *args)
+        self.addCleanup(observability.reset_queue_cache)
+        with patch.object(observability, '_read', counted):
+            observability.reset_queue_cache()
+            for _ in range(3):
+                self.web.get('/metrics')
+            self.assertEqual(asked.count(True), 1)
+            observability.reset_queue_cache()
+            asked.clear(), down.append(True)
+            self.assertIn('kairos_jobs_queue_scrape_success 0.0', self.web.get('/metrics').text)
+            self.assertEqual(asked, [False, False], 'the two of the queue')
+
     def test_a_session_needs_its_csrf_token(self):
         session = sign_in(self.auth, 'root-user')
         self.web.cookies.set(session_cookie(False), session['session_token'])
@@ -493,6 +509,7 @@ class RouteTests(ReviewFixture):
     def test_the_metrics_say_how_the_last_one_went_and_name_no_project(self):
         self.sql("INSERT INTO memory.review_runs VALUES('p2',now(),1500,NULL,'timeout') ON CONFLICT(project_id) DO UPDATE SET ran_at=now(),duration_ms=1500,proposed=NULL,error_code='timeout'")
         def metrics():
+            observability.reset_queue_cache()
             text = self.web.get('/metrics').text
             self.assertNotRegex(text, r'kairos_review\w*\{')
             return {name: float(value) for name, value in re.findall(r'^kairos_review_last_run_(\w+) (\S+)$', text, re.MULTILINE)}

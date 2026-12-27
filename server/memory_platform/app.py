@@ -525,8 +525,9 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return {'status': 'ready'}
 
     def metrics_response():
-        observability.refresh_queue_depth(store)
-        observability.refresh_review(store, settings.archive_after_days)
+        # Without the queue the database is probably down: one more read would only make the scrape longer than its timeout, and `kairos_jobs_queue_scrape_success` 0 would not arrive.
+        if observability.refresh_queue_depth(store) or not settings.archive_after_days:
+            observability.refresh_review(store, settings.archive_after_days)
         observability.USAGE_FLUSH_AGE.set(store.usage.age())
         return Response(observability.render_metrics(), media_type=observability.METRICS_CONTENT_TYPE)
 

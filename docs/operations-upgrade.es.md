@@ -191,9 +191,9 @@ Solo te afectan las versiones que faltan:
 | 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
 | 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
 | 23 | El archivo de memorias y su cola de revisión | Lecturas y escrituras de `memory_items`, y escrituras en `projects`, un instante |
-| 24 | Un índice de la papelera, y dos correcciones de filas antiguas que se repiten en cada migración | Escrituras en `memory_items` mientras se crea el índice |
+| 24 | Un índice de la papelera, y dos correcciones de filas antiguas que se repiten en cada migración | Escrituras en `memory_items` mientras se crea el índice. Desde la 0.10.0 o la 0.11.0 esperan también las lecturas, hasta el final de la migración, porque la versión 23 ya tiene la tabla |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y de la 20 a la 24 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 

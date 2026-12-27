@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from memory_platform import context_budget, store_common
+from memory_platform.admin import mark_stale_unchunked
 from memory_platform.errors import Conflict
 from memory_platform.tests.test_erasure import MODEL
 from memory_platform.tests.test_usage import UsageFixture
@@ -254,6 +255,16 @@ class ReadingTests(UsageFixture):
         self.assertEqual((found(), found(include_archived=True)), ({self.kept}, both), 'nor by the vector of the whole text')
         self.archive(self.kept)
         self.assertEqual([self.store.has_vectors(self.admin, ['p1'], MODEL, **asked) for asked in ({}, {'include_archived': True})], [False, True])
+
+    def test_the_backfill_does_not_take_an_archived_one_for_an_old_version(self):
+        """With a vector from before the fragments, flagged as if it had them, nothing would find it by meaning when it comes back."""
+        self.sql('DELETE FROM memory.embedding_chunks')
+        self.sql('UPDATE memory.embeddings SET chunked=false')
+        self.archive(self.item)
+        self.sql('UPDATE memory.memory_items SET superseded_by=%s WHERE id=%s', self.item, self.kept)
+        self.assertEqual(mark_stale_unchunked(self.store, None, 100), 1, 'only the replaced one')
+        self.archive(self.item, False)
+        self.assertEqual([hit['item_id'] for hit in self.store.search_vectors(self.admin, ['p1'], [1.0, 0.5], MODEL)], [self.item])
 
     def test_the_tool_uses_do_not_show_it(self):
         self.sql("""UPDATE memory.events SET body=jsonb_set(body,'{capture}','{"hook_event":"PostToolUse"}') WHERE body->>'item_id'=%s""", self.item)

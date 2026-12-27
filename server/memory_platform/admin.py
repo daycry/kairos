@@ -24,7 +24,7 @@ from .models import ProjectInput
 from .store_access import provision_it_service, retire_it_service
 from .store import Store
 from .store_jobs import BACKFILL_ENQUEUE
-from .store_vectors import CURRENT_RESOURCE
+from .store_vectors import current_resource
 
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
@@ -159,10 +159,11 @@ ON CONFLICT DO NOTHING RETURNING 1
 # Item vectors of resources that are no longer current (older versions, superseded, deleted: written before fragments existed, so still
 # flagged unchunked) are derived data nobody can search. Flagging them keeps the partial index `memory_embeddings_unchunked` limited to live work.
 # Never a DELETE. Parameters: project x2, after (project, item, type, version, model) x1 + x5 (or NULL), the eight of CURRENT_RESOURCE, limit.
+# An archived memory is live work: it comes back as it was, and flagged without fragments no vector route would see it.
 STALE_UNCHUNKED = '''WITH stale AS (SELECT e.project_id,e.item_id,e.resource_type,e.version,e.model FROM memory.embeddings e
     WHERE NOT e.chunked AND (%s::text IS NULL OR e.project_id=%s)
     AND (%s::text IS NULL OR (e.project_id,e.item_id,e.resource_type,e.version,e.model)>(%s,%s,%s,%s,%s))
-    AND NOT ''' + CURRENT_RESOURCE + ''' ORDER BY e.project_id,e.item_id,e.resource_type,e.version,e.model LIMIT %s),
+    AND NOT ''' + current_resource(include_archived=True) + ''' ORDER BY e.project_id,e.item_id,e.resource_type,e.version,e.model LIMIT %s),
 marked AS (UPDATE memory.embeddings e SET chunked=true FROM stale s WHERE e.project_id=s.project_id AND e.item_id=s.item_id AND e.resource_type=s.resource_type
     AND e.version=s.version AND e.model=s.model RETURNING 1)
 SELECT project_id,item_id,resource_type,version,model FROM stale ORDER BY project_id,item_id,resource_type,version,model'''

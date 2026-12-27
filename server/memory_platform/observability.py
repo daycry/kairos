@@ -220,6 +220,7 @@ DUE_AT = "CASE WHEN state='running' THEN lease_until ELSE available_at END"  # w
 LIVE_QUEUE_SQL = ("SELECT state, destination, count(*) AS n, COALESCE(max(EXTRACT(EPOCH FROM clock_timestamp()-(%s))) FILTER (WHERE (%s) <= clock_timestamp()), 0) AS oldest "
                   "FROM memory.jobs WHERE state IN ('pending','running','unknown') GROUP BY state, destination") % (DUE_AT, DUE_AT)  # the live rows only, never the terminal bulk
 _QUEUE_CACHE = {'at': None, 'ok': False}
+_REVIEW_CACHE = {'at': None}
 
 HTTP_METHODS = ('GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE')
 ABORTED = 'aborted'  # the client went away before it had sent the whole request: no answer, and no failure of the API
@@ -347,7 +348,7 @@ async def embedding_slot(semaphore, caller):
 
 
 def reset_queue_cache():
-    _QUEUE_CACHE['at'] = None
+    _QUEUE_CACHE['at'] = _REVIEW_CACHE['at'] = None
 
 
 def _read(store, sql, event):
@@ -440,7 +441,11 @@ def refresh_queue_depth(store):
 
 
 def refresh_review(store, days):
-    """Set the three gauges of the review from `memory.review_runs`. A read that fails leaves the previous values and is logged. With the proposals off they are 0: an old failure would stay for ever."""
+    """Set the three gauges of the review from `memory.review_runs`, at most every QUEUE_CACHE_SECONDS. A read that fails leaves the previous values and is logged. With the proposals off they are 0: an old failure would stay for ever."""
+    now = time.monotonic()
+    if days and _REVIEW_CACHE['at'] is not None and now-_REVIEW_CACHE['at'] < QUEUE_CACHE_SECONDS:
+        return
+    _REVIEW_CACHE['at'] = now
     rows = _read(store, REVIEW_SQL, 'metrics_review_unavailable') if days else [{'seconds': 0, 'proposed': 0, 'failed': 0}]
     if rows:
         REVIEW_SECONDS.set(float(rows[0]['seconds']))
