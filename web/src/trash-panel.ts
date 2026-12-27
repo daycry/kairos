@@ -69,8 +69,8 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
   const sending = new Set<string>();
   const listed = el('div'); target.append(listed);
   const list = mountRows<TrashItem, TrashPage, Row>({
-    api, signal, target: listed, status, prefix: 'trash', loading: 'Cargando la papelera…',
-    url: from => { const query = new URLSearchParams({ limit: '50' }); if (from) query.set('cursor', from); return `${route}?${query}`; },
+    signal, target: listed, status, prefix: 'trash', loading: 'Cargando la papelera…',
+    page: from => { const query = new URLSearchParams({ limit: '50' }); if (from) query.set('cursor', from); return api.request<TrashPage>(`${route}?${query}`, 'GET', undefined, signal); },
     id: item => item.item_id, key: item => JSON.stringify(item), draw, done: item => done.has(withdrawal(item)),
     counted: (size, more) => `${size} ${size === 1 ? 'memoria retirada cargada' : 'memorias retiradas cargadas'}${more ? ' · hay más' : ''}`,
     nothing: none => empty(none, 'La papelera está vacía', 'No hay memorias retiradas.'),

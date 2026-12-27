@@ -1,5 +1,5 @@
 // A paged list of rows that a person decides on one by one: the queue of «Revisión» and the trash.
-import { MemoryApiError, type MemoryApi } from './memory-api.ts';
+import { MemoryApiError } from './memory-api.ts';
 import { button, el, isolated, put, reason, retryAfterLimit, waitClock } from './portal-ui.ts';
 
 export const untitled = 'Memoria sin título';
@@ -14,11 +14,11 @@ export type Message = () => (string | HTMLElement)[];
 export interface Entry { node: HTMLElement; focus: HTMLButtonElement; told: HTMLElement; key: string }
 export interface Page<Item> { items: Item[]; next_cursor: string | null; has_more: boolean }
 export interface RowList<Item, Answer extends Page<Item>, Row extends Entry> {
-  api: MemoryApi; signal: AbortSignal; target: HTMLElement; status: HTMLElement;
+  signal: AbortSignal; target: HTMLElement; status: HTMLElement;
   /** The classes of the list begin with it. */
   prefix: string;
-  /** The address of a page; `from` is the cursor, nothing for the first one. */
-  url: (from: string | null) => string;
+  /** Reads a page; `from` is the cursor, nothing for the first one. Each caller writes its own request: `portal-operations.mjs` reads them from the source. */
+  page: (from: string | null) => Promise<Answer>;
   loading: string;
   id: (item: Item) => string;
   /** When it changes, the row is drawn again. */
@@ -37,7 +37,7 @@ export interface RowList<Item, Answer extends Page<Item>, Row extends Entry> {
 }
 
 export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = Entry>(options: RowList<Item, Answer, Row>) {
-  const { api, signal, target, status, prefix } = options;
+  const { signal, target, status, prefix } = options;
   const count = el('p', 'hint'); const list = el('div'); const none = el('div');
   let last = () => read(false, 1);
   const again = button('Volver a intentar', () => void last(), 'button secondary'); again.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined;
@@ -56,7 +56,7 @@ export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = E
     try {
       const found: Item[] = []; let from = append ? cursor : null; let page: Answer;
       do {
-        page = await api.request<Answer>(options.url(from), 'GET', undefined, signal);
+        page = await options.page(from);
         if (signal.aborted || current !== generation) return false;
         if (!Array.isArray(page.items) || page.has_more && !page.next_cursor) throw new MemoryApiError(502, 'invalid_response');
         found.push(...page.items); from = page.has_more ? page.next_cursor : null;

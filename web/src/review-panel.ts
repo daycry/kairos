@@ -75,8 +75,8 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
   const done = new Set<string>();
   let since: string | null = null; let days: number | undefined;
   const list = mountRows<ReviewProposal, ReviewPage>({
-    api, signal, target, status, prefix: 'review', loading: 'Cargando las propuestas…',
-    url: from => { const query = new URLSearchParams({ status: 'open', limit: '50' }); if (from) query.set('cursor', from); return `${route}?${query}`; },
+    signal, target, status, prefix: 'review', loading: 'Cargando las propuestas…',
+    page: from => { const query = new URLSearchParams({ status: 'open', limit: '50' }); if (from) query.set('cursor', from); return api.request<ReviewPage>(`${route}?${query}`, 'GET', undefined, signal); },
     id: item => item.id, key: item => JSON.stringify([item, days]), draw, done: item => done.has(item.id),
     took: page => {
       since = page.measured_since; days = page.archive_after_days;
