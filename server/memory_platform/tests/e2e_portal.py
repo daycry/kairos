@@ -58,9 +58,11 @@ def snapshot(page, name):
     path = OUT / (name + '.jpg')
     # Access flows may stop at the one-time notice even if an assertion fails.
     hidden = [page.locator('textarea[name=new-key]')]
-    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden)
+    # The pictures are published with the run. The one-time token and the invitation link are in a modal dialog, over which the mask is not drawn: the style hides their text.
+    unread = 'textarea[name=new-key], textarea[name=invite-link] { color: transparent !important; }'
+    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden, style=unread)
     if path.stat().st_size > 25000:
-        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden)
+        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden, style=unread)
     return path.name
 
 

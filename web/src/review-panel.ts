@@ -18,11 +18,12 @@ const snooze = 30;
 /** A sentence about one memory. Its title is somebody else's text. */
 const about = (before: string, title: string, after: string): Sentence => [`${before}«`, isolated(title), `»${after}`];
 const off = 'Las propuestas automáticas están desactivadas en este servidor. Puedes seguir archivando a mano desde la ficha de cada memoria, y lo que ya estaba propuesto se puede seguir decidiendo.';
+const changeable = 'Quien instala Kairos puede cambiar el plazo o apagar las propuestas.';
 /** When a proposal comes. `days`: the term, when the server says it. */
 function conditions(days: number | undefined): string {
-  const measured = days ? `más de ${days} días` : 'más que el plazo de esta instalación';
+  const measured = days ? `más de ${days} días` : 'más tiempo que el plazo de esta instalación';
   const older = days ? `de más de ${days} días` : 'más antigua que el plazo';
-  return `Kairos propone algo cuando el uso lleva midiéndose ${measured}, hay uso en 30 días distintos de ese plazo y alguno en los últimos 30 días, y alguna memoria ${older} lleva todo ese tiempo sin que nadie la cite ni la abra. Quien instala Kairos puede cambiar el plazo o apagar las propuestas.`;
+  return `Para que Kairos proponga algo, el uso tiene que llevar midiéndose ${measured}, con actividad en 30 días distintos de ese plazo y en los últimos 30 días, y tiene que haber alguna memoria ${older} que nadie haya citado ni abierto en ese tiempo.`;
 }
 
 /** Why it is here and what accepting it does. A newer server may send a `kind` or a `reason` that is not known. */
@@ -63,7 +64,7 @@ export function mountReview(options: ReviewPanel): Refresh {
 
 function proposals({ api, announce, openMemory }: ReviewPanel, { target, status, signal, project }: Place): Refresh {
   const route = `/v1/projects/${encodeURIComponent(project.id)}/review`;
-  const intro = el('p', 'muted', `Archivar no borra: la memoria deja de salir en las búsquedas, conserva su texto y sus versiones, y puedes desarchivarla en «Archivadas» o desde su ficha. «Posponer» la quita de esta lista ${snooze} días; «No archivar» y «Descartar», mucho más tiempo, sin tocar la memoria.`);
+  const intro = el('p', 'muted', `Archivar no borra: la memoria deja de salir en las búsquedas y puedes desarchivarla cuando quieras, en «Archivadas» o desde su ficha. «Posponer» la quita ${snooze} días; «No archivar» y «Descartar», mucho más tiempo.`);
   const count = el('p', 'hint'); const list = el('div'); const none = el('div'); const stopped = el('div');
   const again = button('Volver a intentar', () => void load(appending), 'button secondary'); again.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined;
   const more = button('Cargar más', () => void load(true), 'button secondary'); more.hidden = true;
@@ -97,10 +98,15 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
     const size = rows.size; count.textContent = size ? `${size} ${size === 1 ? 'propuesta cargada' : 'propuestas cargadas'}${cursor ? ' · hay más' : ''}` : '';
     more.hidden = !cursor; none.replaceChildren(); if (size || cursor) return;
     if (days === 0) { empty(none, 'No hay nada que decidir', 'Kairos no va a proponer nada mientras las propuestas sigan desactivadas.'); return; }
-    if (!since) { empty(none, 'Este proyecto aún no se mide', `Ningún agente ha enviado todavía lo que recibe o cita, así que Kairos no propone nada. ${conditions(days)}`); return; }
+    if (!since) { explain('Este proyecto aún no se mide', 'Ningún agente ha enviado todavía lo que recibe o cita, así que Kairos no propone nada.', conditions(days), changeable); return; }
     // The first day has to be older than the term.
     const earliest = days ? Date.parse(since) + (days + 1) * 864e5 : 0;
-    empty(none, 'No hay nada que decidir', `Se mide desde el ${day(since)}.${earliest > Date.now() ? ` La primera propuesta no puede llegar antes del ${day(new Date(earliest).toISOString())}.` : ''} ${conditions(days)}`);
+    explain('No hay nada que decidir', `Se mide desde el ${day(since)}.${earliest > Date.now() ? ` La primera propuesta no puede llegar antes del ${day(new Date(earliest).toISOString())}.` : ''}`, conditions(days), changeable);
+  }
+
+  /** The empty queue, one idea in each paragraph: a single long one is not read. */
+  function explain(title: string, first: string, ...more: string[]): void {
+    empty(none, title, first); none.firstElementChild!.append(...more.map(line => el('p', '', line)));
   }
 
   function draw(item: ReviewProposal): HTMLElement {

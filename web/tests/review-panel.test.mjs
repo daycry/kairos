@@ -95,6 +95,7 @@ test('empty and measured: since when, and the earliest day a proposal could come
   assert.ok(content(app).includes(`Se mide desde el ${said(since)}.`), content(app));
   // The first day has to be older than the term: day 121 at the earliest.
   assert.ok(content(app).includes(`no puede llegar antes del ${said(Date.parse(since) + 121 * 864e5)}`), content(app));
+  assert.equal(app.mount.querySelector('.empty').querySelectorAll('p').length, 3, 'since when, what it takes and who changes it, apart');
   for (const condition of [/más de 120 días/, /30 días distintos/, /últimos 30 días/, /apagar/]) assert.match(content(app), condition);
   assert.doesNotMatch(content(app), /180|\b90\b|desactivadas/);
   const old = await opened(server({ queue: [], measured: ago(200) })); assert.match(content(old), /No hay nada que decidir/); assert.doesNotMatch(content(old), /antes del/);
