@@ -20,7 +20,7 @@ ALTER_UNSAFE = re.compile(r'\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE
 # SQL kept in a literal (`EXECUTE 'DROP ...'`, `c.execute('DELETE FROM ...')`) is still SQL.
 LITERAL_SQL = re.compile(r'(?:^|;)\s*TRUNCATE\b|\b(?:DROP\s+(?:TABLE|INDEX|COLUMN|SCHEMA|DATABASE|VIEW|CONSTRAINT|TYPE|EXTENSION|TRIGGER|FUNCTION)|DELETE\s+FROM|ALTER\s+TABLE)\b', re.IGNORECASE)
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py')
+MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py')
 # The only DELETEs allowed in the Python modules above: runtime replacement of the rows of ONE corpus (bounded by `corpus_id`), not a migration step.
 ALLOWED_DELETES = {'agent_store.py': {'DELETE FROM memory.agent_corpus_entries WHERE corpus_id=%s', 'DELETE FROM memory.agent_corpus_queries WHERE corpus_id=%s'}}
 
@@ -72,7 +72,7 @@ STRONG = {'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiv
 
 
 def sections():
-    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py'))
+    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py'))
 
 
 def latest_version():
@@ -778,6 +778,8 @@ class AccessSchemaTests(unittest.TestCase):
             with self.psycopg.connect(self.dsn) as c:
                 self.assertEqual(catalog_snapshot(c), first, index)
 
+    V24_TRASH = ("CREATE INDEX memory_items_trash ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) "
+                 "WHERE (deleted AND (event_type = 'delete'::text) AND (superseded_by IS NULL) AND (version > 1) AND (NOT (payload ? 'erased'::text)))")
     V23_COLUMNS = {'review_queue': {'id', 'project_id', 'item_id', 'kind', 'status', 'created_at', 'decided_at', 'quiet_until'},
                    'review_runs': {'project_id', 'ran_at', 'duration_ms', 'proposed', 'error_code'}}
     V23_INDEXES = {'review_queue_pkey', 'review_queue_item', 'review_queue_page', 'review_runs_pkey'}
@@ -961,6 +963,7 @@ class AccessSchemaTests(unittest.TestCase):
             expected['indexes'][key] = definition
         expected['indexes'][('memory_items', 'memory_items_validated')] = self.V22_VALIDATED
         expected['indexes'][('memory_items', 'memory_items_archived')] = self.V23_ARCHIVED
+        expected['indexes'][('memory_items', 'memory_items_trash')] = self.V24_TRASH
         added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS, **self.V23_COLUMNS}
         expected['tables'] = before['tables'] | set(added)
         new_columns = {k: v for k, v in after['columns'].items() if k[0] in added}

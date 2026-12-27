@@ -211,7 +211,7 @@ Si se pierde la respuesta, pulsa **Reintentar el mismo envío**: no crea una cop
 
 - **Validar** pide evidencia solo si la memoria no tiene ninguna.
 - **Corregir** guarda la versión siguiente. Si alguien cambió la memoria mientras tanto, ves la versión nueva y conservas lo que escribiste.
-- **Retirar** la quita de las listas y de las búsquedas. Su historial se conserva.
+- **Retirar** la quita de las listas y de las búsquedas, pero no borra su texto. Quien lee el proyecto sigue viendo sus versiones en el historial de cambios, y quien escribe puede recuperarla desde la [papelera](integration.es.md#papelera-ver-y-recuperar-lo-retirado), por ahora solo por la API. Para borrarla de forma definitiva, pídelo a un administrador ([`erase-text`](operations-erase.es.md)).
 
 Si Kairos extrajo otras memorias de esta, el portal te avisa antes de retirarlas también. Cuando llegas desde **Revisar una a una**, tras cada decisión se abre la siguiente, y la ficha dice cuántas quedan.
 

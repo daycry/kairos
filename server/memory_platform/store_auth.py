@@ -109,6 +109,8 @@ class AuthMixin:
             migrate_usage(c)
             from .review_schema import migrate_review
             migrate_review(c)
+            from .trash_schema import migrate_trash
+            migrate_trash(c)
         from .usage import forget_erased
         forget_erased(self)
 
@@ -318,7 +320,7 @@ class AuthMixin:
         found = {'actions': sorted(actions), 'delegate': delegate, 'delegate_keys': delegate, 'projects': shown,
                  # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
                  'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection,
-                              'usage': True, 'review': True}}
+                              'usage': True, 'review': True, 'trash': True}}
         if quota:
             found['project_quota'] = quota
         return found

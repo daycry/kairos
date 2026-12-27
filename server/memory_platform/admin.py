@@ -23,6 +23,7 @@ from .offsite import CycleError, parse_destination, record_failure, run_cycle, r
 from .models import ProjectInput
 from .store_access import provision_it_service, retire_it_service
 from .store import Store
+from .store_jobs import BACKFILL_ENQUEUE
 from .store_vectors import CURRENT_RESOURCE
 
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
@@ -143,15 +144,6 @@ def backfill_remaining(connection, params):
     union = ' UNION ALL '.join(BACKFILL_SOURCES[kind].format(after='') for kind in BACKFILL_SOURCES)
     return connection.execute('SELECT count(*) AS n FROM (' + union + ') r' + BACKFILL_PENDING, params).fetchone()['n']
 
-
-# Queue the job, or put a finished one (succeeded/failed) back in the queue with a fresh attempt budget; a job in flight is never touched.
-BACKFILL_ENQUEUE = """
-INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,priority)
-VALUES(%s,%s,%s,%s,%s,%s,'embed','upsert',1)
-ON CONFLICT(project_id,item_id,version,resource_type,destination,operation) DO UPDATE
-SET state='pending',attempts=0,available_at=clock_timestamp(),lease_until=NULL,worker_id=NULL,error_code=NULL,canonical_hash=EXCLUDED.canonical_hash,priority=1
-WHERE memory.jobs.state IN ('succeeded','failed') RETURNING id
-"""  # priority 1: the worker serves every live write (priority 0) first
 
 # A resource whose whole text is ONE fragment and that already has a current item vector of the model (the previous worker embedded exactly that
 # text) needs no provider call: its fragment is that vector.
@@ -452,10 +444,11 @@ def main(argv=None):
     erase.add_argument('--project', help='The project; an --event already says it')
     what = erase.add_mutually_exclusive_group(required=True)
     what.add_argument('--memory', metavar='ID', help='Every version of this memory, or only --version')
-    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote')
+    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote, with its copies recovered from the trash and the withdrawals on top of them')
     what.add_argument('--document', metavar='ID', help='Every version of this document')
     what.add_argument('--whole-project', action='store_true', help='Every text of the project; the project, its members and its identifiers stay')
-    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version. If it is the current one the memory is withdrawn')
+    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version, with its copies recovered from the trash and the withdrawals on top of them. If it reaches the current one the memory is withdrawn. '
+                       'To erase what is in the trash, leave it out')
     erase.add_argument('--confirm', action='store_true', help='Erase. It cannot be undone; it needs --as and --reason')
     erase.add_argument('--as', dest='operator', metavar='USER', help='The active administrator who answers for the erasure: the audit keeps it')
     erase.add_argument('--reason', help='Why, for the audit. Never write in it what you are erasing')

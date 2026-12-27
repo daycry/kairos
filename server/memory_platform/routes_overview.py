@@ -346,7 +346,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
             break
         versions.append({'version': row['version'], 'current': row['version'] == current['version'], 'event_type': body['event_type'], 'agent_id': body['agent_id'], 'session_id': body['session_id'],
                          'occurred_at': body['occurred_at'], 'title': payload.get('title', ''), 'content': payload.get('content', ''), 'category': payload.get('category'),
-                         'tags': payload.get('tags') or [], 'validation_status': payload.get('validation_status') or 'observed', 'canonical_hash': row['canonical_hash']})
+                         'tags': payload.get('tags') or [], 'validation_status': payload.get('validation_status') or 'observed', 'canonical_hash': row['canonical_hash'], 'restored_from': body.get('restored_from')})
     return {'project_id': project_id, 'item_id': item_id, 'superseded_by': current['superseded_by'], 'archived': current['archived_at'] is not None, 'versions': versions, 'has_more': len(rows) > len(versions),
             'derived': {'total': derived['total'], 'validated': derived['validated']},
             'chain': [{'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'event_type': row['event_type'], 'agent_id': row['agent_id'], 'occurred_at': row['occurred_at'],

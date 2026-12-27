@@ -104,6 +104,7 @@ NO_TEXT_WRITES = {
     ('POST', PROJECT + '/observations/get'),
     ('POST', PROJECT + '/usage'),
     ('POST', PROJECT + '/review/{review_id}'),  # one of three words and a number
+    ('POST', PROJECT + '/trash/{item_id}/restore'),  # a number and a yes or no; the text it brings back passes the filter of an ingestion (test_trash)
     ('POST', '/v1/notes/{item_id}/archive'),
     ('POST', '/v1/notes/{item_id}/unarchive'),
     ('POST', PROJECT + '/work-state/archive'),

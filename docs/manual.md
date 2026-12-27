@@ -211,7 +211,7 @@ If the answer is lost, press **Reintentar el mismo envío** (Retry the same subm
 
 - **Validar** (Validate) asks for evidence only if the memory has none.
 - **Corregir** (Correct) saves the next version. If somebody changed the memory in the meantime, you see the new version and keep what you wrote.
-- **Retirar** (Retire) takes it out of the lists and the searches. Its history stays.
+- **Retirar** (Retire) takes it out of the lists and the searches, but deletes no text. Whoever reads the project still sees its versions in the change history, and whoever writes can recover it from the [trash](integration.md#trash-see-and-recover-what-was-withdrawn), for now through the API only. To erase it for good, ask an administrator ([`erase-text`](operations-erase.md)).
 
 If Kairos extracted other memories from this one, the portal tells you before it retires them too. When you arrive from **Revisar una a una**, the next memory opens after each decision, and the card says how many are left.
 

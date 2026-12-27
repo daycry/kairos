@@ -2,7 +2,7 @@
 
 # Erase a text for good
 
-**Withdraw** hides a memory, but its text stays in the database. `erase-text` removes the text and everything Kairos made from it. Use it when a secret or somebody's personal data was stored by mistake.
+**Withdraw** hides a memory, but its text stays in the database, with no time limit: whoever reads the project sees its versions in the history, and whoever writes in it can [recover it from the trash](integration.md#trash-see-and-recover-what-was-withdrawn). `erase-text` removes the text and everything Kairos made from it. Use it when a secret or somebody's personal data was stored by mistake.
 
 **If it was a secret, change it now, before anything else.** Erasing it here does not take it back from whoever has already seen it.
 
@@ -25,8 +25,8 @@ If your project is not called `kairos`, as after a [restore](operations-backup.m
 | Options | What it erases |
 |---|---|
 | `--project P --memory ID` | Every version of a memory |
-| `--project P --memory ID --version N` | Only that version (if Kairos extracted it, also those with the same text). If it is the current one, the memory is also withdrawn |
-| `--event ID` | The version of the memory that this event wrote |
+| `--project P --memory ID --version N` | That version and its copies: the ones recovered from the trash out of it (or the ones it was recovered from), the withdrawal put on top of any of them, which may hold the title, and, if Kairos extracted it, those with the same text. If it reaches the current one, the memory is also withdrawn and leaves the trash |
+| `--event ID` | The version of the memory that this event wrote, with its copies recovered from the trash and the withdrawals on top of them |
 | `--project P --document ID` | Every version of a document |
 | `--project P --whole-project` | Every text of the project, its lists of work and its knowledge collections. The project and its members stay |
 
@@ -37,6 +37,8 @@ What was extracted from a memory goes with it. With `--version N`, so does what 
 **What a person wrote is only erased if you name it.** If somebody edited an extracted memory, their version keeps its text and the answer names it in `not_included`. If they only validated it, without changing the text, it is not theirs: it goes too. `--whole-project` does erase everything.
 
 **The version that somebody edited is withdrawn with its source and cannot be recovered with the same identifier.** If you want to keep it, save it as a new memory before you confirm.
+
+**To erase something in the trash, use `--memory` without `--version`.** The `version` that the trash gives is the one of the withdrawal, which is only the notice: erasing it leaves the text in the version before, in sight in the history. The rehearsal and the result then say so with `warning`, and `text_left` gives the version that keeps the text.
 
 ## Erase it
 
@@ -94,6 +96,8 @@ While it works, the writes of that project wait up to 2 seconds. After that they
 A worker or an API from before 0.10.0 does not know that a text was erased, and can store it again. Do not erase while one is running, for example in the middle of an update. If you go back to 0.9.0 after erasing, do not send again the events of what you erased nor extract again its sources, and repeat the search of step 2 when you return.
 
 Version 0.10.0 erases the text, but it does not know the [usage counts](#what-stays), and neither 0.10.0 nor 0.11.0 know the review queue. They go when you update again.
+
+Version 0.11.0 and earlier do not know the trash. If you go back to one of them, **erase with `--memory`**: their `--version` and `--event` follow neither the recovered copies nor the withdrawal, although they name them in `not_included`. If you already erased there with `--version`, repeat the erasure with `--memory` and no `--version` after you update.
 
 ## What stays
 

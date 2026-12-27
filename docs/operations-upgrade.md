@@ -191,6 +191,7 @@ Only the missing versions affect you:
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
 | 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
 | 23 | The archive of memories and its review queue | Reads and writes of `memory_items`, and writes to `projects`, for an instant |
+| 24 | An index of the trash, and two corrections of old rows that run again in every migration | Writes to `memory_items` while the index is created |
 
 The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
@@ -213,6 +214,16 @@ python scripts/deploy-memory.py --apply --stop-services-before-migrate
 The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
 
 This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
+
+### Titles that an earlier erasure left
+
+An `erase-text --version` of 0.11.0 or earlier did not erase the withdrawal put on top of the version, which may hold the title of the memory. The migration makes the memory count as erased and takes it out of the trash, but **that title is still stored**. This order lists those cases, with the version that was erased:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
+```
+
+In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. For each row, repeat the same erasure: `erase-text --project <project_id> --memory <item_id> --version <version>`. Then the order does not list it.
 
 ### Space and memory to migrate
 
@@ -279,6 +290,8 @@ To go forward again, correct the problem and run `--apply`: it will build again.
 ### Go back to 0.11.0
 
 **The archived memories are seen again.** Version 0.11.0 does not know the archive: they return to the searches, the context, the lists, the map and the counts, and it extracts from them again. Nothing is lost: when you update again they are archived as before, and the review queue goes on where it was. Meanwhile, a program that sends `include_archived` gets a 422, and the routes of the archive a 404.
+
+**The trash is gone, and what was recovered is still seen**: it is a normal version. If you have to erase a text there, [use `--memory`](operations-erase.md#with-an-earlier-version-of-kairos). If you erased there with `--version`, repeat it with `--memory` and no `--version` after you update.
 
 ### Go back to 0.10.0
 

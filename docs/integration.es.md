@@ -565,6 +565,42 @@ Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde
 
 **Clientes anteriores.** kairos-mem guarda su propia copia, así que una memoria archivada se sigue encontrando en esa máquina.
 
+## Papelera: ver y recuperar lo retirado
+
+**Retirar no borra el texto.** Quita la memoria de las listas y de las búsquedas. Quien puede leer el proyecto sigue viendo sus versiones en el historial de cambios, y quien puede escribir en él puede recuperarla. Lo retirado se guarda sin plazo. Para borrar el texto de forma definitiva, un administrador usa [`erase-text`](operations-erase.es.md). Mira antes `capabilities.features.trash` en `GET /v1/auth/me`.
+
+**Qué está en la papelera:** lo que alguien retiró, desde el portal, por `/v1`, por MCP o al olvidarlo en kairos-mem. No están los documentos (se publican otra vez desde su fuente), lo que otra memoria sustituyó (se ve desde la que la sustituyó), lo borrado con `erase-text` ni una retirada sin ninguna versión debajo. Lo que Kairos extrajo de una memoria no sale suelto: vuelve con ella.
+
+`GET /v1/projects/{project_id}/trash?limit=50&cursor=…` (de 1 a 100) da lo retirado, lo más reciente primero, y `has_more` con `next_cursor`. Cada elemento trae:
+
+| Campo | Qué es |
+|---|---|
+| `item_id`, `version` | La memoria y la versión de la retirada, la que hay que enviar para recuperarla |
+| `title`, `validation_status` | Los de la versión que volvería. El texto no se envía. La lista no pasa el filtro de secretos, así que puede enseñar un título que el filtro de hoy taparía |
+| `withdrawn_at` | La fecha que declaró quien la retiró |
+| `extracted_from`, `source` | De una memoria extraída que alguien retiró: su origen, y `live` o `gone` si ese origen está retirado o sustituido |
+| `extracted` | Qué pasará con lo que se extrajo de ella: `returns`, `stays_out` (se puede volver a extraer) o `null`. La lista no pasa el filtro de secretos: `returns` puede acabar en `stays_out` |
+
+`POST /v1/projects/{project_id}/trash/{item_id}/restore`, con `{"version": 2, "extract": false}`, la recupera y responde `{"item_id", "version", "event_id", "extracted", "archived"}`:
+
+- **Es una versión nueva**, con el texto, el tipo, la fecha, la sesión y el agente de la que tenía antes de retirarla. No toca las anteriores. Vuelve a las búsquedas al momento; la semántica, cuando se calcule su vector. Sus recuentos de uso siguen, y si estaba archivada sigue archivada (`archived: true`). Si estaba validada, figura como validada por quien la recupera.
+- **Lo que Kairos extrajo de ella vuelve sin versión nueva** (`extracted: "restored"`). Si no puede volver, `stays_out`: con `extract: true` se pide extraer otra vez (`requested`, o `disabled` si el servidor no extrae). `null`: no hay nada que ofrecer.
+- **Repetir la misma petición** da la misma respuesta y no escribe nada.
+- **Para los clientes.** `get_observations` con `include_state` la da como `live` con una versión mayor; lo extraído que vuelve, `live` con la misma versión. Reenviar el alta original devuelve su recibo y no crea otra versión.
+- **Lo extraído no genera un evento propio.** Después de un evento de su origen (una retirada, una recuperación, una corrección), vuelve a preguntar por lo extraído con `get_observations`.
+
+**Permisos.** Ver exige `write` y `read`. Recuperar exige `write`, y además `validate` si la versión que vuelve, o lo extraído que vuelve con ella, estaba validado. **Quien puede recuperar puede devolver a la vista lo que retiró otra persona**; queda en la auditoría con su autor (`memory.restored`).
+
+| Respuesta | Qué significa |
+|---|---|
+| 403 `capture_disabled` | El proyecto no captura. Activa la captura |
+| 403 `forbidden` | Falta `write` o `validate`, o era una captura completa automática y el proyecto ya no la admite |
+| 404 `not_found` | No hay nada que recuperar con ese ID: no existe, es de otro proyecto, no está en la papelera o se borró. No se dice cuál |
+| 409 `trash_conflict` | Cambió desde que la listaste. Vuelve a pedir la lista |
+| 409 `trash_source_changed` | Es una memoria extraída y su origen está retirado o ya dice otra cosa |
+| 422 `sensitive_source_requires_review` | El filtro de secretos de hoy cambiaría algo, así que no puede volver. Guarda lo que necesites en una memoria nueva, sin ese dato, y pide que borren esta |
+| 503 `store_busy` o `store_timeout` | Alguien tiene ocupado lo que hace falta. No se escribió nada: repite |
+
 ## Listar los proyectos sin contar
 
 `GET /v1/projects` da cada proyecto visible con `counts` y `categories`: para calcularlos recorre todas sus memorias. Si solo necesitas saber qué proyectos hay, pide `GET /v1/projects?view=summary`: cada uno trae `id`, `title`, `capture_mode` y `temporal_projection`, y no se lee ninguna memoria.
