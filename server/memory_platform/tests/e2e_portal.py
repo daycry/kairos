@@ -2361,7 +2361,118 @@ def new_project_flow(page, _other, store, admin):
     page.unroute('**/v1/projects')
 
 
-PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
+def search_shows(page, pid, title, shown):
+    """«Buscar» of the portal, from a whole load: whether the memory comes back."""
+    page.goto(BASE + f'/portal.html?project={pid}&view=search')
+    page.get_by_label('¿Qué necesitas resolver?', exact=True).fill(title)
+    page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True).click()
+    expect(page.locator('.results-heading')).to_be_visible()
+    expect(page.get_by_role('button', name=title, exact=True)).to_have_count(1 if shown else 0)
+
+
+def proposals_flow(page, other, store, admin):
+    """E2E-03 of the memory-learning test plan: accept, snooze and reject from «Revisión», and whoever may not validate gets an explanation."""
+    from memory_platform import review
+    from memory_platform.tests.test_store import event
+    pid = 'review-e2e'
+    review_project(store, admin, pid, 'Con revisión')
+    titles = ('Antigua que sobra <b>sin marcado</b>', 'Antigua para después', 'Antigua que se queda')
+    old = [event(pid, generate=False, session_id='qa-review', payload={'title': title, 'content': f'Contenido de la memoria {number}'}) for number, title in enumerate(titles)]
+    witness = event(pid, generate=False, session_id='qa-review', payload={'title': 'Reciente y en uso', 'content': 'Sintética'})
+    for value in (*old, witness):
+        store.ingest_event(admin, value)
+    with store.transaction() as c:
+        for value in old:
+            c.execute("UPDATE memory.memory_items SET occurred_at=now()-interval '200 days' WHERE project_id=%s AND id=%s", (pid, value['item_id']))
+            c.execute("UPDATE memory.events SET created_at=now()-interval '200 days' WHERE project_id=%s AND body->>'item_id'=%s", (pid, value['item_id']))
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=home')
+    activate(page.locator('[data-view=review]'))
+    # Nobody measures the project yet: nothing is proposed, and the page says so.
+    expect(page.get_by_role('heading', name='Este proyecto aún no se mide', exact=True)).to_be_visible()
+    snapshot(page, 'E2E-03-review-not-measured')
+    with store.transaction() as c:
+        c.execute("""INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) SELECT %s,%s,(now() AT TIME ZONE 'UTC')::date-ago,1,0,0 FROM unnest(%s::int[]) ago""",
+                  (pid, witness['item_id'], [185, *range(40)]))
+    review.Maintenance(store, 180).run()
+    page.reload()
+    rows = page.locator('.review-item')
+    expect(rows).to_have_count(3)
+    expect(rows.first).to_contain_text('pero no se borra')
+    expect(page.locator('.review-item b')).to_have_count(0)
+    snapshot(page, 'E2E-03-review-three')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    snapshot(page, 'E2E-03-review-three-phone')
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    said = page.locator('.review-status')
+    for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada')):
+        activate(button(page, f'{label}: {title}'))
+        expect(said).to_contain_text(result)
+        expect(page.get_by_role('button', name=title, exact=True)).to_have_count(0)
+        if rows.count():
+            expect(page.locator('.review-item :focus')).to_have_count(1)  # the keyboard goes on in the list
+    expect(page.get_by_role('heading', name='No hay nada que decidir', exact=True)).to_be_visible()
+    expect(said).to_be_focused()
+    with store.transaction() as c:
+        states = {row['item_id']: row['status'] for row in c.execute('SELECT item_id,status FROM memory.review_queue WHERE project_id=%s', (pid,)).fetchall()}
+    assert states == {old[0]['item_id']: 'accepted', old[1]['item_id']: 'snoozed', old[2]['item_id']: 'rejected'}, states
+    for title, shown in zip(titles, (False, True, True)):
+        search_shows(page, pid, title, shown)
+    # Without `validate`: no entry, and the address explains why.
+    login(other, 'reader')
+    other.goto(BASE + '/portal.html?project=project-a&view=review')
+    expect(other.get_by_role('heading', name='En este proyecto no puedes revisar', exact=True)).to_be_visible()
+    expect(other.locator('[data-view=review]')).to_have_count(0)
+    expect(other.locator('.review-item')).to_have_count(0)
+    snapshot(other, 'E2E-03-review-no-permission')
+
+
+def archive_flow(page, _other, store, admin):
+    """E2E-04 of the memory-learning test plan: archived from its card and taken out from «Revisión», a memory comes back with the same text and versions."""
+    from memory_platform.tests.test_store import event
+    pid = 'archive-e2e'
+    title = 'Memoria de dos versiones'
+    review_project(store, admin, pid, 'Con archivo')
+    first = event(pid, generate=False, session_id='qa-archive', payload={'title': title, 'content': 'Primer texto'})
+    store.ingest_event(admin, first)
+    store.ingest_event(admin, {**first, 'event_id': str(uuid.uuid4()), 'version': 2, 'payload': {**first['payload'], 'content': 'Segundo texto <b>literal</b>'}})
+
+    def stored():
+        with store.transaction() as c:
+            return c.execute('SELECT version,canonical_hash,payload,archived_at IS NOT NULL AS archived FROM memory.memory_items WHERE project_id=%s AND id=%s', (pid, first['item_id'])).fetchone()
+    before = stored()
+    login(page, 'reviewer-one', keyboard=True)
+    search_shows(page, pid, title, True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, title)
+    activate(button(card, 'Archivar'))
+    expect(card.locator('.memory-ask')).to_contain_text('No se borra')
+    activate(button(card, 'Confirmar archivado'))
+    expect(card).to_contain_text('Está archivada')
+    expect(button(card, 'Desarchivar')).to_be_visible()
+    focus_is_inside(card)
+    snapshot(page, 'E2E-04-archived-card')
+    assert stored()['archived']
+    search_shows(page, pid, title, False)
+    page.goto(BASE + f'/portal.html?project={pid}&view=review&tab=archived')
+    expect(page.get_by_role('button', name=title, exact=True)).to_be_visible()
+    snapshot(page, 'E2E-04-archived-list')
+    page.set_viewport_size({'width': 375, 'height': 812})
+    fits(page)
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    activate(button(page, f'Desarchivar: {title}'))
+    expect(page.locator('.review-status')).to_contain_text('desarchivada')
+    expect(page.locator('.review-status')).to_be_focused()
+    expect(page.get_by_role('heading', name='No hay nada archivado', exact=True)).to_be_visible()
+    search_shows(page, pid, title, True)
+    card = open_memory(page, title)
+    expect(card.locator('.memory-versions button')).to_have_text(['v2', 'v1'])
+    expect(card).to_contain_text('Segundo texto <b>literal</b>')
+    assert stored() == before, stored()
+
+
+PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.

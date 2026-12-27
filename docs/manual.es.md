@@ -41,6 +41,7 @@ Una clave de agente conecta un programa. No abre el portal.
 | **Inicio** | Ver qué tienes pendiente y qué ha pasado | — |
 | **Buscar** | Encontrar conocimiento antes de una tarea | Buscar, Contexto, Preguntar, Ver como mapa |
 | **Memoria** | Revisar, guardar y corregir lo que hay | Memorias, Reglas, Documentos |
+| **Revisión** | Decidir qué se archiva y recuperar lo archivado. Solo si puedes validar y leer | Propuestas, Archivadas |
 | **Trabajo** | Seguir las listas de tareas de los agentes | Equipo, Mías |
 | **Sesiones** | Ver qué hizo cada agente | — |
 | **Proyecto** | Decidir qué se guarda, quién entra y cómo se conectan los agentes | Captura, Compartir, Claves, Conectar agente |
@@ -79,7 +80,7 @@ Solo ves los botones que puedes usar en ese proyecto. Si falta uno, pide ese per
 | `read` | Consultar el proyecto y sus fuentes |
 | `write` | Guardar, corregir y retirar memorias, guardar tareas, reintentar trabajos |
 | `publish` | Publicar y retirar documentos. Publicar necesita además `validate` |
-| `validate` | Validar memorias, y corregir o retirar las validadas (con `write`) |
+| `validate` | Validar memorias, y corregir o retirar las validadas (con `write`). Archivar, desarchivar y decidir en [Revisión](#revisión) |
 | `admin` | Decidir la captura, compartir el proyecto y crear tokens |
 
 El administrador global tiene todos los permisos en todos los proyectos, y además Diagnóstico: usuarios, invitaciones, operaciones y estado del servidor.
@@ -95,7 +96,7 @@ El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesita
 - **Pendiente de ti** enseña las tareas que necesitan una respuesta y, si puedes validar, las memorias que nadie ha validado. **Revisar una a una** las abre seguidas.
 - **Desde tu última visita** dice qué dejó cada agente desde que estuviste aquí. También puedes ver las últimas **24 h** o **7 d**. Volver tras más de media hora cuenta como otra visita; recargar la página, no. La fecha se guarda en tu navegador, para cada cuenta: en otro navegador, o si bloquea los datos de los sitios, empieza por 24 h. **Ver sesiones** abre aquellas en las que trabajó ese agente.
 - **Trabajo en curso** enseña las tareas que alguien ha empezado.
-- **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente.
+- **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente, y a [Revisión](#revisión) si puedes revisar.
 
 Si el proyecto está vacío, **Primeros pasos** te dice por dónde empezar. Si alguien te ofrece un proyecto, **Ver la oferta** te lleva a ella.
 
@@ -206,7 +207,7 @@ No escribas contraseñas, claves ni datos personales. El servidor oculta los sec
 
 Si se pierde la respuesta, pulsa **Reintentar el mismo envío**: no crea una copia.
 
-**Validar, corregir y retirar.** Los botones están en la ficha. Necesitan `write`; para validar, o para cambiar una memoria validada, también `validate`. Con la captura desactivada solo puedes retirar.
+**Validar, corregir y retirar.** Los botones están en la ficha. Necesitan `write`; para validar, o para cambiar una memoria validada, también `validate`. Con la captura desactivada solo puedes retirar, y [archivar](#revisión).
 
 - **Validar** pide evidencia solo si la memoria no tiene ninguna.
 - **Corregir** guarda la versión siguiente. Si alguien cambió la memoria mientras tanto, ves la versión nueva y conservas lo que escribiste.
@@ -232,6 +233,29 @@ Los documentos publicados vigentes, por título. Son fuentes aprobadas, aparte d
 **Publicar documento** necesita `publish` y `validate`. Indica el título, el contenido, dónde está el original y la evidencia de su aprobación. No publiques borradores como si estuvieran aprobados. Si se pierde la respuesta, **Reintentar la misma publicación** no crea una copia.
 
 Para quitar uno, ábrelo y pulsa **Retirar este documento**. Para automatizar la publicación, lee [integración](integration.es.md).
+
+## Revisión
+
+Lo que lleva tiempo sin usarse, y lo que ya está archivado. La entrada del menú sale si puedes validar y leer (`validate` y `read`) en algún proyecto; para decidir, archivar y desarchivar basta `validate`. Con varios proyectos, elige uno en **Proyecto**.
+
+**Archivar no borra.** La memoria deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y conserva su texto, sus versiones y sus relaciones. La desarchivas cuando quieras. Se archiva desde su ficha, con **Archivar**, o aceptando una propuesta.
+
+**Propuestas.** Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de la instalación (180 días si nadie lo ha cambiado). Nunca archiva por su cuenta. Cada una dice por qué está ahí:
+
+| Botón | Qué pasa |
+|---|---|
+| **Archivar** | Se archiva |
+| **Sigue valiendo** | Sale en las memorias validadas: se queda como está, no se archiva y no se vuelve a proponer en el doble del plazo |
+| **Posponer 30 días** | Vuelve pasado ese tiempo, si nadie la ha usado |
+| **No archivar** o **Descartar** | No se toca y no se vuelve a proponer en el doble del plazo |
+
+Para leerla antes de decidir, pulsa su título. Si otra persona decidió antes, o la memoria se ha validado o citado desde que se propuso, el portal lo dice, vuelve a leer la lista y no repite tu decisión. Haz lo mismo si se pierde la respuesta: mira la lista antes de repetir.
+
+Si la lista está vacía, la página dice desde cuándo se mide el uso. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
+
+**Archivadas.** Todo lo archivado del proyecto. **Desarchivar** lo devuelve a las búsquedas y al contexto con el mismo texto y las mismas versiones, y no se propone archivarlo en un tiempo.
+
+Una aplicación conectada con Google con el nivel `write` tiene `validate`: **un agente conectado así puede archivar**. Cada decisión queda en la auditoría con su autor. La API está en [integración](integration.es.md#archivar-lo-que-nadie-usa).
 
 ## Trabajo
 

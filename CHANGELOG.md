@@ -15,6 +15,10 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 - **`MEMORY_ARCHIVE_AFTER_DAYS`** changes the term (90 to 365 days) or turns the proposals off (0).
 - **For clients.** `GET /v1/projects/{project_id}/review` and `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` and `/unarchive`; `include_archived` in `/v1/search` and `/v1/context`. An archived memory arrives with `archived: true` and is still `live`. `features.review` in `/v1/auth/me` says whether the server has them.
 
+### Added — The “Revisión” page of the portal (memory-learning, T-12)
+
+- **Who can validate and read has “Revisión” (Review):** accept, snooze or reject what Kairos proposes to archive, see what is archived and take it out; the card of a memory gains “Archivar” and “Desarchivar”. [How to use it](docs/manual.md#revisión-review).
+
 ## [0.11.0] - 2026-12-26
 
 **Kairos counts which memories are used, and the context can have a limit of tokens.**

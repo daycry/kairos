@@ -1,6 +1,6 @@
 import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import type { Attention, Capabilities, Overview, OverviewProject, OverviewWorkItem, Policy, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { canOpenDiagnostics } from './memory-types.ts';
+import { canOpenDiagnostics, canOpenReview } from './memory-types.ts';
 import type { NextMemory, Step } from './memory-card.ts';
 import type { View } from './portal-routes.ts';
 import { errorCause } from './server-names.ts';
@@ -47,7 +47,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   const again = button('Volver a intentar', () => void read(), 'button secondary'); again.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined; signal.addEventListener('abort', () => wait?.stop(), { once: true });
   const notices = el('div'); const blocks = el('div', 'home-grid'); const foot = el('div');
   const next = panel('Accesos rápidos'); const ways = el('div', 'card-actions');
-  for (const [label, view, tab] of [['Preparar contexto', 'search', 'context'], ['Revisar el trabajo', 'work'], ['Ver las sesiones', 'sessions'], ['Conectar un agente', 'project', 'connect']] as [string, View, string?][]) {
+  for (const [label, view, tab] of [['Preparar contexto', 'search', 'context'], ['Revisar el trabajo', 'work'], ['Ver las sesiones', 'sessions'], ['Conectar un agente', 'project', 'connect'], ...(canOpenReview(capabilities) ? [['Ver la revisión', 'review']] : [])] as [string, View, string?][]) {
     ways.append(button(label, () => go(view, tab), 'button secondary'));
   }
   next.append(ways); blocks.append(next); target.append(form, status, clock, again, notices, blocks, foot);
