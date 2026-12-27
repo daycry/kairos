@@ -191,6 +191,7 @@ Only the missing versions affect you:
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
 | 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
 | 23 | The archive of memories and its review queue | Reads and writes of `memory_items`, and writes to `projects`, for an instant |
+| 24 | An index of the trash, and two corrections of old rows that run again in every migration | Writes to `memory_items` while the index is created |
 
 The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
@@ -279,6 +280,8 @@ To go forward again, correct the problem and run `--apply`: it will build again.
 ### Go back to 0.11.0
 
 **The archived memories are seen again.** Version 0.11.0 does not know the archive: they return to the searches, the context, the lists, the map and the counts, and it extracts from them again. Nothing is lost: when you update again they are archived as before, and the review queue goes on where it was. Meanwhile, a program that sends `include_archived` gets a 422, and the routes of the archive a 404.
+
+**The trash is gone, and what was recovered is still seen**: it is a normal version. If you have to erase a text there, [use `--memory`](operations-erase.md#with-an-earlier-version-of-kairos).
 
 ### Go back to 0.10.0
 

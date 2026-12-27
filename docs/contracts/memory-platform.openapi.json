@@ -1294,6 +1294,18 @@
             "title": "Tool Profiles",
             "type": "array"
           },
+          "trash": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server lists what was withdrawn and recovers it (`/v1/projects/{project_id}/trash`); absent in older servers.",
+            "title": "Trash"
+          },
           "usage": {
             "anyOf": [
               {
@@ -2774,6 +2786,18 @@
             "format": "date-time",
             "title": "Occurred At",
             "type": "string"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This version was recovered from the trash: it copies the version of this number",
+            "title": "Restored From"
           },
           "session_id": {
             "title": "Session Id",
@@ -5233,6 +5257,196 @@
           "project_ids"
         ],
         "title": "Timeline",
+        "type": "object"
+      },
+      "TrashItem": {
+        "additionalProperties": false,
+        "description": "A withdrawn memory. `title` and `validation_status` are the ones of the version that would come back; the text is not sent.",
+        "properties": {
+          "extracted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "returns",
+                  "stays_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was extracted from it: `returns` with it, or `stays_out` and can be asked again. The list does not run the secret filter: `returns` may end in `stays_out`",
+            "title": "Extracted"
+          },
+          "extracted_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory this one was extracted from",
+            "title": "Extracted From"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "live",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of an extracted memory: whether its source is there, neither withdrawn nor replaced",
+            "title": "Source"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the withdrawal: what a recovery sends back",
+            "title": "Version",
+            "type": "integer"
+          },
+          "withdrawn_at": {
+            "description": "The date that whoever withdrew it declared",
+            "format": "date-time",
+            "title": "Withdrawn At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "title",
+          "validation_status",
+          "withdrawn_at",
+          "extracted_from",
+          "source",
+          "extracted"
+        ],
+        "title": "TrashItem",
+        "type": "object"
+      },
+      "TrashPage": {
+        "additionalProperties": false,
+        "description": "`GET /v1/projects/{id}/trash`: the newest withdrawal first. With `has_more`, ask again with `cursor` = `next_cursor`.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrashItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "TrashPage",
+        "type": "object"
+      },
+      "TrashRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "extract": {
+            "default": false,
+            "description": "Ask to extract again when what was extracted from it does not come back",
+            "title": "Extract",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the withdrawal, as the list gives it",
+            "maximum": 2147483646.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "TrashRestore",
+        "type": "object"
+      },
+      "TrashRestored": {
+        "additionalProperties": false,
+        "description": "The new version. The same request again gets the same answer and writes nothing.",
+        "properties": {
+          "archived": {
+            "description": "It was archived and stays so: no search shows it",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "extracted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "restored",
+                  "requested",
+                  "disabled",
+                  "stays_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracted"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "event_id",
+          "archived"
+        ],
+        "title": "TrashRestored",
         "type": "object"
       },
       "UsageBatch": {
@@ -12489,6 +12703,275 @@
           }
         },
         "summary": "Archive Team Work"
+      }
+    },
+    "/v1/projects/{project_id}/trash": {
+      "get": {
+        "operationId": "kairos_trash",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not both write and read in this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trash Page"
+      }
+    },
+    "/v1/projects/{project_id}/trash/{item_id}/restore": {
+      "post": {
+        "operationId": "kairos_trash_restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashRestored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "capture_disabled: the project does not capture. forbidden: the credential does not write in this project, or does not validate and what comes back was validated, or it was a full automatic capture and the project does not admit it, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or nothing to recover under this identifier"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "trash_conflict: the memory changed since it was listed; trash_source_changed: the memory it was extracted from is withdrawn or says something else now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "sensitive_source_requires_review: the secret filter would change it today, so it cannot come back. invalid_request: Invalid request body"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "store_busy or store_timeout: somebody holds what it needs; nothing was written, so send it again",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trash Restore"
       }
     },
     "/v1/projects/{project_id}/usage": {

@@ -183,7 +183,12 @@ def _entry(row):
     return {'id': str(row['id']), 'kind': row['kind'], 'status': row['status'], 'item_id': row['item_id'], 'snoozed_until': row['quiet_until'] if row['status'] == 'snoozed' else None}
 
 
-def _place(cursor, binding):
+def forget_proposals(c, project_id, items):
+    """What comes back from the trash starts again: no proposal of before is left. The caller holds these memories."""
+    c.execute('DELETE FROM memory.review_queue WHERE project_id = %s AND item_id = ANY(%s) AND kind = ANY(%s)', (project_id, items, list(KINDS)))
+
+
+def read_cursor(cursor, binding):
     if not cursor:
         return None, None
     try:
@@ -199,7 +204,7 @@ def _place(cursor, binding):
 def page(store, actor, project_id, status='open', limit=50, cursor=None):
     """`GET /v1/projects/{id}/review`: the proposals about memories that live and are not archived, the oldest first. It shows titles, so it needs `read` as well."""
     binding = [project_id, status]
-    at, last = _place(cursor, binding)
+    at, last = read_cursor(cursor, binding)
     with store.transaction() as c:
         _authorized(store, c, actor, project_id, 'validate', 'read')
         rows = c.execute("""SELECT q.id, q.kind, q.status, q.item_id, q.created_at, q.quiet_until, f.title, COALESCE(f.validation_status, 'observed') AS validation_status

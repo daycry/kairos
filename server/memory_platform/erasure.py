@@ -73,8 +73,8 @@ def _mark(item, version):
     return f"encode(sha256(convert_to('erased:'||%(project)s::text||':'||{item}||':'||({version})::text,'UTF8')),'hex')"
 
 
-# What stays of an event: who, when and which. `supersedes` is the identifier of the memory it corrected.
-_KEPT = ','.join(f"'{name}',t.body->'{name}'" for name in ('event_id', 'project_id', 'item_id', 'version', 'event_type', 'session_id', 'agent_id', 'occurred_at'))
+# What stays of an event: who, when and which. `supersedes` is the identifier of the memory it corrected, and `restored_from` the version a recovery copied: without it the chain of copies is lost.
+_KEPT = ','.join(f"'{name}',t.body->'{name}'" for name in ('event_id', 'project_id', 'item_id', 'version', 'event_type', 'session_id', 'agent_id', 'occurred_at', 'restored_from'))
 _NOTE_OF = "(%(note)s::jsonb||jsonb_strip_nulls(jsonb_build_object('supersedes',{}->'supersedes')))"
 EVENT_BODY = f"jsonb_strip_nulls(jsonb_build_object({_KEPT},'generate',false,'payload',{_NOTE_OF.format('t.body->' + chr(39) + 'payload' + chr(39))}))"
 EVENT_RECEIPT = ("jsonb_strip_nulls(jsonb_build_object('event_id',t.receipt->'event_id','item_id',t.receipt->'item_id','version',t.receipt->'version','status','accepted','jobs',t.receipt->'jobs','erased',true))")
@@ -186,6 +186,7 @@ def _versions(c, project, item):
     """The versions of a memory: `extracted` when Kairos made it (with `source`, the version of the source it was made for), `erased` when its text is gone already. A person wrote the rest: an ingestion
     accepts no `provenance`."""
     return c.execute("""SELECT version,CASE WHEN jsonb_typeof(body->'payload'->'provenance'->'parent_version')='number' THEN (body->'payload'->'provenance'->>'parent_version')::int END AS source,
+        CASE WHEN jsonb_typeof(body->'restored_from')='number' THEN (body->>'restored_from')::int END AS restored_from,body->>'event_type' AS event_type,
         COALESCE(jsonb_typeof(body->'payload'->'provenance')='object',false) AS extracted,COALESCE(body->'payload'->'erased'='true'::jsonb,false) AS erased
         FROM memory.item_versions WHERE project_id=%s AND item_id=%s ORDER BY version""", (project, item)).fetchall()
 
@@ -196,9 +197,33 @@ def _wrote(payload):
             [{name: value for name, value in fact.items() if value is not None} for fact in payload.get('facts') or []], payload.get('structured') or None)
 
 
+def _linked(history, versions):
+    """`versions` and what the trash ties to them: a copy that a recovery made and the version it copied, both ways, and the withdrawal that was put on top of one of them, which may hold its
+    title (and not the other way round)."""
+    while True:
+        found = set(versions)
+        for row in history:
+            if row['restored_from'] is not None and (row['version'] in found or row['restored_from'] in found):
+                found |= {row['version'], row['restored_from']}
+            if row['event_type'] == 'delete' and row['version'] - 1 in found:
+                found.add(row['version'])
+        if found == versions:
+            return versions
+        versions = found
+
+
 def _with_same_text(c, project, item, versions):
-    """`versions` and every other version of the memory that says what an extracted one of them says. Whoever validates an extracted memory sends its text again, perhaps with fewer facts."""
+    """`versions`, what `_linked` adds and every other version of the memory that says what an extracted one of them says, until nothing more is added. Whoever validates an extracted memory sends
+    its text again, perhaps with fewer facts."""
     history = _versions(c, project, item)
+    while True:
+        found = _same_as_extracted(c, project, item, history, _linked(history, versions))
+        if found == versions:
+            return versions
+        versions = found
+
+
+def _same_as_extracted(c, project, item, history, versions):
     if not any(row['extracted'] and row['version'] in versions for row in history) or all(row['erased'] or row['version'] in versions for row in history):
         return versions
     wrote = {row['version']: _wrote(row['payload']) for row in c.execute("SELECT version,body->'payload' AS payload FROM memory.item_versions WHERE project_id=%s AND item_id=%s", (project, item)).fetchall()}

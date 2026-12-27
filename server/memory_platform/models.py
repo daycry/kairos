@@ -331,6 +331,7 @@ class Features(Model):
     projects: dict[str, ProjectFeatures] | None = None
     tool_profiles: Annotated[list[str], Field(default_factory=list, description='Values of the `X-Kairos-Tool-Profile` header that shorten the '
                              '`tools/list` of the MCP; absent in older servers. Ignore the values you do not know.')]
+    trash: bool | None = Field(default=None, description='The server lists what was withdrawn and recovers it (`/v1/projects/{project_id}/trash`); absent in older servers.')
     usage: bool | None = Field(default=None, description='The server counts how the memories are used (`/v1/projects/{project_id}/usage`); absent in older servers.')
     review: bool | None = Field(default=None, description='The server proposes what to archive and archives (`/v1/projects/{project_id}/review`, `/v1/notes/{item_id}/archive`); absent in older servers.')
 
@@ -848,6 +849,7 @@ class NoteVersion(Model):
     tags: list[str]
     validation_status: str
     canonical_hash: str
+    restored_from: int | None = Field(None, description='This version was recovered from the trash: it copies the version of this number')
 
 class ChainedNote(Model):
     """A memory this one replaced (`older`) or that replaced it (`newer`), `distance` steps away."""
@@ -950,3 +952,37 @@ class Generation(Model):
     applied: bool
     pending: GenerationRequest | None = None
     command: str | None = None
+
+
+class TrashItem(Model):
+    """A withdrawn memory. `title` and `validation_status` are the ones of the version that would come back; the text is not sent."""
+    item_id: str
+    version: int = Field(description='The version of the withdrawal: what a recovery sends back')
+    title: str
+    validation_status: str
+    withdrawn_at: AwareDatetime = Field(description='The date that whoever withdrew it declared')
+    extracted_from: str | None = Field(description='The memory this one was extracted from')
+    source: Literal['live', 'gone'] | None = Field(description='Of an extracted memory: whether its source is there, neither withdrawn nor replaced')
+    extracted: Literal['returns', 'stays_out'] | None = Field(description='What was extracted from it: `returns` with it, or `stays_out` and can be asked again. The list does not run the secret filter: '
+                                                                         '`returns` may end in `stays_out`')
+
+
+class TrashPage(Model):
+    """`GET /v1/projects/{id}/trash`: the newest withdrawal first. With `has_more`, ask again with `cursor` = `next_cursor`."""
+    items: list[TrashItem]
+    next_cursor: str | None = None
+    has_more: bool
+
+
+class TrashRestore(Model):
+    version: Annotated[int, Field(ge=1, le=2_147_483_646, strict=True, description='The version of the withdrawal, as the list gives it')]
+    extract: bool = Field(False, description='Ask to extract again when what was extracted from it does not come back')
+
+
+class TrashRestored(Model):
+    """The new version. The same request again gets the same answer and writes nothing."""
+    item_id: str
+    version: int
+    event_id: str
+    extracted: Literal['restored', 'requested', 'disabled', 'stays_out'] | None = None
+    archived: bool = Field(description='It was archived and stays so: no search shows it')

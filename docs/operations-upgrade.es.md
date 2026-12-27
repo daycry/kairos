@@ -191,6 +191,7 @@ Solo te afectan las versiones que faltan:
 | 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
 | 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
 | 23 | El archivo de memorias y su cola de revisión | Lecturas y escrituras de `memory_items`, y escrituras en `projects`, un instante |
+| 24 | Un índice de la papelera, y dos correcciones de filas antiguas que se repiten en cada migración | Escrituras en `memory_items` mientras se crea el índice |
 
 La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
 
@@ -279,6 +280,8 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 ### Volver a la 0.11.0
 
 **Las memorias archivadas se vuelven a ver.** La 0.11.0 no conoce el archivo: vuelven a las búsquedas, el contexto, las listas, el mapa y los recuentos, y vuelve a extraer de ellas. No se pierde nada: al actualizar otra vez quedan archivadas como antes, y la cola de revisión sigue donde estaba. Mientras tanto, un programa que envíe `include_archived` recibe un 422, y las rutas del archivo un 404.
+
+**La papelera desaparece, y lo recuperado sigue visible**: es una versión normal. Si tienes que borrar un texto allí, [usa `--memory`](operations-erase.es.md#con-una-versión-anterior-de-kairos).
 
 ### Volver a la 0.10.0
 

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
-from memory_platform import erasure, erasure_schema, observability
+from memory_platform import erasure, erasure_schema, observability, trash
 from memory_platform.admin import RETENTION_TABLES, content_manifest, main, prune_tables
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import create_app
@@ -1085,6 +1085,46 @@ class CommandTests(ErasureFixture):
         again = self.run_command('--project', 'p1', '--memory', value['item_id'], '--confirm', '--as', 'root-user', '--reason', REASON)
         self.assertEqual((again['status'], again['rows']), ('nothing_to_erase', {}))
         self.assertEqual(self.dump(), before)
+
+
+class TrashCopyTests(ErasureFixture):
+    """A recovery from the trash copies a text (`restored_from`) and a withdrawal may carry its title: erasing one version reaches them (T-13 of memory-learning)."""
+
+    def cycle(self, restorations=1):
+        """A memory withdrawn with its own title and recovered, so many times: versions 1, 2 (withdrawal), 3 (copy), 4, 5..."""
+        first, _ = self.ingest(SECRET)
+        item = first['item_id']
+        for number in range(restorations):
+            version = 2 + 2 * number
+            self.ingest(OTHER, item, version, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+            trash.restore(self.store, self.admin, 'p1', item, version)
+        return item, first['event_id']
+
+    def test_one_version_of_a_chain_takes_every_copy_and_every_withdrawal(self):
+        for named in ('1', '3', '5'):
+            with self.subTest(version=named):
+                item, _ = self.cycle(2)
+                hashes = self.hashes(item)
+                done = self.erase('--project', 'p1', '--memory', item, '--version', named)
+                self.assertEqual(done['memories'][0]['versions'], [1, 2, 3, 4, 5])
+                self.assert_gone(*hashes)
+                self.assertEqual({row['version']: row['body'].get('restored_from') for row in self.sql('SELECT version,body FROM memory.item_versions WHERE item_id=%s', item)},
+                                 {1: None, 2: None, 3: 1, 4: None, 5: 3}, 'the chain stays')
+
+    def test_the_event_of_the_first_version_takes_the_title_of_the_withdrawal_and_the_copy(self):
+        item, event = self.cycle()
+        self.ingest(OTHER, item, 4, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+        hashes = self.hashes(item)
+        self.erase('--event', event)
+        self.assert_gone(*hashes)
+        self.assertIs(self.sql('SELECT payload FROM memory.memory_items WHERE id=%s', item)[0]['payload']['erased'], True)
+        self.assertEqual(trash.page(self.store, self.admin, 'p1')['items'], [], 'it left the trash')
+
+    def test_a_withdrawal_does_not_take_what_is_under_it(self):
+        first, _ = self.ingest(OTHER)
+        self.ingest(SECRET, first['item_id'], 2, event_type='delete', payload={'title': f'Withdrawn {SECRET}', 'content': ''})
+        done = self.erase('--project', 'p1', '--memory', first['item_id'], '--version', '2')
+        self.assertEqual(done['memories'][0]['versions'], [2])
 
 
 if __name__ == '__main__':

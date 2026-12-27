@@ -73,6 +73,59 @@ def _prepare_extract(receipt, *, scanned=None, scanned_keys=None):
     return dict(receipt, payload=payload)
 
 
+def screen(payload, session_id, agent_id, capture=None):
+    """The secret filter of the ingestion, which a recovery passes as well: `(payload as it would be stored, whether the filter changed it)`. It raises when the text cannot be stored at all."""
+    scanned, scanned_keys = set(), {}
+    removed = {}
+    try:
+        payload,redacted=sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys, report=removed)
+    except MemoryError as exc:
+        if payload.get('validation_status')=='validated' and exc.code in {'invalid_private_block','invalid_private_key_block'}:
+            raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422) from None
+        raise
+    if capture and removed.get('private'):
+        # The fingerprint was checked against the text as sent and is kept in the receipt and the event: a SHA-256 that still covers the private text.
+        raise MemoryError('invalid_private_block','Automatic capture must remove its private blocks before it computes its fingerprint',422)
+    if redacted and payload.get('validation_status')=='validated':
+        raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422)
+    if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):
+        raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
+    if has_sensitive({'session_id':session_id,'agent_id':agent_id}):
+        raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
+    return payload, redacted
+
+
+def capture_mode_of(capture, payload):
+    """The mode of an automatic capture, declared by its `capture` or by the tags of an older client; None for what a person or an agent wrote."""
+    mode = capture['mode'] if capture else None
+    legacy = {tag.removeprefix('capture:') for tag in payload.get('tags') or [] if tag in CAPTURE_TAGS}
+    if len(legacy)>1 or mode and legacy and legacy != {mode}:
+        raise MemoryError('invalid_capture_mode', 'Automatic capture mode is ambiguous', 422)
+    return mode or next(iter(legacy),None)
+
+
+def admit_capture(policy, event_type, auto_mode):
+    """What the policy of the project admits. A withdrawal is always admitted."""
+    if policy['capture_mode'] == 'off' and event_type != 'delete':
+        raise CaptureDisabled()
+    if auto_mode == 'full' and policy['capture_mode'] != 'full' and event_type != 'delete':
+        raise Forbidden('Full automatic capture is disabled for this project')
+
+
+def is_technical(capture, auto_mode, payload):
+    """What gets no vector: an automatic capture, or the activity of an agent."""
+    return bool(capture or auto_mode or payload.get('category') == 'agent-activity')
+
+
+def write_version(c, event, content_hash, payload, *, occurred, deleted):
+    """The current row of a memory, its new version and its session. `event` is the immutable body; `payload`, the one of the current view. The caller holds the memory."""
+    pid, iid = event['project_id'], event['item_id']
+    heading = payload.get('title','')+' '+payload.get('problem','')+' '+payload.get('correction','')
+    c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s)) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,session_id=EXCLUDED.session_id,agent_id=EXCLUDED.agent_id,occurred_at=EXCLUDED.occurred_at,deleted=EXCLUDED.deleted,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en", (pid,iid,event['version'],content_hash,event['event_type'],canonical(payload),event['session_id'],event['agent_id'],occurred,deleted,payload.get('title',''),payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''),*2*(heading,payload.get('content',''))))
+    c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
+    c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))
+
+
 class IngestMixin:
     def _jobs(self, c, project_id, item_id, version, content_hash, resource_type, destinations, operation, *, embed=True):
         destinations=set(destinations).intersection({'extract','embed'})-({'embed'} if operation=='delete' else set())
@@ -145,7 +198,7 @@ class IngestMixin:
         body={'item_id':derived_id,'project_id':row['project_id'],'version':version,'event_type':'learning','session_id':parent['session_id'],'agent_id':parent['agent_id'],'occurred_at':clean(parent['occurred_at']),'payload':payload}
         content_hash=digest(body)
         heading=payload['title']+' '+payload.get('problem','')+' '+payload.get('correction','')  # weight A; the content weighs B
-        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],parent['version'],parent['canonical_hash']))
+        c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en,parent_item_id,parent_version,parent_hash) VALUES(%s,%s,%s,%s,'learning',%s::jsonb,%s,%s,%s,false,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s),%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,deleted=false,superseded_by=NULL,occurred_at=EXCLUDED.occurred_at,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en,parent_version=EXCLUDED.parent_version,parent_hash=EXCLUDED.parent_hash",(row['project_id'],derived_id,version,content_hash,canonical(payload),parent['session_id'],parent['agent_id'],parent['occurred_at'],*3*(heading,payload['content']),row['item_id'],parent['version'],parent['canonical_hash']))
         c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)',(row['project_id'],derived_id,version,content_hash,canonical(body)))
         jobs=self._jobs(c,row['project_id'],derived_id,version,content_hash,'item',[],'upsert')
         generation_id=generation_event_id(row['project_id'], row['item_id'], row['version'])
@@ -177,10 +230,7 @@ class IngestMixin:
             if capture.get('fingerprint') != expected or capture.get('mode') not in {'summary','full'}:
                 raise MemoryError('invalid_capture_fingerprint', 'Automatic capture identity differs from its content', 422)
             auto_mode = capture['mode']
-        legacy_modes = {tag.removeprefix('capture:') for tag in event['payload'].get('tags', []) if tag in CAPTURE_TAGS}
-        if len(legacy_modes)>1 or auto_mode and legacy_modes and legacy_modes != {auto_mode}:
-            raise MemoryError('invalid_capture_mode', 'Automatic capture mode is ambiguous', 422)
-        auto_mode = auto_mode or next(iter(legacy_modes),None)
+        auto_mode = capture_mode_of(capture, event['payload'])
         if auto_mode == 'summary':
             try:
                 body = json.loads(event['payload'].get('content',''))
@@ -196,25 +246,8 @@ class IngestMixin:
             raise MemoryError('invalid_time', 'Timezone is required', 422)
         event['occurred_at'] = occurred.astimezone(timezone.utc).isoformat()
         self.require_permission(actor, event['project_id'], 'write')
-        payload = event['payload'] = dict(event['payload'])
-        scanned, scanned_keys = set(), {}
-        removed = {}
-        try:
-            payload,redacted=sanitize_payload(payload, scanned=scanned, scanned_keys=scanned_keys, report=removed)
-        except MemoryError as exc:
-            if payload.get('validation_status')=='validated' and exc.code in {'invalid_private_block','invalid_private_key_block'}:
-                raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422) from None
-            raise
-        if capture and removed.get('private'):
-            # The fingerprint was checked against the text as sent and is kept in the receipt and the event: a SHA-256 that still covers the private text.
-            raise MemoryError('invalid_private_block','Automatic capture must remove its private blocks before it computes its fingerprint',422)
-        if redacted and payload.get('validation_status')=='validated':
-            raise MemoryError('sensitive_source_requires_review','Validated sources require privacy review before capture',422)
-        if has_sensitive(payload, scanned=scanned, scanned_keys=scanned_keys):
-            raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
+        payload, redacted = screen(dict(event['payload']), event.get('session_id'), event.get('agent_id'), capture)
         event['payload']=payload
-        if has_sensitive({'session_id':event.get('session_id'),'agent_id':event.get('agent_id')}):
-            raise MemoryError('sensitive_source_requires_review','Sensitive capture metadata requires privacy review',422)
         payload.setdefault('facts',[])
         if payload.get('supersedes'):
             payload['supersedes'] = str(uuid.UUID(str(payload['supersedes'])))
@@ -239,10 +272,7 @@ class IngestMixin:
             project = c.execute('SELECT * FROM memory.projects WHERE id=%s FOR SHARE', (pid,)).fetchone()
             invalidate_auth(c)  # the two advisory locks and this one may have waited for a revocation: every check below reads the database again, not the answer of the first one (CWE-367)
             self._require(c, actor, pid, 'write')  # the permission of the start may have been revoked during the waits above
-            if project['policy']['capture_mode'] == 'off' and event['event_type'] != 'delete':
-                raise CaptureDisabled()
-            if auto_mode == 'full' and project['policy']['capture_mode'] != 'full' and event['event_type'] != 'delete':
-                raise Forbidden('Full automatic capture is disabled for this project')
+            admit_capture(project['policy'], event['event_type'], auto_mode)
             if payload.get('validation_status') == 'validated':
                 self._require(c, actor, pid, 'validate')
                 if not payload.get('evidence'):
@@ -269,9 +299,7 @@ class IngestMixin:
                           (event['version'],content_hash,pid,iid,current['version'],current['canonical_hash']))
             else:
                 c.execute('UPDATE memory.memory_items SET deleted=true WHERE project_id=%s AND parent_item_id=%s',(pid,iid))
-            c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s)) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,session_id=EXCLUDED.session_id,agent_id=EXCLUDED.agent_id,occurred_at=EXCLUDED.occurred_at,deleted=EXCLUDED.deleted,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en", (pid,iid,event['version'],content_hash,event['event_type'],canonical(payload),event['session_id'],event['agent_id'],occurred,deleted,payload.get('title',''),payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''),*2*(payload.get('title','')+' '+payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''))))
-            c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
-            c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))
+            write_version(c, event, content_hash, payload, occurred=occurred, deleted=deleted)
             requested = bool(event['generate'] and not deleted)
             archived = bool(current and current['archived_at'] and not deleted)  # a new version does not take it out, and nothing is extracted from it
             # The switch is an instance attribute set by the process that builds the Store (`create_app`, the worker): `Store`'s frozen
@@ -279,8 +307,7 @@ class IngestMixin:
             extraction = bool(getattr(self, 'extraction_enabled', False))
             destinations = ['extract'] if requested and extraction and not archived else []
             # Summary extraction is explicit policy, never automatic transcript capture.
-            technical = bool(capture or auto_mode or payload.get('category') == 'agent-activity')
-            jobs = self._jobs(c,pid,iid,event['version'],content_hash,'item',destinations,'delete' if deleted else 'upsert',embed=not technical)
+            jobs = self._jobs(c,pid,iid,event['version'],content_hash,'item',destinations,'delete' if deleted else 'upsert',embed=not is_technical(capture,auto_mode,payload))
             receipt = {'event_id': event['event_id'], 'item_id': iid, 'version': event['version'], 'status': 'accepted', 'jobs': jobs}
             if requested and not extraction:
                 receipt['extraction'] = 'disabled'  # P-03: accepted, but this server does not extract; additive field

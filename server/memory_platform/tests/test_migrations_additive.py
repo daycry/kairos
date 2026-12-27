@@ -20,7 +20,7 @@ ALTER_UNSAFE = re.compile(r'\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE
 # SQL kept in a literal (`EXECUTE 'DROP ...'`, `c.execute('DELETE FROM ...')`) is still SQL.
 LITERAL_SQL = re.compile(r'(?:^|;)\s*TRUNCATE\b|\b(?:DROP\s+(?:TABLE|INDEX|COLUMN|SCHEMA|DATABASE|VIEW|CONSTRAINT|TYPE|EXTENSION|TRIGGER|FUNCTION)|DELETE\s+FROM|ALTER\s+TABLE)\b', re.IGNORECASE)
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py')
+MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py')
 # The only DELETEs allowed in the Python modules above: runtime replacement of the rows of ONE corpus (bounded by `corpus_id`), not a migration step.
 ALLOWED_DELETES = {'agent_store.py': {'DELETE FROM memory.agent_corpus_entries WHERE corpus_id=%s', 'DELETE FROM memory.agent_corpus_queries WHERE corpus_id=%s'}}
 
@@ -72,7 +72,7 @@ STRONG = {'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiv
 
 
 def sections():
-    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py'))
+    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py'))
 
 
 def latest_version():

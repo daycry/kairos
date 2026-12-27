@@ -2,7 +2,7 @@
 
 # Erase a text for good
 
-**Withdraw** hides a memory, but its text stays in the database. `erase-text` removes the text and everything Kairos made from it. Use it when a secret or somebody's personal data was stored by mistake.
+**Withdraw** hides a memory, but its text stays in the database, with no time limit: whoever reads the project sees its versions in the history, and whoever writes in it can [recover it from the trash](integration.md#trash-see-and-recover-what-was-withdrawn). `erase-text` removes the text and everything Kairos made from it. Use it when a secret or somebody's personal data was stored by mistake.
 
 **If it was a secret, change it now, before anything else.** Erasing it here does not take it back from whoever has already seen it.
 
@@ -25,7 +25,7 @@ If your project is not called `kairos`, as after a [restore](operations-backup.m
 | Options | What it erases |
 |---|---|
 | `--project P --memory ID` | Every version of a memory |
-| `--project P --memory ID --version N` | Only that version (if Kairos extracted it, also those with the same text). If it is the current one, the memory is also withdrawn |
+| `--project P --memory ID --version N` | That version and its copies: the ones recovered from the trash out of it (or the ones it was recovered from), the withdrawal put on top of any of them, which may hold the title, and, if Kairos extracted it, those with the same text. If it reaches the current one, the memory is also withdrawn and leaves the trash |
 | `--event ID` | The version of the memory that this event wrote |
 | `--project P --document ID` | Every version of a document |
 | `--project P --whole-project` | Every text of the project, its lists of work and its knowledge collections. The project and its members stay |
@@ -94,6 +94,8 @@ While it works, the writes of that project wait up to 2 seconds. After that they
 A worker or an API from before 0.10.0 does not know that a text was erased, and can store it again. Do not erase while one is running, for example in the middle of an update. If you go back to 0.9.0 after erasing, do not send again the events of what you erased nor extract again its sources, and repeat the search of step 2 when you return.
 
 Version 0.10.0 erases the text, but it does not know the [usage counts](#what-stays), and neither 0.10.0 nor 0.11.0 know the review queue. They go when you update again.
+
+Version 0.11.0 and earlier do not know the trash. If you go back to one of them, **erase with `--memory`**: their `--version` and `--event` follow neither the recovered copies nor the withdrawal, although they name them in `not_included`.
 
 ## What stays
 

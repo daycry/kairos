@@ -579,6 +579,41 @@ To repeat `accept` or `reject` changes nothing; `snooze` again counts the days f
 
 **Older clients.** kairos-mem keeps its own copy, so an archived memory is still found on that machine.
 
+## Trash: see and recover what was withdrawn
+
+**To withdraw deletes no text.** It takes the memory out of the lists and the searches. Whoever can read the project still sees its versions in the change history, and whoever can write in it can recover it. What is withdrawn is kept with no time limit. To erase the text for good, an administrator uses [`erase-text`](operations-erase.md). Check `capabilities.features.trash` in `GET /v1/auth/me` first.
+
+**What is in the trash:** what somebody withdrew, from the portal, through `/v1`, through MCP or by forgetting it in kairos-mem. Not there: documents (publish them again from their source), what another memory replaced (you see it from the one that replaced it), what `erase-text` erased, and a withdrawal with no version under it. What Kairos extracted from a memory does not show on its own: it comes back with it.
+
+`GET /v1/projects/{project_id}/trash?limit=50&cursor=…` (1 to 100) gives what was withdrawn, the newest first, and `has_more` with `next_cursor`. Each element has:
+
+| Field | What it is |
+|---|---|
+| `item_id`, `version` | The memory and the version of the withdrawal, the one to send to recover it |
+| `title`, `validation_status` | The ones of the version that would come back. The text is not sent |
+| `withdrawn_at` | The date that whoever withdrew it declared |
+| `extracted_from`, `source` | Of an extracted memory that somebody withdrew: its source, and `live` or `gone` when that source is withdrawn or replaced |
+| `extracted` | What happens to what was extracted from it: `returns`, `stays_out` (it can be extracted again) or `null`. The list does not run the secret filter: `returns` may end in `stays_out` |
+
+`POST /v1/projects/{project_id}/trash/{item_id}/restore`, with `{"version": 2, "extract": false}`, recovers it and answers `{"item_id", "version", "event_id", "extracted", "archived"}`:
+
+- **It is a new version**, with the text, type, date, session and agent of the one it had before the withdrawal. The earlier ones are not touched. It returns to the searches at once; to the semantic one, when its vector is computed. Its usage counts stay, and if it was archived it stays archived (`archived: true`). If it was validated, whoever recovers it appears as who validated it.
+- **What Kairos extracted from it comes back without a new version** (`extracted: "restored"`). If it cannot come back, `stays_out`: with `extract: true` it is extracted again (`requested`, or `disabled` if the server does not extract). `null`: there is nothing to offer.
+- **The same request again** gets the same answer and writes nothing.
+- **For clients.** `get_observations` with `include_state` gives it as `live` with a higher version; what was extracted and comes back, `live` with the same version. Sending the original event again returns its receipt and creates no other version.
+
+**Permissions.** To see it you need `write` and `read`. To recover you need `write`, and also `validate` if the version that comes back, or what was extracted and comes back with it, was validated. **Whoever can recover can bring back into view what another person withdrew**; the audit keeps who did it (`memory.restored`).
+
+| Answer | What it means |
+|---|---|
+| 403 `capture_disabled` | The project does not capture. Turn the capture on |
+| 403 `forbidden` | `write` or `validate` is missing, or it was a full automatic capture and the project no longer admits it |
+| 404 `not_found` | There is nothing to recover under that ID: it does not exist, it is of another project, it is not in the trash or it was erased. It does not say which |
+| 409 `trash_conflict` | It changed since you listed it. Ask for the list again |
+| 409 `trash_source_changed` | It is an extracted memory and its source is withdrawn or says something else now |
+| 422 `sensitive_source_requires_review` | The secret filter of today would change something, so it cannot come back. Save what you need in a new memory, without that piece of data, and ask for this one to be erased |
+| 503 `store_busy` or `store_timeout` | Somebody holds what is needed. Nothing was written: send it again |
+
 ## List the projects without counting
 
 `GET /v1/projects` gives each visible project with `counts` and `categories`: to work them out it goes through all its memories. If you only need which projects there are, ask for `GET /v1/projects?view=summary`: each one brings `id`, `title`, `capture_mode` and `temporal_projection`, and no memory is read.
