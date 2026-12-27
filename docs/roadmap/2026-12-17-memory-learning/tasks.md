@@ -15,7 +15,7 @@ verificacion: obligatoria
 
 | | |
 |---|---|
-| **Estado** | borrador |
+| **Estado** | en-progreso |
 | **Fecha** | 2026-12-26 |
 | **Plan** | [`improvement-plan.md`](./improvement-plan.md), con el [contrato entre los dos repositorios](./improvement-plan.md#contrato-entre-kairos-y-kairos-mem) |
 | **Diseño** | `design.md`, lo escribe T-02 |
@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 5 | 10 | 50.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
-| Fase 2 — Entrega 2: papelera y revisión | 0 | 7 | 0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **5** | **17** | **29.4%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| Fase 1 — Entrega 1: contexto útil y medido | 8 | 10 | 80.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 2 — Entrega 2: papelera y revisión | 1 | 7 | 14.3% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **9** | **17** | **52.9%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -99,7 +99,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-03 — Contar qué memorias se usan (Kairos)
 
 - **Descripción**: Kairos guarda por memoria y día cuántas veces se inyectó, se citó y se abrió. `kairos-mem` sube las dos primeras por lotes; las aperturas las cuenta el propio servidor. No cambia ningún resultado de búsqueda.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 74,4h · real —
 - **Tiempo IA (ejec.)**: est. 7,7h · real —
 - **Supervisión**: est. 1,9h (≈25 % IA) · real —
@@ -133,10 +134,13 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - `test_auth_cache` no corre aquí (falta `pglast`): el mismo recorrido, repetido aparte, daba los tres nombres del error y ahora ninguno. 59 pruebas nuevas en total.
 - **fix2**, tras la segunda revisión: repetir un borrado refresca siempre todas las estadísticas de su tipo; al cerrar, el log dice cuántas cuentas quedaron sin guardar; guías y CHANGELOG corregidos. `test_erasure` 56 de 56, `test_usage` 59 de 59, documentación y `test_ci_workflow` sin fallos; dos cambios malos a propósito, detectados. 4 pruebas nuevas más.
 
+**Cierre**: publicada en la 0.11.0 (PR 27, `635594a`), con el CI y las pruebas de navegador en verde.
+
 ### T-04 — Pedir contexto con un presupuesto de tokens (Kairos)
 
 - **Descripción**: `context` acepta `max_tokens`. Reparte el espacio entre lo reciente, lo validado y lo relevante, y devuelve un índice con lo que cuesta abrir cada memoria. Quien no lo pide recibe exactamente lo de hoy.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 57,6h · real —
 - **Tiempo IA (ejec.)**: est. 6,0h · real —
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
@@ -173,6 +177,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **`max_chars`.** `context` nunca es más largo que la respuesta, y 8.000 tokens son 16.000 caracteres: su valor por defecto ya no corta. Sobran la frase de la descripción, los 32.000 del portal y el aviso de la guía.
 - **Contratos** exportados otra vez en `python:3.13`: cambian solo la descripción y el mínimo de `max_tokens`.
 - **Pendiente:** la suite entera, `mcp/tests` y `e2e_portal.py` (Chromium), en GitHub. `design.md` e `improvement-plan.md` siguen con 4 y 400.
+
+**Cierre**: publicada en la 0.11.0 (PR 27, `635594a`), con el CI y las pruebas de navegador en verde.
 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
@@ -249,7 +255,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 
 - **Descripción**: La página «Contexto» deja elegir el presupuesto y enseña el reparto. La ficha dice cuántas veces se inyectó, se citó y se abrió una memoria, y el proyecto enseña su tasa de uso.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-26
 - **Tiempo humano**: est. 28,8h · real —
 - **Tiempo IA (ejec.)**: est. 2,9h · real —
 - **Supervisión**: est. 0,7h (≈25 % IA) · real —
@@ -275,6 +282,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Navegador**: `E2E-01-context-budget` y `E2E-02-usage` pasaron en GitHub antes de la revisión (ejecución 51949594849, 49 de 49). Ejecución del commit final: [51951398493](https://github.com/daycry/kairos/actions/runs/51951398493), verde sobre `c61914f`.
 - **Revisión**: 0 Critical, 2 Important y 5 Minor, corregidos. El porcentaje no sale si hay más citas que entregas o ninguna entrega; el uso va después de los botones y la ficha crece solo hacia abajo; «Limpiar filtros» reinicia el presupuesto.
 - **Pendiente**: M-01, que es de una persona.
+
+**Cierre**: publicada en la 0.11.0 (PR 27, `635594a`), con el CI y las pruebas de navegador en verde.
 
 ### T-07 — Un contexto de arranque que se puede abrir (kairos-mem)
 
@@ -381,7 +390,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-11 — Cola de revisión y archivado, en el servidor (Kairos)
 
 - **Descripción**: Kairos propone archivar lo que nadie usa y revisar lo validado que no se usa. Solo una persona decide. Lo archivado deja de salir en las búsquedas, no pierde nada y vuelve igual.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-27
 - **Tiempo humano**: est. 96,0h · real —
 - **Tiempo IA (ejec.)**: est. 9,9h · real —
 - **Supervisión**: est. 2,5h (≈25 % IA) · real —
@@ -391,16 +401,41 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_review.py`, `test_archived_reads.py`, `test_erasure.py`, `test_migrations_additive.py` y `test_compose_environment.py` · `docker build --target retrieval-eval -f server/memory_platform/Dockerfile .` → mismas métricas
 
 **Criterios de aceptación**
-- [ ] Una prueba recorre todas las lecturas (búsqueda, contexto, Mapa, corpus, sesiones, recuentos) y ninguna enseña lo archivado salvo que se pida. Falla si aparece una consulta nueva a `memory_items` sin clasificar.
-- [ ] Archivar y desarchivar dejan igual el contenido, el hash, las versiones y las relaciones, y quedan en la auditoría (CA-10).
-- [ ] Nunca propone archivar algo validado, con relaciones entrantes, de un proyecto que no envía uso o antes de `MEMORY_ARCHIVE_AFTER_DAYS` (180) desde el inicio de la medición. Una prueba por exclusión (CA-09).
-- [ ] Una memoria tiene como mucho una propuesta abierta, un proyecto como mucho 500, y una rechazada calla el doble del plazo.
-- [ ] Ver y resolver la cola, archivar y desarchivar exigen `validate`. Dos personas a la vez: una resuelve y la otra recibe un 409.
-- [ ] El código nuevo no cambia `validation_status`, `superseded_by` ni el archivado sin una acción autenticada (CA-24).
-- [ ] La tarea periódica corre en un solo worker, por lotes, y no retrasa los trabajos en cola más de un segundo; publica duración, propuestas y fallos (CA-26).
-- [ ] Tras `erase-text` no queda ninguna entrada de la cola que nombre la memoria (CA-28).
+- [x] Una prueba recorre todas las lecturas (búsqueda, contexto, Mapa, corpus, sesiones, recuentos) y ninguna enseña lo archivado salvo que se pida. Excepción declarada: el historial de eventos. Falla si aparece una consulta nueva a `memory_items` sin clasificar.
+- [x] Archivar y desarchivar dejan igual el contenido, el hash, las versiones y las relaciones, y quedan en la auditoría (CA-10).
+- [x] Nunca propone archivar algo validado, con relaciones entrantes, de un proyecto que no envía uso o antes de `MEMORY_ARCHIVE_AFTER_DAYS` (180) desde el inicio de la medición. Una prueba por exclusión (CA-09).
+- [x] Una memoria tiene como mucho una propuesta abierta, un proyecto como mucho 500, y una rechazada calla el doble del plazo.
+- [x] Ver y resolver la cola, archivar y desarchivar exigen `validate`. Dos personas a la vez: una resuelve y la otra recibe un 409.
+- [x] El código nuevo no cambia `validation_status`, `superseded_by` ni el archivado sin una acción autenticada (CA-24).
+- [x] La tarea periódica corre en un solo worker, por lotes, y no retrasa los trabajos en cola más de un segundo; publica duración, propuestas y fallos (CA-26).
+- [x] Tras `erase-text` no queda ninguna entrada de la cola que nombre la memoria (CA-28).
 
 **Notas**: son 27 líneas con `superseded_by IS NULL` en 11 módulos, y tres más que solo miran `deleted`. El campo del contrato es `archived: true` junto a `state: "live"`: un estado nuevo pararía la sincronización de la 1.9.0.
+
+**Evidencia** (cerrada el 2026-12-27)
+
+- **RED:** `PlacesTests` falló antes de tocar las lecturas, con 24 sitios que leen `memory_items` sin decir qué hacen con lo archivado.
+- **Suite entera en GitHub:** 3.455 pruebas, 0 fallos y 0 saltadas, sobre `4fa2fde` ([ejecución 52098897187](https://github.com/daycry/kairos/actions/runs/52098897187)), con `retrieval-eval` dentro de sus límites.
+- **Primera subida, en rojo** (ejecución 52090882080): 16 errores de 3.448, todos de pruebas antiguas cuyas filas o dobles simulados no traían `archived_at` o `include_archived`. En PostgreSQL la columna existe siempre.
+- **Cambios malos hechos a propósito.** Diez sobre el primer código (sin `NOT deleted` en el mantenimiento y al decidir, sin releer el permiso, inyectar como uso, reclamar siempre el proyecto, medir con lo que solo se abrió, borrado y migración sin la cola, aceptar sin volver a mirar, búsqueda sin la condición) y cuatro sobre las correcciones (abrir cuenta al aceptar, mantenimiento en el bucle de trabajos, una sola cancelación al parar, límite de la página con la columna nueva): los catorce hacen fallar una prueba.
+- **Dos revisiones independientes** (permisos, contrato y borrado; concurrencia y rendimiento): 0 Critical, 3 Important y 10 Minor. Los tres Important:
+  - Leer con clave una memoria propuesta impedía aceptarla. Abrirla desde el día de la propuesta ya no cuenta al aceptar.
+  - El límite de una página filtrada dejó de leerse solo del índice: con 60.000 memorias, 10.272 bloques en vez de 138. Vuelve a leerse del índice.
+  - `GET /v1/history` enseña el texto de lo archivado. Se declara como excepción: es el registro de eventos y también conserva lo retirado.
+- **Minor corregidos o explicados en las guías:** propuesta de una memoria ya sustituida, parada antes de que empiece la sentencia, transacciones cortas sin plazo, tope de 500 con memorias bloqueadas, métricas con la función apagada, prueba de que los trabajos no esperan, prueba con el nivel `write` de OAuth, qué da `accepted`, y la extracción pendiente que se cancela al archivar.
+- **Vuelta atrás.** Con el código de la 0.11.0 sobre el esquema 23: enseña lo archivado y admite una versión nueva; al volver, sigue archivado y las propuestas se conservan.
+- **Medidas** con 100.000 memorias y 500.000 filas de uso, en un equipo ocupado: el mantenimiento tarda de 4 a 6,4 s (de 12 a 18 antes de apagar `jit`) y repetir una migración, 0,5 s (2,2 antes).
+- **Contrato** exportado en `python:3.13`: 63 pruebas de compatibilidad, 0 fallos. 34 herramientas. En el MCP solo aparece `archived`, opcional, en los aciertos.
+
+**Límites declarados**
+
+- La cadena de versiones no marca si lo que sustituyó o fue sustituido está archivado.
+- `status=accepted` no enseña lo que se archivó, y para saberlo recorre todo lo archivado: con 6.000, 24.171 bloques.
+- Si se abre una propuesta con clave y se deja la decisión para otro día, el mantenimiento puede quitarla. Se archiva por su id.
+- El recuento de memorias por proyecto ya no se lee solo del índice. La misma sentencia ya leía el contenido de todas.
+- Sin medir: duración de la migración 23 con tablas grandes, y búsqueda por vectores con muchas memorias archivadas.
+
+**Desvíos:** `mp/admin.py` no hizo falta. Se tocaron además `mp/usage.py`, `mp/retrieval.py`, `mp/context_budget.py`, `mp/store_common.py`, `mp/store_ingest.py`, `mp/store_jobs.py`, varias pruebas antiguas, y las guías de integración, monitorización y actualización.
 
 ### T-12 — La vista «Revisión» (Kairos)
 
