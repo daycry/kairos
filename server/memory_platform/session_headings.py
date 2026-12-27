@@ -13,7 +13,7 @@ HEADINGS = """WITH recent AS MATERIALIZED (
             CASE WHEN m.category='agent-session' AND char_length(m.content)<=%(summary)s THEN m.content END AS summary
         FROM unnest(%(sessions)s::text[]) AS s(id) CROSS JOIN LATERAL (
             SELECT i.id,i.occurred_at,f.title,f.category,f.tags,f.content FROM (SELECT x.id,x.occurred_at,x.payload FROM memory.memory_items x
-                WHERE x.project_id=%(project)s AND x.session_id=s.id AND NOT x.deleted AND x.superseded_by IS NULL ORDER BY x.occurred_at DESC,x.id DESC LIMIT %(window)s) i
+                WHERE x.project_id=%(project)s AND x.session_id=s.id AND NOT x.deleted AND x.superseded_by IS NULL AND x.archived_at IS NULL ORDER BY x.occurred_at DESC,x.id DESC LIMIT %(window)s) i
             CROSS JOIN LATERAL jsonb_to_record(i.payload) AS f(title text,category text,tags jsonb,content text)) m
         WHERE m.category IS DISTINCT FROM 'agent-activity'
     ), named AS (

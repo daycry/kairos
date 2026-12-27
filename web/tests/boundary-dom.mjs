@@ -27,6 +27,8 @@ export function createDom() {
   // An element that leaves the page, or is disabled or hidden, does not keep the focus: it is on `body`, where a person with a keyboard starts again.
   const focusable = node => { if (!node.isConnected || node.disabled) return false; for (let at = node; at; at = at.parent) if (at.hidden || at.tagName === 'dialog' && !at.open) return false; return true; };
   Object.defineProperty(document, 'activeElement', { get: () => active && focusable(active) ? active : document.body });
+  // What is taken off the page loses the focus, also when it is put back at once, as a browser does (`replaceChildren` of the same rows).
+  const off = gone => { for (let at = active; at; at = at.parent) if (at === gone) { active = undefined; return; } };
   class Element extends EventTarget {
     #disabled = false;
     constructor(tag = 'div') {
@@ -48,7 +50,7 @@ export function createDom() {
     append(...nodes) { nodes.forEach(n => { n.parent = this; this.children.push(n); if (this.tagName === 'select' && this.children.length === 1) this.value = n.value; }); }
     prepend(...nodes) { nodes.forEach(n => n.parent = this); this.children.unshift(...nodes); }
     insertBefore(node, reference) { node.parent = this; const index = this.children.indexOf(reference); if (index < 0) this.children.push(node); else this.children.splice(index, 0, node); }
-    replaceChildren(...nodes) { this.children.forEach(n => n.parent = undefined); this.children = []; this.text = ''; if (this.tagName === 'select') this.value = ''; this.append(...nodes); }
+    replaceChildren(...nodes) { this.children.forEach(off); this.children.forEach(n => n.parent = undefined); this.children = []; this.text = ''; if (this.tagName === 'select') this.value = ''; this.append(...nodes); }
     setAttribute(name, value) { this.attributes[name] = value; }
     getAttribute(name) { return this.attributes[name]; }
     removeAttribute(name) { delete this.attributes[name]; }
@@ -62,7 +64,7 @@ export function createDom() {
     // As in a browser: `close()` gives the focus back at once to what had it before, and says `close` LATER, when the code that closed it has gone on.
     showModal() { this.before = document.activeElement; this.open = true; this.focus(); }
     close(value) { if (!this.open) return; if (value !== undefined) this.returnValue = value; this.open = false; this.before?.focus(); setImmediate(() => this.dispatchEvent(new Event('close'))); }
-    remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = undefined; }
+    remove() { off(this); if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = undefined; }
     reportValidity() { return true; }
     requestSubmit() { this.dispatchEvent(new Event('submit', { cancelable: true })); }
     closest(selector) { let node = this; while (node && !matches(node, selector)) node = node.parent; return node ?? null; }

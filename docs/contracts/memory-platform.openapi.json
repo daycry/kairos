@@ -52,6 +52,38 @@
         "title": "Actor",
         "type": "object"
       },
+      "ArchivedNote": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "archived",
+          "archived_at"
+        ],
+        "title": "ArchivedNote",
+        "type": "object"
+      },
       "Attention": {
         "additionalProperties": false,
         "description": "Something the caller can act on. `jobs_failed`: `count` failed jobs that trying again may fix, as `GET /v1/jobs?retryable=true` lists them (`retry`, or `review` without `write`); `capture_off` and `facts_off`: the project does not capture, or stores the facts of\n`count` memories without drawing them (only for who can `enable` it); `token_expiring` (less than 7 days: `rotate`, or `review` for who may not) and `token_unused` (45 days: `revoke`): a credential of `GET /v1/keys`.",
@@ -480,6 +512,12 @@
             "maxItems": 100,
             "title": "Exclude Categories",
             "type": "array"
+          },
+          "include_archived": {
+            "default": false,
+            "description": "Also the archived memories",
+            "title": "Include Archived",
+            "type": "boolean"
           },
           "layers": {
             "anyOf": [
@@ -1225,6 +1263,18 @@
             ],
             "title": "Projects"
           },
+          "review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server proposes what to archive and archives (`/v1/projects/{project_id}/review`, `/v1/notes/{item_id}/archive`); absent in older servers.",
+            "title": "Review"
+          },
           "server_extraction": {
             "anyOf": [
               {
@@ -1243,6 +1293,18 @@
             },
             "title": "Tool Profiles",
             "type": "array"
+          },
+          "trash": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server lists what was withdrawn and recovers it (`/v1/projects/{project_id}/trash`); absent in older servers.",
+            "title": "Trash"
           },
           "usage": {
             "anyOf": [
@@ -1595,6 +1657,19 @@
       "Hit": {
         "additionalProperties": false,
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true when the memory is archived; only in the answer to a request with `include_archived`",
+            "title": "Archived"
+          },
           "category": {
             "anyOf": [
               {
@@ -2712,6 +2787,18 @@
             "title": "Occurred At",
             "type": "string"
           },
+          "restored_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This version was recovered from the trash: it copies the version of this number",
+            "title": "Restored From"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
@@ -2756,6 +2843,12 @@
         "additionalProperties": false,
         "description": "`GET /v1/notes/{id}/versions` (A6). With `has_more`, ask again with `before` = the last `version` received.",
         "properties": {
+          "archived": {
+            "default": false,
+            "description": "The memory is archived: no search, list or context shows it",
+            "title": "Archived",
+            "type": "boolean"
+          },
           "chain": {
             "items": {
               "$ref": "#/components/schemas/ChainedNote"
@@ -4286,6 +4379,213 @@
         "title": "QueueWorker",
         "type": "object"
       },
+      "ReviewDecided": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "item_id",
+          "snoozed_until"
+        ],
+        "title": "ReviewDecided",
+        "type": "object"
+      },
+      "ReviewDecision": {
+        "additionalProperties": false,
+        "description": "`accept` archives the memory when the proposal is of `kind` `archive`, and says that it is still good when it is `review`.",
+        "properties": {
+          "action": {
+            "enum": [
+              "accept",
+              "snooze",
+              "reject"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "snooze_days": {
+            "anyOf": [
+              {
+                "description": "Only with `snooze`; 30 without it.",
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snooze Days"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ReviewDecision",
+        "type": "object"
+      },
+      "ReviewPage": {
+        "additionalProperties": false,
+        "properties": {
+          "archive_after_days": {
+            "description": "Days without use after which this server proposes a memory (`MEMORY_ARCHIVE_AFTER_DAYS`). 0: it proposes nothing; what was proposed stays to be decided.",
+            "title": "Archive After Days",
+            "type": "integer"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProposal"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "measured_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day with something injected or cited. null: nobody measures this project, so nothing is proposed.",
+            "title": "Measured Since"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more",
+          "measured_since",
+          "archive_after_days"
+        ],
+        "title": "ReviewPage",
+        "type": "object"
+      },
+      "ReviewProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`archive`: nobody uses it and nothing depends on it. `review`: it is validated and nobody uses it, so somebody should read it again. The list may grow: ignore the values you do not know.",
+            "enum": [
+              "archive",
+              "review"
+            ],
+            "title": "Kind",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "reason": {
+            "const": "unused",
+            "description": "The list may grow: ignore the values you do not know.",
+            "title": "Reason",
+            "type": "string",
+            "x-kairos-open-enum": true
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "snoozed",
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "item_id",
+          "title",
+          "validation_status",
+          "reason",
+          "created_at"
+        ],
+        "title": "ReviewProposal",
+        "type": "object"
+      },
       "ScheduledCheck": {
         "additionalProperties": false,
         "description": "How the last scheduled copy, or the last round-trip probe, ended. `not_scheduled`: this installation does not repeat it, which is not a failure. `late`: another one should have ended.",
@@ -4413,6 +4713,12 @@
             "maxItems": 100,
             "title": "Exclude Categories",
             "type": "array"
+          },
+          "include_archived": {
+            "default": false,
+            "description": "Also the archived memories, each one with `archived: true`. `POST /v1/graph` ignores it: the Map never draws them",
+            "title": "Include Archived",
+            "type": "boolean"
           },
           "layers": {
             "anyOf": [
@@ -4957,6 +5263,196 @@
           "project_ids"
         ],
         "title": "Timeline",
+        "type": "object"
+      },
+      "TrashItem": {
+        "additionalProperties": false,
+        "description": "A withdrawn memory. `title` and `validation_status` are the ones of the version that would come back; the text is not sent.",
+        "properties": {
+          "extracted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "returns",
+                  "stays_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was extracted from it: `returns` with it, or `stays_out` and can be asked again. The list does not run the secret filter: `returns` may end in `stays_out`",
+            "title": "Extracted"
+          },
+          "extracted_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory this one was extracted from",
+            "title": "Extracted From"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "live",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of an extracted memory: whether its source is there, neither withdrawn nor replaced",
+            "title": "Source"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the withdrawal: what a recovery sends back",
+            "title": "Version",
+            "type": "integer"
+          },
+          "withdrawn_at": {
+            "description": "The date that whoever withdrew it declared",
+            "format": "date-time",
+            "title": "Withdrawn At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "title",
+          "validation_status",
+          "withdrawn_at",
+          "extracted_from",
+          "source",
+          "extracted"
+        ],
+        "title": "TrashItem",
+        "type": "object"
+      },
+      "TrashPage": {
+        "additionalProperties": false,
+        "description": "`GET /v1/projects/{id}/trash`: the newest withdrawal first. With `has_more`, ask again with `cursor` = `next_cursor`.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrashItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "TrashPage",
+        "type": "object"
+      },
+      "TrashRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "extract": {
+            "default": false,
+            "description": "Ask to extract again when what was extracted from it does not come back",
+            "title": "Extract",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the withdrawal, as the list gives it",
+            "maximum": 2147483646.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "TrashRestore",
+        "type": "object"
+      },
+      "TrashRestored": {
+        "additionalProperties": false,
+        "description": "The new version. The same request again gets the same answer and writes nothing.",
+        "properties": {
+          "archived": {
+            "description": "It was archived and stays so: no search shows it",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "extracted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "restored",
+                  "requested",
+                  "disabled",
+                  "stays_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracted"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "version",
+          "event_id",
+          "archived"
+        ],
+        "title": "TrashRestored",
         "type": "object"
       },
       "UsageBatch": {
@@ -8059,6 +8555,25 @@
             }
           },
           {
+            "description": "`only`: the archived memories, which no other list shows.",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "only",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`only`: the archived memories, which no other list shows.",
+              "title": "Archived"
+            }
+          },
+          {
             "description": "Only the memories with this validation status, filtered in the server before the page.",
             "in": "query",
             "name": "validation_status",
@@ -8160,6 +8675,216 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/notes/{item_id}/archive": {
+      "post": {
+        "operationId": "kairos_note_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not validate in this project, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such live memory or proposal in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Note Archive"
+      }
+    },
+    "/v1/notes/{item_id}/unarchive": {
+      "post": {
+        "operationId": "kairos_note_unarchive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not validate in this project, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such live memory or proposal in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Note Unarchive"
       }
     },
     "/v1/notes/{item_id}/usage": {
@@ -11346,6 +12071,273 @@
         "summary": "Put Policy"
       }
     },
+    "/v1/projects/{project_id}/review": {
+      "get": {
+        "operationId": "kairos_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "snoozed",
+                "accepted",
+                "rejected"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not both read and validate in this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review Page"
+      }
+    },
+    "/v1/projects/{project_id}/review/{review_id}": {
+      "post": {
+        "operationId": "kairos_review_decide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDecided"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not validate in this project, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or no such live memory or proposal in it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "review_conflict: it is decided already in another way; review_stale: the memory was validated, cited or replaced since, and was not archived"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review Decide"
+      }
+    },
     "/v1/projects/{project_id}/team-brief": {
       "get": {
         "operationId": "kairos_team_brief",
@@ -11717,6 +12709,275 @@
           }
         },
         "summary": "Archive Team Work"
+      }
+    },
+    "/v1/projects/{project_id}/trash": {
+      "get": {
+        "operationId": "kairos_trash",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not both write and read in this project"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trash Page"
+      }
+    },
+    "/v1/projects/{project_id}/trash/{item_id}/restore": {
+      "post": {
+        "operationId": "kairos_trash_restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashRestored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "capture_disabled: the project does not capture. forbidden: the credential does not write in this project, or does not validate and what comes back was validated, or it was a full automatic capture and the project does not admit it, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential, or nothing to recover under this identifier"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "trash_conflict: the memory changed since it was listed; trash_source_changed: the memory it was extracted from is withdrawn or says something else now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "sensitive_source_requires_review: the secret filter would change it today, so it cannot come back. invalid_request: Invalid request body"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "store_busy or store_timeout: somebody holds what it needs; nothing was written, so send it again",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trash Restore"
       }
     },
     "/v1/projects/{project_id}/usage": {

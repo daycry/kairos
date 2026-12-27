@@ -2,9 +2,41 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.11.0.
+El servidor y kairos-mcp están en la versión 0.12.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.12.0.
 
 ## [Sin publicar]
+
+## [0.12.0] - 2026-12-27
+
+**Tú decides qué ya no sirve, y puedes recuperar lo que se retiró por error.**
+
+**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0110) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar). Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices. **Si alguna vez borraste un texto con `erase-text --version`**, busca al actualizar [los títulos que pudo dejar](docs/operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
+
+### Añadido — Recuperar lo retirado por error (memory-learning, T-13)
+
+- **Lo que alguien retiró se puede ver y recuperar.** Vuelve como versión nueva, con su texto, y con lo que Kairos había extraído de ella. [Cómo funciona](docs/integration.es.md#papelera-ver-y-recuperar-lo-retirado).
+- **El portal tiene papelera, «Memoria › Papelera»**, para quien puede escribir y leer. La ficha de una memoria recuperada dice de qué versión viene. Al retirar una memoria ahora se dice que su texto se conserva, y la retirada ya no lleva el título de la memoria. [Cómo se usa](docs/manual.es.md#papelera).
+- **Retirar no borra el texto, y se guarda sin plazo.** Para borrarlo de forma definitiva sigue haciendo falta `erase-text`, que ahora alcanza también las copias recuperadas y el título que llevara la retirada. Lo borrado así no aparece en la papelera.
+- **No vuelve lo que hoy no se guardaría**: si el filtro de secretos cambiaría algo, o el proyecto no captura, se rechaza.
+- **Equipos con kairos-mem.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
+- **Para los clientes.** `GET /v1/projects/{project_id}/trash` y `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` en las versiones de una memoria; `features.trash` en `/v1/auth/me`.
+
+### Cambiado — Diagnóstico enseña títulos (memory-learning, T-14)
+
+- **Las operaciones, las entregas y los eventos llevan el título de la memoria** y abren su ficha, en vez de un identificador. Los identificadores quedan plegados en «Datos técnicos», con un botón para copiar cada uno.
+- **Una memoria retirada o borrada se dice como tal**, sin título ni enlace. Su texto sigue en el registro de Eventos, plegado en «Ver contenido», que avisa de que es el que llegó entonces, también en una versión anterior.
+- **Para los clientes.** Las filas de `GET /v1/jobs`, `/v1/history` y `/v1/activity-log` pueden llevar [`subject`](docs/integration.es.md#de-qué-trata-un-trabajo-una-entrega-o-un-evento). Es un campo nuevo; los demás no cambian.
+
+### Añadido — Archivar lo que nadie usa (memory-learning, T-11)
+
+- **Una memoria se puede archivar.** Deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y no se pierde nada de ella: puedes sacarla cuando quieras.
+- **Kairos propone qué archivar y decide una persona.** Una vez al día busca memorias que nadie citó ni abrió en 180 días, solo en los proyectos que envían su uso. Nunca archiva por su cuenta, y una memoria validada solo se propone para volver a leerla. [Cómo funciona](docs/integration.es.md#archivar-lo-que-nadie-usa).
+- **`MEMORY_ARCHIVE_AFTER_DAYS`** cambia el plazo (de 90 a 365 días) o apaga las propuestas (0).
+- **Para los clientes.** `GET /v1/projects/{project_id}/review` y `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` y `/unarchive`; `include_archived` en `/v1/search` y `/v1/context`. Una memoria archivada llega con `archived: true` y sigue siendo `live`. `features.review` en `/v1/auth/me` dice si el servidor los tiene. La cola dice también el plazo del servidor en `archive_after_days`.
+
+### Añadido — La página «Revisión» del portal (memory-learning, T-12)
+
+- **Quien puede validar y leer tiene «Revisión»:** acepta, pospone o rechaza lo que Kairos propone archivar, ve lo archivado y lo desarchiva; la ficha de una memoria gana «Archivar» y «Desarchivar». [Cómo se usa](docs/manual.es.md#revisión).
 
 ## [0.11.0] - 2026-12-26
 

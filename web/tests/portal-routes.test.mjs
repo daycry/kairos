@@ -15,6 +15,16 @@ test('the menu has exactly the seven entries of DC-11, in order, and Diagnóstic
   assert.equal(menu({ ...user, delegate: { alpha: ['admin'] }, delegate_keys: { alpha: ['admin'] } }).includes('diagnostics'), false);
 });
 
+test('Revisión is after Memoria, for who may validate and read in some project of a server that has it (T-12)', () => {
+  const reviews = (permissions, review = true) => ({ ...user, features: { observation_state: true, review }, projects: { alpha: { permissions } } });
+  assert.deepEqual(menu(reviews(['read', 'validate'])).map(view => entries[view].title), ['Inicio', 'Buscar', 'Memoria', 'Revisión', 'Trabajo', 'Sesiones', 'Proyecto']);
+  for (const without of [reviews(['read', 'write']), reviews(['validate']), reviews(['read', 'validate'], false)]) assert.equal(menu(without).includes('review'), false);
+  assert.deepEqual(names(tabsOf('review', reviews(['read', 'validate']))), ['Propuestas', 'Archivadas']);
+  assert.deepEqual(tabsOf('review', user), []);
+  // With the address by hand it stays: the page explains.
+  assert.deepEqual([routeOf('?view=review', user).view, routeOf('?view=review', user).refused], ['review', false]);
+});
+
 test('Compartir is there for whoever administers a project or has been offered one (T-91)', () => {
   const four = ['Captura', 'Compartir', 'Claves', 'Conectar agente'];
   assert.deepEqual(names(tabsOf('project', { ...user, projects: { alpha: { permissions: ['read'], share: ['read'] } } })), four);

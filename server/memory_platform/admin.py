@@ -23,7 +23,8 @@ from .offsite import CycleError, parse_destination, record_failure, run_cycle, r
 from .models import ProjectInput
 from .store_access import provision_it_service, retire_it_service
 from .store import Store
-from .store_vectors import CURRENT_RESOURCE
+from .store_jobs import BACKFILL_ENQUEUE
+from .store_vectors import current_resource
 
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
@@ -144,15 +145,6 @@ def backfill_remaining(connection, params):
     return connection.execute('SELECT count(*) AS n FROM (' + union + ') r' + BACKFILL_PENDING, params).fetchone()['n']
 
 
-# Queue the job, or put a finished one (succeeded/failed) back in the queue with a fresh attempt budget; a job in flight is never touched.
-BACKFILL_ENQUEUE = """
-INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,priority)
-VALUES(%s,%s,%s,%s,%s,%s,'embed','upsert',1)
-ON CONFLICT(project_id,item_id,version,resource_type,destination,operation) DO UPDATE
-SET state='pending',attempts=0,available_at=clock_timestamp(),lease_until=NULL,worker_id=NULL,error_code=NULL,canonical_hash=EXCLUDED.canonical_hash,priority=1
-WHERE memory.jobs.state IN ('succeeded','failed') RETURNING id
-"""  # priority 1: the worker serves every live write (priority 0) first
-
 # A resource whose whole text is ONE fragment and that already has a current item vector of the model (the previous worker embedded exactly that
 # text) needs no provider call: its fragment is that vector.
 BACKFILL_DERIVE = """
@@ -167,10 +159,11 @@ ON CONFLICT DO NOTHING RETURNING 1
 # Item vectors of resources that are no longer current (older versions, superseded, deleted: written before fragments existed, so still
 # flagged unchunked) are derived data nobody can search. Flagging them keeps the partial index `memory_embeddings_unchunked` limited to live work.
 # Never a DELETE. Parameters: project x2, after (project, item, type, version, model) x1 + x5 (or NULL), the eight of CURRENT_RESOURCE, limit.
+# An archived memory is live work: it comes back as it was, and flagged without fragments no vector route would see it.
 STALE_UNCHUNKED = '''WITH stale AS (SELECT e.project_id,e.item_id,e.resource_type,e.version,e.model FROM memory.embeddings e
     WHERE NOT e.chunked AND (%s::text IS NULL OR e.project_id=%s)
     AND (%s::text IS NULL OR (e.project_id,e.item_id,e.resource_type,e.version,e.model)>(%s,%s,%s,%s,%s))
-    AND NOT ''' + CURRENT_RESOURCE + ''' ORDER BY e.project_id,e.item_id,e.resource_type,e.version,e.model LIMIT %s),
+    AND NOT ''' + current_resource(include_archived=True) + ''' ORDER BY e.project_id,e.item_id,e.resource_type,e.version,e.model LIMIT %s),
 marked AS (UPDATE memory.embeddings e SET chunked=true FROM stale s WHERE e.project_id=s.project_id AND e.item_id=s.item_id AND e.resource_type=s.resource_type
     AND e.version=s.version AND e.model=s.model RETURNING 1)
 SELECT project_id,item_id,resource_type,version,model FROM stale ORDER BY project_id,item_id,resource_type,version,model'''
@@ -452,10 +445,11 @@ def main(argv=None):
     erase.add_argument('--project', help='The project; an --event already says it')
     what = erase.add_mutually_exclusive_group(required=True)
     what.add_argument('--memory', metavar='ID', help='Every version of this memory, or only --version')
-    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote')
+    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote, with its copies recovered from the trash and the withdrawals on top of them')
     what.add_argument('--document', metavar='ID', help='Every version of this document')
     what.add_argument('--whole-project', action='store_true', help='Every text of the project; the project, its members and its identifiers stay')
-    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version. If it is the current one the memory is withdrawn')
+    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version, with its copies recovered from the trash and the withdrawals on top of them. If it reaches the current one the memory is withdrawn. '
+                       'To erase what is in the trash, leave it out')
     erase.add_argument('--confirm', action='store_true', help='Erase. It cannot be undone; it needs --as and --reason')
     erase.add_argument('--as', dest='operator', metavar='USER', help='The active administrator who answers for the erasure: the audit keeps it')
     erase.add_argument('--reason', help='Why, for the audit. Never write in it what you are erasing')

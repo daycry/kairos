@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.11.0](server-install.md#update-from-0110), [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -166,7 +166,7 @@ The Google configuration is in [Google setup](configuration.md#google-setup-in-m
 
 ## What each migration blocks
 
-`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts of the texts that you erased with 0.10.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
+`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts and the review proposals of the texts that you erased with 0.10.0 or 0.11.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
 
 See which versions you have applied:
 
@@ -190,8 +190,10 @@ Only the missing versions affect you:
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
 | 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
+| 23 | The archive of memories and its review queue | Reads and writes of `memory_items`, and writes to `projects`, for an instant |
+| 24 | An index of the trash, and two corrections of old rows that run again in every migration | Writes to `memory_items` while the index is created. From 0.10.0 or 0.11.0 the reads wait too, until the end of the migration, because version 23 already has the table |
 
-The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
+The table follows the order in which they are applied: 18 and 19 go before 16, and 20 to 24 go last.
 
 Times measured on an isolated database. Take them as an order of magnitude, because they depend on the disk and the CPU:
 
@@ -199,7 +201,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
 - Version 22: 1 to 4 s with 400,000 memories.
-- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, from 7 to 14 seconds on a busy machine: each time, it looks for counts of erased memories.
+- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, half a second: each time, it looks for counts of erased memories.
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 
@@ -212,6 +214,21 @@ python scripts/deploy-memory.py --apply --stop-services-before-migrate
 The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
 
 This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
+
+### Titles that an earlier erasure left
+
+An `erase-text --version` of 0.11.0 or earlier did not erase the withdrawal put on top of the version, which may hold the title of the memory. The migration makes the memory count as erased and takes it out of the trash, but **that title is still stored**. This order lists those cases, with the version that was erased:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
+```
+
+In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. For each row, [erase it again](operations-erase.md#erase-it), first as a rehearsal and then with `--confirm`, `--as` and `--reason`:
+
+- **If you want to keep nothing of that memory**, with `--project <project_id> --memory <item_id>` and **no `--version`**. It is the safe one: an earlier version may have erased only a copy recovered from the trash, and the original text is still in another version.
+- **If you want to keep its other versions**, add `--version <version>`, and look at `not_included` in the answer: it names the versions that keep their text.
+
+An empty list does not prove that the text is gone, only that no title of these is left. If you went back to 0.11.0 and erased there with `--version` a memory recovered from the trash, the list does not show it: erase it again with `--memory` and no `--version`. What proves it is the search of step 2 of [Erase it](operations-erase.md#erase-it).
 
 ### Space and memory to migrate
 
@@ -275,9 +292,17 @@ The rollback is complete when the containers AND `:latest` point to the previous
 
 To go forward again, correct the problem and run `--apply`: it will build again.
 
+### Go back to 0.11.0
+
+**The archived memories are seen again.** Version 0.11.0 does not know the archive: they return to the searches, the context, the lists, the map and the counts, and it extracts from them again. Nothing is lost: when you update again they are archived as before, and the review queue goes on where it was. Meanwhile, a program that sends `include_archived` gets a 422, and the routes of the archive a 404.
+
+**The trash is gone, and what was recovered is still seen**: it is a normal version. If you have to erase a text there, [use `--memory`](operations-erase.md#with-an-earlier-version-of-kairos). If you erased there with `--version`, repeat it with `--memory` and no `--version` after you update.
+
 ### Go back to 0.10.0
 
 Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget) from `/v1`, and the whole answer, without the limit, from `/mcp/`. If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
+
+What [0.11.0](#go-back-to-0110) does with the archived memories and with the trash happens here too.
 
 ### Go back to 0.9.0
 

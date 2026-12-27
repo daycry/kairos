@@ -23,10 +23,11 @@ BODIES = {
     'kairos_work_state_write': WORK, 'kairos_team_work_write': WORK, 'kairos_work_state_archive': {'list': 'l'}, 'kairos_team_work_archive': {'list': 'l'}, 'kairos_get_observations': {'ids': [OTHER]}, 'kairos_build_corpus': {'name': 'c'}, 'kairos_prime_corpus': {},
     'kairos_query_corpus': {'question': 'q'}, 'kairos_rebuild_corpus': {'expected_version': 1},
     'kairos_corpus_answer': {'question': 'q', 'request_id': 'r', 'expected_session_id': 's', 'expected_generation': 1}, 'memory_rotate_key': {}, 'memory_update_user': {'disabled': True},
-    'memory_replace_grants': {'grants': []}, 'memory_oauth_decision': {'approve': False},
+    'kairos_review_decide': {'action': 'reject'}, 'kairos_trash_restore': {'version': 2}, 'memory_replace_grants': {'grants': []}, 'memory_oauth_decision': {'approve': False},
     'memory_publish_document': {'document_id': OTHER, 'version': 1, 'title': 't', 'content': 'c', 'source': {'uri': 'fixture://t'}, 'validation': {'status': 'validated', 'evidence': [], 'validated_by': 't'}},
 }
-QUERIES = {'kairos_observation_search': {'query': 'q'}, 'kairos_corpus': {'name': 'c'}, 'memory_delete_document': {'version': 1}, 'kairos_session_summary': {'project_id': 'p1'}, 'kairos_note_versions': {'project_id': 'p1'}, 'kairos_note_usage': {'project_id': 'p1'}}
+QUERIES = {'kairos_observation_search': {'query': 'q'}, 'kairos_corpus': {'name': 'c'}, 'memory_delete_document': {'version': 1}, 'kairos_session_summary': {'project_id': 'p1'}, 'kairos_note_versions': {'project_id': 'p1'}, 'kairos_note_usage': {'project_id': 'p1'},
+           'kairos_note_archive': {'project_id': 'p1'}, 'kairos_note_unarchive': {'project_id': 'p1'}}
 KEY_ONLY = {'kairos_usage_record'}  # a session is refused before anything of the request is read
 
 

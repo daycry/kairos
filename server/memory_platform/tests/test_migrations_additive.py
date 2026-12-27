@@ -14,13 +14,13 @@ from memory_platform.tests.accounts import sign_in
 from memory_platform.tests.schema_history import SCHEMA_V12
 
 PACKAGE = Path(__file__).parents[1]
-DESTRUCTIVE = re.compile(r'\b(DROP|TRUNCATE|DELETE|RENAME)\b', re.IGNORECASE)
+DESTRUCTIVE = re.compile(r'\b(DROP|TRUNCATE|(?<!\bON )DELETE|RENAME)\b', re.IGNORECASE)  # `ON DELETE CASCADE` of a new foreign key deletes nothing
 # Clauses of an `ALTER TABLE` that rewrite or tighten what exists, in ANY position of a multi-clause statement.
 ALTER_UNSAFE = re.compile(r'\bALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE\b|\bSET\s+NOT\s+NULL\b', re.IGNORECASE)
 # SQL kept in a literal (`EXECUTE 'DROP ...'`, `c.execute('DELETE FROM ...')`) is still SQL.
 LITERAL_SQL = re.compile(r'(?:^|;)\s*TRUNCATE\b|\b(?:DROP\s+(?:TABLE|INDEX|COLUMN|SCHEMA|DATABASE|VIEW|CONSTRAINT|TYPE|EXTENSION|TRIGGER|FUNCTION)|DELETE\s+FROM|ALTER\s+TABLE)\b', re.IGNORECASE)
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py')
+MIGRATION_SOURCES = ('schema.sql', 'agent_store.py', 'extended_store.py', 'corpus_answers.py', 'store_vectors.py', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py')
 # The only DELETEs allowed in the Python modules above: runtime replacement of the rows of ONE corpus (bounded by `corpus_id`), not a migration step.
 ALLOWED_DELETES = {'agent_store.py': {'DELETE FROM memory.agent_corpus_entries WHERE corpus_id=%s', 'DELETE FROM memory.agent_corpus_queries WHERE corpus_id=%s'}}
 
@@ -72,7 +72,7 @@ STRONG = {'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiv
 
 
 def sections():
-    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py'))
+    return ''.join((PACKAGE / name).read_text(encoding='utf-8') for name in ('schema.sql', 'erasure_schema.py', 'usage_schema.py', 'review_schema.py', 'trash_schema.py'))
 
 
 def latest_version():
@@ -524,7 +524,7 @@ class AccessSchemaTests(unittest.TestCase):
         with self.psycopg.connect(self.dsn) as c:
             after = catalog_snapshot(c)
             self.assertEqual(additive_violations(before, after), [])
-            self.assertEqual(self.tables(c), tables_before | self.V16_TABLES | set(self.V22_COLUMNS), 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05 and version 22 its two')
+            self.assertEqual(self.tables(c), tables_before | self.V16_TABLES | set(self.V22_COLUMNS) | set(self.V23_COLUMNS), 'versions 13 to 15 create no table; version 16 creates exactly the six of DC-05, version 22 its two and version 23 its two')
             assert_contiguous_versions(self, c, 18)
             self.assertEqual(c.execute('SELECT count(*) FROM memory.schema_versions WHERE version=13').fetchone()[0], 1)
             key = c.execute("SELECT expires_at,last_used_at,replaced_by,limits,write_quota_day,write_quota_used FROM memory.api_keys WHERE id='k1'").fetchone()
@@ -778,6 +778,33 @@ class AccessSchemaTests(unittest.TestCase):
             with self.psycopg.connect(self.dsn) as c:
                 self.assertEqual(catalog_snapshot(c), first, index)
 
+    V24_TRASH = ("CREATE INDEX memory_items_trash ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) "
+                 "WHERE (deleted AND (event_type = 'delete'::text) AND (superseded_by IS NULL) AND (version > 1) AND (NOT (payload ? 'erased'::text)))")
+    V23_COLUMNS = {'review_queue': {'id', 'project_id', 'item_id', 'kind', 'status', 'created_at', 'decided_at', 'quiet_until'},
+                   'review_runs': {'project_id', 'ran_at', 'duration_ms', 'proposed', 'error_code'}}
+    V23_INDEXES = {'review_queue_pkey', 'review_queue_item', 'review_queue_page', 'review_runs_pkey'}
+    V23_ARCHIVED = 'CREATE INDEX memory_items_archived ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) WHERE (archived_at IS NOT NULL)'
+
+    def test_version_23_adds_two_tables_a_column_and_its_index_once_and_takes_no_strong_lock_behind_its_guard(self):
+        self.seed_release_041()
+        store = Store(self.dsn)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            first = catalog_snapshot(c)
+            self.assertEqual({table: set(self.columns(c, table)) for table in self.V23_COLUMNS}, self.V23_COLUMNS)
+            self.assertEqual(c.execute("SELECT count(*) FROM pg_constraint WHERE conrelid IN ('memory.review_queue'::regclass,'memory.review_runs'::regclass) AND contype='f' AND confdeltype='c'").fetchone()[0], 2)
+        store.migrate()
+        with self.psycopg.connect(self.dsn) as c:
+            self.assertEqual(catalog_snapshot(c), first)
+        self.assertEqual({t: m & STRONG for t, m in section_table_locks(self.psycopg, self.dsn, 'reviewqueue').items() if m & STRONG}, {})
+        self.assertTrue(section_table_locks(self.psycopg, self.dsn, 'reviewqueue', guarded=False).get('memory_items', set()) & STRONG, 'the measure must see the lock of the section without its guard')
+        for index in ('memory_items_archived', 'review_queue_item', 'review_queue_page'):
+            with self.psycopg.connect(self.dsn) as c:
+                c.execute('DROP INDEX memory.' + index)
+            store.migrate()
+            with self.psycopg.connect(self.dsn) as c:
+                self.assertEqual(catalog_snapshot(c), first, index)
+
     def test_a_database_at_version_19_with_data_reaches_version_20_and_keeps_every_row(self):
         store = Store(self.dsn)
         store.migrate()
@@ -919,6 +946,7 @@ class AccessSchemaTests(unittest.TestCase):
         expected['versions'] = before['versions'] | set(range(13, latest_version() + 1))  # version 14 only updates data
         for table in ('events', 'memory_items', 'documents'):
             expected['columns'][(table, 'erased_at')] = ('timestamp with time zone', 'YES', None)
+        expected['columns'][('memory_items', 'archived_at')] = ('timestamp with time zone', 'YES', None)
         expected['columns'][('team_work_lists', 'updated_credential')] = ('jsonb', 'YES', None)
         expected['indexes'][('memory_items', 'memory_items_session')] = self.V18_INDEX
         expected['indexes'][('jobs', 'jobs_failed_retryable')] = self.V19_INDEX
@@ -934,7 +962,9 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertNotIn(key, before['indexes'])
             expected['indexes'][key] = definition
         expected['indexes'][('memory_items', 'memory_items_validated')] = self.V22_VALIDATED
-        added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS}
+        expected['indexes'][('memory_items', 'memory_items_archived')] = self.V23_ARCHIVED
+        expected['indexes'][('memory_items', 'memory_items_trash')] = self.V24_TRASH
+        added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS, **self.V23_COLUMNS}
         expected['tables'] = before['tables'] | set(added)
         new_columns = {k: v for k, v in after['columns'].items() if k[0] in added}
         new_indexes = {k: v for k, v in after['indexes'].items() if k[0] in added}
@@ -950,7 +980,7 @@ class AccessSchemaTests(unittest.TestCase):
             self.assertEqual(old['constraints'].get(key), value, 'an existing constraint is not changed')
         self.assertEqual({k[1] for k in old['constraints'] if k not in before['constraints']}, {'api_keys_kind_check', 'projects_owner_actor_id_fkey', 'projects_offer_to_fkey', 'projects_offer_by_fkey'}, 'the only new constraints of old tables')
         self.assertEqual({t: {n for (tt, n) in new_columns if tt == t} for t in added}, added)
-        self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES | self.V22_INDEXES)
+        self.assertEqual({k[1] for k in new_indexes}, self.V16_NEW_TABLE_INDEXES | self.V22_INDEXES | self.V23_INDEXES)
         self.assertFalse([k for k in after['indexes'] if k[0] == 'sessions' and k not in before['indexes']], 'T-02 did not admit the index of sessions')
 
     def test_the_catalog_has_exactly_the_columns_and_indexes_of_dc6(self):

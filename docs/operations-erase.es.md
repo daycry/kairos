@@ -2,7 +2,7 @@
 
 # Borrar un texto de verdad
 
-**Retirar** esconde una memoria, pero su texto sigue en la base de datos. `erase-text` quita el texto y todo lo que Kairos hizo con él. Úsalo cuando se guardó por error un secreto o un dato personal.
+**Retirar** esconde una memoria, pero su texto sigue en la base de datos, sin plazo: quien lee el proyecto ve sus versiones en el historial, y quien escribe en él puede [recuperarla desde la papelera](integration.es.md#papelera-ver-y-recuperar-lo-retirado). `erase-text` quita el texto y todo lo que Kairos hizo con él. Úsalo cuando se guardó por error un secreto o un dato personal.
 
 **Si era un secreto, cámbialo ya, antes que nada.** Borrarlo aquí no se lo quita a quien ya lo haya visto.
 
@@ -25,8 +25,8 @@ Si tu proyecto no se llama `kairos`, como después de una [restauración](operat
 | Opciones | Qué borra |
 |---|---|
 | `--project P --memory ID` | Todas las versiones de una memoria |
-| `--project P --memory ID --version N` | Solo esa versión (si la extrajo Kairos, también las que tengan el mismo texto). Si es la actual, la memoria queda además retirada |
-| `--event ID` | La versión de la memoria que escribió ese evento |
+| `--project P --memory ID --version N` | Esa versión y sus copias: las que se recuperaron de la papelera a partir de ella (o de las que ella se recuperó), la retirada puesta encima de cualquiera de ellas, que puede llevar el título, y, si la extrajo Kairos, las que tengan el mismo texto. Si alcanza la actual, la memoria queda además retirada y sale de la papelera |
+| `--event ID` | La versión de la memoria que escribió ese evento, con sus copias recuperadas de la papelera y las retiradas puestas encima |
 | `--project P --document ID` | Todas las versiones de un documento |
 | `--project P --whole-project` | Todos los textos del proyecto, sus listas de trabajo y sus colecciones de conocimiento. El proyecto y sus miembros se quedan |
 
@@ -37,6 +37,8 @@ Lo que se extrajo de una memoria se va con ella. Con `--version N`, también lo 
 **Lo que escribió una persona solo se borra si lo nombras.** Si alguien editó una memoria extraída, su versión conserva el texto y la respuesta la nombra en `not_included`. Si solo la validó, sin cambiar el texto, no es suya: se borra también. `--whole-project` sí borra todo.
 
 **La versión que alguien editó queda retirada con su origen y no se recupera con el mismo identificador.** Si quieres conservarla, guárdala como memoria nueva antes de confirmar.
+
+**Para borrar algo de la papelera usa `--memory` sin `--version`.** El `version` que da la papelera es el de la retirada, que solo es el aviso: borrarlo deja el texto en la versión anterior, a la vista en el historial. El ensayo y el resultado lo dicen entonces con `warning`, y `text_left` da la versión que conserva el texto.
 
 ## Bórralo
 
@@ -93,7 +95,9 @@ Mientras trabaja, las escrituras de ese proyecto esperan como mucho 2 segundos. 
 
 Un worker o una API anteriores a la 0.10.0 no saben que un texto se borró y pueden volver a guardarlo. No borres mientras haya uno en marcha, por ejemplo a mitad de una actualización. Si vuelves a la 0.9.0 después de borrar, no reenvíes los eventos de lo borrado ni extraigas otra vez sus orígenes, y repite la búsqueda del paso 2 cuando regreses.
 
-La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserva). Se van al actualizar otra vez.
+La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserva), y ni ella ni la 0.11.0 conocen la cola de revisión. Se van al actualizar otra vez.
+
+La 0.11.0 y las anteriores no conocen la papelera. Si vuelves a una de ellas, **borra con `--memory`**: su `--version` y su `--event` no siguen las copias recuperadas ni la retirada, aunque las nombran en `not_included`. Si ya borraste allí con `--version`, al actualizar repite el borrado con `--memory` y sin `--version`.
 
 ## Qué se conserva
 
@@ -102,6 +106,7 @@ La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserv
 - **Una memoria o un documento borrados quedan cerrados**: no admiten versiones nuevas. Para escribir de lo mismo, crea otra.
 - **La auditoría**: una fila `text.erased` con quién, cuándo, qué identificadores, cuántas filas y el motivo. No guarda el texto ni un hash suyo. [`prune-tables`](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) la borra a los 365 días.
 - **Los recuentos de uso, no**: cuántas veces se inyectó, citó y abrió cada memoria se borra con ella, y lo que llegue después no cuenta. Se quedan si solo borras una versión antigua de una memoria que sigue. `--whole-project` borra también los recibos de los lotes; uno que llegue después solo tiene un identificador y una fecha, y se va a los 90 días.
+- **Su entrada en la [cola de revisión](integration.es.md#archivar-lo-que-nadie-usa), no**: se va con la memoria.
 - **Los nombres que alguien eligió**: los de sesiones, agentes y peticiones. Con `--whole-project`, también los ajustes del proyecto.
 - **El nombre, la descripción y los filtros de una colección de conocimiento, y las listas de trabajo**, salvo que borres el proyecto entero.
 

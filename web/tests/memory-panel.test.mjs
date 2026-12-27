@@ -69,7 +69,7 @@ test('Operaciones opens in the state of its address', async () => {
 
 test('Sesiones can open in one agent', async () => {
   const app = await portal({ route: '?view=sessions&filter=agent%3Acodex', handler: path => path.startsWith('/v1/sessions?') ? { items: [{ session_id: 's1', agent_id: 'codex' }] } : undefined });
-  assert.equal(reads(app, '/v1/sessions?').at(-1).get('agent_id'), 'codex', 'the server filters, in every page'); assert.match(app.mount.textContent, /Solo las sesiones de\s+codex/); assert.match(app.mount.textContent, /1 elementos visibles · 1 cargados/);
+  assert.equal(reads(app, '/v1/sessions?').at(-1).get('agent_id'), 'codex', 'the server filters, in every page'); assert.match(app.mount.textContent, /Solo las sesiones de\s+codex/); assert.match(app.mount.textContent, /1 elemento visible · 1 cargado/);
 });
 
 test('Trabajo opens in a state or in a list; an open task that waits for a person counts', async () => {

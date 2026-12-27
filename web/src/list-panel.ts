@@ -16,6 +16,8 @@ export interface ListPanel {
   /** What the server is asked for besides the project, always. */
   only?: Record<string, string>;
   announce: (message: string) => void;
+  /** Given: without access to a project (401, 403, 404), what was read of it does not stay on the screen, and this is called to take away what else names it. */
+  forget?: () => void;
 }
 
 /** A paged list of a collection, newest first. Returns its refresh: `false` when it could not, or must not, read again. */
@@ -37,17 +39,38 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   // The manifest keeps the retired documents, and does not know of categories.
   const inForce = (row: Row) => endpoint !== 'documents' || !row.deleted && (!category || row.category === category);
 
+  /** The controls of a row, in the order the Tab key meets them. */
+  const controls = (node: Element): HTMLElement[] => [...node.children].flatMap(child => [...(/^(a|button|input|select|summary|textarea)$/i.test(child.tagName) ? [child as HTMLElement] : []), ...controls(child)]);
+  /** What a control is after its row is read again: the title of a memory may be another one by then. */
+  const called = (control: HTMLElement) => control.classList.contains('title-button') ? '.title-button' : control.getAttribute('aria-label') ?? control.textContent;
+  const folds = (row: HTMLElement) => [...row.querySelectorAll<HTMLDetailsElement>('details')];
+  const summed = (fold: HTMLDetailsElement) => fold.querySelector('summary')?.textContent;
+
+  /** A row read again stays as it was: what was unfolded, and the focus on the same control, or on the row if that is gone. The page is not moved to it: a live reading is not asked for.
+   * Only rows with a name (`data-row`). */
+  function keepPlace(): () => void {
+    const unfolded = new Map([...area.querySelectorAll<HTMLElement>('[data-row]')].map(row => [row.dataset.row, folds(row).filter(fold => fold.open).map(summed)]));
+    const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.list-area') === area ? focused : null;
+    const from = inside?.closest<HTMLElement>('[data-row]'); const held = from?.dataset.row;
+    const name = from && inside !== from ? called(inside!) : undefined; const nth = name === undefined ? -1 : controls(from!).filter(one => called(one) === name).indexOf(inside!);
+    return () => { for (const row of area.querySelectorAll<HTMLElement>('[data-row]')) {
+      for (const fold of folds(row)) if (unfolded.get(row.dataset.row)?.includes(summed(fold))) fold.open = true;
+      if (held !== undefined && row.dataset.row === held) (controls(row).filter(one => called(one) === name)[nth] ?? row).focus({ preventScroll: true });
+    } };
+  }
+
+  const visible = (count: number) => `${count} ${count === 1 ? 'elemento visible' : 'elementos visibles'}`;
   function render(): void {
-    area.replaceChildren(); const needle = searchText(filter.value);
+    const restore = keepPlace(); area.replaceChildren(); const needle = searchText(filter.value);
     const matches = (row: Row) => options.searched ? options.searched(row).some(value => searchText(value).includes(needle)) : searchText(JSON.stringify(row)).includes(needle);
     const shown = needle ? allRows.filter(matches) : allRows;
-    label.textContent = `${shown.length} elementos visibles · ${allRows.length} cargados${remaining.size ? ' · hay más páginas' : ''}`;
+    label.textContent = `${visible(shown.length)} · ${allRows.length} ${allRows.length === 1 ? 'cargado' : 'cargados'}${remaining.size ? ' · hay más páginas' : ''}`;
     if (shown.length) for (const row of shown) area.append(options.card(row, () => void retrieve(false)));
     else if (allRows.length) empty(area, 'Ningún elemento coincide', 'Prueba otro filtro.');
     else if (remaining.size) empty(area, 'Nada en esta parte', 'Carga más para seguir mirando.');
     else if (state?.value) empty(area, ...options.state!.nothing(state.value));
     else empty(area, ...options.nothing);
-    announce(`${shown.length} elementos visibles.`);
+    restore(); announce(`${visible(shown.length)}.`);
   }
 
   async function retrieve(append: boolean): Promise<boolean> {
@@ -57,7 +80,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
     try {
       if (projects.length > 20) throw new Error('Selecciona un proyecto para acotar la lista (máximo 20 proyectos por carga).');
       const batches: { id: string; items: Row[]; cursor: string | null; more: boolean }[] = []; const errors: string[] = []; let limit: MemoryApiError | undefined;
-      const asked = projects.filter(project => !append || remaining.has(project.id)); let next = 0;
+      const asked = projects.filter(project => !append || remaining.has(project.id)); let next = 0; const gone = new Set<string>();
       await Promise.all(Array.from({ length: Math.min(4, asked.length) }, async () => {
         while (next < asked.length && !reading.aborted) {
           const { id, title } = asked[next++];
@@ -71,12 +94,12 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
             const result = await api.request<{ items: Row[]; next_cursor?: string | null; has_more?: boolean }>(endpoint === 'documents' ? `/v1/projects/${encodeURIComponent(id)}/manifest?${query}` : `/v1/${endpoint}?${query}`, 'GET', undefined, reading);
             if (result.has_more && (typeof result.next_cursor !== 'string' || !result.next_cursor)) throw new MemoryApiError(502, 'invalid_page');
             batches.push({ id, items: rows(result).map(row => ({ ...row, project_id: row.project_id ?? id })).filter(inForce), cursor: result.next_cursor ?? null, more: !!result.has_more });
-          } catch (error) { if (!reading.aborted) { errors.push(`${title}: ${reason(error)}`); if (error instanceof MemoryApiError && (error.retryAt ?? 0) > (limit?.retryAt ?? 0)) limit = error; } }
+          } catch (error) { if (!reading.aborted) { errors.push(`${title}: ${reason(error)}`); if (options.forget && error instanceof MemoryApiError && [401, 403, 404].includes(error.status)) { gone.add(id); remaining.delete(id); options.forget(); } if (error instanceof MemoryApiError && (error.retryAt ?? 0) > (limit?.retryAt ?? 0)) limit = error; } }
         }
       }));
       if (reading.aborted || signal.aborted || current !== generation) return false;
       for (const batch of batches) { cursors.set(batch.id, batch.cursor); if (batch.more) remaining.add(batch.id); else remaining.delete(batch.id); }
-      const kept = append ? allRows : allRows.filter(row => !batches.some(batch => batch.id === row.project_id));
+      const kept = allRows.filter(row => !gone.has(text(row.project_id)) && (append || !batches.some(batch => batch.id === row.project_id)));
       allRows = mergePages(kept, batches.flatMap(batch => batch.items), endpoint).sort((a, b) => endpoint === 'documents' ? text(a.title).localeCompare(text(b.title), 'es') : time(b) - time(a));
       render(); if (errors.length && !allRows.length) { area.replaceChildren(); label.textContent = ''; } // a failure is not an empty project
       loadFailed = !!errors.length; more.hidden = !remaining.size; retry.hidden = !errors.length;

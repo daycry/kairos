@@ -86,13 +86,15 @@ async function loadIdentity(): Promise<void> {
 }
 /** One set of tools for the only card of a memory, opened from any view. */
 function memoryTools(): MemoryTools {
-  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage,
+  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage, archives: !!capabilities.features?.review, trash: !!capabilities.features?.trash,
     correct: (memory, saved) => memoryDialog(memory, false, saved),
     openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
-    changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
+    changed: () => refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.() };
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }
+/** For answers that name a memory and may arrive late: not to another account that has entered in this browser. */
+function toWhoeverAsked(): (message: Sentence) => void { const who = actor?.id; return message => { if (actor?.id === who) announce(message); }; }
 /** `retry` only reads: after a limit it is called once without anybody pressing the button. */
 function failure(target: HTMLElement, error: unknown, retry?: () => unknown): void {
   target.replaceChildren(); const box = el('div', 'state error'); const words = el('p'); box.append(el('strong', '', 'No se pudo cargar'), words); let said = formatError(error);
@@ -316,6 +318,12 @@ function renderView(focus = true): void {
     return;
   }
   if (view === 'project') { projectView(); return; }
+  if (view === 'review') {
+    const chosen = tab;
+    const heard = toWhoeverAsked();
+    open(import('./review-panel.ts'), ({ mountReview }) => { refreshView = mountReview({ target: content, api, signal, projects: inView(), category, capabilities, tab: chosen, announce: heard, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory) }); });
+    return;
+  }
   if (view === 'home') for (const { id, offer } of offersTo(capabilities, actor!.id)) {
     const box = el('div', 'callout'); box.append(paragraph('', [...offering(offer), isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
   }
@@ -334,10 +342,17 @@ function renderView(focus = true): void {
     else searchView(tab === 'context');
   }
   else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs, filter }));
-  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, filter, showAll: () => navigate('sessions') }); });
+  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory), filter, showAll: () => navigate('sessions') }); });
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
-    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may, filter, filtered }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh: (manual?: boolean) => Promise<boolean> = mountDiagnostics({ ...panel, may, filter, filtered,
+      openMemory: memory => openMemory(memoryTools(), memory) }, section);
+      // «Entregas» is read again by itself; the other two, when the person asks («Actualizar vista»), without drawing the view from scratch.
+      if (section === 'deliveries') refreshLiveMemory = refresh; else refreshView = () => refresh(true); });
+  }
+  else if (tab === 'trash') {
+    const heard = toWhoeverAsked();
+    open(import('./trash-panel.ts'), ({ mountTrash }) => { refreshView = mountTrash({ target: content, api, signal, projects: inView(), category, capabilities, announce: heard, openMemory: memory => openMemory(memoryTools(), memory) }); });
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
@@ -602,7 +617,7 @@ function operationsButton(d: HTMLDialogElement, body: HTMLElement): void {
   if (canOpenDiagnostics(capabilities)) body.append(button('Ver operaciones', () => { d.close(); navigate('diagnostics', 'operations'); }, 'button secondary'));
 }
 function removeDocumentDialog(hit: Hit): void {
-  const { dialog: d, body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados.');
+  const { dialog: d, body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados. No va a la papelera: para que vuelva, hay que publicarlo otra vez.');
   body.append(el('p', '', hit.title), el('p', 'hint', `Proyecto ${hit.project_id} · Nueva versión ${hit.version + 1}`));
   let asked = false; pendingWhile(d, () => asked && !remove.hidden);
   const remove = button('Confirmar retirada', async () => { remove.disabled = asked = true;

@@ -71,6 +71,8 @@ COLUMNS = {
     'team_work_entries': {'project_id': FIXED, 'actor_id': FIXED, 'list_name': TEXT, 'request_id': NAME, 'request_hash': HASH, 'fields': TEXT, 'receipt': TEXT},
     'item_usage': {'project_id': FIXED, 'item_id': FIXED},
     'usage_batches': {'project_id': FIXED, 'event_id': NAME},
+    'review_queue': {'id': FIXED, 'project_id': FIXED, 'item_id': FIXED, 'kind': FIXED, 'status': FIXED},
+    'review_runs': {'project_id': FIXED, 'error_code': FIXED},
     'audit_events': {'actor_id': FIXED, 'action': FIXED, 'project_id': FIXED, 'resource_id': TEXT},  # the audit of a work list names it
     'actors': {'id': ACCOUNT, 'username': ACCOUNT, 'password_hash': ACCOUNT},
     'actor_identities': {'issuer': ACCOUNT, 'subject': ACCOUNT, 'actor_id': ACCOUNT, 'email': ACCOUNT},

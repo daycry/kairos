@@ -2,9 +2,41 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.11.0.
+The server and kairos-mcp are at version 0.12.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.12.0.
 
 ## [Unreleased]
+
+## [0.12.0] - 2026-12-27
+
+**You decide what is no longer useful, and you can recover what was withdrawn by mistake.**
+
+**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. How to update [the quick install](packaging/standalone/README.md#update-from-0110) and [the advanced deployment](docs/operations-upgrade.md#update). If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update. **If you ever erased a text with `erase-text --version`**, look after the update for [the titles that it may have left](docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
+
+### Added — Recover what was withdrawn by mistake (memory-learning, T-13)
+
+- **What somebody withdrew can be seen and recovered.** It comes back as a new version, with its text, and with what Kairos had extracted from it. [How it works](docs/integration.md#trash-see-and-recover-what-was-withdrawn).
+- **The portal has a trash, “Memoria › Papelera”**, for who can write and read. The card of a recovered memory says which version it comes from. To retire a memory now says that its text stays, and the withdrawal no longer carries the title of the memory. [How to use it](docs/manual.md#papelera-trash).
+- **To withdraw deletes no text, and it is kept with no time limit.** To erase it for good you still need `erase-text`, which now also reaches the recovered copies and the title that the withdrawal may carry. What was erased that way does not show in the trash.
+- **What could not be saved today does not come back**: if the secret filter would change something, or the project does not capture, it is refused.
+- **Machines with kairos-mem.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
+- **For clients.** `GET /v1/projects/{project_id}/trash` and `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` in the versions of a memory; `features.trash` in `/v1/auth/me`.
+
+### Changed — Diagnóstico shows titles (memory-learning, T-14)
+
+- **Operations, deliveries and events carry the title of the memory** and open its card, instead of an identifier. The identifiers are folded under “Datos técnicos”, with a button to copy each one.
+- **A memory that was withdrawn or erased is said as such**, without title or link. Its text stays in the record of Eventos, folded under “Ver contenido”, which says that it is the one that arrived then, also for an earlier version.
+- **For clients.** The rows of `GET /v1/jobs`, `/v1/history` and `/v1/activity-log` may carry [`subject`](docs/integration.md#what-a-job-a-delivery-or-an-event-is-about). It is a new field; the others do not change.
+
+### Added — Archive what nobody uses (memory-learning, T-11)
+
+- **A memory can be archived.** It stays out of the searches, the context, the lists, the map and the counts, and nothing of it is lost: you can take it out at any time.
+- **Kairos proposes what to archive, and a person decides.** Once a day it looks for memories that nobody cited or opened in 180 days, only in the projects that send their use. It never archives by itself, and a validated memory is only proposed to be read again. [How it works](docs/integration.md#archive-what-nobody-uses).
+- **`MEMORY_ARCHIVE_AFTER_DAYS`** changes the term (90 to 365 days) or turns the proposals off (0).
+- **For clients.** `GET /v1/projects/{project_id}/review` and `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` and `/unarchive`; `include_archived` in `/v1/search` and `/v1/context`. An archived memory arrives with `archived: true` and is still `live`. `features.review` in `/v1/auth/me` says whether the server has them. The queue also says the term of the server in `archive_after_days`.
+
+### Added — The “Revisión” page of the portal (memory-learning, T-12)
+
+- **Who can validate and read has “Revisión” (Review):** accept, snooze or reject what Kairos proposes to archive, see what is archived and take it out; the card of a memory gains “Archivar” and “Desarchivar”. [How to use it](docs/manual.md#revisión-review).
 
 ## [0.11.0] - 2026-12-26
 

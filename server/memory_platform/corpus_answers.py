@@ -208,7 +208,7 @@ class CorpusAnswers:
                 prior_sources = c.execute("""SELECT i.id,i.version,i.canonical_hash,i.payload FROM memory.agent_corpus_entries e
                   JOIN memory.memory_items i ON i.id=e.item_id AND i.project_id=%s
                   WHERE e.corpus_id=%s AND i.id=ANY(%s) AND i.version=e.version
-                  AND i.canonical_hash=e.canonical_hash AND NOT i.deleted AND i.superseded_by IS NULL
+                  AND i.canonical_hash=e.canonical_hash AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL
                   ORDER BY i.id LIMIT %s""", (project, corpus['id'], prior_ids, self.limits.max_sources-len(sources))).fetchall()
                 sources.extend(prior_sources)
             evidence, remaining = [], 10_000

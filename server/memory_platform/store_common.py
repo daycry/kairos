@@ -87,11 +87,45 @@ def trigram_wanted(q, found, limit):
 
 # Columns of memory.memory_items that Store._item reads; search paths select these instead of `*` so the three
 # tsvector columns (large) never travel to Python. `alias` is a table alias such as 'i.'.
-ITEM_COLUMNS = ('project_id','id','version','canonical_hash','event_type','payload','session_id','agent_id','occurred_at','deleted','superseded_by')
+ITEM_COLUMNS = ('project_id','id','version','canonical_hash','event_type','payload','session_id','agent_id','occurred_at','deleted','superseded_by','archived_at')
 
 
 def item_columns(alias=''):
     return ','.join(alias+name for name in ITEM_COLUMNS)
+
+
+# The memories and the documents that the rows of a page are about, by their primary keys.
+SUBJECTS = """SELECT 'memory' AS type,id,version,deleted,superseded_by,archived_at,payload->>'title' AS title FROM memory.memory_items WHERE project_id=%s AND id=ANY(%s)
+    UNION ALL SELECT 'document',id,version,deleted,NULL,NULL,body->>'title' FROM memory.documents WHERE project_id=%s AND id=ANY(%s)"""
+
+
+def with_subjects(c, project_id, rows):
+    """`rows` of jobs, history or activity-log, each with `subject`: what it is about, with the title of TODAY and never the text of the version of the row (T-14 of memory-learning). One statement
+    for the whole page. The caller has checked `read` on the project. A withdrawn one and an erased one answer the same. A row of nothing that is stored gets no `subject`."""
+    about = []
+    for row in rows:
+        source = row.get('body') or row  # an event of `history` keeps them in its body
+        kind = 'document' if row.pop('resource_type', None) == 'document' else 'memory'  # only jobs have it, and only for this: the answer only gains `subject`
+        about.append((row, kind, source.get('item_id'), source.get('version')))
+    ids = list({item for _, _, item, _ in about if item})
+    if not ids:
+        return rows
+    found = {(one['type'], one['id']): one for one in c.execute(SUBJECTS, (project_id, ids, project_id, ids)).fetchall()}
+    for row, kind, item, version in about:
+        now = found.get((kind, item))
+        if not now:
+            continue
+        if now['deleted']:
+            row['subject'] = {'type': kind, 'state': 'removed'}
+            continue
+        state = 'archived' if now['archived_at'] else 'replaced' if now['superseded_by'] else 'live'
+        row['subject'] = {'type': kind, 'state': state, 'title': (now['title'] or '').strip() or None, 'older': version is not None and int(version) < now['version']}
+    return rows
+
+
+def unarchived(alias='',include_archived=False):
+    """The condition that hides the archived memories, unless they were asked for."""
+    return '' if include_archived else f' AND {alias}archived_at IS NULL'
 
 
 def clean(value):

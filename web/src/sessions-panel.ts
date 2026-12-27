@@ -1,5 +1,6 @@
 import { MemoryApiError, mergePages, type MemoryApi } from './memory-api.ts';
 import { mountList } from './list-panel.ts';
+import { headRow, technical, type OpenMemory } from './row-subject.ts';
 import { eventName } from './server-names.ts';
 import type { Project, Row, SessionSummary } from './memory-types.ts';
 import { badge, button, date, dialog, el, empty, formatError, isolated, list, paragraph, rows, text } from './portal-ui.ts';
@@ -7,7 +8,7 @@ import { badge, button, date, dialog, el, empty, formatError, isolated, list, pa
 export interface SessionsPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string;
   announce: (message: string) => void; failure: (target: HTMLElement, error: unknown, retry?: () => void) => void;
-  memoryCard: (row: Row) => HTMLElement;
+  memoryCard: (row: Row) => HTMLElement; openMemory: OpenMemory;
   /** `session:<id>`: only that session. `agent:<name>`: the ones of that agent. The server looks for them, in every page. */
   filter: string; showAll: () => void;
 }
@@ -25,11 +26,12 @@ export function mountSessions(options: SessionsPanel): (manual?: boolean) => Pro
 }
 
 /** A delivery: its metadata, never its content. */
-export function deliveryCard(row: Row): HTMLElement {
+export function deliveryCard(row: Row, openMemory: OpenMemory, projects: Project[]): HTMLElement {
   const card = el('article', 'result-card activity-card');
-  const meta = el('div', 'card-meta'); meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
-  card.append(meta, el('h3', '', `Entrega ${text(row.event_id)}`), el('p', 'hint', `Referencia: ${text(row.ref)}`),
-    el('p', 'hint', 'Registro de entrega; no implica extracción terminada ni validación del contenido.'));
+  const meta = el('div', 'card-meta'); meta.append(isolated(projects.find(p => p.id === row.project_id)?.title ?? text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
+  card.append(meta); headRow(card, row, `${text(row.project_id)}:${text(row.event_id)}`, `Entrega ${text(row.event_id)}`, openMemory);
+  card.append(el('p', 'hint', 'Registro de entrega; no implica extracción terminada ni validación del contenido.'));
+  technical(card, [['Entrega', text(row.event_id)], ['Elemento', text(row.item_id)], ['Referencia', text(row.ref)]]);
   return card;
 }
 
@@ -48,7 +50,7 @@ function sessionCard(options: SessionsPanel, row: Row): HTMLElement {
     button('Ver resumen', () => void showSummary(options, project, id, name), 'button secondary'),
     button('Ver memoria de esta sesión', () => showPages(options, `Memoria de «${name}»`, 'notes', options.memoryCard, ['Esta sesión no tiene memoria vigente', 'El filtro se aplica a todas las notas del proyecto antes de paginar.'],
       { project, id, loading: 'Cargando memoria de la sesión…' }), 'button secondary'),
-    button('Ver entregas', () => showPages(options, `Entregas de «${name}»`, 'activity-log', deliveryCard, ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
+    button('Ver entregas', () => showPages(options, `Entregas de «${name}»`, 'activity-log', row => deliveryCard(row, options.openMemory, options.projects), ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
       { project, id, loading: 'Cargando entregas de la sesión…' }), 'button secondary'));
   return card;
 

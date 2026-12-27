@@ -231,7 +231,7 @@
     "_vector_candidates": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, c, projects, model, categories, tags, limit, *, stream=False, identities=None)"
+      "signature": "(self, c, projects, model, categories, tags, limit, *, stream=False, identities=None, include_archived=False)"
     },
     "_visible_projects": {
       "contextmanager": false,
@@ -243,15 +243,15 @@
       "kind": "function",
       "signature": "(self, c, actor, user_id, projects=None)"
     },
-    "bootstrap_user": {
-      "contextmanager": false,
-      "kind": "function",
-      "signature": "(self, username, google_email=None)"
-    },
     "activity_start": {
       "contextmanager": false,
       "kind": "function",
       "signature": "(self, actor, project_id)"
+    },
+    "bootstrap_user": {
+      "contextmanager": false,
+      "kind": "function",
+      "signature": "(self, username, google_email=None)"
     },
     "capabilities": {
       "contextmanager": false,
@@ -391,7 +391,7 @@
     "has_vectors": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, project_ids, model)"
+      "signature": "(self, actor, project_ids, model, *, include_archived=False)"
     },
     "history": {
       "contextmanager": false,
@@ -646,17 +646,17 @@
     "search_items": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all', exclude_categories=None)"
+      "signature": "(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all', exclude_categories=None, include_archived=False)"
     },
     "search_native_facts": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, project_ids, q='', limit=20, categories=None, tags=None)"
+      "signature": "(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, include_archived=False)"
     },
     "search_vectors": {
       "contextmanager": false,
       "kind": "function",
-      "signature": "(self, actor, project_ids, vector, model, limit=20, categories=None, tags=None, *, deadline=None)"
+      "signature": "(self, actor, project_ids, vector, model, limit=20, categories=None, tags=None, *, deadline=None, include_archived=False)"
     },
     "set_key_limits": {
       "contextmanager": false,

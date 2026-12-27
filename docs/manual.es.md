@@ -40,7 +40,8 @@ Una clave de agente conecta un programa. No abre el portal.
 |---|---|---|
 | **Inicio** | Ver qué tienes pendiente y qué ha pasado | — |
 | **Buscar** | Encontrar conocimiento antes de una tarea | Buscar, Contexto, Preguntar, Ver como mapa |
-| **Memoria** | Revisar, guardar y corregir lo que hay | Memorias, Reglas, Documentos |
+| **Memoria** | Revisar, guardar, corregir y recuperar lo retirado | Memorias, Reglas, Documentos, y Papelera si puedes escribir y leer |
+| **Revisión** | Decidir qué se archiva y recuperar lo archivado. Solo si puedes validar y leer | Propuestas, Archivadas |
 | **Trabajo** | Seguir las listas de tareas de los agentes | Equipo, Mías |
 | **Sesiones** | Ver qué hizo cada agente | — |
 | **Proyecto** | Decidir qué se guarda, quién entra y cómo se conectan los agentes | Captura, Compartir, Claves, Conectar agente |
@@ -79,7 +80,7 @@ Solo ves los botones que puedes usar en ese proyecto. Si falta uno, pide ese per
 | `read` | Consultar el proyecto y sus fuentes |
 | `write` | Guardar, corregir y retirar memorias, guardar tareas, reintentar trabajos |
 | `publish` | Publicar y retirar documentos. Publicar necesita además `validate` |
-| `validate` | Validar memorias, y corregir o retirar las validadas (con `write`) |
+| `validate` | Validar memorias, y corregir o retirar las validadas (con `write`). Archivar, desarchivar y decidir en [Revisión](#revisión) |
 | `admin` | Decidir la captura, compartir el proyecto y crear tokens |
 
 El administrador global tiene todos los permisos en todos los proyectos, y además Diagnóstico: usuarios, invitaciones, operaciones y estado del servidor.
@@ -95,7 +96,7 @@ El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesita
 - **Pendiente de ti** enseña las tareas que necesitan una respuesta y, si puedes validar, las memorias que nadie ha validado. **Revisar una a una** las abre seguidas.
 - **Desde tu última visita** dice qué dejó cada agente desde que estuviste aquí. También puedes ver las últimas **24 h** o **7 d**. Volver tras más de media hora cuenta como otra visita; recargar la página, no. La fecha se guarda en tu navegador, para cada cuenta: en otro navegador, o si bloquea los datos de los sitios, empieza por 24 h. **Ver sesiones** abre aquellas en las que trabajó ese agente.
 - **Trabajo en curso** enseña las tareas que alguien ha empezado.
-- **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente.
+- **Accesos rápidos** te lleva a preparar contexto, revisar el trabajo, ver las sesiones o conectar un agente, y a [Revisión](#revisión) si puedes revisar.
 
 Si el proyecto está vacío, **Primeros pasos** te dice por dónde empezar. Si alguien te ofrece un proyecto, **Ver la oferta** te lleva a ella.
 
@@ -206,11 +207,11 @@ No escribas contraseñas, claves ni datos personales. El servidor oculta los sec
 
 Si se pierde la respuesta, pulsa **Reintentar el mismo envío**: no crea una copia.
 
-**Validar, corregir y retirar.** Los botones están en la ficha. Necesitan `write`; para validar, o para cambiar una memoria validada, también `validate`. Con la captura desactivada solo puedes retirar.
+**Validar, corregir y retirar.** Los botones están en la ficha. Necesitan `write`; para validar, o para cambiar una memoria validada, también `validate`. Con la captura desactivada solo puedes retirar, y [archivar](#revisión).
 
 - **Validar** pide evidencia solo si la memoria no tiene ninguna.
 - **Corregir** guarda la versión siguiente. Si alguien cambió la memoria mientras tanto, ves la versión nueva y conservas lo que escribiste.
-- **Retirar** la quita de las listas y de las búsquedas. Su historial se conserva.
+- **Retirar** la quita de las listas y de las búsquedas, pero no borra su texto. Quien lee el proyecto sigue viendo sus versiones en el historial de cambios, y quien escribe puede recuperarla desde la [papelera](#papelera). Para borrarla de forma definitiva, pídelo a un administrador ([`erase-text`](operations-erase.es.md)).
 
 Si Kairos extrajo otras memorias de esta, el portal te avisa antes de retirarlas también. Cuando llegas desde **Revisar una a una**, tras cada decisión se abre la siguiente, y la ficha dice cuántas quedan.
 
@@ -231,7 +232,66 @@ Los documentos publicados vigentes, por título. Son fuentes aprobadas, aparte d
 
 **Publicar documento** necesita `publish` y `validate`. Indica el título, el contenido, dónde está el original y la evidencia de su aprobación. No publiques borradores como si estuvieran aprobados. Si se pierde la respuesta, **Reintentar la misma publicación** no crea una copia.
 
-Para quitar uno, ábrelo y pulsa **Retirar este documento**. Para automatizar la publicación, lee [integración](integration.es.md).
+Para quitar uno, ábrelo y pulsa **Retirar este documento**. Un documento retirado no va a la papelera: para que vuelva, publícalo otra vez. Para automatizar la publicación, lee [integración](integration.es.md).
+
+### Papelera
+
+Lo que alguien retiró de un proyecto, desde el portal, un agente o `kairos-mem`. La pestaña sale si puedes escribir y leer (`write` y `read`) en algún proyecto. Con varios proyectos, elige uno en **Proyecto**.
+
+| Qué haces | Qué pasa | Cómo vuelve |
+|---|---|---|
+| **Archivar** (lo que ya no hace falta) | Deja de salir en las búsquedas, el contexto y las listas | Quien puede validar la desarchiva en [Revisión](#revisión) o desde su ficha |
+| **Retirar** (lo que no debe usarse) | Deja de salir en las listas y en las búsquedas. Su texto no se borra | Quien puede escribir la recupera desde la papelera |
+| **Borrar para siempre** ([`erase-text`](operations-erase.es.md), solo un administrador) | Se quita el texto | No vuelve, y no aparece en la papelera |
+
+Lo retirado se guarda sin plazo. Cada fila dice el título, cuándo se retiró, su estado de validación y, si Kairos la sacó de otra memoria, **extraída**. La lista no enseña el texto.
+
+**Recuperar** pide confirmación y dice qué vuelve. La memoria vuelve como versión nueva, con el texto que tenía al retirarla; su ficha dice de qué versión se recuperó. Lo que Kairos extrajo de ella vuelve con ella. Si no puede volver, sale la casilla **Volver a extraer**: se le pide a Kairos que extraiga otra vez, si el servidor tiene la extracción encendida.
+
+| Lo que dice la fila | Qué hacer |
+|---|---|
+| Recuperada | Con **Abrir su ficha** la lees. Si estaba archivada, sigue archivada |
+| Falta permiso para validar | Estaba validada, o lo está algo que se extrajo de ella: que la recupere alguien que valide |
+| La captura está desactivada | Actívala en [Captura](#captura) |
+| Ha cambiado mientras la mirabas | La lista se vuelve a leer: compruébala y repite si quieres |
+| La memoria de la que se extrajo no está | Si sigue en la papelera, recupérala antes. Si no, esta no se puede recuperar |
+| La memoria de la que se extrajo ha cambiado desde entonces | Esta ya no puede volver |
+| El filtro de secretos encuentra algo | No puede volver. Guarda lo que necesites en una memoria nueva, sin ese dato, y pide que borren esta |
+| Ya no está en la papelera | No se dice por qué |
+| No se ha podido confirmar | Se perdió la respuesta: puede que sí se haya recuperado. Repetir la misma recuperación no crea otra copia |
+
+Ninguna recuperación se repite sola.
+
+**Los equipos con `kairos-mem`.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
+
+## Revisión
+
+Lo que lleva tiempo sin usarse, y lo que ya está archivado. La entrada del menú sale si puedes validar y leer (`validate` y `read`) en algún proyecto; para decidir, archivar y desarchivar basta `validate`. Con varios proyectos, elige uno en **Proyecto**.
+
+**Archivar no borra.** La memoria deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y conserva su texto, sus versiones y sus relaciones. La desarchivas cuando quieras. Se archiva desde su ficha, con **Archivar**, o aceptando una propuesta.
+
+### Propuestas
+
+Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de la instalación (180 días si nadie lo ha cambiado). Nunca archiva por su cuenta. Cada una dice por qué está ahí:
+
+| Botón | Qué pasa |
+|---|---|
+| **Archivar** | Se archiva |
+| **Sigue valiendo** | Sale en las memorias validadas: se queda como está, no se archiva y no se vuelve a proponer en el doble del plazo |
+| **Posponer 30 días** | Vuelve pasado ese tiempo, si nadie la ha usado |
+| **No archivar** | No se toca y no se vuelve a proponer en el doble del plazo |
+
+Para leerla antes de decidir, pulsa **Leer la memoria**. Cómo ha ido cada decisión se dice en su tarjeta o arriba de la lista. Si ya se había decidido, o la memoria se ha validado o citado desde que se propuso, el portal lo dice y no repite tu decisión. Haz lo mismo si se pierde la respuesta: mira la lista antes de repetir.
+
+**Con las propuestas apagadas** (plazo 0) no se ofrece **Posponer**, porque nada devolvería lo pospuesto. Lo que se pospuso antes de apagarlas no vuelve a la lista hasta que se enciendan otra vez; mientras tanto puedes archivarlo desde su ficha.
+
+Si la lista está vacía, la página dice desde cuándo se mide el uso y el plazo de este servidor. Con las propuestas apagadas lo dice, se puede seguir archivando a mano y lo ya propuesto se sigue decidiendo. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
+
+### Archivadas
+
+Todo lo archivado del proyecto. **Desarchivar** lo devuelve a las búsquedas y al contexto con el mismo texto y las mismas versiones, y no se propone archivarlo en un tiempo.
+
+Una aplicación conectada con Google con el nivel `write` tiene `validate`: **un agente conectado así puede archivar**. Cada decisión queda en la auditoría con su autor. La API está en [integración](integration.es.md#archivar-lo-que-nadie-usa).
 
 ## Trabajo
 
@@ -337,6 +397,8 @@ Si la captura está desactivada, la página te avisa: Kairos no guardará lo que
 
 Solo para el administrador global. Quien no lo es no lo ve, y encuentra en Inicio los trabajos fallidos de sus proyectos.
 
+Cada fila de Operaciones, Entregas y Eventos lleva el **título de su memoria**, como está hoy. Púlsalo para abrir la ficha; al cerrarla sigues donde estabas. La fila dice si la memoria está **Archivada** o **Sustituida** por otra, y si la fila es de una versión anterior. De una memoria retirada o borrada solo dice **Memoria retirada o borrada**. Un documento enseña su título y va marcado como **Documento**. Los identificadores están en **Datos técnicos**, cada uno con su botón **Copiar**.
+
 ### Operaciones
 
 Cada cosa que se guarda deja trabajos que el servidor hace después: indexarla, extraer lo que enseña. **Recibido no significa terminado.** La memoria está guardada aunque su trabajo falle.
@@ -359,7 +421,7 @@ Qué envió cada agente y cuándo, sin su contenido. Sirve para comprobar si un 
 
 ### Eventos
 
-Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. Para el historial de una sola memoria es más cómoda su ficha.
+Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. También en una memoria retirada o en una versión anterior, con un aviso de que es el texto que llegó entonces. De lo que un administrador borró con [`erase-text`](operations-erase.es.md) no queda texto: solo el aviso del borrado. Para el historial de una sola memoria es más cómoda su ficha.
 
 ### Usuarios
 

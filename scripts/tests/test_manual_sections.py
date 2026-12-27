@@ -67,7 +67,7 @@ class ManualSectionsTests(unittest.TestCase):
     def test_the_menu_is_read_whole_from_the_code(self):
         views = re.search(r'^export type View = (.+);$', ROUTES.read_text(encoding='utf-8'), re.M).group(1).count("'") // 2
         self.assertEqual(len(self.entries), views - 1, 'every view but «Mi cuenta» is an entry of the menu')
-        self.assertIn(('Memoria', ['Memorias', 'Reglas', 'Documentos']), self.entries)
+        self.assertIn(('Memoria', ['Memorias', 'Reglas', 'Documentos', 'Papelera']), self.entries)
 
     def test_every_entry_and_subpage_has_its_section_in_both_languages(self):
         for language, text in self.manuals.items():

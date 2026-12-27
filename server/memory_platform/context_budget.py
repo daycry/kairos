@@ -28,14 +28,14 @@ FIELDS = "AS f(title text,category text,tags jsonb,content text,validation_statu
 VALIDATED = "AND i.payload->>'validation_status'='validated'"
 NEWEST = f"""SELECT r.* FROM unnest(%(projects)s::text[]) AS p(id) CROSS JOIN LATERAL (
         SELECT p.id AS project_id,w.id,w.version,w.occurred_at,f.title,f.validation_status,length(f.content) AS size,left(f.content,1000) AS excerpt
-        FROM (SELECT i.id,i.version,i.occurred_at,i.payload FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL {{only}}
+        FROM (SELECT i.id,i.version,i.occurred_at,i.payload FROM memory.memory_items i WHERE i.project_id=p.id AND NOT i.deleted AND i.superseded_by IS NULL AND (%(archived)s OR i.archived_at IS NULL) {{only}}
               ORDER BY i.occurred_at DESC,i.id DESC LIMIT %(window)s) w CROSS JOIN LATERAL jsonb_to_record(w.payload) {FIELDS}
         WHERE {FILTERS}
         ORDER BY w.occurred_at DESC,w.id DESC LIMIT %(limit)s) r ORDER BY r.occurred_at DESC,r.project_id,r.id"""
 RECENT_SQL, VALIDATED_SQL = NEWEST.format(only=''), NEWEST.format(only=VALIDATED)
 FOUND = f"""SELECT 'item' AS kind,i.project_id,i.id,i.version,i.occurred_at,length(f.content) AS size FROM unnest(%(projects)s::text[],%(items)s::text[]) AS w(project_id,id)
         JOIN memory.memory_items i ON i.project_id=w.project_id AND i.id=w.id CROSS JOIN LATERAL jsonb_to_record(i.payload) {FIELDS}
-        WHERE NOT i.deleted AND i.superseded_by IS NULL AND {FILTERS}
+        WHERE NOT i.deleted AND i.superseded_by IS NULL AND (%(archived)s OR i.archived_at IS NULL) AND {FILTERS}
     UNION ALL SELECT 'document',d.project_id,d.id,d.version,NULL,length(f.content) FROM unnest(%(projects)s::text[],%(items)s::text[]) AS w(project_id,id)
         JOIN memory.documents d ON d.project_id=w.project_id AND d.id=w.id CROSS JOIN LATERAL jsonb_to_record(d.body) {FIELDS}
         WHERE NOT d.deleted AND {FILTERS}"""
@@ -49,7 +49,7 @@ def exclusions(request):
 def groups(store, actor, request, hits):
     """`{group: [row, ...]}` for the search `request`, which already has the `exclusions`, and its `hits`: permissions, filters, versions and withdrawals are checked again here, for the three."""
     projects = list(dict.fromkeys(request.project_ids))
-    filters = {'categories': request.categories or None, 'tags': request.tags or None, 'excluded': request.exclude_categories}
+    filters = {'categories': request.categories or None, 'tags': request.tags or None, 'excluded': request.exclude_categories, 'archived': request.include_archived}
     newest = {'projects': projects, 'limit': PER_PROJECT, **filters}
     with store.transaction() as c:
         require_each(store, c, actor, projects, 'read')

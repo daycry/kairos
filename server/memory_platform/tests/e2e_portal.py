@@ -54,14 +54,36 @@ def harness_limits():
     return {name: value * PACE if name in PER_MINUTE else value for name, value in config.limit_settings({}).items()}
 
 
+# What no picture shows, because the pictures are published with the run: the one-time token, the invitation link and the code of a device. The first two are in a modal dialog, over which the
+# mask of Playwright is not drawn: the style takes the colour of their text away.
+UNREAD = 'textarea[name=new-key], textarea[name=invite-link], .device-code { color: transparent !important; }'
+
+
+def picture(page, **options):
+    """The only way to a picture of a page."""
+    return page.screenshot(style=UNREAD, **options)
+
+
 def snapshot(page, name):
     path = OUT / (name + '.jpg')
-    # Access flows may stop at the one-time notice even if an assertion fails.
-    hidden = [page.locator('textarea[name=new-key]')]
-    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden)
+    picture(page, path=str(path), type='jpeg', quality=25, full_page=False)
     if path.stat().st_size > 25000:
-        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden)
+        picture(page, path=str(path), type='jpeg', quality=10, full_page=False)
     return path.name
+
+
+def capture(page, name, full_page=True):
+    """A screen that a person reads afterwards, on a computer and at 375 px, and that does not scroll sideways in either. The run has no network and only the data of the test."""
+    size = page.viewport_size
+    for suffix, viewport in (('', {'width': 1280, 'height': 900}), ('-phone', {'width': 375, 'height': 812})):
+        page.set_viewport_size(viewport)
+        fits(page)
+        for asked in page.locator('.memory-ask:visible').all():
+            asked.scroll_into_view_if_needed()
+        if full_page:
+            page.evaluate('scrollTo(0, 0)')  # of a page left half way down, the whole picture draws the fixed header and the skip link over its middle
+        picture(page, path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
+    page.set_viewport_size(size)
 
 
 def watched(context):
@@ -212,9 +234,9 @@ def run_browser(store,admin):
             shown(page,'sessions')
             # On a phone: every view of the administrator fits, and the menu closes when one opens.
             as_admin('home')
-            menu(root,entries+['Diagnóstico'])
+            menu(root,[*entries[:3],'Revisión',*entries[3:],'Diagnóstico'])  # the administrator may validate; alice may not
             root.set_viewport_size({'width':375,'height':812})
-            for view in ('home','search','memory','work','sessions','project','diagnostics'):
+            for view in ('home','search','memory','review','work','sessions','project','diagnostics'):
                 button(root,'Menú').click()
                 root.locator(f'[data-view={view}]').click()
                 shown(root,view)
@@ -344,13 +366,16 @@ def run_browser(store,admin):
                 pass
             else:
                 raise AssertionError('Tombstone unexpectedly resurrected')
-            # What was retired is still in the log of events, closed until it is asked for.
+            # What was retired is still in the log of events, closed until it is asked for. Its row says it is gone, without title or link (T-14).
             as_admin('diagnostics&tab=events')
             root.get_by_label('Filtrar elementos cargados',exact=True).fill('Corrección vigente QA')
             logged=root.get_by_role('article').first
+            expect(logged.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
+            expect(logged.locator('.title-button')).to_have_count(0)
             expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).not_to_be_visible()
             logged.get_by_text('Ver contenido',exact=True).click()
             expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).to_be_visible()
+            expect(logged).to_contain_text('La memoria está retirada: este es el texto que llegó entonces.')
         check('E2E-03-correction-authority-tombstone',correction_delete,page)
         def search_context():
             page.goto(BASE+'/portal.html?project=project-a&view=search')
@@ -608,6 +633,90 @@ def run_browser(store,admin):
             from memory_platform.tests.test_store import event
             assert context.request.post(BASE+'/memory-api/v1/events',data=event('project-a',generate=False),headers=headers).status==403
         check('E2E-01-logout-readonly-ui',logout,page)
+        def diagnosis_titles():
+            """E2E-06 of memory-learning: a failed job is recognised by the name of its memory, without reading an identifier."""
+            from memory_platform.tests.test_store import event
+            alive=event('project-a',generate=False,payload={'title':'Memoria viva del diagnóstico','content':'Texto sintético de la memoria viva.'})
+            gone=event('project-a',generate=False,payload={'title':'Memoria que se retira del diagnóstico','content':'Texto sintético de la retirada.'})
+            for value in (alive,gone):
+                store.ingest_event(admin,value)
+            store.ingest_event(admin,event('project-a',item_id=gone['item_id'],version=2,event_type='delete',generate=False))
+            jobs={}
+            with store.transaction() as c:
+                for value in (alive,gone):
+                    jobs[value['item_id']]=str(uuid.uuid4())
+                    c.execute("INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,state,error_code) "
+                              "VALUES(%s,'project-a',%s,1,'synthetic','item','e2e','upsert','failed','synthetic_unavailable')",(jobs[value['item_id']],value['item_id']))
+            root.set_viewport_size({'width':1280,'height':900})
+            root.context.grant_permissions(['clipboard-read','clipboard-write'])
+            as_admin('diagnostics')
+            root.get_by_role('combobox',name='Estado de las operaciones',exact=True).select_option('failed')
+            card=root.locator(f'.job-card[data-row="project-a:{jobs[alive["item_id"]]}"]')
+            removed=root.locator(f'.job-card[data-row="project-a:{jobs[gone["item_id"]]}"]')
+            expect(removed.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
+            expect(removed.locator('.title-button')).to_have_count(0)
+            assert 'Memoria que se retira' not in root.locator('.list-area').text_content()
+            link=card.get_by_role('button',name='Memoria viva del diagnóstico',exact=True)
+            expect(card.get_by_text(alive['item_id'])).not_to_be_visible()
+            link.focus()
+            place=root.evaluate('scrollY')
+            root.keyboard.press('Enter')
+            expect(root.get_by_role('dialog')).to_contain_text('Texto sintético de la memoria viva.')
+            root.keyboard.press('Escape')
+            expect(link).to_be_focused()
+            assert root.evaluate('scrollY')==place
+            card.get_by_text('Datos técnicos',exact=True).focus()
+            root.keyboard.press('Enter')
+            expect(card.get_by_text(alive['item_id'])).to_be_visible()
+            card.get_by_role('button',name=f'Copiar elemento: {alive["item_id"]}',exact=True).press('Enter')
+            expect(card.get_by_role('status').filter(has_text='Copiado.')).to_have_count(1)
+            assert root.evaluate('navigator.clipboard.readText()')==alive['item_id']
+            card.scroll_into_view_if_needed()
+            snapshot(root,'E2E-06-diagnosis-desktop')
+            root.set_viewport_size({'width':375,'height':812})
+            card.scroll_into_view_if_needed()
+            assert root.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            snapshot(root,'E2E-06-diagnosis-phone')
+            removed.scroll_into_view_if_needed()
+            snapshot(root,'E2E-06-diagnosis-phone-removed')
+            link.click()
+            expect(root.get_by_role('dialog')).to_contain_text('Texto sintético de la memoria viva.')
+            assert root.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            root.keyboard.press('Escape')
+            for tab,kind in (('events','.timeline-card'),('deliveries','.activity-card')):
+                root.locator(f'[data-tab={tab}]').click()
+                expect(root.locator(kind).filter(has=root.get_by_role('button',name='Memoria viva del diagnóstico',exact=True)).first).to_be_visible()
+                assert root.evaluate('document.documentElement.scrollWidth <= innerWidth'),tab
+                snapshot(root,f'E2E-06-diagnosis-{tab}-phone')
+            root.set_viewport_size({'width':1280,'height':900})
+            # A live reading neither moves the page to the row that has the focus nor changes the control that has it.
+            root.locator('[data-tab=deliveries]').click()
+            expect(root.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible()
+            far=root.locator('.activity-card').nth(6)
+            far.get_by_text('Datos técnicos',exact=True).click()
+            copy=far.get_by_role('button',name=re.compile('^Copiar referencia: '))
+            copy.focus()
+            label=copy.get_attribute('aria-label')
+            root.evaluate('scrollTo(0,0)')
+            store.ingest_event(admin,event('project-a',generate=False,payload={'title':'Entrega que llega mientras se mira','content':'Texto sintético.'}))
+            expect(root.get_by_role('button',name='Entrega que llega mientras se mira',exact=True)).to_be_visible()
+            expect(root.get_by_role('button',name=label,exact=True)).to_be_focused()
+            assert root.evaluate('scrollY')==0
+            # The text of an event of something retired, and of an earlier version: folded, and said for what it is.
+            then=event('project-a',generate=False,payload={'title':'Versiones del diagnóstico: la primera','content':'Lo que decía la primera versión.'})
+            store.ingest_event(admin,then)
+            store.ingest_event(admin,event('project-a',item_id=then['item_id'],version=2,generate=False,payload={'title':'Versiones del diagnóstico: la de ahora','content':'Lo que dice hoy.'}))
+            root.locator('[data-tab=events]').click()
+            for name,needle,note in (('retired','Memoria que se retira del diagnóstico','La memoria está retirada: este es el texto que llegó entonces.'),
+                                     ('earlier','Versiones del diagnóstico','Este es el texto que llegó entonces, no el de hoy.')):
+                root.get_by_label('Filtrar elementos cargados',exact=True).fill(needle)
+                card=root.locator('.timeline-card').filter(has_text=note)
+                expect(card).to_have_count(1)
+                expect(card.get_by_text(note,exact=True)).not_to_be_visible()
+                card.get_by_text('Ver contenido',exact=True).click()
+                expect(card.get_by_text(note,exact=True)).to_be_visible()
+                capture(root,'E2E-06-content-'+name)
+        check('E2E-06-diagnosis-titles',diagnosis_titles,root)
         context.tracing.stop(path=str(OUT/'trace.zip'))
         browser.close()
 
@@ -1997,14 +2106,14 @@ def chained_review_flow(page, _other, store, admin):
 def drawn_size(page, canvas):
     """What the map takes of its place, in pixels, and the short side of the place. The page reads the picture itself: there is no library of images here."""
     import base64
-    picture = base64.b64encode(page.screenshot(clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
+    drawn = base64.b64encode(picture(page, clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
     width, height, side = page.evaluate("""async data => {
         const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
         const sheet = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d'); sheet.drawImage(image, 0, 0);
         const { data: dots } = sheet.getImageData(0, 0, image.width, image.height); let [left, top, right, bottom] = [image.width, image.height, 0, 0];
         for (let y = 4; y < image.height - 4; y++) for (let x = 4; x < image.width - 4; x++) { const at = 4 * (y * image.width + x);
             if (Math.abs(dots[at] - 8) + Math.abs(dots[at + 1] - 12) + Math.abs(dots[at + 2] - 20) > 60) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); } }
-        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", picture)
+        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", drawn)
     return (width, height), side
 
 
@@ -2361,7 +2470,326 @@ def new_project_flow(page, _other, store, admin):
     page.unroute('**/v1/projects')
 
 
-PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
+def search_shows(page, pid, title, shown):
+    """«Buscar» of the portal, from a whole load: whether the memory comes back."""
+    page.goto(BASE + f'/portal.html?project={pid}&view=search')
+    page.get_by_label('¿Qué necesitas resolver?', exact=True).fill(title)
+    page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True).click()
+    expect(page.locator('.results-heading')).to_be_visible()
+    expect(page.get_by_role('button', name=title, exact=True)).to_have_count(1 if shown else 0)
+
+
+def proposals_flow(page, other, store, admin):
+    """E2E-03 of the memory-learning test plan: accept, snooze and reject from «Revisión», and whoever may not validate gets an explanation."""
+    from memory_platform import review
+    from memory_platform.tests.test_store import event
+    pid = 'review-e2e'
+    review_project(store, admin, pid, 'Con revisión')
+    titles = ('Antigua que sobra <b>sin marcado</b>', 'Antigua para después', 'Antigua que se queda')
+    old = [event(pid, generate=False, session_id='qa-review', payload={'title': title, 'content': f'Contenido de la memoria {number}'}) for number, title in enumerate(titles)]
+    witness = event(pid, generate=False, session_id='qa-review', payload={'title': 'Reciente y en uso', 'content': 'Sintética'})
+    valid = event(pid, generate=False, session_id='qa-review', payload={'title': 'Antigua ya validada', 'content': 'Contenido validado', 'evidence': ['fixture://review'], 'validation_status': 'validated'})
+    for value in (*old, valid, witness):
+        store.ingest_event(admin, value)
+    with store.transaction() as c:
+        for value in (*old, valid):
+            c.execute("UPDATE memory.memory_items SET occurred_at=now()-interval '200 days' WHERE project_id=%s AND id=%s", (pid, value['item_id']))
+            c.execute("UPDATE memory.events SET created_at=now()-interval '200 days' WHERE project_id=%s AND body->>'item_id'=%s", (pid, value['item_id']))
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=home')
+    activate(page.locator('[data-view=review]'))
+    # Nobody measures the project yet: nothing is proposed, and the page says so.
+    expect(page.get_by_role('heading', name='Este proyecto aún no se mide', exact=True)).to_be_visible()
+    expect(page.locator('.state.empty')).to_contain_text('más de 180 días')  # the term that the server says
+    capture(page, 'E2E-03-review-not-measured')
+
+    def measure(days):
+        with store.transaction() as c:
+            c.execute("""INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) SELECT %s,%s,(now() AT TIME ZONE 'UTC')::date-ago,1,0,0 FROM unnest(%s::int[]) ago""",
+                      (pid, witness['item_id'], list(days)))
+    measure(range(10))
+    page.reload()
+    expect(page.locator('.state.empty')).to_contain_text('La primera propuesta no puede llegar antes del')
+    capture(page, 'E2E-03-review-measuring')
+    measure([185, *range(10, 40)])
+    review.Maintenance(store, 180).run()
+    page.reload()
+    rows = page.locator('.review-item')
+    expect(rows).to_have_count(4)
+    expect(rows.filter(has_text='pero no se borra')).to_have_count(3)
+    expect(rows.filter(has_text='si confirmas que sigue valiendo')).to_have_count(1)
+    expect(page.locator('.review-item b')).to_have_count(0)
+    capture(page, 'E2E-03-review-queue')
+
+    # A refusal far from the top of the list is said in its own card.
+    page.route(re.compile(r'/review/[^/?]+$'), lambda route: route.fulfill(status=403, json={'error': {'code': 'forbidden', 'message': 'Operation not permitted'}}))
+    fourth = rows.nth(3)
+    activate(fourth.get_by_role('button', name=re.compile('^Posponer')))
+    expect(fourth.get_by_role('status')).to_contain_text('Tu acceso no permite esta acción')
+    expect(page.locator('.review-status')).to_have_text('')
+    capture(page, 'E2E-03-review-refusal')
+    page.unroute(re.compile(r'/review/[^/?]+$'))
+
+    # With the term at 0 nothing is snoozed. The server of this run has a term: only that field of its answer is changed on the way.
+    def switched_off(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), 'archive_after_days': 0})
+    page.route(re.compile(r'/review\?'), switched_off)
+    page.reload()
+    expect(page.get_by_text('Las propuestas automáticas están desactivadas en este servidor.', exact=False)).to_be_visible()
+    expect(rows).to_have_count(4)
+    expect(page.get_by_role('button', name=re.compile('^Posponer'))).to_have_count(0)
+    capture(page, 'E2E-03-review-term-off')
+    page.unroute(re.compile(r'/review\?'))
+    page.reload()
+    expect(rows).to_have_count(4)
+    expect(rows.first.get_by_role('button', name=re.compile('^Leer la memoria'))).to_be_visible()
+    said = page.locator('.review-status')
+    for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada'),
+                                 ('Sigue valiendo', 'Antigua ya validada', 'sigue valiendo')):
+        activate(button(page, f'{label}: {title}'))
+        expect(said).to_contain_text(result)
+        expect(page.get_by_role('button', name=title, exact=True)).to_have_count(0)
+        if rows.count():
+            expect(page.locator('.review-item :focus')).to_have_count(1)  # the keyboard goes on in the list
+    expect(page.get_by_role('heading', name='No hay nada que decidir', exact=True)).to_be_visible()
+    expect(said).to_be_focused()
+    with store.transaction() as c:
+        states = {row['item_id']: row['status'] for row in c.execute('SELECT item_id,status FROM memory.review_queue WHERE project_id=%s', (pid,)).fetchall()}
+    assert states == {old[0]['item_id']: 'accepted', old[1]['item_id']: 'snoozed', old[2]['item_id']: 'rejected', valid['item_id']: 'accepted'}, states
+    for title, shown in zip((*titles, 'Antigua ya validada'), (False, True, True, True)):
+        search_shows(page, pid, title, shown)
+    # Without `validate`: no entry, and the address explains why.
+    login(other, 'reader')
+    other.goto(BASE + '/portal.html?project=project-a&view=review')
+    expect(other.get_by_role('heading', name='En este proyecto no puedes revisar', exact=True)).to_be_visible()
+    expect(other.locator('[data-view=review]')).to_have_count(0)
+    expect(other.locator('.review-item')).to_have_count(0)
+    snapshot(other, 'E2E-03-review-no-permission')
+
+
+def archive_flow(page, _other, store, admin):
+    """E2E-04 of the memory-learning test plan: archived from its card and taken out from «Revisión», a memory comes back with the same text and versions."""
+    from memory_platform.tests.test_store import event
+    pid = 'archive-e2e'
+    title = 'Memoria de dos versiones'
+    review_project(store, admin, pid, 'Con archivo')
+    first = event(pid, generate=False, session_id='qa-archive', payload={'title': title, 'content': 'Primer texto'})
+    store.ingest_event(admin, first)
+    store.ingest_event(admin, {**first, 'event_id': str(uuid.uuid4()), 'version': 2, 'payload': {**first['payload'], 'content': 'Segundo texto <b>literal</b>'}})
+
+    def stored():
+        with store.transaction() as c:
+            return c.execute('SELECT version,canonical_hash,payload,archived_at IS NOT NULL AS archived FROM memory.memory_items WHERE project_id=%s AND id=%s', (pid, first['item_id'])).fetchone()
+    before = stored()
+    login(page, 'reviewer-one', keyboard=True)
+    search_shows(page, pid, title, True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, title)
+    activate(button(card, 'Archivar'))
+    expect(card.locator('.memory-ask')).to_contain_text('No se borra')
+    capture(page, 'E2E-04-archive-confirm', full_page=False)
+    activate(button(card, 'Confirmar archivado'))
+    expect(card).to_contain_text('Está archivada')
+    expect(button(card, 'Desarchivar')).to_be_visible()
+    focus_is_inside(card)
+    snapshot(page, 'E2E-04-archived-card')
+    assert stored()['archived']
+    search_shows(page, pid, title, False)
+    page.goto(BASE + f'/portal.html?project={pid}&view=review&tab=archived')
+    expect(page.get_by_role('button', name=title, exact=True)).to_be_visible()
+    capture(page, 'E2E-04-archived-list')
+    activate(button(page, f'Desarchivar: {title}'))
+    expect(page.locator('.review-status')).to_contain_text('desarchivada')
+    expect(page.locator('.review-status')).to_be_focused()
+    expect(page.get_by_role('heading', name='No hay nada archivado', exact=True)).to_be_visible()
+    search_shows(page, pid, title, True)
+    card = open_memory(page, title)
+    expect(card.locator('.memory-versions button')).to_have_text(['v2', 'v1'])
+    expect(card).to_contain_text('Segundo texto <b>literal</b>')
+    assert stored() == before, stored()
+
+
+def trash_flow(page, other, store, admin):
+    """E2E-05 of the memory-learning test plan: what was withdrawn comes back from «Papelera» and is found again; what was erased for good is nowhere."""
+    from memory_platform import erasure, trash
+    from memory_platform.tests.test_store import event, extraction_receipt
+    pid = 'trash-e2e'
+    review_project(store, admin, pid, 'Con papelera')
+    review_project(store, admin, 'trash-empty-e2e', 'Sin retiradas')
+    titles = {'ui': 'Retirada a mano <b>sin marcado</b>', 'child': 'Con algo extraído', 'asked': 'Con la extracción pendiente', 'raced': 'La recupera otra persona',
+              'refused': 'Con la captura apagada', 'erased': 'Borrada para siempre'}
+
+    def saved(title, extract=False):
+        value = event(pid, generate=extract, session_id='qa-trash', payload={'title': title, 'content': f'Use fencing before projection ({title})', 'validation_status': 'unverified'})
+        store.extraction_enabled = extract
+        try:
+            receipt = store.ingest_event(admin, value)
+        finally:
+            store.extraction_enabled = False
+        return value, receipt
+
+    def withdraw(value):
+        store.ingest_event(admin, {**value, 'event_id': str(uuid.uuid4()), 'version': 2, 'event_type': 'delete', 'generate': False, 'payload': {'title': 'Retirada', 'content': ''}})
+
+    def row_of(key):
+        with store.transaction() as c:
+            return c.execute('SELECT version,deleted,payload FROM memory.memory_items WHERE project_id=%s AND id=%s', (pid, values[key]['item_id'])).fetchone()
+
+    values = {'ui': saved(titles['ui'])[0]}
+    values['child'], receipt = saved(titles['child'], extract=True)
+    job = receipt['jobs'][0]
+    with store.transaction() as c:
+        c.execute("UPDATE memory.jobs SET state='running',fence=7,lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,))
+    assert store.complete_job(job, 7, extraction_receipt())
+    values['asked'] = saved(titles['asked'], extract=True)[0]
+    for key in ('raced', 'refused', 'erased'):
+        values[key] = saved(titles[key])[0]
+    for key in ('child', 'asked', 'raced', 'refused', 'erased'):
+        withdraw(values[key])
+    erasure.erase(store, {'kind': 'memory', 'project_id': pid, 'id': values['erased']['item_id'], 'version': None}, admin, 'synthetic erasure of the browser test')
+
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, titles['ui'])
+    activate(button(card, 'Retirar'))
+    expect(card.locator('.memory-ask')).to_contain_text('su texto no se borra')
+    expect(card.locator('.memory-ask')).to_contain_text('puede recuperarla desde la papelera')
+    capture(page, 'E2E-05-withdraw-confirm', full_page=False)
+    activate(button(card, 'Confirmar retirada'))
+    expect(card).to_contain_text('La puedes recuperar en «Memoria», pestaña «Papelera».')
+    assert row_of('ui')['payload']['title'] == 'Retirada en el portal', row_of('ui')['payload']
+    page.keyboard.press('Escape')
+
+    activate(page.locator('[data-tab=trash]'))
+    rows = page.locator('.trash-item')
+    expect(rows).to_have_count(5)
+    expect(page.locator('[data-tab=trash]')).to_have_attribute('aria-current', 'page')
+    expect(page.locator('.trash-item b')).to_have_count(0)
+    expect(page.locator('#main')).not_to_contain_text(titles['erased'])
+    expect(page.locator('.view-content')).to_contain_text('Lo retirado se guarda sin plazo.')
+    capture(page, 'E2E-05-trash-list')
+
+    def entry(key):
+        return rows.filter(has_text=titles[key])
+
+    def ask(key):
+        activate(button(page, f'Recuperar: {titles[key]}'))
+        expect(entry(key).locator('.trash-ask')).to_contain_text('Vuelve como versión nueva, con el texto que tenía al retirarla.')
+        expect(entry(key).locator('.trash-ask p').first).to_be_focused()
+
+    def confirm_it(key):
+        activate(button(page, f'Confirmar recuperación: {titles[key]}'))
+
+    ask('child')
+    expect(entry('child')).to_contain_text('Vuelve también lo que Kairos extrajo de ella.')
+    expect(entry('child').get_by_role('checkbox')).to_have_count(0)
+    capture(page, 'E2E-05-confirm')
+    activate(button(page, f'Cancelar: {titles["child"]}'))
+    expect(button(page, f'Recuperar: {titles["child"]}')).to_be_focused()
+
+    ask('asked')
+    box = page.get_by_role('checkbox', name=f'Volver a extraer: {titles["asked"]}', exact=True)
+    expect(box).not_to_be_checked()
+    capture(page, 'E2E-05-confirm-extract')
+
+    # A refusal of the server: the project stopped capturing while the page was open.
+    store.set_policy(admin, pid, {'capture_mode': 'off', 'temporal_projection': True})
+    ask('refused')
+    confirm_it('refused')
+    expect(entry('refused').locator('.trash-said')).to_have_text('Este proyecto tiene la captura desactivada. Actívala para recuperar memorias.')
+    expect(page.locator('.trash-status')).to_have_text('')
+    assert row_of('refused')['deleted']
+    capture(page, 'E2E-05-refusal')
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': True})
+    activate(button(page, f'Cancelar: {titles["refused"]}'))
+
+    ask('ui')
+    confirm_it('ui')
+    done = page.locator('.trash-note').filter(has_text=titles['ui'])
+    expect(done).to_contain_text('recuperada.')
+    expect(rows).to_have_count(4)
+    expect(page.locator('.trash-item :focus')).to_have_count(1)  # the keyboard goes on in the list
+    expect(page.locator('.view-content')).to_contain_text('4 memorias retiradas cargadas')
+
+    # The simple race: somebody else recovered it while this page showed it. The same answer, and no other version.
+    trash.restore(store, admin, pid, values['raced']['item_id'], 2)
+    ask('raced')
+    confirm_it('raced')
+    expect(page.locator('.trash-note').filter(has_text=titles['raced'])).to_contain_text('recuperada.')
+    assert row_of('raced')['version'] == 3, row_of('raced')
+
+    ask('child')
+    confirm_it('child')
+    expect(page.locator('.trash-note').filter(has_text=titles['child'])).to_contain_text('También ha vuelto lo que Kairos extrajo de ella.')
+    box.check()
+    confirm_it('asked')  # its confirmation was still open
+    expect(page.locator('.trash-note').filter(has_text=titles['asked'])).to_contain_text('la extracción está apagada en este servidor')
+    capture(page, 'E2E-05-recovered')
+
+    # A 404 reads the list again, to know that there is still access: what was said of the other rows stays, and so does the keyboard, which a browser takes from a node that is put back.
+    restores = re.compile(r'/trash/[^/?]+/restore$')
+    page.route(restores, lambda route: route.fulfill(status=404, json={'error': {'code': 'not_found', 'message': 'Not found'}}))
+    ask('refused')
+    with page.expect_response(re.compile(r'/trash\?')):
+        confirm_it('refused')
+    nothing_left = page.locator('.state.empty')
+    expect(nothing_left).to_contain_text('No hay memorias retiradas.')
+    expect(page.locator('.trash-note')).to_have_count(5)
+    gone = page.locator('.trash-note').filter(has_text=titles['refused']).locator('.trash-said')
+    expect(gone).to_contain_text('Ya no está en la papelera.')
+    expect(gone).to_be_focused()
+    capture(page, 'E2E-05-gone')
+    page.unroute(restores)
+
+    activate(button(page, f'Abrir su ficha: {titles["ui"]}'))
+    card = page.get_by_role('dialog')
+    expect(card).to_contain_text('Recuperada de la versión 1.')
+    capture(page, 'E2E-05-recovered-card', full_page=False)
+    page.keyboard.press('Escape')
+    search_shows(page, pid, titles['ui'], True)
+    search_shows(page, pid, titles['erased'], False)
+
+    # Retiring with the capture off promises no recovery.
+    store.set_policy(admin, pid, {'capture_mode': 'off', 'temporal_projection': True})
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, titles['ui'])
+    activate(button(card, 'Retirar'))
+    activate(button(card, 'Confirmar retirada'))
+    # The confirmation says the same of the capture: what is awaited is the sentence of after.
+    expect(card).to_contain_text('Está en «Memoria», pestaña «Papelera». Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.')
+    expect(card.locator('.memory-ask:visible')).to_have_count(0)
+    expect(card).not_to_contain_text('La puedes recuperar')
+    capture(page, 'E2E-05-withdrawn-capture-off', full_page=False)
+    page.keyboard.press('Escape')
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': True})
+
+    # The session ends between the list and the press: no title stays.
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory&tab=trash')
+    expect(rows).to_have_count(2)
+    page.route(restores, lambda route: route.fulfill(status=401, json={'error': {'code': 'unauthorized', 'message': 'Unauthorized'}}))
+    ask('ui')
+    confirm_it('ui')
+    expect(rows).to_have_count(0)
+    expect(page.locator('.trash-status')).to_have_text('No se ha recuperado. La sesión ha caducado. Vuelve a entrar.')
+    expect(page.locator('.trash-status')).to_be_focused()
+    expect(page.locator('.view-content')).not_to_contain_text(titles['refused'])
+    capture(page, 'E2E-05-session-ended')
+    page.unroute(restores)
+
+    page.goto(BASE + '/portal.html?project=trash-empty-e2e&view=memory&tab=trash')
+    expect(page.locator('.state.empty')).to_contain_text('No hay memorias retiradas.')
+    capture(page, 'E2E-05-empty')
+    # Without `write`: no tab, and the address explains why.
+    login(other, 'reader')
+    other.goto(BASE + '/portal.html?project=project-a&view=memory&tab=trash')
+    expect(other.get_by_role('heading', name='En este proyecto no puedes ver la papelera', exact=True)).to_be_visible()
+    expect(other.locator('[data-tab=trash]')).to_have_count(0)
+    expect(other.locator('.trash-item')).to_have_count(0)
+    snapshot(other, 'E2E-05-no-permission')
+
+
+PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-05-trash', trash_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
@@ -2377,6 +2805,8 @@ PROVOKED = {
     'E2E-01-two-pages': ('403',),
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
     'E2E-02-usage': ('net::ERR_FAILED',),
+    'E2E-03-review-decide': ('403',),
+    'E2E-05-trash': ('403', '404', '401'),
 }
 
 

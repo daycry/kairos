@@ -20,6 +20,15 @@ CLAIM_EXPIRED = "SELECT * FROM memory.jobs WHERE state='running' AND lease_until
 FAIL_EXHAUSTED = "UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id IN (SELECT id FROM memory.jobs WHERE state='running' AND lease_until<clock_timestamp() AND attempts>=%s AND destination IN ('extract','embed') FOR UPDATE SKIP LOCKED) AND state='running'"
 
 
+# Queue the job, or put a finished one (succeeded/failed) back in the queue with a fresh attempt budget; a job in flight is never touched.
+BACKFILL_ENQUEUE = """
+INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,priority)
+VALUES(%s,%s,%s,%s,%s,%s,'embed','upsert',1)
+ON CONFLICT(project_id,item_id,version,resource_type,destination,operation) DO UPDATE
+SET state='pending',attempts=0,available_at=clock_timestamp(),lease_until=NULL,worker_id=NULL,error_code=NULL,canonical_hash=EXCLUDED.canonical_hash,priority=1
+WHERE memory.jobs.state IN ('succeeded','failed') RETURNING id
+"""  # priority 1: the worker serves every live write (priority 0) first
+
 def vector_literal(values):
     return '['+','.join(repr(v) for v in values)+']'
 
@@ -182,9 +191,9 @@ class JobsMixin:
                     c.execute("UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id=%s AND state='running' AND attempts>=%s",(row['id'],max_attempts))
                     continue
                 table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
-                extra=',NULL::text AS superseded_by' if row['resource_type']=='document' else ',superseded_by'
+                extra=',NULL::text AS superseded_by,NULL::timestamptz AS archived_at' if row['resource_type']=='document' else ',superseded_by,archived_at'
                 current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
-                if current and not current['superseded_by'] and (not current['deleted'] or row['operation']=='delete') and (
+                if current and not current['superseded_by'] and not (row['destination']=='extract' and current['archived_at']) and (not current['deleted'] or row['operation']=='delete') and (
                         (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
                     break
                 c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))

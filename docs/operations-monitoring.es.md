@@ -81,6 +81,9 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `google_exchange_failed`, `google_download_failed`, `google_callback_failed` | API | No se pudo hablar con Google o procesar su respuesta; revisa la [salida a Internet](operations-access.es.md#salida-hacia-google) |
 | `mcp_legacy_used` | API | Un cliente usa el [MCP interno](operations-upgrade.es.md#retirar-el-mcp-interno) |
 | `metrics_queue_unavailable`, `metrics_failed_unavailable` | API | `/metrics` da los últimos valores buenos de la cola |
+| `metrics_review_unavailable` | API | `/metrics` da los últimos valores buenos de las métricas `kairos_review_*` |
+| `review_proposed` | Trabajador | La búsqueda diaria de memorias sin uso propuso algunas. `count` dice cuántas |
+| `review_failed` | Trabajador | Esa búsqueda falló en un proyecto, o no pudo empezar. Se repite al día siguiente. Con `code` `57014` necesitaba más de sus 60 segundos: puede pasar cada día en un proyecto con varios cientos de miles de memorias, y entonces allí no se propone nada. Se puede seguir archivando a mano |
 | `job_completed`, `job_failed` | Trabajador | Fin de un trabajo, con `destination` y `code` |
 | `store_unavailable`, `store_retry` | Trabajador | La base no responde o dio un error pasajero. `count` son los fallos seguidos |
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Trabajador | Perdió el trabajo o no pudo guardar el resultado. El trabajo se repetirá |
@@ -234,6 +237,9 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_usage_dropped_total` | Aperturas de memorias que no se contaron: se llegó a un límite, o no se pudieron guardar antes de que acabara el día siguiente |
 | `kairos_usage_flush_failures_total` | Veces que falló guardar las aperturas de memorias o limpiar los recuentos antiguos. Lo intenta otra vez a los 30 segundos |
 | `kairos_usage_flush_age_seconds` | Segundos desde la última vez que se guardaron las aperturas de memorias. Por encima de 120 algo va mal; leer y buscar siguen |
+| `kairos_review_last_run_seconds` | Cuánto tardó la última búsqueda diaria de memorias sin uso, en el proyecto donde más tardó |
+| `kairos_review_last_run_proposed` | Memorias que propuso la última búsqueda de cada proyecto, sumadas |
+| `kairos_review_last_run_failed` | Proyectos cuya última búsqueda falló o se interrumpió. Se repite al día siguiente; busca `review_failed` en los registros de `memory-worker`. Las tres valen 0 con `MEMORY_ARCHIVE_AFTER_DAYS=0` |
 | `kairos_log_format_failures_total` | Líneas de registro que no se pudieron escribir |
 
 En las dos `kairos_http_*`, `route` es la ruta tal como la declara la API (`/v1/jobs/{job_id}`), `mcp` para el MCP interno o `unmatched` si ninguna ruta atiende la petición, también cuando la ruta existe pero no con ese método (405). La dirección real, con sus identificadores, no aparece nunca. Para ver qué rutas van lentas:

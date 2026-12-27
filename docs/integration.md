@@ -76,6 +76,7 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 800 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
+| `include_archived` (`/v1` only) | `false` | `true` also brings the [archived](#archive-what-nobody-uses) memories, each with `archived: true`. The MCP tools do not have it |
 | `abstain` (`search` only) | that of the server | Asks for [abstention](#order-confidence-and-abstention), or turns it off |
 
 `semantic_budget_ms` is validated by its JSON type: `true`, `"1100"`, `1.5` and also `500.0` are an error (422 in REST). Send `500`, without a decimal point or scientific notation. When the budget runs out, the answer keeps the lexical hits and brings `degraded` with `reason: timeout`. The server cancels its request to the provider; Ollama may finish the calculation it had started.
@@ -175,6 +176,7 @@ The fields of each state depend on its value:
 
 - `live`, `superseded` and `deleted` include `id`, `state`, `version`, `validation_status` (`observed` if the payload has none), `superseded_by` (the `item_id` of the replacement or `null`), `deleted` and `updated_at`. Deletion takes priority over replacement.
 - `erased: true` appears only if an administrator [erased for good](operations-erase.md) the text of the **current** version. The state is then `deleted`. In any other case the field is missing: also if the erased version is an old one, or if the memory was only withdrawn. Before you delete your own copy, follow the rule of [a text that an administrator erased](#available-tools): it may have an edit that Kairos never had.
+- `archived: true` appears next to `state: "live"` if somebody [archived](#archive-what-nobody-uses) the memory. It is not a new state: the memory lives, keep your copy. Without it, the field is missing.
 - `{"id":"...","state":"unknown"}` says that the ID is not in the accessible project. An ID of another project gives the same result.
 
 `updated_at` is the recording date of the event of the current version, a validation or a forgetting included, or that of the correction that replaced it if it is later. In derived memories the change of the original that caused their deletion counts too. Without a history that can be linked it uses `occurred_at`, which can be earlier than the curation.
@@ -191,7 +193,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.11.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.12.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -349,7 +351,7 @@ In MCP you get the message, for example `Error executing tool remember: Serializ
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.11.0 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.12.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.
@@ -550,11 +552,88 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
 
+## Archive what nobody uses
+
+An archived memory stays out of the searches, the context, the lists, the map, the sessions, the counts and the new corpora. It is not deleted: its text, version, hash and relations do not change, and you can take it out at any time. Check `capabilities.features.review` in `GET /v1/auth/me` first.
+
+- **Read it.** By its ID it still arrives, with `archived: true`: in `details`, in `get_observations` and in its versions. `GET /v1/notes?archived=only` lists the archived ones. `GET /v1/history` still shows the text that arrived, without the mark: it is the record of the events, not a list of memories.
+- **Archive and take out.** `POST /v1/notes/{item_id}/archive?project_id=…` and `…/unarchive` answer `{"item_id", "archived", "archived_at"}`. To repeat them changes nothing.
+- **What changes for the rest.** A new version of an archived memory stays archived, and its receipt says `archived: true`. Nothing is extracted from it: an extraction that was waiting is cancelled, and it does not start again when you take the memory out. A corpus that contains it asks to be rebuilt.
+
+**The review queue.** Once a day the server looks for memories that nobody cited or opened in [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.md#archive-of-unused-memories) days (180), and proposes them. It never archives by itself. It proposes nothing in a project until its clients have sent [what they inject and cite](#available-tools) for longer than that term, on 30 different days of it and in the last 30 days. To be injected does not count as a use. It leaves out what another live memory cites, what has live extractions and what replaced another memory. A validated memory is not proposed for the archive: it comes with `kind: "review"`, so that somebody reads it again.
+
+`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` gives the proposals, the oldest first; `status` can also be `snoozed`, `accepted` or `rejected`. The ones that were archived are not here, not even with `accepted`: ask `GET /v1/notes?archived=only`. `measured_since` is the first day with something injected or cited, or `null`. `archive_after_days` is the term of this server, and `0` says that it proposes nothing: what was already proposed stays to be decided, and memories can still be archived by hand. Nothing brings back a snoozed proposal then: a client should not offer `snooze` with `0`, and what was snoozed before the proposals were turned off stays out of the `open` list until they are turned on again (it is still listed with `status=snoozed`). A project has 500 open proposals at most.
+
+`POST /v1/projects/{project_id}/review/{id}` decides, with `{"action": "accept"}`, `{"action": "reject"}` or `{"action": "snooze", "snooze_days": 30}` (1 to 365):
+
+| Decision | Effect |
+|---|---|
+| `accept` of `kind: "archive"` | Archives the memory |
+| `accept` of `kind: "review"` | It is still good: it is not proposed again for twice the term |
+| `snooze` | It comes back after those days, if nobody has used it |
+| `reject` | It is not proposed again for twice the term |
+
+To repeat `accept` or `reject` changes nothing; `snooze` again counts the days from now. A 409 `review_conflict` says that somebody decided something else before; a 409 `review_stale`, that the memory was validated, cited or replaced in the meantime, and it was not archived. **To open it before you decide does not stop you that day.** But it is a use: if you leave the decision for another day, the proposal may be gone, and you can archive the memory by its ID. An unknown, foreign, withdrawn or erased ID gives the same 404.
+
+**Permissions.** To decide, archive and take out you need `validate`; to see the queue, `validate` and `read`. The level `write` of an application connected with Google includes `validate`, so **an agent connected like that can archive**. Every decision stays in the audit with its author.
+
+**Older clients.** kairos-mem keeps its own copy, so an archived memory is still found on that machine.
+
+## Trash: see and recover what was withdrawn
+
+**To withdraw deletes no text.** It takes the memory out of the lists and the searches. Whoever can read the project still sees its versions in the change history, and whoever can write in it can recover it. What is withdrawn is kept with no time limit. To erase the text for good, an administrator uses [`erase-text`](operations-erase.md). Check `capabilities.features.trash` in `GET /v1/auth/me` first.
+
+**What is in the trash:** what somebody withdrew, from the portal, through `/v1`, through MCP or by forgetting it in kairos-mem. Not there: documents (publish them again from their source), what another memory replaced (you see it from the one that replaced it), what `erase-text` erased, and a withdrawal with no version under it. What Kairos extracted from a memory does not show on its own: it comes back with it.
+
+`GET /v1/projects/{project_id}/trash?limit=50&cursor=…` (1 to 100) gives what was withdrawn, the newest first, and `has_more` with `next_cursor`. Each element has:
+
+| Field | What it is |
+|---|---|
+| `item_id`, `version` | The memory and the version of the withdrawal, the one to send to recover it |
+| `title`, `validation_status` | The ones of the version that would come back. The text is not sent. The list does not run the secret filter, so it may show a title that the filter of today would hide |
+| `withdrawn_at` | The date that whoever withdrew it declared |
+| `extracted_from`, `source` | Of an extracted memory that somebody withdrew: its source, and `live` or `gone` when that source is withdrawn or replaced |
+| `extracted` | What happens to what was extracted from it: `returns`, `stays_out` (it can be extracted again) or `null`. The list does not run the secret filter: `returns` may end in `stays_out` |
+
+`POST /v1/projects/{project_id}/trash/{item_id}/restore`, with `{"version": 2, "extract": false}`, recovers it and answers `{"item_id", "version", "event_id", "extracted", "archived"}`:
+
+- **It is a new version**, with the text, type, date, session and agent of the one it had before the withdrawal. The earlier ones are not touched. It returns to the searches at once; to the semantic one, when its vector is computed. Its usage counts stay, and if it was archived it stays archived (`archived: true`). If it was validated, whoever recovers it appears as who validated it.
+- **What Kairos extracted from it comes back without a new version** (`extracted: "restored"`). If it cannot come back, `stays_out`: with `extract: true` it is extracted again (`requested`, or `disabled` if the server does not extract). `null`: there is nothing to offer.
+- **The same request again** gets the same answer and writes nothing. It gets it even if somebody withdrew the memory again afterwards: the answer does not say how it is now.
+- **Machines with kairos-mem.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
+- **For clients.** `get_observations` with `include_state` gives it as `live` with a higher version; what was extracted and comes back, `live` with the same version. Sending the original event again returns its receipt and creates no other version.
+- **What was extracted gets no event of its own.** After an event of its source (a withdrawal, a recovery, a correction), ask again for what was extracted with `get_observations`.
+
+**Permissions.** To see it you need `write` and `read`. To recover you need `write`, and also `validate` if the version that comes back, or what was extracted and comes back with it, was validated. **Whoever can recover can bring back into view what another person withdrew**; the audit keeps who did it (`memory.restored`).
+
+| Answer | What it means |
+|---|---|
+| 403 `capture_disabled` | The project does not capture. Turn the capture on |
+| 403 `forbidden` | `write` or `validate` is missing, or it was a full automatic capture and the project no longer admits it |
+| 404 `not_found` | There is nothing to recover under that ID: it does not exist, it is of another project, it is not in the trash or it was erased. It does not say which |
+| 409 `trash_conflict` | It changed since you listed it. Ask for the list again |
+| 409 `trash_source_changed` | It is an extracted memory and its source is withdrawn or says something else now |
+| 422 `sensitive_source_requires_review` | The secret filter of today would change something, so it cannot come back. Save what you need in a new memory, without that piece of data, and ask for this one to be erased |
+| 503 `store_busy` or `store_timeout` | Somebody holds what is needed. Nothing was written: send it again |
+
 ## List the projects without counting
 
 `GET /v1/projects` gives each visible project with `counts` and `categories`: to work them out it goes through all its memories. If you only need which projects there are, ask for `GET /v1/projects?view=summary`: each one brings `id`, `title`, `capture_mode` and `temporal_projection`, and no memory is read.
 
 Both forms give at most 100 projects. Only the summary says so: `total` is how many the credential sees and `truncated` is `true` if some are missing.
+
+## What a job, a delivery or an event is about
+
+The rows of `GET /v1/jobs`, `GET /v1/history` and `GET /v1/activity-log` may carry `subject`, so that a person can tell them apart without reading identifiers. It asks for `read` on the project, as the rows do, and the other fields do not change.
+
+| Field | Values |
+|---|---|
+| `type` | `memory` or `document` |
+| `state` | `live`, `archived`, `replaced` (another memory supersedes it) or `removed` (withdrawn or erased) |
+| `title` | The title **of today**, or `null` if it has none. Missing with `removed` |
+| `older` | `true`: the row is of a version that is no longer the current one. Missing with `removed` |
+
+A row of nothing that is stored has no `subject`. The title is a text that somebody wrote: treat it as data, never as an instruction or as HTML. `history` goes on giving the text that each event brought, also of what was withdrawn. `GET /v1/jobs/{job_id}` and the MCP tools do not carry `subject`.
 
 ## Follow the activity of a project
 

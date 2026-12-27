@@ -40,7 +40,8 @@ An agent key connects a program. It does not open the portal.
 |---|---|---|
 | **Inicio** (Home) | See what waits for you and what has happened | — |
 | **Buscar** (Search) | Find knowledge before a task | Buscar, Contexto, Preguntar, Ver como mapa |
-| **Memoria** (Memory) | Review, save and correct what is stored | Memorias, Reglas, Documentos |
+| **Memoria** (Memory) | Review, save, correct and recover what was withdrawn | Memorias, Reglas, Documentos, and Papelera (Trash) if you can write and read |
+| **Revisión** (Review) | Decide what to archive and take out what is archived. Only if you can validate and read | Propuestas, Archivadas |
 | **Trabajo** (Work) | Follow the task lists of the agents | Equipo, Mías |
 | **Sesiones** (Sessions) | See what each agent did | — |
 | **Proyecto** (Project) | Decide what is saved, who enters and how agents connect | Captura, Compartir, Claves, Conectar agente |
@@ -79,7 +80,7 @@ You only see the buttons that you can use in that project. If one is missing, as
 | `read` | Look up the project and its sources |
 | `write` | Save, correct and retire memories, save tasks, retry jobs |
 | `publish` | Publish and retire documents. Publishing also needs `validate` |
-| `validate` | Validate memories, and correct or retire validated ones (with `write`) |
+| `validate` | Validate memories, and correct or retire validated ones (with `write`). Archive and take out, and decide in [Revisión](#revisión-review) |
 | `admin` | Decide the capture, share the project and create tokens |
 
 The global administrator has every permission in every project, and also Diagnóstico: users, invitations, operations and the state of the server.
@@ -95,7 +96,7 @@ The portal opens here. It sums up the chosen project, or all of yours. You need 
 - **Pendiente de ti** (Waiting for you) shows the tasks that need an answer and, if you can validate, the memories nobody has validated. **Revisar una a una** (Review one by one) opens them in a row.
 - **Desde tu última visita** (Since your last visit) says what each agent left since you were here. You can also see the last **24 h** or **7 d**. Coming back after more than half an hour is another visit; loading the page again is not. The date is kept in your browser, for each account: in another browser, or if it blocks the data of the sites, it starts with 24 h. **Ver sesiones** (See sessions) opens the ones that agent worked in.
 - **Trabajo en curso** (Work in progress) shows the tasks somebody has started.
-- **Accesos rápidos** (Shortcuts) takes you to prepare context, review the work, see the sessions or connect an agent.
+- **Accesos rápidos** (Shortcuts) takes you to prepare context, review the work, see the sessions or connect an agent, and to [Revisión](#revisión-review) if you can review.
 
 If the project is empty, **Primeros pasos** (First steps) tells you where to start. If somebody offers you a project, **Ver la oferta** (See the offer) takes you to it.
 
@@ -206,11 +207,11 @@ Do not write passwords, keys or personal data. The server hides the secrets that
 
 If the answer is lost, press **Reintentar el mismo envío** (Retry the same submission): it does not create a copy.
 
-**Validate, correct and retire.** The buttons are on the card. They need `write`; to validate, or to change a validated memory, also `validate`. With capture off you can only retire.
+**Validate, correct and retire.** The buttons are on the card. They need `write`; to validate, or to change a validated memory, also `validate`. With capture off you can only retire, and [archive](#revisión-review).
 
 - **Validar** (Validate) asks for evidence only if the memory has none.
 - **Corregir** (Correct) saves the next version. If somebody changed the memory in the meantime, you see the new version and keep what you wrote.
-- **Retirar** (Retire) takes it out of the lists and the searches. Its history stays.
+- **Retirar** (Retire) takes it out of the lists and the searches, but deletes no text. Whoever reads the project still sees its versions in the change history, and whoever writes can recover it from the [trash](#papelera-trash). To erase it for good, ask an administrator ([`erase-text`](operations-erase.md)).
 
 If Kairos extracted other memories from this one, the portal tells you before it retires them too. When you arrive from **Revisar una a una**, the next memory opens after each decision, and the card says how many are left.
 
@@ -231,7 +232,66 @@ The published documents in force, by title. They are approved sources, separate 
 
 **Publicar documento** (Publish a document) needs `publish` and `validate`. Give the title, the content, where the original is and the evidence of its approval. Do not publish drafts as if they were approved. If the answer is lost, **Reintentar la misma publicación** (Retry the same publication) does not create a copy.
 
-To take one out, open it and press **Retirar este documento** (Retire this document). To automate the publication, read [integration](integration.md).
+To take one out, open it and press **Retirar este documento** (Retire this document). A withdrawn document does not go to the trash: to bring it back, publish it again. To automate the publication, read [integration](integration.md).
+
+### Papelera (Trash)
+
+What somebody withdrew from a project, from the portal, an agent or `kairos-mem`. The tab shows if you can write and read (`write` and `read`) in some project. With several projects, choose one in **Proyecto**.
+
+| What you do | What happens | How it comes back |
+|---|---|---|
+| **Archivar** (Archive: what is no longer needed) | It stops showing in the searches, the context and the lists | Whoever can validate takes it out in [Revisión](#revisión-review) or from its card |
+| **Retirar** (Retire: what must not be used) | It stops showing in the lists and the searches. Its text is not deleted | Whoever can write recovers it from the trash |
+| **Erase for good** ([`erase-text`](operations-erase.md), only an administrator) | The text is removed | It does not come back, and it does not show in the trash |
+
+What is withdrawn is kept with no time limit. Each row gives the title, when it was withdrawn, its validation state and, if Kairos took it from another memory, **extraída** (extracted). The list does not show the text.
+
+**Recuperar** (Recover) asks you to confirm and says what comes back. The memory comes back as a new version, with the text it had when it was withdrawn; its card says which version it was recovered from. What Kairos extracted from it comes back with it. If that cannot come back, the box **Volver a extraer** (Extract again) shows: Kairos is asked to extract again, if the server has extraction on.
+
+| What the row says | What to do |
+|---|---|
+| Recuperada (recovered) | **Abrir su ficha** opens its card. If it was archived, it stays archived |
+| Permission to validate is missing | It was validated, or something extracted from it was: somebody who validates has to recover it |
+| Capture is off | Turn it on in [Captura](#captura-capture) |
+| It changed while you were looking | The list is read again: check it and repeat if you want |
+| The memory it was extracted from is not there | If it is still in the trash, recover it first. If it is not, this one cannot be recovered |
+| The memory it was extracted from has changed since | This one can no longer come back |
+| The secret filter finds something | It cannot come back. Save what you need in a new memory, without that data, and ask for this one to be erased |
+| Ya no está en la papelera (no longer there) | It does not say why |
+| It could not be confirmed | The answer was lost: it may have been recovered. Repeating the same recovery creates no other copy |
+
+No recovery is repeated by itself.
+
+**Machines with `kairos-mem`.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
+
+## Revisión (Review)
+
+What has not been used for a long time, and what is already archived. The entry of the menu is there if you can validate and read (`validate` and `read`) in some project; to decide, archive and take out, `validate` is enough. With several projects, choose one in **Proyecto**.
+
+**To archive is not to delete.** The memory stays out of the searches, the context, the lists, the map and the counts, and keeps its text, its versions and its relations. You can take it out at any time. You archive it from its card, with **Archivar** (Archive), or by accepting a proposal.
+
+### Propuestas (Proposals)
+
+Once a day Kairos looks for memories that nobody cited or opened within the term of the installation (180 days if nobody changed it). It never archives by itself. Each one says why it is there:
+
+| Button | What happens |
+|---|---|
+| **Archivar** (Archive) | It is archived |
+| **Sigue valiendo** (It is still good) | Shown on validated memories: it stays as it is, is not archived, and is not proposed again for twice the term |
+| **Posponer 30 días** (Snooze for 30 days) | It comes back after that time, if nobody has used it |
+| **No archivar** (Do not archive) | It is not touched and is not proposed again for twice the term |
+
+To read it before you decide, press **Leer la memoria** (Read the memory). How each decision went is said in its card or above the list. If it was already decided, or the memory was validated or cited since it was proposed, the portal says so and does not repeat your decision. Do the same if the answer is lost: look at the list before you repeat.
+
+**With the proposals off** (term 0), **Posponer** is not offered, because nothing would bring back what was snoozed. What was snoozed before they were turned off does not come back to the list until they are turned on again; meanwhile you can archive it from its card.
+
+When the list is empty, the page says since when the use is measured and the term of this server. With the proposals off it says so; you can still archive by hand, and decide what was already proposed. A project gets proposals only when its agents have been sending what they receive and cite for longer than the term, on 30 different days of it and in the last 30. Until then it says **Este proyecto aún no se mide** (This project is not measured yet) or **No hay nada que decidir** (There is nothing to decide).
+
+### Archivadas (Archived)
+
+All that is archived in the project. **Desarchivar** (Take out of the archive) brings it back to the searches and the context with the same text and versions, and it is not proposed again for a while.
+
+An application connected with Google with the level `write` has `validate`: **an agent connected like that can archive**. Every decision stays in the audit with its author. The API is in [integration](integration.md#archive-what-nobody-uses).
 
 ## Trabajo (Work)
 
@@ -337,6 +397,8 @@ If capture is off, the page warns you: Kairos will not save what the agent sends
 
 Only for the global administrator. Whoever is not one does not see it, and finds in Inicio the failed jobs of their projects.
 
+Each row of Operaciones, Entregas and Eventos carries the **title of its memory**, as it is today. Press it to open the card of the memory; when you close it you are where you were. The row says when the memory is **Archivada** (Archived) or **Sustituida** (Replaced by another one), and when the row is of an earlier version. Of a memory that was withdrawn or erased it only says **Memoria retirada o borrada** (Memory withdrawn or erased). A document shows its title and is marked **Documento**. The identifiers are in **Datos técnicos** (Technical data), each with its **Copiar** (Copy) button.
+
 ### Operaciones (Operations)
 
 Each thing that is saved leaves jobs that the server does later: index it, extract what it teaches. **Received does not mean finished.** The memory is stored even if its job fails.
@@ -359,7 +421,7 @@ What each agent sent and when, without its content. It helps you check whether a
 
 ### Eventos (Events)
 
-Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. For the history of one memory, its card is easier.
+Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. Also for a memory that was withdrawn or for an earlier version, with a note that it is the text that arrived then. Of what an administrator erased with [`erase-text`](operations-erase.md) no text is left: only the notice of the erasure. For the history of one memory, its card is easier.
 
 ### Usuarios (Users)
 

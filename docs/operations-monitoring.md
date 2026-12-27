@@ -81,6 +81,9 @@ Even so, review any log before you share it.
 | `google_exchange_failed`, `google_download_failed`, `google_callback_failed` | API | It could not talk to Google or process its answer; check the [way out to the Internet](operations-access.md#way-out-to-google) |
 | `mcp_legacy_used` | API | A client uses the [internal MCP](operations-upgrade.md#retire-the-internal-mcp) |
 | `metrics_queue_unavailable`, `metrics_failed_unavailable` | API | `/metrics` gives the last good values of the queue |
+| `metrics_review_unavailable` | API | `/metrics` gives the last good values of the `kairos_review_*` metrics |
+| `review_proposed` | Worker | The daily search for unused memories proposed some. `count` says how many |
+| `review_failed` | Worker | That search failed in a project, or could not start. It is tried again the next day. With `code` `57014` it needed more than its 60 seconds: it can happen every day in a project with several hundred thousand memories, and then nothing is proposed there. You can still archive by hand |
 | `job_completed`, `job_failed` | Worker | End of a job, with `destination` and `code` |
 | `store_unavailable`, `store_retry` | Worker | The database does not answer or gave a passing error. `count` is the number of failures in a row |
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Worker | It lost the job or could not store the result. The job will be repeated |
@@ -234,6 +237,9 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_usage_dropped_total` | Openings of memories that were not counted: a limit was reached, or they could not be saved before the end of the next day |
 | `kairos_usage_flush_failures_total` | Times that saving the openings of memories, or cleaning the old counts, failed. It tries again after 30 seconds |
 | `kairos_usage_flush_age_seconds` | Seconds since the openings of memories were last saved. Above 120 something is wrong; reading and searching go on |
+| `kairos_review_last_run_seconds` | How long the last daily search for unused memories took, in the project where it took longest |
+| `kairos_review_last_run_proposed` | Memories proposed by the last search of each project, added up |
+| `kairos_review_last_run_failed` | Projects whose last search failed or was interrupted. It is tried again the next day; look in the logs of `memory-worker` for `review_failed`. The three are 0 with `MEMORY_ARCHIVE_AFTER_DAYS=0` |
 | `kairos_log_format_failures_total` | Log lines that could not be written |
 
 In the two `kairos_http_*`, `route` is the path as the API declares it (`/v1/jobs/{job_id}`), `mcp` for the internal MCP or `unmatched` if no route serves the request, also when the path exists but not with that method (405). The real address, with its identifiers, never appears. To see which routes are slow:

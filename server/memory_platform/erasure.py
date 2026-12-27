@@ -73,8 +73,8 @@ def _mark(item, version):
     return f"encode(sha256(convert_to('erased:'||%(project)s::text||':'||{item}||':'||({version})::text,'UTF8')),'hex')"
 
 
-# What stays of an event: who, when and which. `supersedes` is the identifier of the memory it corrected.
-_KEPT = ','.join(f"'{name}',t.body->'{name}'" for name in ('event_id', 'project_id', 'item_id', 'version', 'event_type', 'session_id', 'agent_id', 'occurred_at'))
+# What stays of an event: who, when and which. `supersedes` is the identifier of the memory it corrected, and `restored_from` the version a recovery copied: without it the chain of copies is lost.
+_KEPT = ','.join(f"'{name}',t.body->'{name}'" for name in ('event_id', 'project_id', 'item_id', 'version', 'event_type', 'session_id', 'agent_id', 'occurred_at', 'restored_from'))
 _NOTE_OF = "(%(note)s::jsonb||jsonb_strip_nulls(jsonb_build_object('supersedes',{}->'supersedes')))"
 EVENT_BODY = f"jsonb_strip_nulls(jsonb_build_object({_KEPT},'generate',false,'payload',{_NOTE_OF.format('t.body->' + chr(39) + 'payload' + chr(39))}))"
 EVENT_RECEIPT = ("jsonb_strip_nulls(jsonb_build_object('event_id',t.receipt->'event_id','item_id',t.receipt->'item_id','version',t.receipt->'version','status','accepted','jobs',t.receipt->'jobs','erased',true))")
@@ -173,12 +173,12 @@ def _work_steps():
 
 
 STEPS = {
-    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False) + [Step('item_usage', 't.project_id=%(project)s AND t.item_id=ANY(%(unused)s)')],
+    'memory': _corpus_steps(False) + _derived_steps('item', False) + _memory_steps(False) + [Step(table, 't.project_id=%(project)s AND t.item_id=ANY(%(unused)s)') for table in ('item_usage', 'review_queue')],
     'document': _derived_steps('document', False) + _document_steps(False),
     'project': (_corpus_steps(True) + _derived_steps('item', True) + _memory_steps(True) + _document_steps(True) + _work_steps() + [
         Step('audit_events', "t.project_id=%(project)s AND t.resource_id IS NOT NULL AND (t.action LIKE 'work.%%' OR t.action LIKE 'team.work.%%' OR t.action='corpus.answer.reserved')", 'resource_id=NULL'),
         Step('projects', 't.id=%(project)s AND t.title<>t.id', 'title=t.id'),
-        Step('item_usage', 't.project_id=%(project)s'), Step('usage_batches', 't.project_id=%(project)s', may_arrive=True)]),
+        Step('item_usage', 't.project_id=%(project)s'), Step('review_queue', 't.project_id=%(project)s'), Step('usage_batches', 't.project_id=%(project)s', may_arrive=True)]),
 }
 
 
@@ -186,6 +186,7 @@ def _versions(c, project, item):
     """The versions of a memory: `extracted` when Kairos made it (with `source`, the version of the source it was made for), `erased` when its text is gone already. A person wrote the rest: an ingestion
     accepts no `provenance`."""
     return c.execute("""SELECT version,CASE WHEN jsonb_typeof(body->'payload'->'provenance'->'parent_version')='number' THEN (body->'payload'->'provenance'->>'parent_version')::int END AS source,
+        CASE WHEN jsonb_typeof(body->'restored_from')='number' THEN (body->>'restored_from')::int END AS restored_from,body->>'event_type' AS event_type,
         COALESCE(jsonb_typeof(body->'payload'->'provenance')='object',false) AS extracted,COALESCE(body->'payload'->'erased'='true'::jsonb,false) AS erased
         FROM memory.item_versions WHERE project_id=%s AND item_id=%s ORDER BY version""", (project, item)).fetchall()
 
@@ -196,9 +197,33 @@ def _wrote(payload):
             [{name: value for name, value in fact.items() if value is not None} for fact in payload.get('facts') or []], payload.get('structured') or None)
 
 
+def _linked(history, versions):
+    """`versions` and what the trash ties to them: a copy that a recovery made and the version it copied, both ways, and the withdrawal that was put on top of one of them, which may hold its
+    title (and not the other way round)."""
+    while True:
+        found = set(versions)
+        for row in (*history, *reversed(history)):  # both ways: a chain of copies is followed whole in one pass, from either end
+            if row['restored_from'] is not None and (row['version'] in found or row['restored_from'] in found):
+                found |= {row['version'], row['restored_from']}
+            if row['event_type'] == 'delete' and row['version'] - 1 in found:
+                found.add(row['version'])
+        if found == versions:
+            return versions
+        versions = found
+
+
 def _with_same_text(c, project, item, versions):
-    """`versions` and every other version of the memory that says what an extracted one of them says. Whoever validates an extracted memory sends its text again, perhaps with fewer facts."""
+    """`versions`, what `_linked` adds and every other version of the memory that says what an extracted one of them says, until nothing more is added. Whoever validates an extracted memory sends
+    its text again, perhaps with fewer facts."""
     history = _versions(c, project, item)
+    while True:
+        found = _same_as_extracted(c, project, item, history, _linked(history, versions))
+        if found == versions:
+            return versions
+        versions = found
+
+
+def _same_as_extracted(c, project, item, history, versions):
     if not any(row['extracted'] and row['version'] in versions for row in history) or all(row['erased'] or row['version'] in versions for row in history):
         return versions
     wrote = {row['version']: _wrote(row['payload']) for row in c.execute("SELECT version,body->'payload' AS payload FROM memory.item_versions WHERE project_id=%s AND item_id=%s", (project, item)).fetchall()}
@@ -246,6 +271,17 @@ def _not_included(c, project, item, history, reached):
             'extracted_from': c.execute('SELECT parent_item_id FROM memory.memory_items WHERE project_id=%s AND id=%s', (project, item)).fetchone()['parent_item_id']}
 
 
+def _withdrawal_named(history, item, version, reached):
+    """The warning of the report when the version asked for is a withdrawal (the trash gives that one) and the version under it keeps its text: erasing it does not take the memory away."""
+    rows = {row['version']: row for row in history}
+    under = None if version is None or rows[version]['event_type'] != 'delete' else rows.get(version - 1)
+    if not under or under['erased'] or under['version'] in reached:
+        return {}
+    return {'text_left': {'id': item, 'version': under['version']},
+            'warning': f'WARNING: version {version} is a withdrawal. Erasing it does NOT erase the text of the memory, which stays in version {under["version"]} and in the history. '
+                       'To erase what is in the trash, run --memory without --version.'}
+
+
 def _plan(c, target):
     """What the target reaches now: the parameters of the steps and what the report says of it."""
     kind, project, item, version = target['kind'], target['project_id'], target.get('id'), target.get('version')
@@ -274,14 +310,14 @@ def _plan(c, target):
     sources = sorted({(current[found]['parent_item_id'], row['source']) for found in reached for row in history[found] if row['version'] in reached[found] and row['source'] is not None})
     plan['touched'] = sorted({*reached, *([row['parent_item_id']] if row['parent_item_id'] else [])})
     plan['values'].update(items=[found for found, _ in pairs], versions=[number for _, number in pairs], withdrawn=withdrawn, closed=[item] if item in withdrawn else [], derived=sorted(reached),
-                          # Whose use goes: what this withdraws and what was withdrawn before (that is a version of its own, which this does not reach). An old version of what goes on takes nothing.
+                          # Whose use goes: what this withdraws and what was withdrawn before. An old version of what goes on takes nothing.
                           unused=sorted(found for found, row in current.items() if row['deleted'] or found in withdrawn or found in following),
                           emptied=[found for found in sorted(reached) if {row['version'] for row in history[found]} <= reached[found]],
                           sources=[found for found, _ in sources], source_versions=[number for _, number in sources],
                           pending=any(not history[found] or any(not row['erased'] and row['version'] in reached[found] for row in history[found]) for found in reached))
     plan['report'] = {'memories': [{'id': found, 'versions': sorted(reached[found]), 'withdrawn': found in withdrawn or found in following, 'extracted': found != item}
                                    for found in [item, *sorted(set(reached) - {item})]][:LISTED],
-                      'not_included': _not_included(c, project, item, history, reached)}
+                      'not_included': _not_included(c, project, item, history, reached), **_withdrawal_named(history[item], item, version, reached[item])}
     return plan
 
 

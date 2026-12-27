@@ -71,8 +71,8 @@ class UsageFixture(ErasureFixture):
         """Somebody else opens them."""
         self.counter.opened(reader(uuid.uuid4().hex, uuid.uuid4().hex), 'p1', items)
 
-    def client(self):
-        client = TestClient(create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, write_quota_per_day=1000), store=self.store), raise_server_exceptions=False)
+    def client(self, **settings):
+        client = TestClient(create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, write_quota_per_day=1000, **settings), store=self.store), raise_server_exceptions=False)
         self.counter = self.store.usage
         client.__enter__()
         self.addCleanup(client.__exit__, None, None, None)
@@ -640,13 +640,13 @@ class ErasureTests(UsageFixture):
         self.assertEqual(self.rows(), {(item, self.today): (3, 1, 1)})
 
     def test_withdrawn_first_and_the_version_before_erased_after(self):
-        """S-M1: to withdraw is a version of its own, so the erasure of the one before withdraws nothing."""
+        """S-M1: to withdraw is not to erase, and the counts of what is withdrawn go with the erasure of the version before it, which takes the withdrawal too (T-13: it may hold the title)."""
         item = self.memory(SECRET)
         self.used(item)
         self.ingest(OTHER, item, 2, event_type='delete')
         self.assertEqual(len(self.rows(item)), 1)  # to withdraw is not to erase
         done = self.erase('--project', 'p1', '--memory', item, '--version', '1')
-        self.assertFalse(done['memories'][0]['withdrawn'])
+        self.assertEqual((done['memories'][0]['versions'], done['memories'][0]['withdrawn']), ([1, 2], True))
         self.assertEqual((done['rows']['item_usage'], self.rows()), (1, {}))
 
     def test_a_whole_project_takes_its_receipts_as_well(self):
@@ -875,9 +875,9 @@ class UpgradeTests(UsageFixture):
                 with source.cursor().copy(f'COPY memory.{table}({columns}) TO STDOUT') as out, c.cursor().copy(f'COPY memory.{table}({columns}) FROM STDIN') as into:
                     for data in out:
                         into.write(data)
-        def rows():
+        def rows():  # with the columns that it had
             with self.psycopg.connect(dsn) as c:
-                return {table: c.execute(f'SELECT t::text FROM memory.{table} t ORDER BY 1').fetchall() for table in tables}
+                return {table: c.execute(f'SELECT ROW({",".join(sorted(column for name, column in catalog["columns"] if name == table))})::text FROM memory.{table} ORDER BY 1').fetchall() for table in tables}
         before = rows()
         self.assertGreater(sum(map(bool, before.values())), 12)
         for _ in range(2):
@@ -909,7 +909,7 @@ class StaticTests(unittest.TestCase):
         self.assertGreater(len(files), 40)
         self.assertEqual({name: self.WRITES.findall(text) for name, text in files.items() if self.WRITES.search(text)}, {mine: ['INSERT INTO']})
         # A name put together with a format would escape the search: the table is only named where it is created, read, erased or written.
-        self.assertEqual({name.rsplit('/', 1)[-1] for name, text in files.items() if 'item_usage' in text}, {'usage.py', 'usage_schema.py', 'erasure.py', 'erasure_schema.py'})
+        self.assertEqual({name.rsplit('/', 1)[-1] for name, text in files.items() if 'item_usage' in text}, {'usage.py', 'usage_schema.py', 'erasure.py', 'erasure_schema.py', 'review.py'})
         self.assertRegex(' '.join(usage.WRITE.split()), r'NOT i\.deleted ORDER BY i\.project_id, i\.id FOR NO KEY UPDATE OF i \{wait\}\) INSERT INTO memory\.item_usage .* JOIN alive a ')
         self.assertEqual(sorted(re.findall(r"_write\(c, \w+, '([A-Z ]+)'\)", files[mine])), ['NOWAIT', 'SKIP LOCKED'])
 

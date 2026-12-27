@@ -11,6 +11,7 @@ not change: the first constants are the text of `schema.sql` up to each release,
 * `SCHEMA_V12`: the whole `schema.sql` of release 0.4.1 (versions 1 to 12), as a raw string; the next release adds the access columns and indexes (version 13, T-06 of the access-control initiative), the next ones add versions 14 and 15 and the identity-oauth initiative adds version 16 (T-13, DC-05).
 * `SCHEMA_V21`: the whole database of release 0.10.0 (versions 1 to 21). Those versions live in several modules, so this one is what `pg_dump --schema-only` writes of a database that
   release migrated, without its comments and settings; the next release adds the use of the memories (version 22, T-03 of the memory-learning initiative).
+* `SCHEMA_V22`: release 0.11.0, which is the previous one and the statements of version 22; the next release adds the queue and the archived (version 23, T-11).
 """
 
 SCHEMA_V5 = """\
@@ -1233,4 +1234,25 @@ ALTER TABLE ONLY memory.team_work_lists
 ALTER TABLE ONLY memory.web_sessions
     ADD CONSTRAINT web_sessions_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES memory.actors(id);
 INSERT INTO memory.schema_versions(version) SELECT generate_series(1, 21);
+"""
+
+SCHEMA_V22 = SCHEMA_V21 + r"""SET LOCAL lock_timeout = '5s';
+DO $itemusage$
+BEGIN
+    CREATE INDEX IF NOT EXISTS memory_items_validated ON memory.memory_items(project_id, occurred_at DESC, id DESC)
+        WHERE NOT deleted AND superseded_by IS NULL AND payload->>'validation_status' = 'validated';
+    CREATE TABLE IF NOT EXISTS memory.item_usage(
+        project_id text NOT NULL, item_id text NOT NULL, day date NOT NULL,
+        injected integer NOT NULL DEFAULT 0, cited integer NOT NULL DEFAULT 0, opened integer NOT NULL DEFAULT 0,
+        PRIMARY KEY(project_id, item_id, day),
+        FOREIGN KEY(project_id, item_id) REFERENCES memory.memory_items(project_id, id) ON DELETE CASCADE,
+        CHECK(injected >= 0 AND cited >= 0 AND opened >= 0));
+    CREATE INDEX IF NOT EXISTS item_usage_measured ON memory.item_usage(project_id, day) WHERE injected > 0 OR cited > 0;
+    CREATE TABLE IF NOT EXISTS memory.usage_batches(
+        project_id text NOT NULL REFERENCES memory.projects(id) ON DELETE CASCADE,
+        event_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY(project_id, event_id));
+    INSERT INTO memory.schema_versions(version) VALUES (22) ON CONFLICT (version) DO NOTHING;
+END
+$itemusage$;
 """

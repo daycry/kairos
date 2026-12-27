@@ -170,6 +170,20 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .result-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .result-card { padding: 22px 24px; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; margin-bottom: 12px; min-width: 0; overflow-wrap: anywhere; }
 .result-card h3 { margin: 12px 0 8px; }
+.review-project .field { max-width: 360px; }
+.review-why { margin: 0; }
+.review-said { margin: 10px 0 0; overflow-wrap: anywhere; }
+.review-said:empty { margin: 0; }
+.review-note .review-said { margin: 0; color: var(--muted); }
+.review-status:empty { margin: 0; }
+.trash-project .field { max-width: 360px; }
+.trash-kinds { padding-left: 18px; font-size: 12px; line-height: 1.7; }
+.trash-item h3 { overflow-wrap: anywhere; }
+.trash-ask { margin-top: 14px; }
+.trash-ask .card-actions { margin-top: 10px; }
+.trash-said { margin: 10px 0 0; overflow-wrap: anywhere; }
+.trash-said:empty, .trash-status:empty { margin: 0; }
+.trash-note .trash-said { margin: 0; color: var(--muted); }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 11px; color: var(--muted); }
 .badge { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid #3b4a5c; border-radius: 4px; color: #c6d3e2; background: #18212e; font-size: 10px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; }
 .badge[data-status="validated"], .badge[data-status="succeeded"], .badge[data-status="success"], .badge[data-status="active"] { color: #b2e7c9; background: #19352b; border-color: #3a6651; }
@@ -272,7 +286,13 @@ ol .card-actions { margin-top: 10px; }
 .timeline-card { border-left: 3px solid #658d88; }
 .event-detail summary { cursor: pointer; width: fit-content; padding: 8px 0; color: var(--accent); font-size: 12px; }
 .event-detail :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.job-card .button { margin-top: 10px; }
+.job-card > .button { margin-top: 10px; }
+.job-card > .form-status:empty { margin: 0; }
+.subject-state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.job-card h3 .title-button, .activity-card h3 .title-button, .timeline-card h3 .title-button { text-decoration: underline; text-decoration-color: #56677c; text-underline-offset: 3px; }
+.technical ul { list-style: none; padding: 0; margin: 0; font-size: 12px; color: var(--muted); }
+.technical li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; overflow-wrap: anywhere; }
+.technical .form-status { margin: 0; }
 .job-error { font-size: 12px; color: var(--danger); }
 .settings-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 25px; }
 .settings-tabs [aria-current="page"] { border-color: #7aac98; background: #1a332a; color: #c5f4df; }

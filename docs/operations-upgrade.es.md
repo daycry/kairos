@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.11.0](server-install.es.md#actualizar-desde-la-0110), [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -166,7 +166,7 @@ La configuración de Google está en [Configuración de Google](configuration.es
 
 ## Qué bloquea cada migración
 
-`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Después, una limpieza corta en otra transacción borra los recuentos de uso de los textos que borraste con la 0.10.0. Si solo falla esa limpieza, el esquema ya está aplicado: repite la misma orden. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
+`migrate` ejecuta todo el esquema en **una sola transacción**. O se aplica entero o no cambia nada. Después, una limpieza corta en otra transacción borra los recuentos de uso y las propuestas de revisión de los textos que borraste con la 0.10.0 o la 0.11.0. Si solo falla esa limpieza, el esquema ya está aplicado: repite la misma orden. Cada bloqueo dura hasta el final de la transacción completa, y la versión anterior sigue en marcha durante esa fase: sus peticiones esperan o fallan por sus propios plazos.
 
 Mira qué versiones tienes aplicadas:
 
@@ -190,8 +190,10 @@ Solo te afectan las versiones que faltan:
 | 20 | Con qué se hizo la última edición de una lista de equipo | Lecturas y escrituras de `team_work_lists`, un instante |
 | 21 | Marcas de los [textos borrados](operations-erase.es.md) | Lecturas y escrituras de `events`, `memory_items` y `documents`. Desde la 0.9.0 o anterior, hasta que la versión 22 termina de crear su índice |
 | 22 | Cuántas veces se usa cada memoria, y un índice de las validadas | Escrituras en `memory_items` mientras se crea el índice, y después en `projects`, un instante |
+| 23 | El archivo de memorias y su cola de revisión | Lecturas y escrituras de `memory_items`, y escrituras en `projects`, un instante |
+| 24 | Un índice de la papelera, y dos correcciones de filas antiguas que se repiten en cada migración | Escrituras en `memory_items` mientras se crea el índice. Desde la 0.10.0 o la 0.11.0 esperan también las lecturas, hasta el final de la migración, porque la versión 23 ya tiene la tabla |
 
-La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y la 20, la 21 y la 22 van las últimas.
+La tabla sigue el orden en que se aplican: la 18 y la 19 van antes que la 16, y de la 20 a la 24 van las últimas.
 
 Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dependen del disco y de la CPU:
 
@@ -199,7 +201,7 @@ Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dep
 - Versión 9: 87 s con 20.000 documentos y 20.000 notas.
 - Versión 16: de 2 a 14 s por índice con 1 a 2 millones de filas.
 - Versión 22: de 1 a 4 s con 400.000 memorias.
-- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, de 7 a 14 segundos en una máquina ocupada: cada vez busca recuentos de memorias borradas.
+- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, medio segundo: cada vez busca recuentos de memorias borradas.
 
 Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
 
@@ -212,6 +214,21 @@ python scripts/deploy-memory.py --apply --stop-services-before-migrate
 El portal seguirá abierto, pero devolverá errores de la API hasta la fase `start`. **Si el despliegue se detiene antes de `start`, los servicios quedan parados**: el mensaje final dice cómo arrancarlos.
 
 Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar-desde-la-060).
+
+### Títulos que dejó un borrado anterior
+
+Un `erase-text --version` de la 0.11.0 o anterior no borraba la retirada puesta encima de la versión, que puede llevar el título de la memoria. Al migrar, la memoria figura como borrada y sale de la papelera, pero **ese título sigue guardado**. Esta orden lista esos casos, con la versión que se borró:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
+```
+
+En el paquete rápido, empieza con `docker compose -p kairos -f kairos-compose.yaml exec`. Para cada fila, [bórrala otra vez](operations-erase.es.md#bórralo), primero como ensayo y después con `--confirm`, `--as` y `--reason`:
+
+- **Si no quieres conservar nada de esa memoria**, con `--project <project_id> --memory <item_id>` y **sin `--version`**. Es lo seguro: una versión anterior pudo borrar solo una copia recuperada de la papelera, y el texto original sigue en otra versión.
+- **Si quieres conservar sus otras versiones**, añade `--version <version>` y mira `not_included` en la respuesta: nombra las versiones que conservan su texto.
+
+Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno de estos títulos. Si volviste a la 0.11.0 y borraste allí con `--version` una memoria recuperada de la papelera, la lista no la enseña: bórrala otra vez con `--memory` y sin `--version`. Lo prueba la búsqueda del paso 2 de [Bórralo](operations-erase.es.md#bórralo).
 
 ### Espacio y memoria para migrar
 
@@ -275,9 +292,17 @@ El retroceso está completo cuando los contenedores Y `:latest` apuntan a la ver
 
 Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra vez.
 
+### Volver a la 0.11.0
+
+**Las memorias archivadas se vuelven a ver.** La 0.11.0 no conoce el archivo: vuelven a las búsquedas, el contexto, las listas, el mapa y los recuentos, y vuelve a extraer de ellas. No se pierde nada: al actualizar otra vez quedan archivadas como antes, y la cola de revisión sigue donde estaba. Mientras tanto, un programa que envíe `include_archived` recibe un 422, y las rutas del archivo un 404.
+
+**La papelera desaparece, y lo recuperado sigue visible**: es una versión normal. Si tienes que borrar un texto allí, [usa `--memory`](operations-erase.es.md#con-una-versión-anterior-de-kairos). Si borraste allí con `--version`, al actualizar repítelo con `--memory` y sin `--version`.
+
 ### Volver a la 0.10.0
 
 No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Mientras tanto, un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) por `/v1`, y la respuesta entera, sin el límite, por `/mcp/`. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
+
+Lo que hace la [0.11.0](#volver-a-la-0110) con las memorias archivadas y con la papelera pasa también aquí.
 
 ### Volver a la 0.9.0
 

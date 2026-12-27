@@ -1,5 +1,5 @@
 """Strict request and response types matching the reviewed API contract."""
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator
@@ -204,6 +204,48 @@ class ItemUsage(Model):
     opened: int
     last_used_at: date | None = Field(description='Last day it was cited or opened; null if never.')
 
+class ReviewProposal(Model):
+    id: str
+    kind: Literal['archive', 'review'] = Field(description='`archive`: nobody uses it and nothing depends on it. `review`: it is validated and nobody uses it, so somebody should read it again. '
+                                               'The list may grow: ignore the values you do not know.', json_schema_extra={'x-kairos-open-enum': True})
+    status: Literal['open', 'snoozed', 'accepted', 'rejected']
+    item_id: str
+    title: str
+    validation_status: str
+    reason: Literal['unused'] = Field(description='The list may grow: ignore the values you do not know.', json_schema_extra={'x-kairos-open-enum': True})
+    created_at: datetime
+    snoozed_until: datetime | None = None
+
+class ReviewPage(Model):
+    items: list[ReviewProposal]
+    next_cursor: str | None
+    has_more: bool
+    measured_since: date | None = Field(description='First day with something injected or cited. null: nobody measures this project, so nothing is proposed.')
+    archive_after_days: int = Field(description='Days without use after which this server proposes a memory (`MEMORY_ARCHIVE_AFTER_DAYS`). 0: it proposes nothing; what was proposed stays to be decided.')
+
+class ReviewDecision(Model):
+    """`accept` archives the memory when the proposal is of `kind` `archive`, and says that it is still good when it is `review`."""
+    action: Literal['accept', 'snooze', 'reject']
+    snooze_days: Annotated[int, Field(ge=1, le=365, description='Only with `snooze`; 30 without it.')] | None = None
+
+    @model_validator(mode='after')
+    def snoozed(self):
+        if self.snooze_days is not None and self.action != 'snooze':
+            raise ValueError('snooze_days requires snooze')
+        return self
+
+class ReviewDecided(Model):
+    id: str
+    kind: str
+    status: str
+    item_id: str
+    snoozed_until: datetime | None
+
+class ArchivedNote(Model):
+    item_id: str
+    archived: bool
+    archived_at: datetime | None
+
 class CorpusPrime(Model):
     fresh: bool = False
 
@@ -290,7 +332,9 @@ class Features(Model):
     projects: dict[str, ProjectFeatures] | None = None
     tool_profiles: Annotated[list[str], Field(default_factory=list, description='Values of the `X-Kairos-Tool-Profile` header that shorten the '
                              '`tools/list` of the MCP; absent in older servers. Ignore the values you do not know.')]
+    trash: bool | None = Field(default=None, description='The server lists what was withdrawn and recovers it (`/v1/projects/{project_id}/trash`); absent in older servers.')
     usage: bool | None = Field(default=None, description='The server counts how the memories are used (`/v1/projects/{project_id}/usage`); absent in older servers.')
+    review: bool | None = Field(default=None, description='The server proposes what to archive and archives (`/v1/projects/{project_id}/review`, `/v1/notes/{item_id}/archive`); absent in older servers.')
 
 class Capabilities(Model):
     """`GET /v1/auth/me` (T-72, design.md O2): what the credential may do, computed by the resolver. `actions`: the instance actions (a closed vocabulary);
@@ -591,6 +635,7 @@ class Search(Model):
     categories: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)] | None = None
     tags: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=64)] | None = None
     abstain: bool | None = Field(None, description='Optional: answer `abstained: true` with no items when the best semantic similarity is below the threshold of the embeddings model and no lexical layer returned anything; unset follows the server setting MEMORY_ABSTAIN_DEFAULT (off by default)')
+    include_archived: bool = Field(False, description='Also the archived memories, each one with `archived: true`. `POST /v1/graph` ignores it: the Map never draws them')
 
 class MatchedChunk(Model):
     """The fragment that answered a semantic hit. Offsets are Unicode code points (not bytes or UTF-16 units) into title + newline + content."""
@@ -613,6 +658,7 @@ class Hit(Model):
     tags: Annotated[list[str], Field(max_length=64)] | None = None
     superseded: bool | None = None
     lexical_match: Literal['trigram'] | None = None  # present only on hits added by the trigram fallback (approximate title match)
+    archived: bool | None = Field(None, description='true when the memory is archived; only in the answer to a request with `include_archived`')
     matched_chunk: MatchedChunk | None = Field(None, description='Fragment that answered this semantic hit, present only when it is not the whole text; offsets are Unicode code points of title + newline + content')  # present only on semantic hits answered by a fragment that is not the whole text; offsets in Unicode code points of title+newline+content
 
 class Degraded(Model):
@@ -653,6 +699,7 @@ class Context(Model):
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     max_chars: Annotated[int, Field(ge=100, le=32000)] = 16000
     max_tokens: ContextTokens | None = None
+    include_archived: bool = Field(False, description='Also the archived memories')
     categories: Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)] | None = None
     tags: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=64)] | None = None
 
@@ -803,6 +850,7 @@ class NoteVersion(Model):
     tags: list[str]
     validation_status: str
     canonical_hash: str
+    restored_from: int | None = Field(None, description='This version was recovered from the trash: it copies the version of this number')
 
 class ChainedNote(Model):
     """A memory this one replaced (`older`) or that replaced it (`newer`), `distance` steps away."""
@@ -828,6 +876,7 @@ class NoteVersions(Model):
     project_id: str
     item_id: str
     superseded_by: str | None = None
+    archived: bool = Field(False, description='The memory is archived: no search, list or context shows it')
     versions: list[NoteVersion]
     has_more: bool
     chain: list[ChainedNote]
@@ -904,3 +953,37 @@ class Generation(Model):
     applied: bool
     pending: GenerationRequest | None = None
     command: str | None = None
+
+
+class TrashItem(Model):
+    """A withdrawn memory. `title` and `validation_status` are the ones of the version that would come back; the text is not sent."""
+    item_id: str
+    version: int = Field(description='The version of the withdrawal: what a recovery sends back')
+    title: str
+    validation_status: str
+    withdrawn_at: AwareDatetime = Field(description='The date that whoever withdrew it declared')
+    extracted_from: str | None = Field(description='The memory this one was extracted from')
+    source: Literal['live', 'gone'] | None = Field(description='Of an extracted memory: whether its source is there, neither withdrawn nor replaced')
+    extracted: Literal['returns', 'stays_out'] | None = Field(description='What was extracted from it: `returns` with it, or `stays_out` and can be asked again. The list does not run the secret filter: '
+                                                                         '`returns` may end in `stays_out`')
+
+
+class TrashPage(Model):
+    """`GET /v1/projects/{id}/trash`: the newest withdrawal first. With `has_more`, ask again with `cursor` = `next_cursor`."""
+    items: list[TrashItem]
+    next_cursor: str | None = None
+    has_more: bool
+
+
+class TrashRestore(Model):
+    version: Annotated[int, Field(ge=1, le=2_147_483_646, strict=True, description='The version of the withdrawal, as the list gives it')]
+    extract: bool = Field(False, description='Ask to extract again when what was extracted from it does not come back')
+
+
+class TrashRestored(Model):
+    """The new version. The same request again gets the same answer and writes nothing."""
+    item_id: str
+    version: int
+    event_id: str
+    extracted: Literal['restored', 'requested', 'disabled', 'stays_out'] | None = None
+    archived: bool = Field(description='It was archived and stays so: no search shows it')

@@ -53,6 +53,14 @@ jobs:
           set -euo pipefail
           touch "$RUNNER_TEMP/e2e.log"
           { echo '### Browser tests of the portal'; echo; echo '```'; sed -n '/^QA_RESULT /p; /^QA_FAILED /p' "$RUNNER_TEMP/e2e.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # Always: the screens are read by a person also when the run is green. Every one is of this run, which has no network: its accounts, projects, memories and keys are of the test and die with it.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: e2e-screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/qa/*.jpg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

@@ -12,7 +12,7 @@ from .auth_scope import invalidate_auth
 from .errors import CaptureDisabled, Conflict, MemoryError, NotFound
 from .privacy import REDACTED, _entropy_member, _secret_member, has_sensitive
 from .store import canonical, clean, digest, new_id
-from .store_common import fts_match, fts_rank
+from .store_common import fts_match, fts_rank, unarchived
 from .store_ingest import generation_event_id
 from .usage import count_opened
 
@@ -268,7 +268,7 @@ class AgentStore:
     def _select(self, c, project, filters):
         # All strings are SQL values. File filters compare provenance URIs only.
         return c.execute(f"""SELECT id,version,canonical_hash FROM memory.memory_items
-          WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
+          WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL AND archived_at IS NULL
           AND (%s='' OR {fts_match('websearch_to_tsquery')})
           AND (%s::text[]='{{}}' OR event_type=ANY(%s) OR payload->>'category'=ANY(%s))
           AND (%s::text[]='{{}}' OR COALESCE(payload->'tags','[]'::jsonb) ?| %s)
@@ -378,7 +378,7 @@ class AgentStore:
           WHERE e.corpus_id=%s ORDER BY i.id FOR SHARE OF i''', (row['project_id'], row['id'])).fetchall()
         stale = c.execute('''SELECT count(*) AS n FROM memory.agent_corpus_entries e
           LEFT JOIN memory.memory_items i ON i.project_id=%s AND i.id=e.item_id
-          WHERE e.corpus_id=%s AND (i.id IS NULL OR i.deleted OR i.superseded_by IS NOT NULL
+          WHERE e.corpus_id=%s AND (i.id IS NULL OR i.deleted OR i.superseded_by IS NOT NULL OR i.archived_at IS NOT NULL
           OR i.version<>e.version OR i.canonical_hash<>e.canonical_hash)''', (row['project_id'], row['id'])).fetchone()['n']
         if stale:
             raise Conflict('Corpus sources changed or were withdrawn; rebuild and reprime before reading')
@@ -451,8 +451,8 @@ class AgentStore:
             elif not include_content:
                 rows = []
             else:
-                rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at
-                 FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL
+                rows = c.execute(f"""SELECT id,version,canonical_hash,payload,event_type,session_id,occurred_at,archived_at
+                 FROM memory.memory_items WHERE project_id=%s AND NOT deleted AND superseded_by IS NULL{unarchived('', ids is not None)}
                  AND (%s::text[] IS NULL OR id=ANY(%s))
                  AND (%s='' OR {fts_match('websearch_to_tsquery')})
                  ORDER BY occurred_at DESC,id LIMIT %s""", (project, ids, ids, query, *3*(query,), limit)).fetchall()
@@ -465,12 +465,13 @@ class AgentStore:
                         row['validation_status'] = 'observed'
                     states[row['id']] = {'state': state, **{key: row[key] for key in
                         ('id', 'version', 'validation_status', 'superseded_by', 'deleted', 'updated_at')},
+                        **({'archived': True} if state == 'live' and row['archived_at'] else {}),
                         **({'erased': True} if row.get('erased') else {})}  # only when an administrator erased the text of the CURRENT version; a withdrawn memory says nothing new
                 result['states'] = [states.get(i, {'id': i, 'state': 'unknown'}) for i in ids]
                 rows = [row for row in rows if states[row['id']]['state'] == 'live'] if include_content else []
             result['items'] = [{**row['payload'], 'id': row['id'], 'version': row['version'], 'hash': row['canonical_hash'],
                                 'type': row['event_type'], 'session_id': row['session_id'], 'occurred_at': row['occurred_at'],
-                                'sourceDetails': row['payload'].get('source')} for row in rows]
+                                'sourceDetails': row['payload'].get('source'), **({'archived': True} if row['archived_at'] else {})} for row in rows]
             result = clean(result)
         if ids is not None and not include_state:  # with the state it is the synchronisation of a client; without content there are no rows
             count_opened(self.store, actor, project, [row['id'] for row in rows])
@@ -485,15 +486,15 @@ def _resolve_state_dates(c, project, rows):
         if not parent:
             continue
         invalidated = row['deleted'] and row['event_type'] != 'delete'
-        if row['event_at'] is None or invalidated:
-            # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90).
-            generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
-            children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version']))
+        # The event of the extraction is named after the version it read; `parent_version` is the version the link follows, which a validation of the parent moves on (T-90). A version that
+        # somebody wrote has its own event, and still asks: a recovery of the source may be later.
+        generation = generation_event_id(project, parent, row.get('extracted_from') or row['parent_version']) if row['event_at'] is None else None
+        children.append((row['id'], generation, parent if invalidated else None, row['event_at'], row['parent_version'], parent))
 
     dates = {}
     if children:
         columns = [list(column) for column in zip(*children)]
-        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project)).fetchall()}
+        dates = {r['id']: r['updated_at'] for r in c.execute(CHILD_DATES, (project, *columns, project, project)).fetchall()}
     for row in rows:
         changed = dates.get(row['id'])
         if changed and (not row['updated_at'] or changed > row['updated_at']):
@@ -506,7 +507,7 @@ def _resolve_state_dates(c, project, rows):
 OBSERVATION_STATES = """
 SELECT i.id, i.version, i.canonical_hash, i.event_type, i.session_id, i.occurred_at,
        CASE WHEN %s AND NOT i.deleted AND i.superseded_by IS NULL THEN i.payload END AS payload,
-       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by, i.payload->'erased'='true'::jsonb AS erased,
+       i.payload->>'validation_status' AS validation_status, i.deleted, i.superseded_by, i.archived_at, i.payload->'erased'='true'::jsonb AS erased,
        i.parent_item_id, i.parent_version, e.created_at AS event_at,
        CASE WHEN jsonb_typeof(i.payload->'provenance'->'parent_version')='number' THEN i.payload->'provenance'->'parent_version' END AS extracted_from,
        GREATEST(e.created_at, correction.changed_at) AS updated_at
@@ -525,16 +526,22 @@ ORDER BY i.occurred_at DESC,i.id
 # A later correction can replace the parent's superseded_by. Find its first change
 # after the child's event in activity index order, only for implicit deletions. The versions
 # the link followed (they said the same) deleted nothing: only one after them did.
+# A recovery of the source from the trash brings the child back without an event of its own (T-13): `back` is the date of the one that recovered a version the link has reached, so the date never
+# goes back. `<=` and not `=`: a validation of the source moves the link past the recovered version. It also bounds the search of a later withdrawal when the event of the extraction is gone.
 CHILD_DATES = """
-SELECT child.id, GREATEST(g.created_at, (
+SELECT child.id, GREATEST(g.created_at, back.at, (
     SELECT p.created_at FROM memory.events p
     WHERE child.invalidated_parent IS NOT NULL AND p.project_id=%s
-      AND p.created_at > COALESCE(child.event_at, g.created_at)
+      AND p.created_at > COALESCE(child.event_at, g.created_at, back.at)
       AND ((p.receipt->>'item_id'=child.invalidated_parent AND COALESCE((p.receipt->>'version')::int > child.parent_version, true))
            OR p.body->'payload'->>'supersedes'=child.invalidated_parent)
     ORDER BY p.created_at LIMIT 1
 )) AS updated_at
-FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[])
-     AS child(id, generation_id, invalidated_parent, event_at, parent_version)
+FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::int[], %s::text[])
+     AS child(id, generation_id, invalidated_parent, event_at, parent_version, parent)
 LEFT JOIN memory.events g ON g.project_id=%s AND g.id=child.generation_id
+LEFT JOIN LATERAL (
+    SELECT max(b.created_at) AS at FROM memory.item_versions r JOIN memory.events b ON b.project_id=r.project_id AND b.id=r.body->>'event_id'
+    WHERE r.project_id=%s AND r.item_id=child.parent AND r.version<=child.parent_version AND r.body ? 'restored_from'
+) back ON true
 """
