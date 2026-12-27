@@ -212,9 +212,9 @@ def run_browser(store,admin):
             shown(page,'sessions')
             # On a phone: every view of the administrator fits, and the menu closes when one opens.
             as_admin('home')
-            menu(root,entries+['Diagnóstico'])
+            menu(root,[*entries[:3],'Revisión',*entries[3:],'Diagnóstico'])  # the administrator may validate; alice may not
             root.set_viewport_size({'width':375,'height':812})
-            for view in ('home','search','memory','work','sessions','project','diagnostics'):
+            for view in ('home','search','memory','review','work','sessions','project','diagnostics'):
                 button(root,'Menú').click()
                 root.locator(f'[data-view={view}]').click()
                 shown(root,view)

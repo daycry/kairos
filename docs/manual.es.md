@@ -240,7 +240,9 @@ Lo que lleva tiempo sin usarse, y lo que ya está archivado. La entrada del men�
 
 **Archivar no borra.** La memoria deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y conserva su texto, sus versiones y sus relaciones. La desarchivas cuando quieras. Se archiva desde su ficha, con **Archivar**, o aceptando una propuesta.
 
-**Propuestas.** Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de la instalación (180 días si nadie lo ha cambiado). Nunca archiva por su cuenta. Cada una dice por qué está ahí:
+### Propuestas
+
+Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de la instalación (180 días si nadie lo ha cambiado). Nunca archiva por su cuenta. Cada una dice por qué está ahí:
 
 | Botón | Qué pasa |
 |---|---|
@@ -253,7 +255,9 @@ Para leerla antes de decidir, pulsa su título. Si otra persona decidió antes, 
 
 Si la lista está vacía, la página dice desde cuándo se mide el uso. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
 
-**Archivadas.** Todo lo archivado del proyecto. **Desarchivar** lo devuelve a las búsquedas y al contexto con el mismo texto y las mismas versiones, y no se propone archivarlo en un tiempo.
+### Archivadas
+
+Todo lo archivado del proyecto. **Desarchivar** lo devuelve a las búsquedas y al contexto con el mismo texto y las mismas versiones, y no se propone archivarlo en un tiempo.
 
 Una aplicación conectada con Google con el nivel `write` tiene `validate`: **un agente conectado así puede archivar**. Cada decisión queda en la auditoría con su autor. La API está en [integración](integration.es.md#archivar-lo-que-nadie-usa).
 

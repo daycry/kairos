@@ -240,7 +240,9 @@ What has not been used for a long time, and what is already archived. The entry 
 
 **To archive is not to delete.** The memory stays out of the searches, the context, the lists, the map and the counts, and keeps its text, its versions and its relations. You can take it out at any time. You archive it from its card, with **Archivar** (Archive), or by accepting a proposal.
 
-**Propuestas** (Proposals). Once a day Kairos looks for memories that nobody cited or opened within the term of the installation (180 days if nobody changed it). It never archives by itself. Each one says why it is there:
+### Propuestas (Proposals)
+
+Once a day Kairos looks for memories that nobody cited or opened within the term of the installation (180 days if nobody changed it). It never archives by itself. Each one says why it is there:
 
 | Button | What happens |
 |---|---|
@@ -253,7 +255,9 @@ To read it before you decide, press its title. If somebody else decided first, o
 
 When the list is empty, the page says since when the use is measured. A project gets proposals only when its agents have been sending what they receive and cite for longer than the term, on 30 different days of it and in the last 30. Until then it says **Este proyecto aún no se mide** (This project is not measured yet) or **No hay nada que decidir** (There is nothing to decide).
 
-**Archivadas** (Archived). All that is archived in the project. **Desarchivar** (Take out of the archive) brings it back to the searches and the context with the same text and versions, and it is not proposed again for a while.
+### Archivadas (Archived)
+
+All that is archived in the project. **Desarchivar** (Take out of the archive) brings it back to the searches and the context with the same text and versions, and it is not proposed again for a while.
 
 An application connected with Google with the level `write` has `validate`: **an agent connected like that can archive**. Every decision stays in the audit with its author. The API is in [integration](integration.md#archive-what-nobody-uses).
 
