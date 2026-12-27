@@ -820,7 +820,7 @@ class StaticTests(unittest.TestCase):
                  if path.suffix in ('.py', '.sql', '.sh', '.ps1') and 'tests' not in path.parts}
         named = {name.rsplit('/', 1)[-1] for name, text in files.items() if 'review_queue' in text}
         self.assertEqual(named, {'review.py', 'review_schema.py', 'erasure.py', 'erasure_schema.py', 'usage.py'})
-        self.assertEqual({name.rsplit('/', 1)[-1]: len(self.WRITES.findall(text)) for name, text in files.items() if self.WRITES.search(text)}, {'review.py': 7, 'usage.py': 1})
+        self.assertEqual({name.rsplit('/', 1)[-1]: len(self.WRITES.findall(text)) for name, text in files.items() if self.WRITES.search(text)}, {'review.py': 8, 'usage.py': 1})  # one of them empties the queue of what comes back from the trash, which holds it (T-13)
         self.assertRegex(' '.join(review.MAINTAIN.split()), r'NOT i\.deleted AND i\.superseded_by IS NULL AND i\.archived_at IS NULL .* FOR NO KEY UPDATE OF i SKIP LOCKED\), removed AS \(DELETE .* INSERT INTO memory\.review_queue .* FROM held h ')
         source = files[(PACKAGE / 'review.py').relative_to(root).as_posix()]
         for function in ('decide', 'archive'):

@@ -299,7 +299,7 @@ def _plan(c, target):
     sources = sorted({(current[found]['parent_item_id'], row['source']) for found in reached for row in history[found] if row['version'] in reached[found] and row['source'] is not None})
     plan['touched'] = sorted({*reached, *([row['parent_item_id']] if row['parent_item_id'] else [])})
     plan['values'].update(items=[found for found, _ in pairs], versions=[number for _, number in pairs], withdrawn=withdrawn, closed=[item] if item in withdrawn else [], derived=sorted(reached),
-                          # Whose use goes: what this withdraws and what was withdrawn before (that is a version of its own, which this does not reach). An old version of what goes on takes nothing.
+                          # Whose use goes: what this withdraws and what was withdrawn before. An old version of what goes on takes nothing.
                           unused=sorted(found for found, row in current.items() if row['deleted'] or found in withdrawn or found in following),
                           emptied=[found for found in sorted(reached) if {row['version'] for row in history[found]} <= reached[found]],
                           sources=[found for found, _ in sources], source_versions=[number for _, number in sources],

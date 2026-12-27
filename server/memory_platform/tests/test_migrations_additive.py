@@ -778,6 +778,8 @@ class AccessSchemaTests(unittest.TestCase):
             with self.psycopg.connect(self.dsn) as c:
                 self.assertEqual(catalog_snapshot(c), first, index)
 
+    V24_TRASH = ("CREATE INDEX memory_items_trash ON memory.memory_items USING btree (project_id, occurred_at DESC, id DESC) "
+                 "WHERE (deleted AND (event_type = 'delete'::text) AND (superseded_by IS NULL) AND (version > 1) AND (NOT (payload ? 'erased'::text)))")
     V23_COLUMNS = {'review_queue': {'id', 'project_id', 'item_id', 'kind', 'status', 'created_at', 'decided_at', 'quiet_until'},
                    'review_runs': {'project_id', 'ran_at', 'duration_ms', 'proposed', 'error_code'}}
     V23_INDEXES = {'review_queue_pkey', 'review_queue_item', 'review_queue_page', 'review_runs_pkey'}
@@ -961,6 +963,7 @@ class AccessSchemaTests(unittest.TestCase):
             expected['indexes'][key] = definition
         expected['indexes'][('memory_items', 'memory_items_validated')] = self.V22_VALIDATED
         expected['indexes'][('memory_items', 'memory_items_archived')] = self.V23_ARCHIVED
+        expected['indexes'][('memory_items', 'memory_items_trash')] = self.V24_TRASH
         added = {**self.V16_NEW_TABLE_COLUMNS, **self.V22_COLUMNS, **self.V23_COLUMNS}
         expected['tables'] = before['tables'] | set(added)
         new_columns = {k: v for k, v in after['columns'].items() if k[0] in added}
