@@ -141,8 +141,10 @@ class PortalCollectionsTests(unittest.TestCase):
             activity = client.get('/v1/activity-log', params={'project_id': project}, headers=headers)
             self.assertEqual(activity.status_code, 200)
             self.assertNotIn('Private fixture body', activity.text)
-            self.assertNotIn('<script>', activity.text)
-            self.assertEqual(activity.json()['items'][0]['event_id'], value['event_id'])
+            first = activity.json()['items'][0]
+            self.assertEqual(first.pop('subject')['title'], '<script>text only</script>')  # the title and nothing else of the text (T-14): the portal shows it as text
+            self.assertNotIn('<script>', json.dumps(first))
+            self.assertEqual(first['event_id'], value['event_id'])
 
 
 class DiagnosticSubjectsTests(unittest.TestCase):
@@ -280,11 +282,22 @@ class DiagnosticSubjectsTests(unittest.TestCase):
             with self.subTest(collection=name):
                 self.assertEqual((rows, hundred[name][0]), (1, 100))
                 self.assertEqual(len(hundred[name][1]), len(queries), hundred[name][1])
-        with self.store.transaction() as c:  # by the two primary keys, whatever the size of the tables
-            c.execute('SET LOCAL enable_seqscan=off')
-            plan = json.dumps(c.execute('EXPLAIN ' + store_common.SUBJECTS, (self.project, [item], self.project, [item])).fetchall())
-        self.assertIn('memory_items_pkey', plan)
-        self.assertIn('documents_pkey', plan)
+        # With volume and fresh statistics, and nothing forced: each table is entered by its primary key, not by walking the memories of the project.
+        class Undo(Exception):
+            pass
+        with self.assertRaises(Undo), self.store.transaction() as c:
+            c.execute("""INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,search_vector)
+                SELECT %s,gen_random_uuid()::text,1,'h','note','{}','s','a',now(),''::tsvector FROM generate_series(1,20000)""", (self.project,))
+            c.execute("INSERT INTO memory.documents(project_id,id,version,canonical_hash,body) SELECT %s,gen_random_uuid()::text,1,'h','{}' FROM generate_series(1,20000)", (self.project,))
+            c.execute('ANALYZE memory.memory_items')
+            c.execute('ANALYZE memory.documents')
+            ids = [row['id'] for row in c.execute('SELECT id FROM memory.memory_items WHERE project_id=%s LIMIT 100', (self.project,)).fetchall()]
+            plan = [row['QUERY PLAN'] for row in c.execute('EXPLAIN ' + store_common.SUBJECTS, (self.project, ids, self.project, ids)).fetchall()]
+            raise Undo()  # neither the rows nor their statistics stay
+        said = chr(10).join(plan)
+        self.assertIn('memory_items_pkey', said)
+        self.assertIn('documents_pkey', said)
+        self.assertNotIn('Seq Scan', said)
 
 
 RECENT_KINDS = {'notes': ('item_id', 'occurred_at'), 'sessions': ('id', 'started_at'), 'jobs': ('id', 'created_at'), 'activity-log': ('event_id', 'created_at'), 'history': ('event_id', 'created_at')}
