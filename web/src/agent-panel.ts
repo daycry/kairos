@@ -12,7 +12,7 @@ interface Way { title: string; about: string; steps: Step[] }
 
 const agents: [Agent, string][] = [['claude', 'Claude Code'], ['codex', 'Codex'], ['opencode2', 'OpenCode 2'], ['opencode1', 'OpenCode 1'], ['cursor', 'Cursor']];
 /** The recommended version of the plugin, written only here: change it with each release of kairos-mem (docs/server-install.md, «Publish the registry file of a release»). */
-export const recommendedKairosMem = '1.10.1';
+export const recommendedKairosMem = '1.11.0';
 /** Every command below is in its README or its docs/sync.md, or in docs/install.md of Kairos: none is made up here. */
 const install = `npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v${recommendedKairosMem}/daycry-kairos-mem-${recommendedKairosMem}.tgz`;
 
