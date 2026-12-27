@@ -17,7 +17,7 @@ const jobChoices: [string, string][] = [['retryable', 'Fallidos por reintentar']
 
 /** The lists of Diagnóstico. «Usuarios» is in access-panel.ts and «Salud» below. */
 export function mountDiagnostics(options: DiagnosticsPanel, tab: 'operations' | 'deliveries' | 'events'): (manual?: boolean) => Promise<boolean> {
-  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: row => deliveryCard(row, options.openMemory), searched: loggedAs, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
+  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: row => deliveryCard(row, options.openMemory, options.projects), searched: loggedAs, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
   if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: row => eventCard(options, row), searched: loggedAs, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
   return mountList({ ...options, endpoint: 'jobs', card: (row, refresh) => jobCard(options, row, refresh), nothing: ['Sin operaciones registradas', 'Los trabajos aparecerán al recibir memoria o publicar documentos.'],
     state: { name: 'job-state', label: 'Estado de las operaciones', param: 'state', asks: { retryable: { retryable: 'true' } }, value: jobChoices.some(([state]) => state === options.filter) ? options.filter : '', changed: options.filtered,

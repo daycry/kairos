@@ -26,9 +26,9 @@ export function mountSessions(options: SessionsPanel): (manual?: boolean) => Pro
 }
 
 /** A delivery: its metadata, never its content. */
-export function deliveryCard(row: Row, openMemory: OpenMemory): HTMLElement {
+export function deliveryCard(row: Row, openMemory: OpenMemory, projects: Project[]): HTMLElement {
   const card = el('article', 'result-card activity-card');
-  const meta = el('div', 'card-meta'); meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
+  const meta = el('div', 'card-meta'); meta.append(isolated(projects.find(p => p.id === row.project_id)?.title ?? text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
   card.append(meta); headRow(card, row, `${text(row.project_id)}:${text(row.event_id)}`, `Entrega ${text(row.event_id)}`, openMemory);
   card.append(el('p', 'hint', 'Registro de entrega; no implica extracción terminada ni validación del contenido.'));
   technical(card, [['Entrega', text(row.event_id)], ['Referencia', text(row.ref)]]);
@@ -50,7 +50,7 @@ function sessionCard(options: SessionsPanel, row: Row): HTMLElement {
     button('Ver resumen', () => void showSummary(options, project, id, name), 'button secondary'),
     button('Ver memoria de esta sesión', () => showPages(options, `Memoria de «${name}»`, 'notes', options.memoryCard, ['Esta sesión no tiene memoria vigente', 'El filtro se aplica a todas las notas del proyecto antes de paginar.'],
       { project, id, loading: 'Cargando memoria de la sesión…' }), 'button secondary'),
-    button('Ver entregas', () => showPages(options, `Entregas de «${name}»`, 'activity-log', row => deliveryCard(row, options.openMemory), ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
+    button('Ver entregas', () => showPages(options, `Entregas de «${name}»`, 'activity-log', row => deliveryCard(row, options.openMemory, options.projects), ['Sin entregas de esta sesión', 'El servidor no conserva entregas con este identificador.'],
       { project, id, loading: 'Cargando entregas de la sesión…' }), 'button secondary'));
   return card;
 
