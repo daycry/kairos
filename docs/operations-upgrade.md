@@ -223,7 +223,12 @@ An `erase-text --version` of 0.11.0 or earlier did not erase the withdrawal put 
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
 ```
 
-In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. For each row, repeat the same erasure: `erase-text --project <project_id> --memory <item_id> --version <version>`. Then the order does not list it.
+In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. For each row, [erase it again](operations-erase.md#erase-it), first as a rehearsal and then with `--confirm`, `--as` and `--reason`:
+
+- **If you want to keep nothing of that memory**, with `--project <project_id> --memory <item_id>` and **no `--version`**. It is the safe one: an earlier version may have erased only a copy recovered from the trash, and the original text is still in another version.
+- **If you want to keep its other versions**, add `--version <version>`, and look at `not_included` in the answer: it names the versions that keep their text.
+
+An empty list does not prove that the text is gone, only that no title of these is left. What proves it is the search of step 2 of [Erase it](operations-erase.md#erase-it).
 
 ### Space and memory to migrate
 
