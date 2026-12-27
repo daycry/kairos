@@ -11,6 +11,7 @@ export interface Features {
   usage?: boolean | null;
   /** It proposes what to archive, and archives. */
   review?: boolean | null;
+  trash?: boolean | null;
 }
 export interface ProjectQuota { used: number; limit: number }
 /** A project offered to somebody (`to`, `by`: ids of users; `by_username`: who offers it, for whoever receives it). Until it is accepted nothing changes. */
@@ -120,6 +121,17 @@ export interface ContextResult extends SearchResult { context?: string; warnings
 export interface ItemUsage { item_id: string; measured_since: string | null; injected: number; cited: number; opened: number; last_used_at: string | null }
 /** `GET /v1/projects/{id}/usage`. `rate`: cited between injected, null without injections in those days. `items_used`: memories cited or opened. */
 export interface ProjectUsage { project_id: string; days: number; measured_since: string | null; injected: number; cited: number; opened: number; items_used: number; rate: number | null }
+/** `GET /v1/projects/{id}/trash`: what was withdrawn. `version` is the one of the withdrawal, which the recovery sends; it is not the one of the text. */
+export interface TrashItem { item_id: string; version: number; title: string; validation_status: string; withdrawn_at: string; extracted_from: string | null; source: 'live' | 'gone' | null | (string & {}); extracted: 'returns' | 'stays_out' | null | (string & {}) }
+export interface TrashPage { items: TrashItem[]; next_cursor: string | null; has_more: boolean }
+export interface TrashRestored { item_id: string; version: number; event_id: string; extracted: 'restored' | 'requested' | 'disabled' | 'stays_out' | null | (string & {}); archived: boolean }
+/** The trash shows titles and writes: to see it takes `write` and `read`. */
+export function trashIn({ projects }: Capabilities, id: string): boolean {
+  const granted = projects?.[id]?.permissions; return !!granted?.includes('write') && granted.includes('read');
+}
+export function canOpenTrash(capabilities: Capabilities): boolean {
+  return !!capabilities.features?.trash && Object.keys(capabilities.projects ?? {}).some(id => trashIn(capabilities, id));
+}
 /** `GET /v1/projects/{id}/review`. A newer server may send other kinds and reasons. */
 export interface ReviewProposal { id: string; kind: 'archive' | 'review' | (string & {}); status: string; item_id: string; title: string; validation_status: string; reason: 'unused' | (string & {}); created_at: string; snoozed_until: string | null }
 /** The answer of a decision: what the proposal is now. */
@@ -131,7 +143,7 @@ export interface Payload {
   problem?: string; correction?: string; evidence?: string[];
   validation_status?: string; supersedes?: string; facts?: unknown[]; structured?: unknown;
 }
-export interface NoteVersion { version: number; current: boolean; event_type: string; agent_id: string; session_id: string; occurred_at: string; title: string; content: string; category?: string | null; tags: string[]; validation_status: string }
+export interface NoteVersion { version: number; current: boolean; event_type: string; agent_id: string; session_id: string; occurred_at: string; title: string; content: string; category?: string | null; tags: string[]; validation_status: string; /** Recovered from the trash: the number of the version it copies. */ restored_from?: number | null }
 /** `GET /v1/notes/{id}/versions`, the newest first. `chain`: the memories this one replaced (`older`) or that replaced it (`newer`). */
 export interface NoteVersions {
   project_id: string; item_id: string; superseded_by?: string | null; archived?: boolean; has_more: boolean; versions: NoteVersion[]; /** The live memories extracted from this one. */ derived?: { total: number; validated: number };

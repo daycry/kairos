@@ -40,7 +40,7 @@ An agent key connects a program. It does not open the portal.
 |---|---|---|
 | **Inicio** (Home) | See what waits for you and what has happened | — |
 | **Buscar** (Search) | Find knowledge before a task | Buscar, Contexto, Preguntar, Ver como mapa |
-| **Memoria** (Memory) | Review, save and correct what is stored | Memorias, Reglas, Documentos |
+| **Memoria** (Memory) | Review, save, correct and recover what was withdrawn | Memorias, Reglas, Documentos, and Papelera (Trash) if you can write and read |
 | **Revisión** (Review) | Decide what to archive and take out what is archived. Only if you can validate and read | Propuestas, Archivadas |
 | **Trabajo** (Work) | Follow the task lists of the agents | Equipo, Mías |
 | **Sesiones** (Sessions) | See what each agent did | — |
@@ -211,7 +211,7 @@ If the answer is lost, press **Reintentar el mismo envío** (Retry the same subm
 
 - **Validar** (Validate) asks for evidence only if the memory has none.
 - **Corregir** (Correct) saves the next version. If somebody changed the memory in the meantime, you see the new version and keep what you wrote.
-- **Retirar** (Retire) takes it out of the lists and the searches, but deletes no text. Whoever reads the project still sees its versions in the change history, and whoever writes can recover it from the [trash](integration.md#trash-see-and-recover-what-was-withdrawn), for now through the API only. To erase it for good, ask an administrator ([`erase-text`](operations-erase.md)).
+- **Retirar** (Retire) takes it out of the lists and the searches, but deletes no text. Whoever reads the project still sees its versions in the change history, and whoever writes can recover it from the [trash](#papelera-trash). To erase it for good, ask an administrator ([`erase-text`](operations-erase.md)).
 
 If Kairos extracted other memories from this one, the portal tells you before it retires them too. When you arrive from **Revisar una a una**, the next memory opens after each decision, and the card says how many are left.
 
@@ -232,7 +232,37 @@ The published documents in force, by title. They are approved sources, separate 
 
 **Publicar documento** (Publish a document) needs `publish` and `validate`. Give the title, the content, where the original is and the evidence of its approval. Do not publish drafts as if they were approved. If the answer is lost, **Reintentar la misma publicación** (Retry the same publication) does not create a copy.
 
-To take one out, open it and press **Retirar este documento** (Retire this document). To automate the publication, read [integration](integration.md).
+To take one out, open it and press **Retirar este documento** (Retire this document). A withdrawn document does not go to the trash: to bring it back, publish it again. To automate the publication, read [integration](integration.md).
+
+### Papelera (Trash)
+
+What somebody withdrew from a project, from the portal, an agent or `kairos-mem`. The tab shows if you can write and read (`write` and `read`) in some project. With several projects, choose one in **Proyecto**.
+
+| What you do | What happens | How it comes back |
+|---|---|---|
+| **Archivar** (Archive: what is no longer needed) | It stops showing in the searches, the context and the lists | Whoever can validate takes it out in [Revisión](#revisión-review) or from its card |
+| **Retirar** (Retire: what must not be used) | It stops showing in the lists and the searches. Its text is not deleted | Whoever can write recovers it from the trash |
+| **Erase for good** ([`erase-text`](operations-erase.md), only an administrator) | The text is removed | It does not come back, and it does not show in the trash |
+
+What is withdrawn is kept with no time limit. Each row gives the title, when it was withdrawn, its validation state and, if Kairos took it from another memory, **extraída** (extracted). The list does not show the text.
+
+**Recuperar** (Recover) asks you to confirm and says what comes back. The memory comes back as a new version, with the text it had when it was withdrawn; its card says which version it was recovered from. What Kairos extracted from it comes back with it. If that cannot come back, the box **Volver a extraer** (Extract again) shows: Kairos is asked to extract again, if the server has extraction on.
+
+| What the row says | What to do |
+|---|---|
+| Recuperada (recovered) | **Abrir su ficha** opens its card. If it was archived, it stays archived |
+| Permission to validate is missing | It was validated, or something extracted from it was: somebody who validates has to recover it |
+| Capture is off | Turn it on in [Captura](#captura-capture) |
+| It changed while you were looking | The list is read again: check it and repeat if you want |
+| The memory it was extracted from is not there | If it is still in the trash, recover it first. If it is not, this one cannot be recovered |
+| The memory it was extracted from has changed since | This one can no longer come back |
+| The secret filter finds something | It cannot come back. Save what you need in a new memory, without that data, and ask for this one to be erased |
+| Ya no está en la papelera (no longer there) | It does not say why |
+| It could not be confirmed | The answer was lost: it may have been recovered. Repeating the same recovery creates no other copy |
+
+No recovery is repeated by itself.
+
+**Machines with `kairos-mem`.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
 
 ## Revisión (Review)
 

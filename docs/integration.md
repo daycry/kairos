@@ -599,7 +599,8 @@ To repeat `accept` or `reject` changes nothing; `snooze` again counts the days f
 
 - **It is a new version**, with the text, type, date, session and agent of the one it had before the withdrawal. The earlier ones are not touched. It returns to the searches at once; to the semantic one, when its vector is computed. Its usage counts stay, and if it was archived it stays archived (`archived: true`). If it was validated, whoever recovers it appears as who validated it.
 - **What Kairos extracted from it comes back without a new version** (`extracted: "restored"`). If it cannot come back, `stays_out`: with `extract: true` it is extracted again (`requested`, or `disabled` if the server does not extract). `null`: there is nothing to offer.
-- **The same request again** gets the same answer and writes nothing.
+- **The same request again** gets the same answer and writes nothing. It gets it even if somebody withdrew the memory again afterwards: the answer does not say how it is now.
+- **Machines with kairos-mem.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
 - **For clients.** `get_observations` with `include_state` gives it as `live` with a higher version; what was extracted and comes back, `live` with the same version. Sending the original event again returns its receipt and creates no other version.
 - **What was extracted gets no event of its own.** After an event of its source (a withdrawal, a recovery, a correction), ask again for what was extracted with `get_observations`.
 

@@ -2,7 +2,8 @@ import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
 import type { MemoryRef } from './memory-card.ts';
 import { mountList } from './list-panel.ts';
 import { reviewsIn, type Capabilities, type Project, type ReviewDecided, type ReviewPage, type ReviewProposal, type Row } from './memory-types.ts';
-import { badge, button, date, day, el, empty, formatError, isolated, projectChoice, put, reason, retryAfterLimit, text, waitClock, type Sentence } from './portal-ui.ts';
+import { badge, button, date, day, el, empty, formatError, projectChoice, put, reason, text, type Sentence } from './portal-ui.ts';
+import { about, mountRows, toldBox, untitled, type Entry, type Message } from './row-list.ts';
 
 export interface ReviewPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string; capabilities: Capabilities; tab: string;
@@ -11,18 +12,8 @@ export interface ReviewPanel {
 type Action = 'accept' | 'snooze' | 'reject';
 type Refresh = () => Promise<boolean>;
 interface Place { target: HTMLElement; status: HTMLElement; signal: AbortSignal; project: Project }
-/** A proposal on the screen. `told`: what happens with it is said there, next to what was pressed. */
-interface Entry { node: HTMLElement; read: HTMLButtonElement; told: HTMLElement; key: string }
-/** Built each time it is said: the title is an element, and one cannot be in two places. */
-type Message = () => (string | HTMLElement)[];
-
 const nothing: Refresh = async () => true;
-const untitled = 'Memoria sin título';
 const snooze = 30;
-/** A sentence about one memory. Its title is somebody else's text. */
-const about = (before: string, title: string, after: string): (string | HTMLElement)[] => [`${before}«`, isolated(title), `»${after}`];
-/** What says how something went, next to the buttons that did it. */
-function toldBox(): HTMLElement { const box = el('p', 'review-said'); box.setAttribute('role', 'status'); return box; }
 const off = 'Las propuestas automáticas están desactivadas en este servidor. Puedes seguir archivando a mano desde la ficha de cada memoria, y lo que ya estaba propuesto se puede seguir decidiendo.';
 const changeable = 'Quien instala Kairos puede cambiar el plazo o apagar las propuestas.';
 /** When a proposal comes. `days`: the term, when the server says it. */
@@ -78,102 +69,42 @@ export function mountReview(options: ReviewPanel): Refresh {
 
 function proposals({ api, announce, openMemory }: ReviewPanel, { target, status, signal, project }: Place): Refresh {
   const route = `/v1/projects/${encodeURIComponent(project.id)}/review`;
-  const intro = el('p', 'muted'); const count = el('p', 'hint'); const list = el('div'); const none = el('div'); const stopped = el('div');
-  let last = () => read(false, 1);
-  const again = button('Volver a intentar', () => void last(), 'button secondary'); again.hidden = true; const clock = waitClock(); let wait: { said: string; stop: () => void } | undefined;
-  const more = button('Cargar más', () => void loadMore(), 'button secondary'); more.hidden = true;
-  target.append(intro, stopped, status, clock, again, count, list, none, more);
-  const rows = new Map<string, Entry>(); const sending = new Set<string>();
+  const intro = el('p', 'muted'); const stopped = el('div'); target.append(intro, stopped);
+  const sending = new Set<string>();
   /** Decided or gone while this page was open: a reading that left before must not bring them back. */
   const done = new Set<string>();
-  /** The memory whose card was opened last, to come back to it. */
-  let seen: { id: string; opener: HTMLElement } | undefined;
-  let cursor: string | null = null; let since: string | null = null; let days: number | undefined; let generation = 0; let reading = false; let drawn = false;
-  signal.addEventListener('abort', () => wait?.stop(), { once: true });
-  void read(false, 1);
-  return refresh;
-
-  /** Reads until there are `want` rows, from the start or from where it was left (`append`). `said` stays in the status. */
-  async function read(append: boolean, want: number, said?: Message): Promise<boolean> {
-    const current = ++generation; last = () => read(append, want, said); wait?.stop(); again.hidden = true; reading = true; more.setAttribute('aria-disabled', 'true');
-    put(status, said?.() ?? (drawn ? 'Actualizando…' : 'Cargando las propuestas…'));
-    try {
-      const found: ReviewProposal[] = []; let from = append ? cursor : null; let page: ReviewPage;
-      do {
-        const query = new URLSearchParams({ status: 'open', limit: '50' }); if (from) query.set('cursor', from);
-        page = await api.request<ReviewPage>(`${route}?${query}`, 'GET', undefined, signal);
-        if (signal.aborted || current !== generation) return false;
-        if (!Array.isArray(page.items) || page.has_more && !page.next_cursor) throw new MemoryApiError(502, 'invalid_response');
-        found.push(...page.items); from = page.has_more ? page.next_cursor : null;
-      } while (from && found.filter(item => !done.has(item.id)).length < want);
-      cursor = from; since = page.measured_since; days = page.archive_after_days; drawn = true;
+  let since: string | null = null; let days: number | undefined;
+  const list = mountRows<ReviewProposal, ReviewPage>({
+    signal, target, status, prefix: 'review', loading: 'Cargando las propuestas…',
+    page: from => { const query = new URLSearchParams({ status: 'open', limit: '50' }); if (from) query.set('cursor', from); return api.request<ReviewPage>(`${route}?${query}`, 'GET', undefined, signal); },
+    id: item => item.id, key: item => JSON.stringify([item, days]), draw, done: item => done.has(item.id),
+    took: page => {
+      since = page.measured_since; days = page.archive_after_days;
       intro.textContent = introduction(days); stopped.replaceChildren(...(days === 0 ? [el('p', 'callout', off)] : []));
-      const before = new Map(rows); if (!append) rows.clear();
-      for (const item of found) {
-        if (done.has(item.id) || rows.has(item.id)) continue;
-        const kept = before.get(item.id); const entry = kept?.key === keyOf(item) ? kept : draw(item);
-        rows.set(item.id, entry); if (append) list.append(entry.node);
-      }
-      if (!append) list.replaceChildren(...[...rows.values()].map(entry => entry.node));
-      put(status, said?.() ?? ''); counted(); return true;
-    } catch (error) {
-      if (signal.aborted || current !== generation) return false;
-      // No access any more: the titles do not stay, neither in the rows nor in what was being said.
-      const shut = error instanceof MemoryApiError && [401, 403, 404].includes(error.status);
-      if (shut) { rows.clear(); cursor = null; list.replaceChildren(); none.replaceChildren(); stopped.replaceChildren(); count.textContent = ''; more.hidden = true; }
-      wait = retryAfterLimit({ error, clock, button: again, owner: list, retry: () => last() });
-      put(status, [...(shut ? [] : said?.() ?? []), ` No se pudo cargar la lista. ${reason(error)}${wait.said}`]); again.hidden = false; return false;
-    } finally { if (current === generation) { reading = false; more.removeAttribute('aria-disabled'); } }
-  }
-
-  async function loadMore(): Promise<void> {
-    if (reading) return; const had = rows.size;
-    if (!await read(true, 1) || cursor) return;
-    // The button is gone: the keyboard goes on with what it brought.
-    [...rows.values()][had]?.read.focus();
-  }
-
-  /** The ids around this one, the following ones first: where to go when it is gone. */
-  function around(id: string): string[] {
-    const ids = (Array.from(list.children) as HTMLElement[]).map(node => node.dataset.id ?? ''); const at = ids.indexOf(id);
-    return at < 0 ? [] : [...ids.slice(at + 1), ...ids.slice(0, at).reverse()];
-  }
-  function first(ids: string[]): Entry | undefined { return ids.map(id => rows.get(id)).find(Boolean); }
-  /** The keyboard is in that row, or nowhere. */
-  function held(node: HTMLElement): boolean { return document.activeElement === document.body || document.activeElement?.closest('.review-item') === node; }
-
-  /** Something changed from the card: as many rows as there were, and back to the same one or its neighbour. */
-  async function refresh(): Promise<boolean> {
-    const opened = seen; const near = opened ? [opened.id, ...around(opened.id)] : [];
-    if (!await read(false, rows.size || 1)) return false;
-    if (!opened) return true;
-    const back = () => { if (!opened.opener.isConnected) (first(near)?.read ?? status).focus(); };
-    const open = document.querySelector<HTMLDialogElement>('dialog');
-    if (open?.open) open.addEventListener('close', back, { once: true }); else back();
-    return true;
-  }
-
-  function counted(): void {
-    const size = rows.size; count.textContent = size ? `${size} ${size === 1 ? 'propuesta cargada' : 'propuestas cargadas'}${cursor ? ' · hay más' : ''}` : '';
-    more.hidden = !cursor; none.replaceChildren(); if (size || cursor) return;
-    if (days === 0) { empty(none, 'No hay nada que decidir', 'Kairos no va a proponer nada mientras las propuestas sigan desactivadas.'); return; }
-    if (!since) { explain('Este proyecto aún no se mide', 'Ningún agente ha enviado todavía lo que recibe o cita, así que Kairos no propone nada.', conditions(days), changeable); return; }
-    // The first day has to be older than the term.
-    const earliest = days ? Date.parse(since) + (days + 1) * 864e5 : 0;
-    explain('No hay nada que decidir', `Se mide desde el ${day(since)}.${earliest > Date.now() ? ` La primera propuesta no puede llegar antes del ${day(new Date(earliest).toISOString())}.` : ''}`, conditions(days), changeable);
-  }
+    },
+    shut: () => stopped.replaceChildren(),
+    counted: (size, more) => `${size} ${size === 1 ? 'propuesta cargada' : 'propuestas cargadas'}${more ? ' · hay más' : ''}`,
+    nothing: none => {
+      if (days === 0) { empty(none, 'No hay nada que decidir', 'Kairos no va a proponer nada mientras las propuestas sigan desactivadas.'); return; }
+      if (!since) { explain(none, 'Este proyecto aún no se mide', 'Ningún agente ha enviado todavía lo que recibe o cita, así que Kairos no propone nada.', conditions(days), changeable); return; }
+      // The first day has to be older than the term.
+      const earliest = days ? Date.parse(since) + (days + 1) * 864e5 : 0;
+      explain(none, 'No hay nada que decidir', `Se mide desde el ${day(since)}.${earliest > Date.now() ? ` La primera propuesta no puede llegar antes del ${day(new Date(earliest).toISOString())}.` : ''}`, conditions(days), changeable);
+    },
+  });
+  const { rows, read, around, first, held } = list;
+  void read(false, 1);
+  return list.refresh;
 
   /** The empty queue, one idea in each paragraph: a single long one is not read. */
-  function explain(title: string, lead: string, ...others: string[]): void {
+  function explain(none: HTMLElement, title: string, lead: string, ...others: string[]): void {
     empty(none, title, lead); none.firstElementChild!.append(...others.map(line => el('p', '', line)));
   }
-
-  function keyOf(item: ReviewProposal): string { return JSON.stringify([item, days]); }
 
   function draw(item: ReviewProposal): Entry {
     const node = el('article', 'result-card review-item'); node.dataset.id = item.id; const title = item.title || untitled;
     const meta = el('div', 'card-meta'); meta.append(badge(item.validation_status), el('span', '', `Propuesta el ${date(item.created_at)}`));
-    const open = (opener: HTMLElement) => { seen = { id: item.id, opener }; openMemory({ project_id: project.id, item_id: item.item_id, title }); };
+    const open = (opener: HTMLElement) => { list.opened(item.id, opener); openMemory({ project_id: project.id, item_id: item.item_id, title }); };
     const heading = el('h3'); const name = button(title, () => open(name), 'title-button'); heading.append(name);
     const actions = el('div', 'card-actions');
     const look = button('Leer la memoria', () => open(look), 'button secondary'); look.setAttribute('aria-label', `Leer la memoria: ${title}`); actions.append(look);
@@ -189,8 +120,8 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
     if (days !== 0) offer(`Posponer ${snooze} días`, 'snooze');
     // To dismiss a `review` does the same as to accept it: it is not offered twice.
     if (item.kind !== 'review') offer(item.kind === 'archive' ? 'No archivar' : 'Quitar la propuesta', 'reject', 'button quiet');
-    const told = toldBox(); node.append(meta, heading, el('p', 'review-why', why(item, days)), actions, told);
-    return { node, read: look, told, key: keyOf(item) };
+    const told = toldBox('review-said'); node.append(meta, heading, el('p', 'review-why', why(item, days)), actions, told);
+    return { node, focus: look, told, key: JSON.stringify([item, days]) };
   }
 
   /** Sent once. When it is not known how it ended, the list says: a `snooze` sent again would count its days again. */
@@ -207,10 +138,10 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
     if (signal.aborted) { announce(message()); return; }
     const row = rows.get(item.id); if (!row) { put(status, message()); return; }
     const here = held(row.node); const near = around(item.id);
-    row.node.remove(); rows.delete(item.id); put(status, message()); counted();
-    if (here) (first(near)?.read ?? status).focus();
+    row.node.remove(); rows.delete(item.id); put(status, message()); list.counted();
+    if (here) (first(near)?.focus ?? status).focus();
     // Nothing left in sight: the next page, or what the server says of an empty queue.
-    if (!rows.size) await read(!!cursor, 1, message);
+    if (!rows.size) await read(list.hasMore(), 1, message);
   }
 
   async function failed(id: string, title: string, action: Action, error: unknown): Promise<void> {
@@ -224,33 +155,35 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
       : () => [...about('No se ha guardado la decisión sobre ', title, '. '), formatError(error)];
     if (gone) done.add(id);
     if (signal.aborted) { announce(message()); return; }
-    const row = rows.get(id); if (!row) { put(status, message()); return; }
-    if (gone) { await drop(id, row, message); return; }
+    // The session ended: no title stays, not even in what is said.
+    if (answered === 401) { list.shut(); put(status, `No se ha guardado la decisión. ${formatError(error)}`); if (held(undefined)) status.focus(); return; }
+    const row = rows.get(id);
+    if (gone) {
+      if (row) await list.drop(id, row, message); else put(status, message());
+      // A 404 is also the answer to somebody who is out of the project: the list says whether it can still be read.
+      if (answered === 404) await list.verify();
+      return;
+    }
+    if (!row) { put(status, message()); return; }
     put(row.told, message());
     if (!stale && !unknown) return;
     const here = held(row.node); const near = [id, ...around(id)];
     if (!await read(false, rows.size)) return;
     const back = first(near); put(back?.told ?? status, message());
-    if (here) (back?.read ?? status).focus();
-  }
-
-  /** Only that row goes, and what happened is said in its place. */
-  async function drop(id: string, row: Entry, message: Message): Promise<void> {
-    const here = held(row.node); const near = around(id);
-    for (const child of [...row.node.children]) if (child !== row.told) child.remove();
-    row.node.className = 'result-card review-note'; row.told.tabIndex = -1; put(row.told, message()); rows.delete(id); counted();
-    if (here) (first(near)?.read ?? row.told).focus();
-    if (!rows.size && cursor) await read(true, 1);
+    // The person may have gone on to another row while the list was being read.
+    if (here && held(back?.node)) (back?.focus ?? status).focus();
   }
 }
 
 function archived({ api, announce, memoryCard }: ReviewPanel, { target, status, signal, project }: Place): Refresh {
   const sending = new Set<string>();
   target.append(el('p', 'muted', 'Lo archivado no sale en las búsquedas, el contexto ni las listas. No se ha borrado: al desarchivarlo vuelve con su texto y sus versiones.'), status);
+  /** No access any more: the archived titles go, and why is said. */
+  const shut = (error: unknown) => { target.replaceChildren(status); put(status, `No se pudo cargar la lista. ${reason(error)}`); status.focus(); };
   return mountList({ target, api, signal, projects: [project], category: '', endpoint: 'notes', only: { archived: 'only' }, announce, forget: () => status.replaceChildren(),
     nothing: ['No hay nada archivado', 'Lo que archives aparecerá aquí, listo para desarchivar.'],
     card: (row, refresh) => {
-      const card = memoryCard(row); const id = text(row.item_id ?? row.id); const title = text(row.title) || untitled; const told = toldBox();
+      const card = memoryCard(row); const id = text(row.item_id ?? row.id); const title = text(row.title) || untitled; const told = toldBox('review-said');
       const made = button('Desarchivar', undefined, 'button secondary'); made.setAttribute('aria-label', `Desarchivar: ${title}`);
       made.addEventListener('click', event => { if (!((event as MouseEvent).detail > 1)) void unarchive(id, title, made, told, refresh); });
       const actions = el('div', 'card-actions'); actions.append(made); card.append(actions, told); return card;
@@ -266,7 +199,13 @@ function archived({ api, announce, memoryCard }: ReviewPanel, { target, status, 
         : answered !== 429 && unanswered(error) ? () => about('No se ha podido confirmar que ', title, ' se haya desarchivado. Pulsa «Actualizar» para ver cómo está; repetirlo no cambia nada.')
         : () => [...about('No se ha desarchivado ', title, '. '), formatError(error)];
       if (signal.aborted) { announce(message()); return; }
-      put(told, message()); made.disabled = answered === 404; return;
+      if (answered === 401) { shut(error); return; }
+      put(told, message()); made.disabled = answered === 404;
+      if (answered !== 404) return;
+      // Also the answer to somebody who is out of the project: one reading says whether the list can still be seen.
+      try { await api.request(`/v1/notes?${new URLSearchParams({ project_id: project.id, archived: 'only', limit: '1' })}`, 'GET', undefined, signal); }
+      catch (unread) { if (!signal.aborted && unread instanceof MemoryApiError && [401, 403, 404].includes(unread.status)) shut(unread); }
+      return;
     } finally { sending.delete(id); }
     const message = about('', title, ' desarchivada: vuelve a salir en las búsquedas y en el contexto. No se propondrá archivarla durante un tiempo.');
     if (signal.aborted) { announce(message); return; }

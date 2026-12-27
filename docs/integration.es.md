@@ -585,7 +585,8 @@ Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde
 
 - **Es una versión nueva**, con el texto, el tipo, la fecha, la sesión y el agente de la que tenía antes de retirarla. No toca las anteriores. Vuelve a las búsquedas al momento; la semántica, cuando se calcule su vector. Sus recuentos de uso siguen, y si estaba archivada sigue archivada (`archived: true`). Si estaba validada, figura como validada por quien la recupera.
 - **Lo que Kairos extrajo de ella vuelve sin versión nueva** (`extracted: "restored"`). Si no puede volver, `stays_out`: con `extract: true` se pide extraer otra vez (`requested`, o `disabled` si el servidor no extrae). `null`: no hay nada que ofrecer.
-- **Repetir la misma petición** da la misma respuesta y no escribe nada.
+- **Repetir la misma petición** da la misma respuesta y no escribe nada. La da aunque después alguien la haya retirado de nuevo: la respuesta no dice cómo está ahora.
+- **Equipos con kairos-mem.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
 - **Para los clientes.** `get_observations` con `include_state` la da como `live` con una versión mayor; lo extraído que vuelve, `live` con la misma versión. Reenviar el alta original devuelve su recibo y no crea otra versión.
 - **Lo extraído no genera un evento propio.** Después de un evento de su origen (una retirada, una recuperación, una corrección), vuelve a preguntar por lo extraído con `get_observations`.
 

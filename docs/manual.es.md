@@ -40,7 +40,7 @@ Una clave de agente conecta un programa. No abre el portal.
 |---|---|---|
 | **Inicio** | Ver qué tienes pendiente y qué ha pasado | — |
 | **Buscar** | Encontrar conocimiento antes de una tarea | Buscar, Contexto, Preguntar, Ver como mapa |
-| **Memoria** | Revisar, guardar y corregir lo que hay | Memorias, Reglas, Documentos |
+| **Memoria** | Revisar, guardar, corregir y recuperar lo retirado | Memorias, Reglas, Documentos, y Papelera si puedes escribir y leer |
 | **Revisión** | Decidir qué se archiva y recuperar lo archivado. Solo si puedes validar y leer | Propuestas, Archivadas |
 | **Trabajo** | Seguir las listas de tareas de los agentes | Equipo, Mías |
 | **Sesiones** | Ver qué hizo cada agente | — |
@@ -211,7 +211,7 @@ Si se pierde la respuesta, pulsa **Reintentar el mismo envío**: no crea una cop
 
 - **Validar** pide evidencia solo si la memoria no tiene ninguna.
 - **Corregir** guarda la versión siguiente. Si alguien cambió la memoria mientras tanto, ves la versión nueva y conservas lo que escribiste.
-- **Retirar** la quita de las listas y de las búsquedas, pero no borra su texto. Quien lee el proyecto sigue viendo sus versiones en el historial de cambios, y quien escribe puede recuperarla desde la [papelera](integration.es.md#papelera-ver-y-recuperar-lo-retirado), por ahora solo por la API. Para borrarla de forma definitiva, pídelo a un administrador ([`erase-text`](operations-erase.es.md)).
+- **Retirar** la quita de las listas y de las búsquedas, pero no borra su texto. Quien lee el proyecto sigue viendo sus versiones en el historial de cambios, y quien escribe puede recuperarla desde la [papelera](#papelera). Para borrarla de forma definitiva, pídelo a un administrador ([`erase-text`](operations-erase.es.md)).
 
 Si Kairos extrajo otras memorias de esta, el portal te avisa antes de retirarlas también. Cuando llegas desde **Revisar una a una**, tras cada decisión se abre la siguiente, y la ficha dice cuántas quedan.
 
@@ -232,7 +232,37 @@ Los documentos publicados vigentes, por título. Son fuentes aprobadas, aparte d
 
 **Publicar documento** necesita `publish` y `validate`. Indica el título, el contenido, dónde está el original y la evidencia de su aprobación. No publiques borradores como si estuvieran aprobados. Si se pierde la respuesta, **Reintentar la misma publicación** no crea una copia.
 
-Para quitar uno, ábrelo y pulsa **Retirar este documento**. Para automatizar la publicación, lee [integración](integration.es.md).
+Para quitar uno, ábrelo y pulsa **Retirar este documento**. Un documento retirado no va a la papelera: para que vuelva, publícalo otra vez. Para automatizar la publicación, lee [integración](integration.es.md).
+
+### Papelera
+
+Lo que alguien retiró de un proyecto, desde el portal, un agente o `kairos-mem`. La pestaña sale si puedes escribir y leer (`write` y `read`) en algún proyecto. Con varios proyectos, elige uno en **Proyecto**.
+
+| Qué haces | Qué pasa | Cómo vuelve |
+|---|---|---|
+| **Archivar** (lo que ya no hace falta) | Deja de salir en las búsquedas, el contexto y las listas | Quien puede validar la desarchiva en [Revisión](#revisión) o desde su ficha |
+| **Retirar** (lo que no debe usarse) | Deja de salir en las listas y en las búsquedas. Su texto no se borra | Quien puede escribir la recupera desde la papelera |
+| **Borrar para siempre** ([`erase-text`](operations-erase.es.md), solo un administrador) | Se quita el texto | No vuelve, y no aparece en la papelera |
+
+Lo retirado se guarda sin plazo. Cada fila dice el título, cuándo se retiró, su estado de validación y, si Kairos la sacó de otra memoria, **extraída**. La lista no enseña el texto.
+
+**Recuperar** pide confirmación y dice qué vuelve. La memoria vuelve como versión nueva, con el texto que tenía al retirarla; su ficha dice de qué versión se recuperó. Lo que Kairos extrajo de ella vuelve con ella. Si no puede volver, sale la casilla **Volver a extraer**: se le pide a Kairos que extraiga otra vez, si el servidor tiene la extracción encendida.
+
+| Lo que dice la fila | Qué hacer |
+|---|---|
+| Recuperada | Con **Abrir su ficha** la lees. Si estaba archivada, sigue archivada |
+| Falta permiso para validar | Estaba validada, o lo está algo que se extrajo de ella: que la recupere alguien que valide |
+| La captura está desactivada | Actívala en [Captura](#captura) |
+| Ha cambiado mientras la mirabas | La lista se vuelve a leer: compruébala y repite si quieres |
+| La memoria de la que se extrajo no está | Si sigue en la papelera, recupérala antes. Si no, esta no se puede recuperar |
+| La memoria de la que se extrajo ha cambiado desde entonces | Esta ya no puede volver |
+| El filtro de secretos encuentra algo | No puede volver. Guarda lo que necesites en una memoria nueva, sin ese dato, y pide que borren esta |
+| Ya no está en la papelera | No se dice por qué |
+| No se ha podido confirmar | Se perdió la respuesta: puede que sí se haya recuperado. Repetir la misma recuperación no crea otra copia |
+
+Ninguna recuperación se repite sola.
+
+**Los equipos con `kairos-mem`.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
 
 ## Revisión
 

@@ -188,7 +188,7 @@ test('the sentence of success is of what the server answers, not of what was on 
 });
 
 test('a refusal is said in the card that was pressed, wherever it is in the list', async () => {
-  for (const [answer, expected] of [[() => refusal(401, 'unauthorized'), /sesión ha caducado/], [() => refusal(403, 'forbidden'), /no permite/], [() => refusal(422, 'validation_error'), /Revisa los campos/],
+  for (const [answer, expected] of [[() => refusal(403, 'forbidden'), /no permite/], [() => refusal(422, 'validation_error'), /Revisa los campos/],
     [() => refusal(429, 'rate_limited'), /límite/], [() => refusal(500, 'x'), /No se ha podido confirmar/], [() => { throw new TypeError('lost'); }, /No se ha podido confirmar/]]) {
     const wait = held(); const app = await opened(server({ queue: many(5), decide: async () => { await wait.wait; return answer(); } }));
     await press(app, 3, 'Archivar');
@@ -217,7 +217,9 @@ for (const [name, answer, expected] of [['409 review_conflict', () => refusal(40
   test(`${name}: only that row goes, it says why in its place and the neighbour has the focus`, async () => {
     const { app } = await paged({ decide: () => answer() }); const before = reads(app).length;
     await press(app, 4, 'Archivar');
-    assert.deepEqual(titles(app), ['Memoria 1', 'Memoria 2', 'Memoria 3', 'Memoria 4', 'Memoria 6']); assert.equal(reads(app).length, before, 'nothing is read again');
+    assert.deepEqual(titles(app), ['Memoria 1', 'Memoria 2', 'Memoria 3', 'Memoria 4', 'Memoria 6']);
+    // After a 404 the list is read, to know that there is still access; after a conflict it is not.
+    assert.equal(reads(app).length > before, name === '404', name);
     const note = app.mount.querySelector('.review-note'); assert.match(words(note), expected); assert.doesNotMatch(words(note), /Otra persona/); assert.deepEqual(labels(note), []);
     assert.equal(focused(app), 'Leer la memoria: Memoria 6'); assert.match(content(app), /5 propuestas cargadas/);
   });
@@ -292,6 +294,47 @@ test('without access any more, the titles do not stay on the screen', async () =
   }
 });
 
+test('404 because the person is out of the project: the queue is emptied and says why', async () => {
+  let out = false; const app = await opened(server({ decide: () => { out = true; return refusal(404, 'not_found'); }, fail: route => out && route === '/v1/projects/alpha/review' ? refusal(404, 'not_found') : undefined }));
+  await press(app, 0, 'Archivar');
+  assert.equal(items(app).length, 0); assert.equal(app.mount.querySelector('.review-note'), null); assert.doesNotMatch(content(app), /Memoria \d|cargada|ya no está:/);
+  assert.match(status(app), /No se pudo cargar la lista\..*ya no tienes acceso/);
+});
+
+test('401 when deciding empties the queue, as when reading', async () => {
+  const app = await opened(server({ decide: () => refusal(401, 'unauthorized') }));
+  await press(app, 0, 'Archivar');
+  assert.equal(items(app).length, 0); assert.doesNotMatch(content(app), /Memoria \d|cargada/);
+  assert.match(status(app), /No se ha guardado la decisión\. La sesión ha caducado/); assert.equal(app.document.activeElement, app.mount.querySelector('.review-status'));
+});
+
+test('a reading of the queue does not take the keyboard from where the person has gone meanwhile', async () => {
+  const wait = held(); let count = 0;
+  const app = await opened(server({ decide: () => refusal(409, 'review_stale'), fail: async route => { if (route === '/v1/projects/alpha/review' && ++count === 2) await wait.wait; } }));
+  await press(app, 0, 'Archivar'); const other = buttonsOf(items(app)[2])[1]; other.focus();
+  wait.release(); await app.settle();
+  assert.equal(app.document.activeElement, other); assert.match(told(items(app)[0]), /no se ha archivado/);
+});
+
+test('a late answer of the queue is not told to another account that entered in this browser', async () => {
+  const wait = held(); let other = false;
+  const capabilities = person(['read', 'write', 'validate', 'admin']); capabilities.projects.alpha.share = ['read'];
+  const state = server({ decide: async () => { await wait.wait; } }); const base = state.handler;
+  state.handler = async (path, body, options) => {
+    if (path === '/v1/auth/me' && other) return { actor: { id: 'bea-id', username: 'Bea', scopes: [], project_ids: ['alpha'] }, csrf_token: 'csrf', capabilities };
+    if (path === '/v1/projects/alpha/members') return { items: [] };
+    return base(path, body, options);
+  };
+  const app = await opened(state, { capabilities });
+  await press(app, 0, 'Archivar');
+  app.mount.querySelectorAll('.nav-item').find(item => item.dataset.view === 'project').dispatchEvent(new Event('click')); await app.settle();
+  app.mount.querySelectorAll('[data-tab]').find(tab => tab.textContent === 'Compartir').dispatchEvent(new Event('click')); await app.settle();
+  other = true; await app.click('Actualizar la lista'); await app.settle();
+  assert.match(words(app.mount), /ha entrado otra cuenta/);
+  wait.release(); await app.settle();
+  assert.doesNotMatch(words(app.mount), /Memoria 1|archivada/);
+});
+
 const archivedRow = { item_id: 'm9', project_id: 'alpha', title: 'La vieja <b>x</b>', content: 'Texto', validation_status: 'observed', event_type: 'learning', occurred_at: '2026-01-01T10:00:00Z', version: 2 };
 const archivedPage = { route: '?view=review&tab=archived&project=alpha' };
 const row = app => app.mount.querySelector('.memory-row');
@@ -320,6 +363,19 @@ test('the archived titles do not stay either without access any more', async () 
   let count = 0; const app = await opened(server({ archived: [archivedRow, { ...archivedRow, item_id: 'm8', title: 'Otra' }], fail: route => route === '/v1/notes' && count++ ? refusal(403, 'forbidden') : undefined }), archivedPage);
   await app.click('Desarchivar'); await app.settle();
   assert.equal(app.mount.querySelectorAll('.memory-row').length, 0); assert.doesNotMatch(content(app), /La vieja|Otra/);
+});
+
+test('taking out: a 404 because the person is out, or a 401, leaves no title', async () => {
+  for (const code of [404, 401]) {
+    let out = false;
+    const app = await opened(server({ archived: [archivedRow, { ...archivedRow, item_id: 'm8', title: 'Otra' }], fail: route => {
+      if (route.endsWith('/unarchive')) { out = true; return refusal(code, 'x'); }
+      if (out && route === '/v1/notes') return refusal(code, 'x');
+    } }), archivedPage);
+    await app.click('Desarchivar'); await app.settle();
+    assert.equal(app.mount.querySelectorAll('.memory-row').length, 0, String(code)); assert.doesNotMatch(content(app), /La vieja|Otra|ya no está:/);
+    assert.match(status(app), code === 404 ? /ya no tienes acceso/ : /sesión ha caducado/);
+  }
 });
 
 test('with several projects the person says which one, and an answer that was on its way says the same', async () => {
