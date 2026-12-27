@@ -37,9 +37,9 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Entrega 1: contexto útil y medido | 8 | 10 | 80.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
+| Fase 1 — Entrega 1: contexto útil y medido | 9 | 10 | 90.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
 | Fase 2 — Entrega 2: papelera y revisión | 3 | 7 | 42.9% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **11** | **17** | **64.7%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| **TOTAL** | **12** | **17** | **70.6%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -183,7 +183,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-05 — Un banco que mide si el contexto sirve (Kairos)
 
 - **Descripción**: Hoy el banco mide si se encuentra una memoria, no si sirvió. Un agente simulado y determinista «usa» las memorias esperadas que estén en el texto, y el informe da tokens inyectados, tasa de uso y tokens por memoria útil.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-27
 - **Tiempo humano**: est. 43,2h · real —
 - **Tiempo IA (ejec.)**: est. 4,4h · real —
 - **Supervisión**: est. 1,1h (≈25 % IA) · real —
@@ -196,7 +197,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - [x] Informa de recall@5, MRR, tokens inyectados, tasa de uso y tokens por memoria útil, con y sin presupuesto (CA-19, sin la parte de refuerzo, que es de la entrega 3).
 - [x] `dataset-v1` conserva su SHA-256 y las métricas de hoy no cambian.
 - [x] Una caída de más de 10 puntos en la tasa de uso hace fallar el banco; una prueba lo demuestra (CA-20).
-- [ ] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01.
+- [x] Los umbrales salen de la medida, que queda en «Valores medidos» junto a la tasa real de T-01. La tasa real consta allí como **sin medir** para `kairos-mem`: ninguna sesión guardada tenía su contexto.
 
 **Evidencia** (2026-12-26, primera parte: simulador y medida sin presupuesto; embeddings simulados, sin red, PostgreSQL 17.12)
 
@@ -250,7 +251,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Valor recomendado: 1.000.** 900 tampoco pierde ninguna con el proyecto del banco, de 19 caracteres, pero va justo: con un nombre de 40 caracteres y validadas pierde una (`d-lg-03`), y 1.000 no. Con uno de 64, el máximo, 1.000 pierde esa misma y hacen falta 1.100.
 - **Ahorro**: 9.068 frente a 982 tokens por memoria útil, nueve veces menos. Con el divisor de antes salían casi seis con 800.
 - **Pruebas de este cambio**: banco completo, salida 0 con la referencia nueva; 179 pruebas del servidor (`test_context_budget`, contratos y banco), con un fallo en `test_the_estimate_rounds_up`, que tenía el 4 escrito; corregida, `test_simulated_agent` pasa entero (12). `mcp/tests`: 15 de contrato y herramientas. Portal: 553 pruebas, tipos y compilación. Documentación y CI, 0 fallos. El número de pruebas no cambia, ni su mínimo.
-- **Pendiente**: pasar las cifras a «Valores medidos».
+- **Cierre**: publicada en la 0.11.0, con las cifras en «Valores medidos» del plan.
 
 ### T-06 — Ver en el portal qué se usa (Kairos)
 
