@@ -498,6 +498,14 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - [ ] Recuperar y borrar a la vez no deja texto: gana el borrado.
 - [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
 
+**Servidor, unido el 2026-12-27** (falta la pantalla)
+
+- **CI:** 3.516 pruebas, 0 fallos y 0 saltadas, sobre `b04cfb6` ([ejecución 52134360975](https://github.com/daycry/kairos/actions/runs/52134360975)).
+- **Dos revisiones independientes** (seguridad y borrado; concurrencia y migración): 0 Critical, 3 Important y 12 Minor. Ningún texto alcanzado por `erase-text` vuelve ni se ve, con 223 cadenas al azar. Corregidos los Important: lo extraído podía volver sin encontrarse por significado, su `updated_at` retrocedía, y el `version` de la papelera usado en `erase-text` borraba solo el aviso (ahora avisa).
+- **Quince defectos puestos a propósito**, los quince detectados.
+- **Pedidos de los clientes**, con prueba: el alta reenviada tras retirar y recuperar recibe su recibo original, y `get_observations` da título, contenido y fecha de lo recuperado.
+- **Desvíos y límites:** en `design.md` 4.10.
+
 ### T-14 — Diagnóstico con títulos (Kairos) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 1 (K-25).** Trabajos, historial y entregas enseñan el título de la memoria y un enlace a su ficha en vez de un identificador. Los datos técnicos quedan plegados.
