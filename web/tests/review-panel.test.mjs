@@ -9,8 +9,8 @@ const proposal = (n, more = {}) => ({ id: `r${n}`, kind: 'archive', status: 'ope
 const ago = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
 const refusal = (status, code) => new Response(JSON.stringify({ error: { code, message: 'x' } }), { status });
 
-/** A server with a queue and an archive. `decide`: what it answers instead of doing what was asked. */
-function server({ queue = [proposal(1), proposal(2), proposal(3)], archived = [], measured = ago(200), decide, size = 50, fail } = {}) {
+/** A server with a queue and an archive. `decide`: what it answers instead of doing what was asked. `term`: `archive_after_days`; null is a server that does not say it. */
+function server({ queue = [proposal(1), proposal(2), proposal(3)], archived = [], measured = ago(200), term = 180, decide, size = 50, fail } = {}) {
   const state = { queue: [...queue], archived: [...archived] };
   state.handler = async (path, body, options) => {
     const [route, query] = path.split('?'); const params = new URLSearchParams(query);
@@ -18,7 +18,7 @@ function server({ queue = [proposal(1), proposal(2), proposal(3)], archived = []
     if (route === '/v1/projects/alpha/review') {
       // The cursor of the server says after which proposal: deciding one of the ones read moves nothing.
       const after = state.queue.filter(item => Number(item.id.slice(1)) > Number(params.get('cursor') ?? 0)); const items = after.slice(0, size); const more = after.length > size;
-      return { items, next_cursor: more ? items.at(-1).id.slice(1) : null, has_more: more, measured_since: measured };
+      return { items, next_cursor: more ? items.at(-1).id.slice(1) : null, has_more: more, measured_since: measured, ...(term === null ? {} : { archive_after_days: term }) };
     }
     const decided = /^\/v1\/projects\/alpha\/review\/(.+)$/.exec(route);
     if (decided) {
@@ -82,20 +82,39 @@ test('a server without the review has no entry and says so', async () => {
   assert.equal(menu(app).includes('review'), false); assert.match(content(app), /todavía no tiene la revisión/); assert.equal(app.calls.some(c => c.path.includes('/review')), false);
 });
 
-test('empty and not measured: it says that nothing is proposed, and promises no date', async () => {
-  const app = await opened(server({ queue: [], measured: null }));
-  assert.match(content(app), /aún no se mide/); assert.match(content(app), /180 días si nadie lo ha cambiado/); assert.match(content(app), /nunca menos de 90/);
-  assert.doesNotMatch(content(app), /antes del/);
+const said = day => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));
+
+test('empty and not measured: it says that nothing is proposed, with the term of the server, and promises no date', async () => {
+  const app = await opened(server({ queue: [], measured: null, term: 120 }));
+  assert.match(content(app), /aún no se mide/); assert.match(content(app), /más de 120 días/);
+  assert.doesNotMatch(content(app), /antes del|180|\b90\b/);
 });
 
-test('empty and measured: since when, and the earliest day a proposal could come', async () => {
-  const since = ago(10); const said = day => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));
-  const app = await opened(server({ queue: [], measured: since }));
+test('empty and measured: since when, and the earliest day a proposal could come with that term', async () => {
+  const since = ago(10); const app = await opened(server({ queue: [], measured: since, term: 120 }));
   assert.ok(content(app).includes(`Se mide desde el ${said(since)}.`), content(app));
-  // The shortest term is 90 days, and the first day has to be older than the term: day 91 at the earliest.
-  assert.ok(content(app).includes(`no puede llegar antes del ${said(Date.parse(since) + 91 * 864e5)}`), content(app));
-  for (const condition of [/30 días distintos/, /últimos 30 días/, /apagar/]) assert.match(content(app), condition);
+  // The first day has to be older than the term: day 121 at the earliest.
+  assert.ok(content(app).includes(`no puede llegar antes del ${said(Date.parse(since) + 121 * 864e5)}`), content(app));
+  for (const condition of [/más de 120 días/, /30 días distintos/, /últimos 30 días/, /apagar/]) assert.match(content(app), condition);
+  assert.doesNotMatch(content(app), /180|\b90\b|desactivadas/);
   const old = await opened(server({ queue: [], measured: ago(200) })); assert.match(content(old), /No hay nada que decidir/); assert.doesNotMatch(content(old), /antes del/);
+});
+
+test('with the term at 0 the proposals are off: it says so, and what was proposed can still be decided', async () => {
+  for (const measured of [null, ago(10)]) {
+    const app = await opened(server({ queue: [], measured, term: 0 }));
+    assert.match(content(app), /propuestas automáticas están desactivadas en este servidor/); assert.match(content(app), /archivando a mano/);
+    assert.doesNotMatch(content(app), /antes del|aún no se mide|Kairos propone algo cuando/);
+  }
+  const app = await opened(server({ term: 0 })); assert.match(content(app), /desactivadas/); assert.equal(items(app).length, 3);
+  await press(app, 0, 'Archivar'); assert.equal(posts(app).length, 1); assert.equal(items(app).length, 2);
+});
+
+test('a server that does not say its term: no number and no date are made up', async () => {
+  for (const measured of [null, ago(10)]) {
+    const app = await opened(server({ queue: [], measured, term: null }));
+    assert.match(content(app), /el plazo de esta instalación/); assert.doesNotMatch(content(app), /antes del|180|\b90\b|desactivadas|undefined/);
+  }
 });
 
 test('accept, snooze and reject send their decision, take the row away and keep the focus in the list', async () => {

@@ -123,7 +123,7 @@ export interface ProjectUsage { project_id: string; days: number; measured_since
 /** `GET /v1/projects/{id}/review`. A newer server may send other kinds and reasons. */
 export interface ReviewProposal { id: string; kind: 'archive' | 'review' | (string & {}); status: string; item_id: string; title: string; validation_status: string; reason: 'unused' | (string & {}); created_at: string; snoozed_until: string | null }
 /** `measured_since`: the first day with something injected or cited. Null: nobody measures the project, so nothing is proposed. */
-export interface ReviewPage { items: ReviewProposal[]; next_cursor: string | null; has_more: boolean; measured_since: string | null }
+export interface ReviewPage { items: ReviewProposal[]; next_cursor: string | null; has_more: boolean; measured_since: string | null; /** Days of the term; 0: it proposes nothing. An older server does not say it. */ archive_after_days?: number }
 export interface Payload {
   title: string; content: string; category?: string; tags?: string[]; source?: Source;
   problem?: string; correction?: string; evidence?: string[];

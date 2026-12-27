@@ -13,7 +13,7 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 - **A memory can be archived.** It stays out of the searches, the context, the lists, the map and the counts, and nothing of it is lost: you can take it out at any time.
 - **Kairos proposes what to archive, and a person decides.** Once a day it looks for memories that nobody cited or opened in 180 days, only in the projects that send their use. It never archives by itself, and a validated memory is only proposed to be read again. [How it works](docs/integration.md#archive-what-nobody-uses).
 - **`MEMORY_ARCHIVE_AFTER_DAYS`** changes the term (90 to 365 days) or turns the proposals off (0).
-- **For clients.** `GET /v1/projects/{project_id}/review` and `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` and `/unarchive`; `include_archived` in `/v1/search` and `/v1/context`. An archived memory arrives with `archived: true` and is still `live`. `features.review` in `/v1/auth/me` says whether the server has them.
+- **For clients.** `GET /v1/projects/{project_id}/review` and `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` and `/unarchive`; `include_archived` in `/v1/search` and `/v1/context`. An archived memory arrives with `archived: true` and is still `live`. `features.review` in `/v1/auth/me` says whether the server has them. The queue also says the term of the server in `archive_after_days`.
 
 ### Added — The “Revisión” page of the portal (memory-learning, T-12)
 

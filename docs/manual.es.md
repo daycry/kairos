@@ -253,7 +253,7 @@ Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de l
 
 Para leerla antes de decidir, pulsa su título. Si otra persona decidió antes, o la memoria se ha validado o citado desde que se propuso, el portal lo dice, vuelve a leer la lista y no repite tu decisión. Haz lo mismo si se pierde la respuesta: mira la lista antes de repetir.
 
-Si la lista está vacía, la página dice desde cuándo se mide el uso. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
+Si la lista está vacía, la página dice desde cuándo se mide el uso y el plazo de este servidor. Con las propuestas apagadas lo dice, se puede seguir archivando a mano y lo ya propuesto se sigue decidiendo. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
 
 ### Archivadas
 

@@ -253,7 +253,7 @@ Once a day Kairos looks for memories that nobody cited or opened within the term
 
 To read it before you decide, press its title. If somebody else decided first, or the memory was validated or cited since it was proposed, the portal says so, reads the list again and does not repeat your decision. Do the same if the answer is lost: look at the list before you repeat.
 
-When the list is empty, the page says since when the use is measured. A project gets proposals only when its agents have been sending what they receive and cite for longer than the term, on 30 different days of it and in the last 30. Until then it says **Este proyecto aún no se mide** (This project is not measured yet) or **No hay nada que decidir** (There is nothing to decide).
+When the list is empty, the page says since when the use is measured and the term of this server. With the proposals off it says so; you can still archive by hand, and decide what was already proposed. A project gets proposals only when its agents have been sending what they receive and cite for longer than the term, on 30 different days of it and in the last 30. Until then it says **Este proyecto aún no se mide** (This project is not measured yet) or **No hay nada que decidir** (There is nothing to decide).
 
 ### Archivadas (Archived)
 
