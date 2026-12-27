@@ -391,7 +391,7 @@ What each agent sent and when, without its content. It helps you check whether a
 
 ### Eventos (Events)
 
-Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. It is not offered for a memory that was withdrawn or erased, nor for an earlier version: the record keeps it, and the [API](integration.md#what-a-job-a-delivery-or-an-event-is-about) gives it. For the history of one memory, its card is easier.
+Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. Also for a memory that was withdrawn or for an earlier version, with a note that it is the text that arrived then. Of what an administrator erased with [`erase-text`](operations-erase.md) no text is left: only the notice of the erasure. For the history of one memory, its card is easier.
 
 ### Usuarios (Users)
 

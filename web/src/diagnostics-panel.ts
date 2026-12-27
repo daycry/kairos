@@ -26,10 +26,14 @@ export function mountDiagnostics(options: DiagnosticsPanel, tab: 'operations' | 
       row.error_code ?? row.last_error_code, row.version, row.attempts].map(value => text(value))] });
 }
 
-/** Of an event of something removed, or of an earlier version, the text is not shown here: the record keeps it (`GET /v1/history`), and this is not the place to read it. */
-function textHidden(row: Row): boolean { const subject = subjectOf(row); return !!subject && (subject.state === 'removed' || !!subject.older); }
-/** The text filter looks at the whole row, and at the name that is seen; of a hidden text, at nothing. */
-const loggedAs = (row: Row): string[] => [JSON.stringify(textHidden(row) ? { ...row, body: { ...row.body as Row, payload: undefined } } : row), eventName(text(payload(row).event_type ?? payload(row).type)), ...subjectWords(row)];
+/** The text filter looks at the whole row, folded parts included, and at the name that is seen. */
+const loggedAs = (row: Row): string[] => [JSON.stringify(row), eventName(text(payload(row).event_type ?? payload(row).type)), ...subjectWords(row)];
+/** What is said on opening the text of an event that is not what the memory says today. Of an erased one there is no text to speak of: the notice of the erasure is all it holds. */
+function textOfThen(row: Row): string {
+  const subject = subjectOf(row); if (!subject || payload(row).erased) return '';
+  if (subject.state === 'removed') return 'La memoria está retirada: este es el texto que llegó entonces.';
+  return subject.older ? 'Este es el texto que llegó entonces, no el de hoy.' : '';
+}
 function jobState(row: Row): string { return text(row.state ?? row.status, 'unknown'); }
 function jobCard({ api, announce, may, projects, openMemory }: DiagnosticsPanel, row: Row, refresh: () => void): HTMLElement {
   const card = el('article', 'result-card job-card'); const status = jobState(row); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${destinationName(text(row.destination ?? row.backend ?? row.target, 'No indicado'))}`));
@@ -43,7 +47,7 @@ function jobCard({ api, announce, may, projects, openMemory }: DiagnosticsPanel,
     const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status');
     const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar', async () => { retry.disabled = true; feedback.textContent = '';
       try { await api.request(`/v1/jobs/${encodeURIComponent(job)}/retry`, 'POST'); announce('Operación solicitada. Comprueba su nuevo estado.'); refresh(); }
-      catch (e) { feedback.textContent = formatError(e); retry.disabled = false; retry.focus(); }
+      catch (e) { feedback.textContent = formatError(e); retry.disabled = false; if (document.activeElement === document.body) retry.focus(); } // unless the person went elsewhere meanwhile
     }, 'button secondary'); card.append(retry, feedback);
   }
   technical(card, [['Operación', job], [subjectOf(row)?.type === 'document' ? 'Documento' : 'Elemento', text(row.item_id)], ['Proyecto', project]]);
@@ -57,12 +61,13 @@ function eventCard({ projects, openMemory }: DiagnosticsPanel, raw: Row): HTMLEl
   meta.append(isolated(projects.find(p => p.id === project)?.title ?? project), badge(text(row.event_type ?? row.type, 'event'), '', eventName), el('span', '', date(row.occurred_at ?? row.created_at)));
   card.append(meta); headRow(card, raw, `${project}:${event}`, `Evento ${event}`, openMemory);
   card.append(paragraph('hint', [`Versión: ${text(row.version, 'no disponible')}`, ...row.agent_id ? [' · Agente: ', isolated(text(row.agent_id))] : []]));
-  const identifiers = () => technical(card, [['Evento', event], ['Elemento', text(row.item_id)], ['Sesión', text(row.session_id)], ['Proyecto', project]]);
-  if (textHidden(raw)) { identifiers(); return card; }
-  const detail = el('details', 'event-detail'); detail.append(el('summary', '', 'Ver contenido'), el('h4', '', text(row.title, 'Sin título')), el('pre', 'prose', text(row.content, 'Sin contenido.')));
+  const detail = el('details', 'event-detail'); const then = textOfThen(raw); detail.append(el('summary', '', 'Ver contenido'));
+  if (then) detail.append(el('p', 'callout', then));
+  detail.append(el('h4', '', text(row.title, 'Sin título')), el('pre', 'prose', text(row.content, 'Sin contenido.')));
   for (const [key, label] of [['problem', 'Problema'], ['correction', 'Corrección'], ['supersedes', 'Sustituye a']] as const) if (row[key]) detail.append(el('p', '', `${label}: ${text(row[key])}`));
   const evidence = list(row.evidence); if (evidence.length) detail.append(el('p', 'hint', `Evidencia: ${evidence.join(' · ')}`));
-  card.append(detail); identifiers(); return card;
+  card.append(detail); technical(card, [['Evento', event], ['Elemento', text(row.item_id)], ['Sesión', text(row.session_id)], ['Proyecto', project]]);
+  return card;
 }
 
 const unscheduled = { backup: 'Esta instalación no hace copias programadas. Las que se hacen a mano no aparecen aquí.', probe: 'Esta instalación no tiene la sonda en marcha.' };

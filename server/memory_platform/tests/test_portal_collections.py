@@ -204,6 +204,10 @@ class DiagnosticSubjectsTests(unittest.TestCase):
             with self.subTest(collection=kind):
                 found = self.subjects(kind)
                 self.assertEqual({key: found[key] for key in expected}, expected)
+        told = {row['event_id']: row['body'] for row in self.store.history(self.actor, self.project, limit=100)}  # what «Ver contenido» shows
+        self.assertEqual(told[of_erased]['payload'], erasure.NOTE, 'of an erased memory there is no text to show, only the notice')
+        self.assertNotIn('Erased title', json.dumps(told))
+        self.assertEqual(told[of_retired]['payload']['title'], 'Withdrawn title', 'what was withdrawn stays in the record')
         jobs = {self.job(live, 1): named('The name of today', older=True), self.job(live, 2): named('The name of today'), self.job(archived): named('Put away', 'archived'),
                 self.job(retired): gone, self.job(erased): gone}
         paper, plain, withdrawn = self.document('A manual'), self.document(None), self.document('Withdrawn paper', deleted=True)

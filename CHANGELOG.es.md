@@ -18,7 +18,7 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 ### Cambiado — Diagnóstico enseña títulos (memory-learning, T-14)
 
 - **Las operaciones, las entregas y los eventos llevan el título de la memoria** y abren su ficha, en vez de un identificador. Los identificadores quedan plegados en «Datos técnicos», con un botón para copiar cada uno.
-- **Una memoria retirada o borrada se dice como tal**, sin título ni texto. En Diagnóstico ya no se ofrece «Ver contenido» en ella, ni en el evento de una versión anterior.
+- **Una memoria retirada o borrada se dice como tal**, sin título ni enlace. Su texto sigue en el registro de Eventos, plegado en «Ver contenido», que avisa de que es el que llegó entonces, también en una versión anterior.
 - **Para los clientes.** Las filas de `GET /v1/jobs`, `/v1/history` y `/v1/activity-log` pueden llevar [`subject`](docs/integration.es.md#de-qué-trata-un-trabajo-una-entrega-o-un-evento). Es un campo nuevo; los demás no cambian.
 
 ### Añadido — Archivar lo que nadie usa (memory-learning, T-11)

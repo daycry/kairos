@@ -391,7 +391,7 @@ Qué envió cada agente y cuándo, sin su contenido. Sirve para comprobar si un 
 
 ### Eventos
 
-Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. No se ofrece en una memoria retirada o borrada, ni en una versión anterior: el registro lo conserva y la [API](integration.es.md#de-qué-trata-un-trabajo-una-entrega-o-un-evento) lo da. Para el historial de una sola memoria es más cómoda su ficha.
+Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. También en una memoria retirada o en una versión anterior, con un aviso de que es el texto que llegó entonces. De lo que un administrador borró con [`erase-text`](operations-erase.es.md) no queda texto: solo el aviso del borrado. Para el historial de una sola memoria es más cómoda su ficha.
 
 ### Usuarios
 

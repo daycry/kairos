@@ -39,14 +39,23 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   // The manifest keeps the retired documents, and does not know of categories.
   const inForce = (row: Row) => endpoint !== 'documents' || !row.deleted && (!category || row.category === category);
 
-  /** A row read again stays as it was: its folded part, and the focus if it was in it. Only rows with a name (`data-row`). */
+  /** The controls of a row, in the order the Tab key meets them. */
+  const controls = (node: Element): HTMLElement[] => [...node.children].flatMap(child => [...(/^(a|button|input|select|summary|textarea)$/i.test(child.tagName) ? [child as HTMLElement] : []), ...controls(child)]);
+  /** What a control is after its row is read again: the title of a memory may be another one by then. */
+  const called = (control: HTMLElement) => control.classList.contains('title-button') ? '.title-button' : control.getAttribute('aria-label') ?? control.textContent;
+  const folds = (row: HTMLElement) => [...row.querySelectorAll<HTMLDetailsElement>('details')];
+  const summed = (fold: HTMLDetailsElement) => fold.querySelector('summary')?.textContent;
+
+  /** A row read again stays as it was: what was unfolded, and the focus on the same control, or on the row if that is gone. The page is not moved to it: a live reading is not asked for.
+   * Only rows with a name (`data-row`). */
   function keepPlace(): () => void {
-    const unfolded = new Set([...area.querySelectorAll<HTMLElement>('[data-row]')].filter(row => row.querySelector<HTMLDetailsElement>('.technical')?.open).map(row => row.dataset.row));
+    const unfolded = new Map([...area.querySelectorAll<HTMLElement>('[data-row]')].map(row => [row.dataset.row, folds(row).filter(fold => fold.open).map(summed)]));
     const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.list-area') === area ? focused : null;
-    const from = inside?.closest<HTMLElement>('[data-row]'); const held = from?.dataset.row; const fold = from ? [...from.querySelectorAll<HTMLElement>('summary')].indexOf(inside!) : -1;
+    const from = inside?.closest<HTMLElement>('[data-row]'); const held = from?.dataset.row;
+    const name = from && inside !== from ? called(inside!) : undefined; const nth = name === undefined ? -1 : controls(from!).filter(one => called(one) === name).indexOf(inside!);
     return () => { for (const row of area.querySelectorAll<HTMLElement>('[data-row]')) {
-      const folded = row.querySelector<HTMLDetailsElement>('.technical'); if (folded && unfolded.has(row.dataset.row)) folded.open = true;
-      if (held !== undefined && row.dataset.row === held) (row.querySelectorAll<HTMLElement>('summary')[fold] ?? row.querySelector<HTMLElement>('.title-button') ?? row).focus();
+      for (const fold of folds(row)) if (unfolded.get(row.dataset.row)?.includes(summed(fold))) fold.open = true;
+      if (held !== undefined && row.dataset.row === held) (controls(row).filter(one => called(one) === name)[nth] ?? row).focus({ preventScroll: true });
     } };
   }
 

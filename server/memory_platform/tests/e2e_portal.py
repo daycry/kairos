@@ -366,13 +366,16 @@ def run_browser(store,admin):
                 pass
             else:
                 raise AssertionError('Tombstone unexpectedly resurrected')
-            # The events of what was retired say so: Diagnóstico shows neither its title nor its text, and the filter does not find them by them (T-14).
+            # What was retired is still in the log of events, closed until it is asked for. Its row says it is gone, without title or link (T-14).
             as_admin('diagnostics&tab=events')
-            gone=root.locator('.timeline-card').filter(has=root.get_by_text(corrected['item_id']))
-            expect(gone.first.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
-            expect(gone.get_by_text('Ver contenido',exact=True)).to_have_count(0)
             root.get_by_label('Filtrar elementos cargados',exact=True).fill('Corrección vigente QA')
-            expect(root.locator('.timeline-card')).to_have_count(0)
+            logged=root.get_by_role('article').first
+            expect(logged.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
+            expect(logged.locator('.title-button')).to_have_count(0)
+            expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).not_to_be_visible()
+            logged.get_by_text('Ver contenido',exact=True).click()
+            expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).to_be_visible()
+            expect(logged).to_contain_text('La memoria está retirada: este es el texto que llegó entonces.')
         check('E2E-03-correction-authority-tombstone',correction_delete,page)
         def search_context():
             page.goto(BASE+'/portal.html?project=project-a&view=search')
@@ -686,6 +689,33 @@ def run_browser(store,admin):
                 assert root.evaluate('document.documentElement.scrollWidth <= innerWidth'),tab
                 snapshot(root,f'E2E-06-diagnosis-{tab}-phone')
             root.set_viewport_size({'width':1280,'height':900})
+            # A live reading neither moves the page to the row that has the focus nor changes the control that has it.
+            root.locator('[data-tab=deliveries]').click()
+            expect(root.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible()
+            far=root.locator('.activity-card').nth(6)
+            far.get_by_text('Datos técnicos',exact=True).click()
+            copy=far.get_by_role('button',name=re.compile('^Copiar referencia: '))
+            copy.focus()
+            label=copy.get_attribute('aria-label')
+            root.evaluate('scrollTo(0,0)')
+            store.ingest_event(admin,event('project-a',generate=False,payload={'title':'Entrega que llega mientras se mira','content':'Texto sintético.'}))
+            expect(root.get_by_role('button',name='Entrega que llega mientras se mira',exact=True)).to_be_visible()
+            expect(root.get_by_role('button',name=label,exact=True)).to_be_focused()
+            assert root.evaluate('scrollY')==0
+            # The text of an event of something retired, and of an earlier version: folded, and said for what it is.
+            then=event('project-a',generate=False,payload={'title':'Versiones del diagnóstico: la primera','content':'Lo que decía la primera versión.'})
+            store.ingest_event(admin,then)
+            store.ingest_event(admin,event('project-a',item_id=then['item_id'],version=2,generate=False,payload={'title':'Versiones del diagnóstico: la de ahora','content':'Lo que dice hoy.'}))
+            root.locator('[data-tab=events]').click()
+            for name,needle,note in (('retired','Memoria que se retira del diagnóstico','La memoria está retirada: este es el texto que llegó entonces.'),
+                                     ('earlier','Versiones del diagnóstico','Este es el texto que llegó entonces, no el de hoy.')):
+                root.get_by_label('Filtrar elementos cargados',exact=True).fill(needle)
+                card=root.locator('.timeline-card').filter(has_text=note)
+                expect(card).to_have_count(1)
+                expect(card.get_by_text(note,exact=True)).not_to_be_visible()
+                card.get_by_text('Ver contenido',exact=True).click()
+                expect(card.get_by_text(note,exact=True)).to_be_visible()
+                capture(root,'E2E-06-content-'+name)
         check('E2E-06-diagnosis-titles',diagnosis_titles,root)
         context.tracing.stop(path=str(OUT/'trace.zip'))
         browser.close()

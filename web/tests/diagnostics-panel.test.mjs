@@ -48,19 +48,26 @@ test('each state is said as it is, and what is removed has neither title nor lin
   await app.fill('list-filter', 'retirada o borrada'); assert.equal(app.cards().length, 1);
 });
 
-test('an event of something removed or of an earlier version does not show its text', async () => {
-  const event = (id, subject) => ({ event_id: id, project_id: 'alpha', created_at: '2026-12-24T10:00:00Z', subject, body: { item_id: `memory-${id}`, version: 1, event_type: 'note', session_id: 's1', agent_id: 'claude', payload: { title: `Title of ${id}`, content: `Text of ${id}` } } });
-  const app = await open('events', () => [event('live', about('Title of live')), event('gone', { type: 'memory', state: 'removed' }), event('old', about('Name of today', { older: true }))]);
-  const shown = words(app.mount);
-  assert.match(shown, /Text of live/); assert.doesNotMatch(shown, /Text of gone|Title of gone|Text of old|Title of old/);
-  assert.match(shown, /Name of today/); for (const id of ['live', 'gone', 'old']) assert.match(shown, new RegExp(`Elemento: memory-${id}`));
-  await app.fill('list-filter', 'text of'); assert.equal(app.cards().length, 1, 'the filter does not find what is not shown');
+test('an event of something removed or of an earlier version keeps its text folded, and says what it is when it is opened', async () => {
+  const event = (id, subject, payload = {}) => ({ event_id: id, project_id: 'alpha', created_at: '2026-12-24T10:00:00Z', subject, body: { item_id: `memory-${id}`, version: 1, event_type: 'note', session_id: 's1', agent_id: 'claude', payload: { title: `Title of ${id}`, content: `Text of ${id}`, ...payload } } });
+  const erased = { title: 'Texto borrado / Text erased', content: 'Un administrador borró este texto.', erased: true };
+  const app = await open('events', () => [event('live', about('Title of live')), event('gone', { type: 'memory', state: 'removed' }), event('old', about('Name of today', { older: true })), event('erased', { type: 'memory', state: 'removed' }, erased)]);
+  const cards = Object.fromEntries(app.cards().map(card => [card.dataset.row.split(':')[1], card]));
+  const content = card => card.querySelectorAll('details').find(one => one.querySelector('summary').textContent === 'Ver contenido');
+  for (const id of ['live', 'gone', 'old', 'erased']) { assert.ok(content(cards[id]), id); assert.ok(!content(cards[id]).open, `${id} starts folded`); }
+  assert.match(words(content(cards.gone)), /retirada.*llegó entonces.*Title of gone.*Text of gone/);
+  assert.match(words(content(cards.old)), /llegó entonces, no el de hoy.*Text of old/);
+  assert.doesNotMatch(words(content(cards.live)), /llegó entonces/);
+  assert.match(words(content(cards.erased)), /Un administrador borró este texto/); assert.doesNotMatch(words(content(cards.erased)), /llegó entonces/, 'there is no text of then to speak of');
+  assert.equal(cards.gone.querySelector('h3').textContent, 'Memoria retirada o borrada'); assert.equal(cards.gone.querySelector('.title-button'), null, 'the row has neither title nor link');
+  await app.fill('list-filter', 'title of gone'); assert.equal(app.cards().length, 1, 'what was retired is found in the record by what it said');
 });
 
 test('a delivery says the memory too, and without the name of the server it stays as it was', async () => {
   const app = await open('deliveries', () => [{ event_id: 'e1', project_id: 'alpha', event_type: 'note', ref: 'episodic:alpha:m1:1', item_id: 'm1', subject: about('Delivered') }, { event_id: 'e2', project_id: 'alpha', event_type: 'note', ref: 'r2' }], opened());
   assert.deepEqual(app.cards().map(card => card.querySelector('h3').textContent), ['Delivered', 'Entrega e2']);
-  assert.match(words(app.cards()[0].querySelector('details')), /Entrega: e1.*Referencia: episodic:alpha:m1:1/);
+  assert.match(words(app.cards()[0].querySelector('details')), /Entrega: e1.*Elemento: m1.*Referencia: episodic:alpha:m1:1/);
+  assert.ok(app.cards()[0].querySelectorAll('button').some(one => one.getAttribute('aria-label') === 'Copiar elemento: m1'), 'the identifier of the memory is copied by itself');
   await press(app.links()[0]); assert.ok(app.calls.some(c => c.path === '/v1/notes/m1/versions?project_id=alpha'));
 });
 
@@ -111,4 +118,57 @@ test('a list read again while the person is in a row, as after a slow change or 
   assert.equal(app.document.activeElement, app.links()[1]);
   app.cards()[0].querySelector('summary').focus(); refresh(); await tick();
   assert.equal(app.document.activeElement, app.cards()[0].querySelector('summary'));
+});
+
+const press$ = (app, label) => all(app.mount).find(node => node.tagName === 'button' && node.textContent === label);
+const reread = async app => { press$(app, 'Actualizar').dispatchEvent(new Event('click')); await tick(); };
+const delivery = (id, title) => ({ event_id: id, project_id: 'alpha', event_type: 'note', ref: `ref-${id}`, item_id: `m-${id}`, subject: about(title) });
+
+test('a list read again keeps the very control that had the focus, and does not move the page to it', async () => {
+  const app = await open('deliveries', () => [delivery('e1', 'One'), delivery('e2', 'Two')]);
+  const copy = () => app.cards()[1].querySelectorAll('button').find(one => one.getAttribute('aria-label') === 'Copiar referencia: ref-e2');
+  app.cards()[1].querySelector('details').open = true; copy().focus();
+  await reread(app);
+  assert.equal(app.document.activeElement, copy(), 'an Enter after the reread still copies, and opens nothing');
+  assert.equal(copy().focusOptions?.preventScroll, true);
+  app.cards()[1].focus(); await reread(app);
+  assert.equal(app.document.activeElement, app.cards()[1], 'the focus that was on the row stays on the row');
+  assert.equal(app.cards()[1].focusOptions?.preventScroll, true);
+});
+
+test('a control that is gone after the reread leaves the focus on its row, not on another control', async () => {
+  let state = 'failed';
+  const app = await open('operations', () => [job('one', about('A'), { state })]);
+  press$(app, 'Reintentar').focus(); state = 'succeeded'; await reread(app);
+  assert.equal(app.document.activeElement, app.cards()[0]);
+});
+
+test('every folded part of a row stays as it was', async () => {
+  const event = { event_id: 'x', project_id: 'alpha', created_at: '2026-12-24T10:00:00Z', subject: about('T'), body: { item_id: 'm', version: 1, event_type: 'note', payload: { title: 'T', content: 'Body' } } };
+  const app = await open('events', () => [event]);
+  const folds = () => app.cards()[0].querySelectorAll('details');
+  folds()[0].open = true; folds()[0].querySelector('summary').focus(); await reread(app);
+  assert.deepEqual(folds().map(one => !!one.open), [true, false]);
+  assert.equal(app.document.activeElement, folds()[0].querySelector('summary'));
+  folds()[1].open = true; await reread(app);
+  assert.deepEqual(folds().map(one => !!one.open), [true, true]);
+});
+
+test('a retry that fails late leaves the focus where the person went', async () => {
+  let answer;
+  const app = await open('operations', () => [job('one', about('A'))], path => path === '/v1/jobs/one/retry' ? new Promise(resolve => { answer = () => resolve(new Response(JSON.stringify({ error: { code: 'conflict' } }), { status: 409 })); }) : undefined);
+  const retry = press$(app, 'Reintentar'); retry.focus(); retry.dispatchEvent(new Event('click')); await tick();
+  app.named('list-filter').focus(); answer(); await tick(); await tick();
+  assert.match(words(app.cards()[0]), /ya cambió/); assert.equal(app.document.activeElement, app.named('list-filter'));
+});
+
+test('«Actualizar vista» reads the list again and keeps the filter and what was unfolded', async () => {
+  for (const [tab, path, row] of [['operations', '/v1/jobs?', job('one', about('A'))], ['events', '/v1/history?', { event_id: 'x', project_id: 'alpha', subject: about('A'), body: { item_id: 'm', version: 1, event_type: 'note', payload: {} } }]]) {
+    const app = await open(tab, () => [row]);
+    await app.fill('list-filter', 'a'); app.cards()[0].querySelector('details').open = true;
+    const asked = () => app.calls.filter(call => call.path.startsWith(path)).length; const before = asked();
+    press$(app, 'Actualizar vista').dispatchEvent(new Event('click')); await tick();
+    assert.equal(asked(), before + 1, tab);
+    assert.equal(app.named('list-filter').value, 'a', tab); assert.ok(app.cards()[0].querySelector('details').open, tab);
+  }
 });

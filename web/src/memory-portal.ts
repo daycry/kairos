@@ -343,7 +343,9 @@ function renderView(focus = true): void {
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
     open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh: (manual?: boolean) => Promise<boolean> = mountDiagnostics({ ...panel, may, filter, filtered,
-      openMemory: memory => openMemory({ ...memoryTools(), changed: () => void refresh(true) }, memory) }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+      openMemory: memory => openMemory(memoryTools(), memory) }, section);
+      // «Entregas» is read again by itself; the other two, when the person asks («Actualizar vista»), without drawing the view from scratch.
+      if (section === 'deliveries') refreshLiveMemory = refresh; else refreshView = () => refresh(true); });
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }

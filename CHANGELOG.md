@@ -18,7 +18,7 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 ### Changed — Diagnóstico shows titles (memory-learning, T-14)
 
 - **Operations, deliveries and events carry the title of the memory** and open its card, instead of an identifier. The identifiers are folded under “Datos técnicos”, with a button to copy each one.
-- **A memory that was withdrawn or erased is said as such**, without title or text. In Diagnóstico, “Ver contenido” is no longer offered for it, nor for the event of an earlier version.
+- **A memory that was withdrawn or erased is said as such**, without title or link. Its text stays in the record of Eventos, folded under “Ver contenido”, which says that it is the one that arrived then, also for an earlier version.
 - **For clients.** The rows of `GET /v1/jobs`, `/v1/history` and `/v1/activity-log` may carry [`subject`](docs/integration.md#what-a-job-a-delivery-or-an-event-is-about). It is a new field; the others do not change.
 
 ### Added — Archive what nobody uses (memory-learning, T-11)

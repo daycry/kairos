@@ -31,7 +31,7 @@ export function deliveryCard(row: Row, openMemory: OpenMemory, projects: Project
   const meta = el('div', 'card-meta'); meta.append(isolated(projects.find(p => p.id === row.project_id)?.title ?? text(row.project_id)), badge(text(row.event_type, 'event'), '', eventName), el('span', '', date(row.created_at)));
   card.append(meta); headRow(card, row, `${text(row.project_id)}:${text(row.event_id)}`, `Entrega ${text(row.event_id)}`, openMemory);
   card.append(el('p', 'hint', 'Registro de entrega; no implica extracción terminada ni validación del contenido.'));
-  technical(card, [['Entrega', text(row.event_id)], ['Referencia', text(row.ref)]]);
+  technical(card, [['Entrega', text(row.event_id)], ['Elemento', text(row.item_id)], ['Referencia', text(row.ref)]]);
   return card;
 }
 
