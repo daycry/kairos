@@ -2756,7 +2756,9 @@ def trash_flow(page, other, store, admin):
     card = open_memory(page, titles['ui'])
     activate(button(card, 'Retirar'))
     activate(button(card, 'Confirmar retirada'))
-    expect(card).to_contain_text('Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.')
+    # The confirmation says the same of the capture: what is awaited is the sentence of after.
+    expect(card).to_contain_text('Está en «Memoria», pestaña «Papelera». Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.')
+    expect(card.locator('.memory-ask:visible')).to_have_count(0)
     expect(card).not_to_contain_text('La puedes recuperar')
     capture(page, 'E2E-05-withdrawn-capture-off', full_page=False)
     page.keyboard.press('Escape')
