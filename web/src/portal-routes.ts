@@ -1,7 +1,7 @@
-import { canOpenDiagnostics, type Capabilities } from './memory-types.ts';
+import { canOpenDiagnostics, canOpenReview, type Capabilities } from './memory-types.ts';
 
 /** The entries of the menu (CA-60, DC-11). «Mi cuenta» is in the header, not in the menu. */
-export type View = 'home' | 'search' | 'memory' | 'work' | 'sessions' | 'project' | 'diagnostics' | 'account';
+export type View = 'home' | 'search' | 'memory' | 'review' | 'work' | 'sessions' | 'project' | 'diagnostics' | 'account';
 /** `live`: the tab follows the activity of the chosen project; never one with a form that a refresh would replace. */
 export interface Tab { id: string; title: string; live?: boolean }
 export interface Entry { title: string; subtitle: string; icon: string; tabs: Tab[]; live?: boolean }
@@ -12,6 +12,8 @@ export const entries: Record<View, Entry> = {
     { id: 'search', title: 'Buscar', live: true }, { id: 'context', title: 'Contexto', live: true }, { id: 'ask', title: 'Preguntar', live: true }, { id: 'map', title: 'Ver como mapa', live: true }] },
   memory: { title: 'Memoria', subtitle: 'Decisiones, problemas y correcciones, con su evidencia.', icon: '▤', tabs: [
     { id: 'memories', title: 'Memorias', live: true }, { id: 'rules', title: 'Reglas', live: true }, { id: 'documents', title: 'Documentos', live: true }] },
+  review: { title: 'Revisión', subtitle: 'Lo que espera tu decisión y lo archivado.', icon: '✓', tabs: [
+    { id: 'proposals', title: 'Propuestas' }, { id: 'archived', title: 'Archivadas' }] },
   work: { title: 'Trabajo', subtitle: 'Tareas y próximos pasos que guardan tus agentes. Revisa qué queda por hacer.', icon: '▣', tabs: [
     { id: 'team', title: 'Equipo', live: true }, { id: 'mine', title: 'Mías', live: true }] },
   sessions: { title: 'Sesiones', subtitle: 'Qué hizo cada agente y qué dejó guardado.', icon: '◎', tabs: [], live: true },
@@ -31,11 +33,12 @@ const moved: Record<string, [View, string?]> = {
 
 /** What the menu shows to this person, in order. */
 export function menu(capabilities: Capabilities): View[] {
-  return (Object.keys(entries) as View[]).filter(view => view !== 'account' && (view !== 'diagnostics' || canOpenDiagnostics(capabilities)));
+  return (Object.keys(entries) as View[]).filter(view => view !== 'account' && (view !== 'diagnostics' || canOpenDiagnostics(capabilities)) && (view !== 'review' || canOpenReview(capabilities)));
 }
 
 /** «Claves» needs something to issue or a list of one's own to look at; «Compartir», a project to administer or one that is offered. */
 export function tabsOf(view: View, capabilities: Capabilities): Tab[] {
+  if (view === 'review' && !canOpenReview(capabilities)) return []; // the page explains why, and has nothing to choose
   if (view !== 'project') return entries[view].tabs;
   const useful: Record<string, boolean> = {
     keys: Object.keys(capabilities.delegate_keys).length > 0 || capabilities.actions.includes('account.sessions'),

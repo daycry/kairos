@@ -71,8 +71,8 @@ class UsageFixture(ErasureFixture):
         """Somebody else opens them."""
         self.counter.opened(reader(uuid.uuid4().hex, uuid.uuid4().hex), 'p1', items)
 
-    def client(self):
-        client = TestClient(create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, write_quota_per_day=1000), store=self.store), raise_server_exceptions=False)
+    def client(self, **settings):
+        client = TestClient(create_app(Settings(self.dsn, allowed_origins=(ORIGIN,), mount_mcp=False, write_quota_per_day=1000, **settings), store=self.store), raise_server_exceptions=False)
         self.counter = self.store.usage
         client.__enter__()
         self.addCleanup(client.__exit__, None, None, None)

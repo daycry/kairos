@@ -221,6 +221,7 @@ class ReviewPage(Model):
     next_cursor: str | None
     has_more: bool
     measured_since: date | None = Field(description='First day with something injected or cited. null: nobody measures this project, so nothing is proposed.')
+    archive_after_days: int = Field(description='Days without use after which this server proposes a memory (`MEMORY_ARCHIVE_AFTER_DAYS`). 0: it proposes nothing; what was proposed stays to be decided.')
 
 class ReviewDecision(Model):
     """`accept` archives the memory when the proposal is of `kind` `archive`, and says that it is still good when it is `review`."""

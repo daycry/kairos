@@ -988,7 +988,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
              responses={**USAGE_ERRORS, 403: {'model': m.Error, 'description': 'The credential does not both read and validate in this project'}})
     def review_page(project_id: str, status: Literal['open', 'snoozed', 'accepted', 'rejected'] = 'open', limit: int = Query(default=50, ge=1, le=100),
                     cursor: str | None = Query(default=None, max_length=1000), actor=Depends(identity)):
-        return review.page(store, actor, project_id, status, limit, cursor)
+        return review.page(store, actor, project_id, settings.archive_after_days, status, limit, cursor)
 
     @app.post('/v1/projects/{project_id}/review/{review_id}', operation_id='kairos_review_decide', response_model=m.ReviewDecided,
               responses={**REVIEW_ERRORS, 409: {'model': m.Error, 'description': 'review_conflict: it is decided already in another way; review_stale: the memory was validated, cited or replaced since, and was not archived'}})

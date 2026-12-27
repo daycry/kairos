@@ -9,6 +9,8 @@ export interface Features {
   projects?: Record<string, { temporal_projection: boolean }> | null; tool_profiles?: string[];
   /** It counts how the memories are used, and shares the context out within a number of tokens. */
   usage?: boolean | null;
+  /** It proposes what to archive, and archives. */
+  review?: boolean | null;
 }
 export interface ProjectQuota { used: number; limit: number }
 /** A project offered to somebody (`to`, `by`: ids of users; `by_username`: who offers it, for whoever receives it). Until it is accepted nothing changes. */
@@ -40,6 +42,13 @@ export function canOpenAccount({ actions }: Capabilities): boolean {
 /** Only the global administrator with a session gets `users.list` (`_capabilities` of the server): its routes answer 403 to anyone else. */
 export function canOpenDiagnostics({ actions }: Capabilities): boolean {
   return actions.includes('users.list');
+}
+/** The queue shows titles: to see it takes `validate` and `read`; to decide, `validate`. */
+export function reviewsIn({ projects }: Capabilities, id: string): boolean {
+  const granted = projects?.[id]?.permissions; return !!granted?.includes('validate') && granted.includes('read');
+}
+export function canOpenReview(capabilities: Capabilities): boolean {
+  return !!capabilities.features?.review && Object.keys(capabilities.projects ?? {}).some(id => reviewsIn(capabilities, id));
 }
 /** The projects that wait for this person to accept them, also the ones it cannot enter yet. */
 export function offersTo({ projects }: Capabilities, actorId: string): { id: string; offer: OwnerOffer; fits: boolean }[] {
@@ -111,6 +120,12 @@ export interface ContextResult extends SearchResult { context?: string; warnings
 export interface ItemUsage { item_id: string; measured_since: string | null; injected: number; cited: number; opened: number; last_used_at: string | null }
 /** `GET /v1/projects/{id}/usage`. `rate`: cited between injected, null without injections in those days. `items_used`: memories cited or opened. */
 export interface ProjectUsage { project_id: string; days: number; measured_since: string | null; injected: number; cited: number; opened: number; items_used: number; rate: number | null }
+/** `GET /v1/projects/{id}/review`. A newer server may send other kinds and reasons. */
+export interface ReviewProposal { id: string; kind: 'archive' | 'review' | (string & {}); status: string; item_id: string; title: string; validation_status: string; reason: 'unused' | (string & {}); created_at: string; snoozed_until: string | null }
+/** The answer of a decision: what the proposal is now. */
+export interface ReviewDecided { id: string; kind: ReviewProposal['kind']; status: string; item_id: string; snoozed_until: string | null }
+/** `measured_since`: the first day with something injected or cited. Null: nobody measures the project, so nothing is proposed. */
+export interface ReviewPage { items: ReviewProposal[]; next_cursor: string | null; has_more: boolean; measured_since: string | null; /** Days of the term; 0: it proposes nothing. An older server does not say it. */ archive_after_days?: number }
 export interface Payload {
   title: string; content: string; category?: string; tags?: string[]; source?: Source;
   problem?: string; correction?: string; evidence?: string[];
@@ -119,7 +134,7 @@ export interface Payload {
 export interface NoteVersion { version: number; current: boolean; event_type: string; agent_id: string; session_id: string; occurred_at: string; title: string; content: string; category?: string | null; tags: string[]; validation_status: string }
 /** `GET /v1/notes/{id}/versions`, the newest first. `chain`: the memories this one replaced (`older`) or that replaced it (`newer`). */
 export interface NoteVersions {
-  project_id: string; item_id: string; superseded_by?: string | null; has_more: boolean; versions: NoteVersion[]; /** The live memories extracted from this one. */ derived?: { total: number; validated: number };
+  project_id: string; item_id: string; superseded_by?: string | null; archived?: boolean; has_more: boolean; versions: NoteVersion[]; /** The live memories extracted from this one. */ derived?: { total: number; validated: number };
   chain: { item_id: string; title: string; version: number; relation: 'newer' | 'older'; distance: number; validation_status: string }[];
 }
 export interface OverviewWorkItem { scope: 'team' | 'own'; list: string; task?: string; needs_input: boolean; updated_at: string }

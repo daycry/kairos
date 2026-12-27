@@ -170,6 +170,12 @@ input:disabled, textarea:disabled, select:disabled { opacity: .75; }
 .result-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .result-card { padding: 22px 24px; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; margin-bottom: 12px; min-width: 0; overflow-wrap: anywhere; }
 .result-card h3 { margin: 12px 0 8px; }
+.review-project .field { max-width: 360px; }
+.review-why { margin: 0; }
+.review-said { margin: 10px 0 0; overflow-wrap: anywhere; }
+.review-said:empty { margin: 0; }
+.review-note .review-said { margin: 0; color: var(--muted); }
+.review-status:empty { margin: 0; }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 11px; color: var(--muted); }
 .badge { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid #3b4a5c; border-radius: 4px; color: #c6d3e2; background: #18212e; font-size: 10px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; }
 .badge[data-status="validated"], .badge[data-status="succeeded"], .badge[data-status="success"], .badge[data-status="active"] { color: #b2e7c9; background: #19352b; border-color: #3a6651; }

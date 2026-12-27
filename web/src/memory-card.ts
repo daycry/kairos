@@ -1,20 +1,22 @@
-import { EventSubmission, MemoryApiError, createEvent, lines, type MemoryApi } from './memory-api.ts';
+import { EventSubmission, MemoryApiError, createEvent, lines, unanswered, type MemoryApi } from './memory-api.ts';
 import { tagName, typeName, typeNames } from './server-names.ts';
 import type { ItemUsage, NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { badge, button, date, day, dialog, el, empty, field, figure, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, showUse, statusName, text, waitClock } from './portal-ui.ts';
+import { badge, button, date, day, dialog, el, empty, field, figure, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, showUse, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 
 /** What the card needs of the portal, the same from every view. */
 export interface MemoryTools {
   api: MemoryApi; projects: Project[]; author: string;
   may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
-  announce: (message: string) => void;
+  announce: (message: Sentence) => void;
   /** The server counts how each memory is used. */
   measures: boolean;
+  /** The server archives memories. */
+  archives: boolean;
   /** Opens the form of the next version; `saved` runs when the server has it. */
   correct: (memory: Row, saved: () => void) => void;
   openSession: (projectId: string, sessionId: string) => void;
-  /** Something was written: the view behind the card reads again. */
-  changed: () => void;
+  /** Something was written: the view behind the card reads again. It ends when it has. */
+  changed: () => unknown;
 }
 export interface MemoryRef { project_id: string; item_id: string; title?: string }
 /** One of a row of memories to review. `left`: how many come after it, `more` when that is only the least there are. */
@@ -142,7 +144,9 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     meta.append(badge(state), el('span', '', typeName(text(memory?.type ?? latest?.event_type, 'note'))), el('span', '', `Versión ${number}`), isolated(project?.title ?? ref.project_id));
     const category = text(memory?.category ?? latest?.category); if (category) { const label = el('span', 'category-label'); label.append(isolated(category)); meta.append(label); }
     for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tagName(tag)));
+    const archived = !!(versions?.archived || memory?.archived);
     card.append(meta);
+    if (archived) card.append(el('p', 'callout', 'Está archivada: no sale en las búsquedas, el contexto ni las listas. No se ha borrado.'));
     const replaced = versions?.superseded_by;
     if (replaced) card.append(el('p', 'callout', 'Otra memoria la sustituye. Usa la nueva.'));
 
@@ -169,7 +173,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     if (partial) {
       card.append(el('p', 'callout', versions ? 'Falta una parte: el problema, la evidencia y las acciones no se pudieron cargar.' : 'El historial no se pudo cargar.'), button('Volver a intentar', () => void read(ref), 'button secondary'));
     }
-    if (memory && !replaced) offer(ref, memory, number, state, versions, actions, project);
+    if (memory && !replaced) offer(ref, memory, number, state, archived, versions, actions, project);
     card.append(actions); area.replaceChildren(card);
   }
 
@@ -220,12 +224,14 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     return box;
   }
 
-  function offer(ref: MemoryRef, memory: Row, number: number, state: string, versions: NoteVersions | undefined, actions: HTMLElement, project: Project | undefined): void {
+  function offer(ref: MemoryRef, memory: Row, number: number, state: string, archived: boolean, versions: NoteVersions | undefined, actions: HTMLElement, project: Project | undefined): void {
     // The server asks `validate` for any change of a validated memory, its withdrawal included.
-    const changes = may(ref.project_id, 'write') && (state !== 'validated' || may(ref.project_id, 'validate')); if (!changes) return;
+    const changes = may(ref.project_id, 'write') && (state !== 'validated' || may(ref.project_id, 'validate'));
+    // Archiving writes no version: it asks for `validate` alone, and the capture may be off.
+    const keeps = tools.archives && may(ref.project_id, 'validate'); if (!changes && !keeps) return;
     const bar = el('div', 'card-actions'); const asked = el('div', 'memory-ask'); asked.hidden = true; const off = project?.capture_mode === 'off'; const derived = versions ? versions.derived : null;
     const event = (type: string, sent: Payload) => createEvent({ projectId: ref.project_id, sessionId: text(memory.session_id, 'portal'), agentId: tools.author, type, itemId: ref.item_id, version: number + 1, payload: sent });
-    if (!off && state !== 'validated' && may(ref.project_id, 'validate')) bar.append(button('Validar', () => {
+    if (changes && !off && state !== 'validated' && may(ref.project_id, 'validate')) bar.append(button('Validar', () => {
       const known = list(memory.evidence); const room = 20 - known.length;
       const evidence = room > 0 ? field(asked, known.length ? 'Añadir evidencia (opcional)' : '¿En qué te basas?', { name: 'evidence', multiline: true, max: 4000, value: typed.id === ref.item_id ? typed.evidence : '', hint: 'Una referencia por línea: una prueba, una incidencia o un documento.' }) : undefined;
       const kept = text(memory.supersedes); const alive = versions?.chain.some(item => item.relation === 'older' && item.item_id === kept);
@@ -238,12 +244,39 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
           { ...next, evidence: all, validation_status: 'validated' });
       }, version => { announce('Memoria validada.'); settled(ref, `Validada. Ahora es la versión ${version}.`); });
     }, 'button primary'));
-    if (!off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived,
+    if (changes && !off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived,
       supersedes_title: versions?.chain.find(item => item.relation === 'older' && item.item_id === memory.supersedes)?.title }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
-    bar.append(button('Retirar', () => ask(['La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
+    if (keeps) bar.append(archived ? button('Desarchivar', () => void keep(false), 'button secondary') : button('Archivar', askArchive, 'button secondary'));
+    if (changes) bar.append(button('Retirar', () => ask(['La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
       () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } use.replaceChildren(); area.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
-    if (off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
+    if (changes && off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
     actions.append(bar, asked);
+
+    function askArchive(): void {
+      const said = el('p', '', 'La memoria deja de salir en las búsquedas, el contexto y las listas. No se borra: conserva su texto y sus versiones, y puedes desarchivarla aquí o en «Revisión».'); said.tabIndex = -1; status.textContent = '';
+      const cancel = button('Cancelar', () => { asked.hidden = true; asked.replaceChildren(); bar.hidden = false; queue.hidden = !step; status.textContent = ''; bar.querySelector('button')?.focus(); }, 'button secondary');
+      asked.replaceChildren(said, button('Confirmar archivado', () => void keep(true), 'button primary'), cancel); asked.hidden = false; bar.hidden = true; queue.hidden = true; said.focus(); asked.scrollIntoView({ block: 'nearest' });
+    }
+    /** Repeating it changes nothing. After a lost answer the card is read again and shows how it is. */
+    async function keep(wanted: boolean): Promise<void> {
+      const about = (before: string, after: string): Sentence => [`${before}«`, isolated(heading.textContent ?? ''), `»${after}`]; const done = wanted ? 'archivado' : 'desarchivado';
+      if (sending) return; sending = true; status.textContent = wanted ? 'Archivando…' : 'Desarchivando…';
+      try {
+        await api.request(`/v1/notes/${encodeURIComponent(ref.item_id)}/${wanted ? 'archive' : 'unarchive'}?${new URLSearchParams({ project_id: ref.project_id })}`, 'POST');
+      } catch (error) {
+        if (error instanceof MemoryApiError && error.status === 429 || !unanswered(error)) {
+          if (closed.signal.aborted) announce(about('No se ha ' + done + ' ', `. ${formatError(error)}`)); else status.textContent = formatError(error); return;
+        }
+        const unsure = ` se haya ${done}: puede que sí.`; const behind = tools.changed();
+        // With the card closed it is said after the view has read again: what it says of its list would cover it.
+        if (closed.signal.aborted) { await behind; announce(about('No se ha podido confirmar que ', unsure)); } else void read(ref, `No se ha podido confirmar que «${heading.textContent}»${unsure} Aquí ves cómo está ahora.`);
+        return;
+      } finally { sending = false; }
+      const behind = tools.changed(); if (closed.signal.aborted) await behind;
+      announce(about('', wanted ? ' archivada.' : ' desarchivada.')); if (closed.signal.aborted) return;
+      if (wanted) settled(ref, 'Archivada. No se ha borrado: puedes desarchivarla aquí o en «Revisión».');
+      else void read(ref, 'Desarchivada: vuelve a salir en las búsquedas y en el contexto.');
+    }
 
     /** Asks in the card itself. Somebody else's newer version is shown before trying again: the same press would be refused for ever. A lost answer keeps the event, to send the same one; a refusal wrote nothing, and starts again. */
     function ask(note: string, label: string, kind: string, build: () => ReturnType<typeof createEvent>, done: (version: number) => void): void {
