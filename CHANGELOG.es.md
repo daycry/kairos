@@ -10,7 +10,7 @@ El servidor y kairos-mcp están en la versión 0.12.0. El cliente anterior, el C
 
 **Tú decides qué ya no sirve, y puedes recuperar lo que se retiró por error.**
 
-**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0110) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar). Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
+**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0110) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar). Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices. **Si alguna vez borraste un texto con `erase-text --version`**, busca al actualizar [los títulos que pudo dejar](docs/operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
 
 ### Añadido — Recuperar lo retirado por error (memory-learning, T-13)
 

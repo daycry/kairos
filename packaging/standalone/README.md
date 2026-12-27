@@ -92,7 +92,7 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.11.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again.
+Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.11.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
 
 ### Go back to 0.11.0
 
@@ -108,7 +108,7 @@ With the ZIP, run it in the folder of 0.11.0 without `-f kairos-compose-0.11.0.y
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again.
+Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
 
 ### Go back to 0.10.0
 

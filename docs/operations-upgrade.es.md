@@ -228,7 +228,7 @@ En el paquete rápido, empieza con `docker compose -p kairos -f kairos-compose.y
 - **Si no quieres conservar nada de esa memoria**, con `--project <project_id> --memory <item_id>` y **sin `--version`**. Es lo seguro: una versión anterior pudo borrar solo una copia recuperada de la papelera, y el texto original sigue en otra versión.
 - **Si quieres conservar sus otras versiones**, añade `--version <version>` y mira `not_included` en la respuesta: nombra las versiones que conservan su texto.
 
-Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno de estos títulos. Lo prueba la búsqueda del paso 2 de [Bórralo](operations-erase.es.md#bórralo).
+Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno de estos títulos. Si volviste a la 0.11.0 y borraste allí con `--version` una memoria recuperada de la papelera, la lista no la enseña: bórrala otra vez con `--memory` y sin `--version`. Lo prueba la búsqueda del paso 2 de [Bórralo](operations-erase.es.md#bórralo).
 
 ### Espacio y memoria para migrar
 

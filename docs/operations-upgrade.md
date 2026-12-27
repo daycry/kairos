@@ -228,7 +228,7 @@ In the quick package, start it with `docker compose -p kairos -f kairos-compose.
 - **If you want to keep nothing of that memory**, with `--project <project_id> --memory <item_id>` and **no `--version`**. It is the safe one: an earlier version may have erased only a copy recovered from the trash, and the original text is still in another version.
 - **If you want to keep its other versions**, add `--version <version>`, and look at `not_included` in the answer: it names the versions that keep their text.
 
-An empty list does not prove that the text is gone, only that no title of these is left. What proves it is the search of step 2 of [Erase it](operations-erase.md#erase-it).
+An empty list does not prove that the text is gone, only that no title of these is left. If you went back to 0.11.0 and erased there with `--version` a memory recovered from the trash, the list does not show it: erase it again with `--memory` and no `--version`. What proves it is the search of step 2 of [Erase it](operations-erase.md#erase-it).
 
 ### Space and memory to migrate
 

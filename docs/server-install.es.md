@@ -96,7 +96,7 @@ Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes 
 
 > **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.11.0.yaml`. No hay nada que cambiar en tu `.env`.
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.11.0.yaml`. No hay nada que cambiar en tu `.env`. Si alguna vez borraste un texto con `erase-text --version`, busca al actualizar [los títulos que pudo dejar](operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
 
 Para volver, desde la misma carpeta y con el mismo `.env`:
 
@@ -110,7 +110,7 @@ No pierdes datos. **Las memorias archivadas se vuelven a ver y no hay papelera**
 
 > **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.10.0.yaml`. No hay nada que cambiar en tu `.env`.
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.10.0.yaml`. No hay nada que cambiar en tu `.env`. Si alguna vez borraste un texto con `erase-text --version`, busca al actualizar [los títulos que pudo dejar](operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
 
 Para volver, desde la misma carpeta y con el mismo `.env`:
 

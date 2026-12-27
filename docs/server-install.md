@@ -96,7 +96,7 @@ Follow the steps of the [first access](#first-access). Search and agents work wi
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.11.0.yaml`. There is nothing to change in your `.env`.
+Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.11.0.yaml`. There is nothing to change in your `.env`. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](operations-upgrade.md#titles-that-an-earlier-erasure-left).
 
 To go back, from the same folder and with the same `.env`:
 
@@ -110,7 +110,7 @@ You lose no data. **The archived memories are seen again and the trash is gone**
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`.
+Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](operations-upgrade.md#titles-that-an-earlier-erasure-left).
 
 To go back, from the same folder and with the same `.env`:
 

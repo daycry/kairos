@@ -10,7 +10,7 @@ The server and kairos-mcp are at version 0.12.0. The earlier client, the `@daycr
 
 **You decide what is no longer useful, and you can recover what was withdrawn by mistake.**
 
-**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. How to update [the quick install](packaging/standalone/README.md#update-from-0110) and [the advanced deployment](docs/operations-upgrade.md#update). If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
+**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. How to update [the quick install](packaging/standalone/README.md#update-from-0110) and [the advanced deployment](docs/operations-upgrade.md#update). If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update. **If you ever erased a text with `erase-text --version`**, look after the update for [the titles that it may have left](docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
 
 ### Added — Recover what was withdrawn by mistake (memory-learning, T-13)
 
