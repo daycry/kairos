@@ -337,6 +337,8 @@ If capture is off, the page warns you: Kairos will not save what the agent sends
 
 Only for the global administrator. Whoever is not one does not see it, and finds in Inicio the failed jobs of their projects.
 
+Each row of Operaciones, Entregas and Eventos carries the **title of its memory**, as it is today. Press it to open the card of the memory; when you close it you are where you were. The row says when the memory is **Archivada** (Archived) or **Sustituida** (Replaced by another one), and when the row is of an earlier version. Of a memory that was withdrawn or erased it only says **Memoria retirada o borrada** (Memory withdrawn or erased). A document shows its title and is marked **Documento**. The identifiers are in **Datos técnicos** (Technical data), each with its **Copiar** (Copy) button.
+
 ### Operaciones (Operations)
 
 Each thing that is saved leaves jobs that the server does later: index it, extract what it teaches. **Received does not mean finished.** The memory is stored even if its job fails.
@@ -359,7 +361,7 @@ What each agent sent and when, without its content. It helps you check whether a
 
 ### Eventos (Events)
 
-Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. For the history of one memory, its card is easier.
+Each change of a memory, in order of time. **Ver contenido** (See the content) shows what that event brought. It is not offered for a memory that was withdrawn or erased, nor for an earlier version: the record keeps it, and the [API](integration.md#what-a-job-a-delivery-or-an-event-is-about) gives it. For the history of one memory, its card is easier.
 
 ### Usuarios (Users)
 

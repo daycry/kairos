@@ -8,6 +8,12 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 
 **Esta versión lleva la base de datos a la versión 23 del esquema.** Añade una columna, dos tablas y tres índices y no quita nada. Hay que parar los servicios antes de migrar. Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
 
+### Cambiado — Diagnóstico enseña títulos (memory-learning, T-14)
+
+- **Las operaciones, las entregas y los eventos llevan el título de la memoria** y abren su ficha, en vez de un identificador. Los identificadores quedan plegados en «Datos técnicos», con un botón para copiar cada uno.
+- **Una memoria retirada o borrada se dice como tal**, sin título ni texto. En Diagnóstico ya no se ofrece «Ver contenido» en ella, ni en el evento de una versión anterior.
+- **Para los clientes.** Las filas de `GET /v1/jobs`, `/v1/history` y `/v1/activity-log` pueden llevar [`subject`](docs/integration.es.md#de-qué-trata-un-trabajo-una-entrega-o-un-evento). Es un campo nuevo; los demás no cambian.
+
 ### Añadido — Archivar lo que nadie usa (memory-learning, T-11)
 
 - **Una memoria se puede archivar.** Deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y no se pierde nada de ella: puedes sacarla cuando quieras.

@@ -334,10 +334,11 @@ function renderView(focus = true): void {
     else searchView(tab === 'context');
   }
   else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs, filter }));
-  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, filter, showAll: () => navigate('sessions') }); });
+  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory), filter, showAll: () => navigate('sessions') }); });
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
-    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may, filter, filtered }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh: (manual?: boolean) => Promise<boolean> = mountDiagnostics({ ...panel, may, filter, filtered,
+      openMemory: memory => openMemory({ ...memoryTools(), changed: () => void refresh(true) }, memory) }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }

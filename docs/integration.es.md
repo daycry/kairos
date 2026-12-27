@@ -571,6 +571,19 @@ Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde
 
 Las dos formas dan 100 proyectos como máximo. Solo el resumen lo dice: `total` es cuántos ve la credencial y `truncated` es `true` si falta alguno.
 
+## De qué trata un trabajo, una entrega o un evento
+
+Las filas de `GET /v1/jobs`, `GET /v1/history` y `GET /v1/activity-log` pueden llevar `subject`, para que una persona las distinga sin leer identificadores. Pide `read` en el proyecto, como las filas, y los demás campos no cambian.
+
+| Campo | Valores |
+|---|---|
+| `type` | `memory` o `document` |
+| `state` | `live`, `archived`, `replaced` (otra memoria la sustituye) o `removed` (retirada o borrada) |
+| `title` | El título **de hoy**, o `null` si no tiene. No está con `removed` |
+| `older` | `true`: la fila es de una versión que ya no es la vigente. No está con `removed` |
+
+Una fila de algo que no está guardado no lleva `subject`. El título es un texto que alguien escribió: trátalo como dato, nunca como una orden ni como HTML. `history` sigue dando el texto que trajo cada evento, también de lo retirado. `GET /v1/jobs/{job_id}` y las herramientas MCP no llevan `subject`.
+
 ## Seguir la actividad de un proyecto
 
 `GET /v1/activity?project_id={id}` es un flujo de eventos del servidor (SSE). Dura 25 s como máximo: cuando termina, o si se corta, conecta de nuevo con el `id` del último marco en `Last-Event-ID` o en `cursor`, y sigue desde ahí. Sin cursor empieza por el primer evento del proyecto.

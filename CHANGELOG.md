@@ -8,6 +8,12 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 
 **This version updates the database to version 23 of the schema.** It adds one column, two tables and three indexes and removes nothing. Stop the services before you migrate. If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
 
+### Changed — Diagnóstico shows titles (memory-learning, T-14)
+
+- **Operations, deliveries and events carry the title of the memory** and open its card, instead of an identifier. The identifiers are folded under “Datos técnicos”, with a button to copy each one.
+- **A memory that was withdrawn or erased is said as such**, without title or text. In Diagnóstico, “Ver contenido” is no longer offered for it, nor for the event of an earlier version.
+- **For clients.** The rows of `GET /v1/jobs`, `/v1/history` and `/v1/activity-log` may carry [`subject`](docs/integration.md#what-a-job-a-delivery-or-an-event-is-about). It is a new field; the others do not change.
+
 ### Added — Archive what nobody uses (memory-learning, T-11)
 
 - **A memory can be archived.** It stays out of the searches, the context, the lists, the map and the counts, and nothing of it is lost: you can take it out at any time.

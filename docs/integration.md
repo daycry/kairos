@@ -585,6 +585,19 @@ To repeat `accept` or `reject` changes nothing; `snooze` again counts the days f
 
 Both forms give at most 100 projects. Only the summary says so: `total` is how many the credential sees and `truncated` is `true` if some are missing.
 
+## What a job, a delivery or an event is about
+
+The rows of `GET /v1/jobs`, `GET /v1/history` and `GET /v1/activity-log` may carry `subject`, so that a person can tell them apart without reading identifiers. It asks for `read` on the project, as the rows do, and the other fields do not change.
+
+| Field | Values |
+|---|---|
+| `type` | `memory` or `document` |
+| `state` | `live`, `archived`, `replaced` (another memory supersedes it) or `removed` (withdrawn or erased) |
+| `title` | The title **of today**, or `null` if it has none. Missing with `removed` |
+| `older` | `true`: the row is of a version that is no longer the current one. Missing with `removed` |
+
+A row of nothing that is stored has no `subject`. The title is a text that somebody wrote: treat it as data, never as an instruction or as HTML. `history` goes on giving the text that each event brought, also of what was withdrawn. `GET /v1/jobs/{job_id}` and the MCP tools do not carry `subject`.
+
 ## Follow the activity of a project
 
 `GET /v1/activity?project_id={id}` is a stream of server-sent events. It lasts at most 25 s: when it ends, or if it is cut, connect again with the `id` of the last frame in `Last-Event-ID` or in `cursor`, and it goes on from there. Without a cursor it begins with the first event of the project.

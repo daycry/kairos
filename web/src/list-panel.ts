@@ -37,8 +37,19 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   // The manifest keeps the retired documents, and does not know of categories.
   const inForce = (row: Row) => endpoint !== 'documents' || !row.deleted && (!category || row.category === category);
 
+  /** A row read again stays as it was: its folded part, and the focus if it was in it. Only rows with a name (`data-row`). */
+  function keepPlace(): () => void {
+    const unfolded = new Set([...area.querySelectorAll<HTMLElement>('[data-row]')].filter(row => row.querySelector<HTMLDetailsElement>('.technical')?.open).map(row => row.dataset.row));
+    const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.list-area') === area ? focused : null;
+    const from = inside?.closest<HTMLElement>('[data-row]'); const held = from?.dataset.row; const fold = from ? [...from.querySelectorAll<HTMLElement>('summary')].indexOf(inside!) : -1;
+    return () => { for (const row of area.querySelectorAll<HTMLElement>('[data-row]')) {
+      const folded = row.querySelector<HTMLDetailsElement>('.technical'); if (folded && unfolded.has(row.dataset.row)) folded.open = true;
+      if (held !== undefined && row.dataset.row === held) (row.querySelectorAll<HTMLElement>('summary')[fold] ?? row.querySelector<HTMLElement>('.title-button') ?? row).focus();
+    } };
+  }
+
   function render(): void {
-    area.replaceChildren(); const needle = searchText(filter.value);
+    const restore = keepPlace(); area.replaceChildren(); const needle = searchText(filter.value);
     const matches = (row: Row) => options.searched ? options.searched(row).some(value => searchText(value).includes(needle)) : searchText(JSON.stringify(row)).includes(needle);
     const shown = needle ? allRows.filter(matches) : allRows;
     label.textContent = `${shown.length} elementos visibles · ${allRows.length} cargados${remaining.size ? ' · hay más páginas' : ''}`;
@@ -47,7 +58,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
     else if (remaining.size) empty(area, 'Nada en esta parte', 'Carga más para seguir mirando.');
     else if (state?.value) empty(area, ...options.state!.nothing(state.value));
     else empty(area, ...options.nothing);
-    announce(`${shown.length} elementos visibles.`);
+    restore(); announce(`${shown.length} elementos visibles.`);
   }
 
   async function retrieve(append: boolean): Promise<boolean> {
