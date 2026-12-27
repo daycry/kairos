@@ -582,10 +582,10 @@ Lo de `kairos-mem` está leído en su código, no ejecutado. T-16 debe probarlo.
 | Falta `validate` | «Estaba validada, o lo está algo que se extrajo de ella. Para recuperarla necesitas permiso para validar.» |
 | Captura desactivada | «Este proyecto tiene la captura desactivada. Actívala para recuperar memorias.» |
 | 409 `trash_conflict` | «Ha cambiado mientras la mirabas.» y recarga la lista |
-| 409 `trash_source_changed` | Con `source: "gone"`, «Recupera antes la memoria de la que se extrajo.»; si no, «Su origen ha cambiado. Vuelve a extraerlo.» |
+| 409 `trash_source_changed` | Con `source: "gone"`, «La memoria de la que se extrajo no está. Si sigue en la papelera, recupérala antes.»; si no, «La memoria de la que se extrajo ha cambiado desde entonces, así que esta ya no puede volver.» |
 | 422 | «El filtro de secretos encuentra en ella algo que hoy no se guardaría, así que no puede volver. Guarda en una memoria nueva lo que necesites, sin ese dato, y pide a un administrador que borre esta de forma definitiva.» |
 | 503 | «Kairos está ocupado. Inténtalo otra vez.» Repetir no crea otra copia |
-| 404 | «Ya no está en la papelera.» No dice por qué |
+| 404 | «Ya no está en la papelera.» No dice por qué. La lista se relee: si ya no hay acceso al proyecto, se vacía y lo dice |
 
 **Lo medido** (2026-12-26). PostgreSQL 17 en un contenedor desechable sin red, con 4 CPU y 3 GB. Un proyecto de 100.000 memorias con 1,2 KB de texto cada una; en la consulta final, 10.000 son extraídas. Tiempos de la consulta desde Python, sin HTTP. Entre filas de tandas distintas, la máquina varía: comparar solo dentro de cada tanda.
 

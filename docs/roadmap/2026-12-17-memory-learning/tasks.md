@@ -38,8 +38,8 @@ verificacion: obligatoria
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
 | Fase 1 — Entrega 1: contexto útil y medido | 9 | 10 | 90.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
-| Fase 2 — Entrega 2: papelera y revisión | 3 | 7 | 42.9% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **12** | **17** | **70.6%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| Fase 2 — Entrega 2: papelera y revisión | 4 | 7 | 57.1% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **13** | **17** | **76.5%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -480,7 +480,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-13 — Papelera: recuperar lo retirado por error (Kairos) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 1 (K-18).** Ver lo retirado de un proyecto y recuperarlo con sus versiones. Nunca enseña ni recupera un texto borrado de forma definitiva. Lleva su propio diseño, su migración (24) y su portal.
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-27
 - **Tiempo humano**: est. 57,6h · real —
 - **Tiempo IA (ejec.)**: est. 5,9h · real —
 - **Supervisión**: est. 1,5h (≈25 % IA) · real —
@@ -491,21 +492,35 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas, con `test_trash.py`, `test_erasure.py` y `test_migrations_additive.py` · `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
 
 **Criterios de aceptación**
-- [ ] El capítulo de diseño pasa las lentes de seguridad y rendimiento, sin Critical, antes del primer commit de código.
-- [ ] Lo borrado con `erase-text` no aparece, y pedirlo por su id responde igual que algo que no existe.
-- [ ] Ver y recuperar exige `write`; si la versión que vuelve estaba validada, también `validate`. Se mira la versión anterior, porque la retirada sustituye el contenido actual.
-- [ ] Recuperar crea una versión nueva y un evento con auditoría, vuelve a la búsqueda y no toca las anteriores. Repetirlo no crea otra.
-- [ ] Vuelve también lo extraído que se retiró con ella desde esta versión. Para lo anterior, la pantalla ofrece volver a extraer.
-- [ ] Recuperar y borrar a la vez no deja texto: gana el borrado.
-- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+- [x] El capítulo de diseño pasa las lentes de seguridad y rendimiento, sin Critical, antes del primer commit de código.
+- [x] Lo borrado con `erase-text` no aparece, y pedirlo por su id responde igual que algo que no existe.
+- [x] Ver y recuperar exige `write`; si la versión que vuelve estaba validada, también `validate`. Se mira la versión anterior, porque la retirada sustituye el contenido actual.
+- [x] Recuperar crea una versión nueva y un evento con auditoría, vuelve a la búsqueda y no toca las anteriores. Repetirlo no crea otra.
+- [x] Vuelve también lo extraído que se retiró con ella desde esta versión. Para lo anterior, la pantalla ofrece volver a extraer.
+- [x] Recuperar y borrar a la vez no deja texto: gana el borrado.
+- [x] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
 
-**Servidor, unido el 2026-12-27** (falta la pantalla)
+**Servidor, unido el 2026-12-27**
 
 - **CI:** 3.516 pruebas, 0 fallos y 0 saltadas, sobre `b04cfb6` ([ejecución 52134360975](https://github.com/daycry/kairos/actions/runs/52134360975)).
 - **Dos revisiones independientes** (seguridad y borrado; concurrencia y migración): 0 Critical, 3 Important y 12 Minor. Ningún texto alcanzado por `erase-text` vuelve ni se ve, con 223 cadenas al azar. Corregidos los Important: lo extraído podía volver sin encontrarse por significado, su `updated_at` retrocedía, y el `version` de la papelera usado en `erase-text` borraba solo el aviso (ahora avisa).
 - **Quince defectos puestos a propósito**, los quince detectados.
 - **Pedidos de los clientes**, con prueba: el alta reenviada tras retirar y recuperar recibe su recibo original, y `get_observations` da título, contenido y fecha de lo recuperado.
 - **Desvíos y límites:** en `design.md` 4.10.
+- **Cliente real:** `kairos-mem` pasó su prueba contra `0d8c141`: retirada y recuperada, extraída, archivada, olvidada en el equipo y editada mientras estaba retirada.
+
+**Pantalla, unida el 2026-12-27**
+
+- **CI** ([ejecución 52158398750](https://github.com/daycry/kairos/actions/runs/52158398750)) y **navegador** ([ejecución 52158407535](https://github.com/daycry/kairos/actions/runs/52158407535)) en verde sobre `1aa376fe`, con `E2E-05`.
+- Es la pestaña «Papelera» de «Memoria», porque «Revisión» pide `validate` y la papelera no.
+- **Revisión independiente:** 0 Critical, 1 Important y 9 Minor. Corregido el Important, también en «Revisión»: a quien quitaban del proyecto se le decía «Ya no está en la papelera.» y se le dejaban los demás títulos.
+- **Cincuenta y dos defectos puestos a propósito** en las dos vueltas, todos detectados.
+
+**Límites de la pantalla**
+
+- Si otra persona recupera y vuelve a retirar la misma memoria, repetir la recuperación antigua dice «recuperada».
+- Un 401 al actuar desde una ficha abierta no vacía la lista de detrás.
+- Sin probar: lectores de pantalla, y más de 50 retiradas en un navegador.
 
 ### T-14 — Diagnóstico con títulos (Kairos) · condicionada a la decisión del usuario
 
