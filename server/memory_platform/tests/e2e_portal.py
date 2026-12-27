@@ -80,6 +80,8 @@ def capture(page, name, full_page=True):
         fits(page)
         for asked in page.locator('.memory-ask:visible').all():
             asked.scroll_into_view_if_needed()
+        if full_page:
+            page.evaluate('scrollTo(0, 0)')  # of a page left half way down, the whole picture draws the fixed header and the skip link over its middle
         picture(page, path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
     page.set_viewport_size(size)
 
