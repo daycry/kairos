@@ -471,7 +471,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 
 **Límites declarados**
 
-- **M-02 pendiente**: es de una persona.
+- **M-02, visto bueno del usuario** (2026-12-27): «decidiría sin miedo». Lo juzgó con capturas de 4 propuestas; no se ha visto con 0, 3 ni 200 en la pantalla real.
 - Si la página queda abierta más de un día y la propuesta cambia de tipo, «Sigue valiendo» podría archivar. La página dice lo que ha pasado y se desarchiva.
 - Tras desarchivar, «Archivadas» vuelve a la primera página. Otras listas del portal conservan sus filas tras un 403.
 - Sin probar: lectores de pantalla, y el foco tras releer en un navegador real. El plazo 0 se ve con la respuesta alterada en el camino.
