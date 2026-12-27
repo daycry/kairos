@@ -64,6 +64,18 @@ def snapshot(page, name):
     return path.name
 
 
+def capture(page, name, full_page=True):
+    """A screen that a person reads afterwards, on a computer and at 375 px, and that does not scroll sideways in either. The run has no network and only the data of the test."""
+    size = page.viewport_size
+    for suffix, viewport in (('', {'width': 1280, 'height': 900}), ('-phone', {'width': 375, 'height': 812})):
+        page.set_viewport_size(viewport)
+        fits(page)
+        for asked in page.locator('.memory-ask:visible').all():
+            asked.scroll_into_view_if_needed()
+        page.screenshot(path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
+    page.set_viewport_size(size)
+
+
 def watched(context):
     """A context whose pages keep what the browser says: an error of a script, or a line of the console that is an error or a warning."""
     def said(kind, text, url=''):
@@ -2379,10 +2391,11 @@ def proposals_flow(page, other, store, admin):
     titles = ('Antigua que sobra <b>sin marcado</b>', 'Antigua para después', 'Antigua que se queda')
     old = [event(pid, generate=False, session_id='qa-review', payload={'title': title, 'content': f'Contenido de la memoria {number}'}) for number, title in enumerate(titles)]
     witness = event(pid, generate=False, session_id='qa-review', payload={'title': 'Reciente y en uso', 'content': 'Sintética'})
-    for value in (*old, witness):
+    valid = event(pid, generate=False, session_id='qa-review', payload={'title': 'Antigua ya validada', 'content': 'Contenido validado', 'evidence': ['fixture://review'], 'validation_status': 'validated'})
+    for value in (*old, valid, witness):
         store.ingest_event(admin, value)
     with store.transaction() as c:
-        for value in old:
+        for value in (*old, valid):
             c.execute("UPDATE memory.memory_items SET occurred_at=now()-interval '200 days' WHERE project_id=%s AND id=%s", (pid, value['item_id']))
             c.execute("UPDATE memory.events SET created_at=now()-interval '200 days' WHERE project_id=%s AND body->>'item_id'=%s", (pid, value['item_id']))
     login(page, 'reviewer-one', keyboard=True)
@@ -2390,23 +2403,29 @@ def proposals_flow(page, other, store, admin):
     activate(page.locator('[data-view=review]'))
     # Nobody measures the project yet: nothing is proposed, and the page says so.
     expect(page.get_by_role('heading', name='Este proyecto aún no se mide', exact=True)).to_be_visible()
-    snapshot(page, 'E2E-03-review-not-measured')
-    with store.transaction() as c:
-        c.execute("""INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) SELECT %s,%s,(now() AT TIME ZONE 'UTC')::date-ago,1,0,0 FROM unnest(%s::int[]) ago""",
-                  (pid, witness['item_id'], [185, *range(40)]))
+    expect(page.locator('.state.empty')).to_contain_text('más de 180 días')  # the term that the server says
+    capture(page, 'E2E-03-review-not-measured')
+
+    def measure(days):
+        with store.transaction() as c:
+            c.execute("""INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) SELECT %s,%s,(now() AT TIME ZONE 'UTC')::date-ago,1,0,0 FROM unnest(%s::int[]) ago""",
+                      (pid, witness['item_id'], list(days)))
+    measure(range(10))
+    page.reload()
+    expect(page.locator('.state.empty')).to_contain_text('La primera propuesta no puede llegar antes del')
+    capture(page, 'E2E-03-review-measuring')
+    measure([185, *range(10, 40)])
     review.Maintenance(store, 180).run()
     page.reload()
     rows = page.locator('.review-item')
-    expect(rows).to_have_count(3)
-    expect(rows.first).to_contain_text('pero no se borra')
+    expect(rows).to_have_count(4)
+    expect(rows.filter(has_text='pero no se borra')).to_have_count(3)
+    expect(rows.filter(has_text='si confirmas que sigue valiendo')).to_have_count(1)
     expect(page.locator('.review-item b')).to_have_count(0)
-    snapshot(page, 'E2E-03-review-three')
-    page.set_viewport_size({'width': 375, 'height': 812})
-    fits(page)
-    snapshot(page, 'E2E-03-review-three-phone')
-    page.set_viewport_size({'width': 1280, 'height': 900})
+    capture(page, 'E2E-03-review-queue')
     said = page.locator('.review-status')
-    for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada')):
+    for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada'),
+                                 ('Sigue valiendo', 'Antigua ya validada', 'sigue valiendo')):
         activate(button(page, f'{label}: {title}'))
         expect(said).to_contain_text(result)
         expect(page.get_by_role('button', name=title, exact=True)).to_have_count(0)
@@ -2416,8 +2435,8 @@ def proposals_flow(page, other, store, admin):
     expect(said).to_be_focused()
     with store.transaction() as c:
         states = {row['item_id']: row['status'] for row in c.execute('SELECT item_id,status FROM memory.review_queue WHERE project_id=%s', (pid,)).fetchall()}
-    assert states == {old[0]['item_id']: 'accepted', old[1]['item_id']: 'snoozed', old[2]['item_id']: 'rejected'}, states
-    for title, shown in zip(titles, (False, True, True)):
+    assert states == {old[0]['item_id']: 'accepted', old[1]['item_id']: 'snoozed', old[2]['item_id']: 'rejected', valid['item_id']: 'accepted'}, states
+    for title, shown in zip((*titles, 'Antigua ya validada'), (False, True, True, True)):
         search_shows(page, pid, title, shown)
     # Without `validate`: no entry, and the address explains why.
     login(other, 'reader')
@@ -2448,6 +2467,7 @@ def archive_flow(page, _other, store, admin):
     card = open_memory(page, title)
     activate(button(card, 'Archivar'))
     expect(card.locator('.memory-ask')).to_contain_text('No se borra')
+    capture(page, 'E2E-04-archive-confirm', full_page=False)
     activate(button(card, 'Confirmar archivado'))
     expect(card).to_contain_text('Está archivada')
     expect(button(card, 'Desarchivar')).to_be_visible()
@@ -2457,10 +2477,7 @@ def archive_flow(page, _other, store, admin):
     search_shows(page, pid, title, False)
     page.goto(BASE + f'/portal.html?project={pid}&view=review&tab=archived')
     expect(page.get_by_role('button', name=title, exact=True)).to_be_visible()
-    snapshot(page, 'E2E-04-archived-list')
-    page.set_viewport_size({'width': 375, 'height': 812})
-    fits(page)
-    page.set_viewport_size({'width': 1280, 'height': 900})
+    capture(page, 'E2E-04-archived-list')
     activate(button(page, f'Desarchivar: {title}'))
     expect(page.locator('.review-status')).to_contain_text('desarchivada')
     expect(page.locator('.review-status')).to_be_focused()
