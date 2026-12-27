@@ -86,7 +86,7 @@ async function loadIdentity(): Promise<void> {
 }
 /** One set of tools for the only card of a memory, opened from any view. */
 function memoryTools(): MemoryTools {
-  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage, archives: !!capabilities.features?.review,
+  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage, archives: !!capabilities.features?.review, trash: !!capabilities.features?.trash,
     correct: (memory, saved) => memoryDialog(memory, false, saved),
     openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
     changed: () => refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.() };
@@ -343,6 +343,11 @@ function renderView(focus = true): void {
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
     open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may, filter, filtered }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+  }
+  else if (tab === 'trash') {
+    // A late answer names a memory: it is said only to whoever asked.
+    const who = actor?.id;
+    open(import('./trash-panel.ts'), ({ mountTrash }) => { refreshView = mountTrash({ target: content, api, signal, projects: inView(), category, capabilities, announce: message => { if (actor?.id === who) announce(message); }, openMemory: memory => openMemory(memoryTools(), memory) }); });
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }
@@ -607,7 +612,7 @@ function operationsButton(d: HTMLDialogElement, body: HTMLElement): void {
   if (canOpenDiagnostics(capabilities)) body.append(button('Ver operaciones', () => { d.close(); navigate('diagnostics', 'operations'); }, 'button secondary'));
 }
 function removeDocumentDialog(hit: Hit): void {
-  const { dialog: d, body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados.');
+  const { dialog: d, body, status } = dialog('Retirar documento', 'La fuente se excluye de las lecturas centrales y se registra su retirada de los destinos gestionados. No va a la papelera: para que vuelva, hay que publicarlo otra vez.');
   body.append(el('p', '', hit.title), el('p', 'hint', `Proyecto ${hit.project_id} · Nueva versión ${hit.version + 1}`));
   let asked = false; pendingWhile(d, () => asked && !remove.hidden);
   const remove = button('Confirmar retirada', async () => { remove.disabled = asked = true;

@@ -12,6 +12,8 @@ export interface MemoryTools {
   measures: boolean;
   /** The server archives memories. */
   archives: boolean;
+  /** The server has a trash: what is withdrawn can be recovered. */
+  trash: boolean;
   /** Opens the form of the next version; `saved` runs when the server has it. */
   correct: (memory: Row, saved: () => void) => void;
   openSession: (projectId: string, sessionId: string) => void;
@@ -146,6 +148,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     for (const tag of memory ? list(memory.tags) : latest?.tags ?? []) meta.append(el('span', 'tag', tagName(tag)));
     const archived = !!(versions?.archived || memory?.archived);
     card.append(meta);
+    if (latest?.restored_from && latest.version === number) card.append(el('p', 'hint', `Recuperada de la versión ${latest.restored_from}.`));
     if (archived) card.append(el('p', 'callout', 'Está archivada: no sale en las búsquedas, el contexto ni las listas. No se ha borrado.'));
     const replaced = versions?.superseded_by;
     if (replaced) card.append(el('p', 'callout', 'Otra memoria la sustituye. Usa la nueva.'));
@@ -199,6 +202,7 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
         if (version.version === number) { now(); return; }
         actions.hidden = true;
         const by = el('p', 'hint'); by.append(el('span', '', `${statusName(version.validation_status)} · ${date(version.occurred_at)} · `), isolated(version.agent_id));
+        if (version.restored_from) by.append(el('span', '', ` · Recuperada de la versión ${version.restored_from}`));
         shown.replaceChildren(el('p', 'callout', `Estás viendo la versión ${version.version}. La vigente es la ${number}.`), by, el('h3', '', version.title || 'Sin título'), el('pre', 'prose', version.content));
       }, 'button secondary');
       step.setAttribute('aria-pressed', String(version.version === number)); steps.append(step);
@@ -247,8 +251,12 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     if (changes && !off) bar.append(button('Corregir', () => tools.correct({ ...memory, project_id: ref.project_id, item_id: ref.item_id, event_type: memory.type, version: number, agent_id: versions?.versions[0]?.agent_id, derived,
       supersedes_title: versions?.chain.find(item => item.relation === 'older' && item.item_id === memory.supersedes)?.title }, () => { tools.changed(); settled(ref, 'Corrección guardada.'); }), 'button secondary'));
     if (keeps) bar.append(archived ? button('Desarchivar', () => void keep(false), 'button secondary') : button('Archivar', askArchive, 'button secondary'));
-    if (changes) bar.append(button('Retirar', () => ask(['La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: text(memory.title, 'Retirada de memoria'), content: '' }),
-      () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } use.replaceChildren(); area.replaceChildren(el('p', '', 'Ya no sale en las listas ni en las búsquedas.')); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
+    // The title of the withdrawal is always the same: the one of the memory would outlive an erasure of its text.
+    if (changes) bar.append(button('Retirar', () => ask([tools.trash ? 'Deja de salir en las listas y en las búsquedas, pero su texto no se borra. Quien lee este proyecto lo sigue viendo en el historial, y quien escribe puede recuperarla desde la papelera. Para borrarlo de forma definitiva, pídelo a un administrador (erase-text).'
+        + (off ? ' Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.' : '')
+      : 'La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: 'Retirada en el portal', content: '' }),
+      () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } use.replaceChildren();
+        area.replaceChildren(el('p', '', `Ya no sale en las listas ni en las búsquedas.${tools.trash && may(ref.project_id, 'read') ? ' La puedes recuperar en «Memoria», pestaña «Papelera».' : ''}`)); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
     if (changes && off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
     actions.append(bar, asked);
 

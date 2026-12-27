@@ -2523,7 +2523,144 @@ def archive_flow(page, _other, store, admin):
     assert stored() == before, stored()
 
 
-PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
+def trash_flow(page, other, store, admin):
+    """E2E-05 of the memory-learning test plan: what was withdrawn comes back from «Papelera» and is found again; what was erased for good is nowhere."""
+    from memory_platform import erasure, trash
+    from memory_platform.tests.test_store import event, extraction_receipt
+    pid = 'trash-e2e'
+    review_project(store, admin, pid, 'Con papelera')
+    review_project(store, admin, 'trash-empty-e2e', 'Sin retiradas')
+    titles = {'ui': 'Retirada a mano <b>sin marcado</b>', 'child': 'Con algo extraído', 'asked': 'Con la extracción pendiente', 'raced': 'La recupera otra persona',
+              'refused': 'Con la captura apagada', 'erased': 'Borrada para siempre'}
+
+    def saved(title, extract=False):
+        value = event(pid, generate=extract, session_id='qa-trash', payload={'title': title, 'content': f'Use fencing before projection ({title})', 'validation_status': 'unverified'})
+        store.extraction_enabled = extract
+        try:
+            receipt = store.ingest_event(admin, value)
+        finally:
+            store.extraction_enabled = False
+        return value, receipt
+
+    def withdraw(value):
+        store.ingest_event(admin, {**value, 'event_id': str(uuid.uuid4()), 'version': 2, 'event_type': 'delete', 'generate': False, 'payload': {'title': 'Retirada', 'content': ''}})
+
+    def row_of(key):
+        with store.transaction() as c:
+            return c.execute('SELECT version,deleted,payload FROM memory.memory_items WHERE project_id=%s AND id=%s', (pid, values[key]['item_id'])).fetchone()
+
+    values = {'ui': saved(titles['ui'])[0]}
+    values['child'], receipt = saved(titles['child'], extract=True)
+    job = receipt['jobs'][0]
+    with store.transaction() as c:
+        c.execute("UPDATE memory.jobs SET state='running',fence=7,lease_until=clock_timestamp()+interval '1 minute' WHERE id=%s", (job,))
+    assert store.complete_job(job, 7, extraction_receipt())
+    values['asked'] = saved(titles['asked'], extract=True)[0]
+    for key in ('raced', 'refused', 'erased'):
+        values[key] = saved(titles[key])[0]
+    for key in ('child', 'asked', 'raced', 'refused', 'erased'):
+        withdraw(values[key])
+    erasure.erase(store, {'kind': 'memory', 'project_id': pid, 'id': values['erased']['item_id'], 'version': None}, admin, 'synthetic erasure of the browser test')
+
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, titles['ui'])
+    activate(button(card, 'Retirar'))
+    expect(card.locator('.memory-ask')).to_contain_text('su texto no se borra')
+    expect(card.locator('.memory-ask')).to_contain_text('puede recuperarla desde la papelera')
+    capture(page, 'E2E-05-withdraw-confirm', full_page=False)
+    activate(button(card, 'Confirmar retirada'))
+    expect(card).to_contain_text('La puedes recuperar en «Memoria», pestaña «Papelera».')
+    assert row_of('ui')['payload']['title'] == 'Retirada en el portal', row_of('ui')['payload']
+    page.keyboard.press('Escape')
+
+    activate(page.locator('[data-tab=trash]'))
+    rows = page.locator('.trash-item')
+    expect(rows).to_have_count(5)
+    expect(page.locator('[data-tab=trash]')).to_have_attribute('aria-current', 'page')
+    expect(page.locator('.trash-item b')).to_have_count(0)
+    expect(page.locator('#main')).not_to_contain_text(titles['erased'])
+    expect(page.locator('.view-content')).to_contain_text('Lo retirado se guarda sin plazo.')
+    capture(page, 'E2E-05-trash-list')
+
+    def entry(key):
+        return rows.filter(has_text=titles[key])
+
+    def ask(key):
+        activate(button(page, f'Recuperar: {titles[key]}'))
+        expect(entry(key).locator('.trash-ask')).to_contain_text('Vuelve como versión nueva, con el texto que tenía al retirarla.')
+        expect(entry(key).locator('.trash-ask p').first).to_be_focused()
+
+    def confirm_it(key):
+        activate(button(page, f'Confirmar recuperación: {titles[key]}'))
+
+    ask('child')
+    expect(entry('child')).to_contain_text('Vuelve también lo que Kairos extrajo de ella.')
+    expect(entry('child').get_by_role('checkbox')).to_have_count(0)
+    capture(page, 'E2E-05-confirm')
+    activate(button(page, f'Cancelar: {titles["child"]}'))
+    expect(button(page, f'Recuperar: {titles["child"]}')).to_be_focused()
+
+    ask('asked')
+    box = page.get_by_role('checkbox', name=f'Volver a extraer: {titles["asked"]}', exact=True)
+    expect(box).not_to_be_checked()
+    capture(page, 'E2E-05-confirm-extract')
+
+    # A refusal of the server: the project stopped capturing while the page was open.
+    store.set_policy(admin, pid, {'capture_mode': 'off', 'temporal_projection': True})
+    ask('refused')
+    confirm_it('refused')
+    expect(entry('refused').locator('.trash-said')).to_have_text('Este proyecto tiene la captura desactivada. Actívala para recuperar memorias.')
+    expect(page.locator('.trash-status')).to_have_text('')
+    assert row_of('refused')['deleted']
+    capture(page, 'E2E-05-refusal')
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': True})
+    activate(button(page, f'Cancelar: {titles["refused"]}'))
+
+    ask('ui')
+    confirm_it('ui')
+    done = page.locator('.trash-note').filter(has_text=titles['ui'])
+    expect(done).to_contain_text('recuperada.')
+    expect(rows).to_have_count(4)
+    expect(page.locator('.trash-item :focus')).to_have_count(1)  # the keyboard goes on in the list
+    expect(page.locator('.view-content')).to_contain_text('4 memorias retiradas cargadas')
+
+    # The simple race: somebody else recovered it while this page showed it. The same answer, and no other version.
+    trash.restore(store, admin, pid, values['raced']['item_id'], 2)
+    ask('raced')
+    confirm_it('raced')
+    expect(page.locator('.trash-note').filter(has_text=titles['raced'])).to_contain_text('recuperada.')
+    assert row_of('raced')['version'] == 3, row_of('raced')
+
+    ask('child')
+    confirm_it('child')
+    expect(page.locator('.trash-note').filter(has_text=titles['child'])).to_contain_text('También ha vuelto lo que Kairos extrajo de ella.')
+    box.check()
+    confirm_it('asked')  # its confirmation was still open
+    expect(page.locator('.trash-note').filter(has_text=titles['asked'])).to_contain_text('la extracción está apagada en este servidor')
+    capture(page, 'E2E-05-recovered')
+
+    activate(button(page, f'Abrir su ficha: {titles["ui"]}'))
+    card = page.get_by_role('dialog')
+    expect(card).to_contain_text('Recuperada de la versión 1.')
+    capture(page, 'E2E-05-recovered-card', full_page=False)
+    page.keyboard.press('Escape')
+    search_shows(page, pid, titles['ui'], True)
+    search_shows(page, pid, titles['erased'], False)
+
+    page.goto(BASE + '/portal.html?project=trash-empty-e2e&view=memory&tab=trash')
+    expect(page.locator('.state.empty')).to_contain_text('No hay memorias retiradas.')
+    capture(page, 'E2E-05-empty')
+    # Without `write`: no tab, and the address explains why.
+    login(other, 'reader')
+    other.goto(BASE + '/portal.html?project=project-a&view=memory&tab=trash')
+    expect(other.get_by_role('heading', name='En este proyecto no puedes ver la papelera', exact=True)).to_be_visible()
+    expect(other.locator('[data-tab=trash]')).to_have_count(0)
+    expect(other.locator('.trash-item')).to_have_count(0)
+    snapshot(other, 'E2E-05-no-permission')
+
+
+PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-05-trash', trash_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
@@ -2540,6 +2677,7 @@ PROVOKED = {
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
     'E2E-02-usage': ('net::ERR_FAILED',),
     'E2E-03-review-decide': ('403',),
+    'E2E-05-trash': ('403',),
 }
 
 

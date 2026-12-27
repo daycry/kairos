@@ -10,7 +10,8 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 
 ### Añadido — Recuperar lo retirado por error (memory-learning, T-13)
 
-- **Lo que alguien retiró se puede ver y recuperar.** Vuelve como versión nueva, con su texto, y con lo que Kairos había extraído de ella. Por ahora por la API; la pantalla del portal todavía no está. [Cómo funciona](docs/integration.es.md#papelera-ver-y-recuperar-lo-retirado).
+- **Lo que alguien retiró se puede ver y recuperar.** Vuelve como versión nueva, con su texto, y con lo que Kairos había extraído de ella. [Cómo funciona](docs/integration.es.md#papelera-ver-y-recuperar-lo-retirado).
+- **El portal tiene papelera, «Memoria › Papelera»**, para quien puede escribir y leer. La ficha de una memoria recuperada dice de qué versión viene. Al retirar una memoria ahora se dice que su texto se conserva, y la retirada ya no lleva el título de la memoria. [Cómo se usa](docs/manual.es.md#papelera).
 - **Retirar no borra el texto, y se guarda sin plazo.** Para borrarlo de forma definitiva sigue haciendo falta `erase-text`, que ahora alcanza también las copias recuperadas y el título que llevara la retirada. Lo borrado así no aparece en la papelera.
 - **No vuelve lo que hoy no se guardaría**: si el filtro de secretos cambiaría algo, o el proyecto no captura, se rechaza.
 - **Para los clientes.** `GET /v1/projects/{project_id}/trash` y `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` en las versiones de una memoria; `features.trash` en `/v1/auth/me`.

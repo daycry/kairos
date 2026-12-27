@@ -336,6 +336,8 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Accept, snooze or dismiss a proposal | `POST /v1/projects/{project_id}/review/{review_id}` | Validate | — |
 | Archive a memory | `POST /v1/notes/{item_id}/archive` | Validate | — |
 | Take a memory out of the archive | `POST /v1/notes/{item_id}/unarchive` | Validate | — |
+| See what was withdrawn, in “Papelera” | `GET /v1/projects/{project_id}/trash` | Write and read | — |
+| Recover a withdrawn memory | `POST /v1/projects/{project_id}/trash/{item_id}/restore` | Write; also validate if it, or what was extracted from it, was validated | — |
 | Read a memory whole, to validate or correct it | `POST /v1/projects/{project_id}/observations/get` | Read | — |
 | See the rules | `GET /v1/rules` | Read | — |
 | See work sessions | `GET /v1/sessions` | Read | — |

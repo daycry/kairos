@@ -10,7 +10,8 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 
 ### Added — Recover what was withdrawn by mistake (memory-learning, T-13)
 
-- **What somebody withdrew can be seen and recovered.** It comes back as a new version, with its text, and with what Kairos had extracted from it. Through the API for now; the screen of the portal is not there yet. [How it works](docs/integration.md#trash-see-and-recover-what-was-withdrawn).
+- **What somebody withdrew can be seen and recovered.** It comes back as a new version, with its text, and with what Kairos had extracted from it. [How it works](docs/integration.md#trash-see-and-recover-what-was-withdrawn).
+- **The portal has a trash, “Memoria › Papelera”**, for who can write and read. The card of a recovered memory says which version it comes from. To retire a memory now says that its text stays, and the withdrawal no longer carries the title of the memory. [How to use it](docs/manual.md#papelera-trash).
 - **To withdraw deletes no text, and it is kept with no time limit.** To erase it for good you still need `erase-text`, which now also reaches the recovered copies and the title that the withdrawal may carry. What was erased that way does not show in the trash.
 - **What could not be saved today does not come back**: if the secret filter would change something, or the project does not capture, it is refused.
 - **For clients.** `GET /v1/projects/{project_id}/trash` and `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` in the versions of a memory; `features.trash` in `/v1/auth/me`.
