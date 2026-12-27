@@ -450,6 +450,7 @@ class RouteTests(ReviewFixture):
         self.sql("UPDATE memory.api_keys SET kind='oauth',client_name='x',resource='r' WHERE id=%s", actor['key_id'])
         path, request = f'notes/{self.items[0]}/', {'params': {'project_id': 'p1'}}
         with patch.object(oauth_routes, 'resources', return_value=['r']):
+            self.web = self.client()  # it reads them when it is created
             self.assertEqual((self.get(headers).status_code, self.post(path + 'archive', headers, **request).status_code), (403, 200))
             self.sql("UPDATE memory.api_keys SET scopes='[\"read\"]' WHERE id=%s", actor['key_id'])
             self.assertEqual((self.get(headers).status_code, self.post(path + 'unarchive', headers, **request).status_code), (403, 403))
