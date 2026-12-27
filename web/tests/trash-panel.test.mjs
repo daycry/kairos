@@ -46,6 +46,7 @@ const items = app => app.mount.querySelectorAll('.trash-item');
 const titles = app => items(app).map(row => words(row.querySelector('h3')));
 const content = app => words(app.mount.querySelector('.view-content'));
 const status = app => words(app.mount.querySelector('.trash-status'));
+const said = status;
 const told = row => words(row.querySelector('.trash-said'));
 const notes = app => app.mount.querySelectorAll('.trash-note');
 const posts = app => app.calls.filter(c => c.options.method === 'POST' && c.path.endsWith('/restore'));
@@ -125,8 +126,8 @@ test('recovered: it says so in its row, with a way to the card, and the neighbou
 
 test('the sentence of success is of what the server answers', async () => {
   for (const [more, expected, not] of [[{ archived: true }, /Estaba archivada y sigue archivada/, /extra/], [{ extracted: 'restored' }, /También ha vuelto lo que Kairos extrajo/, /no ha vuelto|archivada/],
-    [{ extracted: 'stays_out' }, /Lo que Kairos extrajo de ella no ha vuelto\./, /ya se había/], [{ extracted: 'requested' }, /Se ha pedido volver a extraer/, /no ha vuelto/],
-    [{ extracted: 'disabled' }, /extracción está apagada/, /Se ha pedido/], [{ extracted: 'something-new' }, /recuperada\./, /extra/]]) {
+    [{ extracted: 'stays_out' }, /Lo que Kairos extrajo de ella, o tenía pendiente de extraer, no ha vuelto\./, /ya se había/], [{ extracted: 'requested' }, /Se ha pedido volver a extraer/, /no ha vuelto/],
+    [{ extracted: 'disabled' }, /o tenía pendiente de extraer, no ha vuelto: la extracción está apagada/, /Se ha pedido/], [{ extracted: 'something-new' }, /recuperada\./, /extra/]]) {
     // The list said the opposite.
     const app = await open(server({ trash: [gone(1, { extracted: 'returns' })], restore: id => answer(id, more) })); await recover(app, 0);
     assert.match(words(notes(app)[0]), expected, JSON.stringify(more)); assert.doesNotMatch(words(notes(app)[0]), not, JSON.stringify(more));
@@ -148,11 +149,10 @@ test('an empty trash after the last one, and the focus stays on what says it', a
 const lost = () => { throw new TypeError('lost'); };
 const refusals = [
   [() => refusal(403, 'capture_disabled'), /Este proyecto tiene la captura desactivada\. Actívala para recuperar memorias\./],
-  [() => refusal(403, 'forbidden'), /No se ha recuperado\. Tu acceso no lo permite/],
+  [() => refusal(403, 'forbidden'), /No se ha recuperado\. Tu acceso no lo permite, o era una captura completa/],
   [() => refusal(422, 'sensitive_source_requires_review'), /El filtro de secretos encuentra en ella algo que hoy no se guardaría, así que no puede volver\. Guarda en una memoria nueva/],
   [() => refusal(503, 'store_busy'), /Kairos está ocupado\. Inténtalo otra vez\. Repetir no crea otra copia\./],
   [() => refusal(429, 'rate_limited'), /No se ha recuperado\. .*límite/],
-  [() => refusal(401, 'unauthorized'), /No se ha recuperado\. .*sesión ha caducado/],
   [() => refusal(422, 'validation_error'), /No se ha recuperado\. Revisa los campos/],
   [() => refusal(500, 'x'), /No se ha podido confirmar que se haya recuperado: puede que sí.*no crea otra copia/],
   [() => refusal(503, 'unavailable'), /No se ha podido confirmar/],
@@ -177,7 +177,7 @@ test('after an unknown outcome the person can send the same one again, and only 
 });
 
 test('without `validate`, a validated one says what is missing', async () => {
-  for (const more of [{ validation_status: 'validated' }, { extracted: 'returns' }]) {
+  for (const more of [{ validation_status: 'validated' }, { validation_status: 'validated', extracted: 'returns' }]) {
     const app = await open(server({ trash: [gone(1, more)], restore: () => refusal(403, 'forbidden') })); await recover(app, 0);
     assert.match(told(items(app)[0]), /Estaba validada, o lo está algo que se extrajo de ella\. Para recuperarla necesitas permiso para validar\./);
   }
@@ -193,10 +193,10 @@ const paged = async options => {
   return { app, state };
 };
 
-test('404: only that row goes, it says so without saying why, and nothing is read again', async () => {
+test('404 with a list that can still be read: only that row goes, it says so without saying why, and the place is kept', async () => {
   const { app } = await paged({ restore: () => refusal(404, 'not_found') }); const before = reads(app).length;
   await recover(app, 4);
-  assert.deepEqual(titles(app), ['Memoria 1', 'Memoria 2', 'Memoria 3', 'Memoria 4', 'Memoria 6']); assert.equal(reads(app).length, before);
+  assert.deepEqual(titles(app), ['Memoria 1', 'Memoria 2', 'Memoria 3', 'Memoria 4', 'Memoria 6']); assert.ok(reads(app).length > before, 'the list is read, to know that there is still access');
   assert.equal(words(notes(app)[0]), '«Memoria 5»: Ya no está en la papelera.'); assert.equal(focused(app), 'Recuperar: Memoria 6'); assert.match(content(app), /5 memorias retiradas cargadas · hay más/);
 });
 
@@ -215,7 +215,9 @@ test('409 trash_conflict and the row is gone: the neighbour has the focus and sa
 });
 
 test('409 trash_source_changed says what to do by how the source is now', async () => {
-  for (const [before, after, expected] of [['gone', 'gone', /Recupera antes la memoria de la que se extrajo\./], ['live', 'live', /Su origen ha cambiado\. Vuelve a extraerlo\./], ['live', 'gone', /Recupera antes la memoria/]]) {
+  const gonePhrase = /La memoria de la que se extrajo no está\. Si sigue en la papelera, recupérala antes\./;
+  const changed = /La memoria de la que se extrajo ha cambiado desde entonces, así que esta ya no puede volver\./;
+  for (const [before, after, expected] of [['gone', 'gone', gonePhrase], ['live', 'live', changed], ['live', 'gone', gonePhrase]]) {
     const app = await open(server({ trash: [gone(1, { extracted_from: 'm9', source: before })], restore: (id, body, state) => { state.trash = [{ ...state.trash[0], source: after }]; return refusal(409, 'trash_source_changed'); } }));
     await recover(app, 0); assert.match(told(items(app)[0]), expected, `${before} ${after}`); assert.equal(reads(app).length, 2);
   }
@@ -326,6 +328,85 @@ test('retiring says that the text stays and where to recover it, and sends a tit
   await app.confirm('Confirmar retirada'); await app.settle();
   assert.deepEqual([sent[0].event_type, sent[0].payload], ['delete', { title: 'Retirada en el portal', content: '' }]);
   assert.match(words(app.dialog()), /La puedes recuperar en «Memoria», pestaña «Papelera»\./);
+});
+
+test('404 because the person is out of the project: the list is emptied and says why', async () => {
+  for (const [code, name, why] of [[404, 'not_found', /ya no tienes acceso/], [403, 'forbidden', /no permite/], [401, 'unauthorized', /sesión ha caducado/]]) {
+    let out = false;
+    const app = await open(server({ restore: () => { out = true; return refusal(404, 'not_found'); }, fail: route => out && route === '/v1/projects/alpha/trash' ? refusal(code, name) : undefined }));
+    await recover(app, 0);
+    assert.equal(items(app).length, 0, String(code)); assert.equal(notes(app).length, 0); assert.doesNotMatch(content(app), /Memoria \d|Ya no está en la papelera|cargada|No hay memorias/);
+    assert.match(said(app), /No se pudo cargar la lista\./); assert.match(said(app), why);
+  }
+});
+
+test('401 when recovering empties the list, as when reading', async () => {
+  const app = await open(server({ restore: () => refusal(401, 'unauthorized') }));
+  await recover(app, 0);
+  assert.equal(items(app).length, 0); assert.doesNotMatch(content(app), /Memoria \d|cargada|No hay memorias/);
+  assert.match(said(app), /No se ha recuperado\. La sesión ha caducado\. Vuelve a entrar\./); assert.equal(app.document.activeElement, app.mount.querySelector('.trash-status'));
+  assert.equal(reads(app).length, 1);
+});
+
+test('without `validate`, a refusal of an observed one with something extracted gives the two causes', async () => {
+  const app = await open(server({ trash: [gone(1, { extracted: 'returns' })], restore: () => refusal(403, 'forbidden') })); await recover(app, 0);
+  assert.equal(told(items(app)[0]), 'No se ha recuperado. O lo que se extrajo de ella está validado y necesitas permiso para validar, o era una captura completa y el proyecto ya no la admite.');
+});
+
+test('the same memory number in two projects is not the same memory', async () => {
+  const state = server({ projects: ['alpha', 'beta'], trash: [gone(80)] });
+  const app = await open(state, { route: '?view=memory&tab=trash', capabilities: person(['read', 'write'], true, ['alpha', 'beta']) });
+  await recover(app, 0); const chooser = app.named('trash-project'); chooser.value = 'beta'; chooser.dispatchEvent(new Event('change')); await app.settle();
+  assert.deepEqual(titles(app), ['Memoria 80']);
+});
+
+/** The first recovery finds its memory changed, and the reading that follows waits. */
+const slowReread = async () => {
+  const wait = held(); let count = 0;
+  const app = await open(server({ trash: many(4), restore: (id, body, state) => { if (id !== 'm1') return undefined; state.trash = state.trash.map(item => item.item_id === id ? { ...item, version: 4 } : item); return refusal(409, 'trash_conflict'); },
+    fail: async route => { if (route === '/v1/projects/alpha/trash' && ++count === 2) await wait.wait; } }));
+  await recover(app, 0);
+  return { app, wait };
+};
+
+test('a reading for one row keeps what was said of another, where it was', async () => {
+  const { app, wait } = await slowReread();
+  await recover(app, 1); assert.equal(notes(app).length, 1);
+  wait.release(); await app.settle();
+  assert.deepEqual(notes(app).map(words), ['Memoria «Memoria 2» recuperada. Abrir su ficha']);
+  assert.deepEqual(notes(app)[0].parent.children.map(node => node.dataset.id), ['m1', 'm2', 'm3', 'm4']);
+});
+
+test('a reading does not take the keyboard from where the person has gone meanwhile', async () => {
+  const { app, wait } = await slowReread();
+  const other = buttonsOf(items(app)[2])[0]; other.focus();
+  wait.release(); await app.settle();
+  assert.equal(app.document.activeElement, other); assert.equal(told(items(app)[0]), 'Ha cambiado mientras la mirabas.');
+});
+
+test('two conflicts at once: each row says it, and the keyboard stays with the last one pressed', async () => {
+  const one = held(); const two = held(); let count = 0;
+  const app = await open(server({ restore: (id, body, state) => { state.trash = state.trash.map(item => item.item_id === id ? { ...item, version: 4 } : item); return refusal(409, 'trash_conflict'); },
+    fail: async route => { if (route === '/v1/projects/alpha/trash') { count++; if (count === 2) await one.wait; if (count === 3) await two.wait; } } }));
+  await recover(app, 0); await recover(app, 1); one.release(); await app.settle(); two.release(); await app.settle();
+  assert.deepEqual(items(app).map(told), ['Ha cambiado mientras la mirabas.', 'Ha cambiado mientras la mirabas.', '']); assert.equal(focused(app), 'Recuperar: Memoria 2');
+});
+
+test('with the capture off, what is said after retiring promises no recovery', async () => {
+  const note = { item_id: 'm9', project_id: 'alpha', title: 'Una nota', content: 'x', validation_status: 'observed', event_type: 'note', version: 1 };
+  for (const [mode, off] of [['off', true], ['summary', false]]) {
+    const state = server(); const base = state.handler;
+    state.handler = async (path, body, options) => {
+      if (path === '/v1/projects') return { projects: [{ id: 'alpha', title: 'alpha', categories: [], capture_mode: mode }] };
+      if (path === '/v1/events') return { event_id: body.event_id, item_id: body.item_id, version: body.version, status: 'accepted', jobs: [] };
+      if (path.startsWith('/v1/notes?')) return { items: [note], has_more: false };
+      return base(path, body, options);
+    };
+    const app = await open(state, { route: '?view=memory&project=alpha' });
+    await app.click('Una nota'); await app.settle(); await app.confirm('Retirar'); await app.confirm('Confirmar retirada'); await app.settle();
+    assert.equal(/La puedes recuperar/.test(words(app.dialog())), !off, mode);
+    assert.equal(/Está en «Memoria», pestaña «Papelera»\. Mientras la captura siga desactivada en este proyecto, no se podrá recuperar\./.test(words(app.dialog())), off, mode);
+  }
 });
 
 test('with the capture off, retiring does not promise a recovery that the server would refuse', async () => {

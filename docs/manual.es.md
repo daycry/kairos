@@ -254,13 +254,15 @@ Lo retirado se guarda sin plazo. Cada fila dice el título, cuándo se retiró, 
 | Falta permiso para validar | Estaba validada, o lo está algo que se extrajo de ella: que la recupere alguien que valide |
 | La captura está desactivada | Actívala en [Captura](#captura) |
 | Ha cambiado mientras la mirabas | La lista se vuelve a leer: compruébala y repite si quieres |
-| Recupera antes la memoria de la que se extrajo | Si no está en la papelera, no se puede recuperar esta |
-| Su origen ha cambiado | La memoria de la que salió dice ahora otra cosa, así que esta no vuelve |
+| La memoria de la que se extrajo no está | Si sigue en la papelera, recupérala antes. Si no, esta no se puede recuperar |
+| La memoria de la que se extrajo ha cambiado desde entonces | Esta ya no puede volver |
 | El filtro de secretos encuentra algo | No puede volver. Guarda lo que necesites en una memoria nueva, sin ese dato, y pide que borren esta |
 | Ya no está en la papelera | No se dice por qué |
 | No se ha podido confirmar | Se perdió la respuesta: puede que sí se haya recuperado. Repetir la misma recuperación no crea otra copia |
 
 Ninguna recuperación se repite sola.
+
+**Los equipos con `kairos-mem`.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
 
 ## Revisión
 

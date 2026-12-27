@@ -14,6 +14,7 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 - **The portal has a trash, “Memoria › Papelera”**, for who can write and read. The card of a recovered memory says which version it comes from. To retire a memory now says that its text stays, and the withdrawal no longer carries the title of the memory. [How to use it](docs/manual.md#papelera-trash).
 - **To withdraw deletes no text, and it is kept with no time limit.** To erase it for good you still need `erase-text`, which now also reaches the recovered copies and the title that the withdrawal may carry. What was erased that way does not show in the trash.
 - **What could not be saved today does not come back**: if the secret filter would change something, or the project does not capture, it is refused.
+- **Machines with kairos-mem.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
 - **For clients.** `GET /v1/projects/{project_id}/trash` and `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` in the versions of a memory; `features.trash` in `/v1/auth/me`.
 
 ### Changed — Diagnóstico shows titles (memory-learning, T-14)

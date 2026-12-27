@@ -2727,6 +2727,21 @@ def trash_flow(page, other, store, admin):
     expect(page.locator('.trash-note').filter(has_text=titles['asked'])).to_contain_text('la extracción está apagada en este servidor')
     capture(page, 'E2E-05-recovered')
 
+    # A 404 reads the list again, to know that there is still access: what was said of the other rows stays, and so does the keyboard, which a browser takes from a node that is put back.
+    restores = re.compile(r'/trash/[^/?]+/restore$')
+    page.route(restores, lambda route: route.fulfill(status=404, json={'error': {'code': 'not_found', 'message': 'Not found'}}))
+    ask('refused')
+    with page.expect_response(re.compile(r'/trash\?')):
+        confirm_it('refused')
+    nothing_left = page.locator('.state.empty')
+    expect(nothing_left).to_contain_text('No hay memorias retiradas.')
+    expect(page.locator('.trash-note')).to_have_count(5)
+    gone = page.locator('.trash-note').filter(has_text=titles['refused']).locator('.trash-said')
+    expect(gone).to_contain_text('Ya no está en la papelera.')
+    expect(gone).to_be_focused()
+    capture(page, 'E2E-05-gone')
+    page.unroute(restores)
+
     activate(button(page, f'Abrir su ficha: {titles["ui"]}'))
     card = page.get_by_role('dialog')
     expect(card).to_contain_text('Recuperada de la versión 1.')
@@ -2734,6 +2749,31 @@ def trash_flow(page, other, store, admin):
     page.keyboard.press('Escape')
     search_shows(page, pid, titles['ui'], True)
     search_shows(page, pid, titles['erased'], False)
+
+    # Retiring with the capture off promises no recovery.
+    store.set_policy(admin, pid, {'capture_mode': 'off', 'temporal_projection': True})
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, titles['ui'])
+    activate(button(card, 'Retirar'))
+    activate(button(card, 'Confirmar retirada'))
+    expect(card).to_contain_text('Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.')
+    expect(card).not_to_contain_text('La puedes recuperar')
+    capture(page, 'E2E-05-withdrawn-capture-off', full_page=False)
+    page.keyboard.press('Escape')
+    store.set_policy(admin, pid, {'capture_mode': 'summary', 'temporal_projection': True})
+
+    # The session ends between the list and the press: no title stays.
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory&tab=trash')
+    expect(rows).to_have_count(2)
+    page.route(restores, lambda route: route.fulfill(status=401, json={'error': {'code': 'unauthorized', 'message': 'Unauthorized'}}))
+    ask('ui')
+    confirm_it('ui')
+    expect(rows).to_have_count(0)
+    expect(page.locator('.trash-status')).to_have_text('No se ha recuperado. La sesión ha caducado. Vuelve a entrar.')
+    expect(page.locator('.trash-status')).to_be_focused()
+    expect(page.locator('.view-content')).not_to_contain_text(titles['refused'])
+    capture(page, 'E2E-05-session-ended')
+    page.unroute(restores)
 
     page.goto(BASE + '/portal.html?project=trash-empty-e2e&view=memory&tab=trash')
     expect(page.locator('.state.empty')).to_contain_text('No hay memorias retiradas.')
@@ -2764,7 +2804,7 @@ PROVOKED = {
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
     'E2E-02-usage': ('net::ERR_FAILED',),
     'E2E-03-review-decide': ('403',),
-    'E2E-05-trash': ('403',),
+    'E2E-05-trash': ('403', '404', '401'),
 }
 
 

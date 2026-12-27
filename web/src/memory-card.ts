@@ -256,7 +256,8 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
         + (off ? ' Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.' : '')
       : 'La memoria deja de salir en las listas y en las búsquedas. Su historial se conserva.', extractedNote('También', derived)].filter(Boolean).join(' '), 'Confirmar retirada', 'button danger', () => event('delete', { title: 'Retirada en el portal', content: '' }),
       () => { announce('Memoria retirada.'); if (step) { settled(ref, 'Retirada.'); return; } use.replaceChildren();
-        area.replaceChildren(el('p', '', `Ya no sale en las listas ni en las búsquedas.${tools.trash && may(ref.project_id, 'read') ? ' La puedes recuperar en «Memoria», pestaña «Papelera».' : ''}`)); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
+        const where = !tools.trash || !may(ref.project_id, 'read') ? '' : off ? ' Está en «Memoria», pestaña «Papelera». Mientras la captura siga desactivada en este proyecto, no se podrá recuperar.' : ' La puedes recuperar en «Memoria», pestaña «Papelera».';
+        area.replaceChildren(el('p', '', `Ya no sale en las listas ni en las búsquedas.${where}`)); status.textContent = 'Retirada recibida.'; }), 'button quiet danger'));
     if (changes && off) actions.append(el('p', 'hint', 'La captura está desactivada en este proyecto: no se pueden guardar versiones nuevas.'));
     actions.append(bar, asked);
 

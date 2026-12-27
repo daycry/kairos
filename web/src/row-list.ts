@@ -48,16 +48,26 @@ export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = E
   let seen: { id: string; opener: HTMLElement } | undefined;
   let cursor: string | null = null; let generation = 0; let reading = false; let drawn = false;
   signal.addEventListener('abort', () => wait?.stop(), { once: true });
+  /** The newest reading. Whoever asked for an older one waits for it. */
+  let latest: Promise<boolean> = Promise.resolve(false);
 
-  /** Reads until there are `want` rows, from the start or from where it was left (`append`). `said` stays in the status. */
-  async function read(append: boolean, want: number, said?: Message): Promise<boolean> {
+  /** Reads until there are `want` rows, from the start or from where it was left (`append`). `said` stays in the status. Ends when this reading, or a newer one that overtook it, has. */
+  function read(append: boolean, want: number, said?: Message): Promise<boolean> { return latest = fetchRows(append, want, said); }
+
+  async function overtaken(said?: Message): Promise<boolean> {
+    if (signal.aborted || !await latest) return false;
+    if (said) put(status, said());
+    return true;
+  }
+
+  async function fetchRows(append: boolean, want: number, said?: Message): Promise<boolean> {
     const current = ++generation; last = () => read(append, want, said); wait?.stop(); again.hidden = true; reading = true; more.setAttribute('aria-disabled', 'true');
     put(status, said?.() ?? (drawn ? 'Actualizando…' : options.loading));
     try {
       const found: Item[] = []; let from = append ? cursor : null; let page: Answer;
       do {
         page = await options.page(from);
-        if (signal.aborted || current !== generation) return false;
+        if (signal.aborted || current !== generation) return overtaken(said);
         if (!Array.isArray(page.items) || page.has_more && !page.next_cursor) throw new MemoryApiError(502, 'invalid_response');
         found.push(...page.items); from = page.has_more ? page.next_cursor : null;
       } while (from && found.filter(item => !options.done(item)).length < want);
@@ -68,16 +78,38 @@ export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = E
         const kept = before.get(id); const entry = kept?.key === options.key(item) ? kept : options.draw(item);
         rows.set(id, entry); if (append) list.append(entry.node);
       }
-      if (!append) list.replaceChildren(...[...rows.values()].map(entry => entry.node));
+      if (!append) redraw();
       put(status, said?.() ?? ''); counted(); return true;
     } catch (error) {
-      if (signal.aborted || current !== generation) return false;
+      if (signal.aborted || current !== generation) return overtaken(said);
       // No access any more: the titles do not stay, neither in the rows nor in what was being said.
       const shut = error instanceof MemoryApiError && [401, 403, 404].includes(error.status);
-      if (shut) { rows.clear(); cursor = null; list.replaceChildren(); none.replaceChildren(); options.shut?.(); count.textContent = ''; more.hidden = true; }
+      if (shut) clear();
       wait = retryAfterLimit({ error, clock, button: again, owner: list, retry: () => last() });
       put(status, [...(shut ? [] : said?.() ?? []), ` No se pudo cargar la lista. ${reason(error)}${wait.said}`]); again.hidden = false; return false;
     } finally { if (current === generation) { reading = false; more.removeAttribute('aria-disabled'); } }
+  }
+
+  /** The rows as they are now. What was said of one that is gone stays where it was, and the keyboard too when what had it is still there. */
+  function redraw(): void {
+    const next = [...rows.values()].map(entry => entry.node); let at = 0;
+    for (const node of Array.from(list.children) as HTMLElement[]) {
+      const id = node.dataset.id ?? ''; const row = rows.get(id);
+      if (row) at = next.indexOf(row.node) + 1;
+      else if (node.className.includes(`${prefix}-note`)) next.splice(at++, 0, node);
+    }
+    const had = document.activeElement as HTMLElement | null;
+    list.replaceChildren(...next);
+    // Putting a node back takes the focus off it.
+    if (had && had !== document.body && had !== document.activeElement && had.isConnected) had.focus({ preventScroll: true });
+  }
+
+  /** Takes away every row and what was said of them. */
+  function clear(): void { rows.clear(); cursor = null; list.replaceChildren(); none.replaceChildren(); options.shut?.(); count.textContent = ''; more.hidden = true; }
+
+  /** The session ended while acting: as when it ends while reading, and no reading on its way brings the rows back. */
+  function shut(): void {
+    generation++; latest = Promise.resolve(false); reading = false; more.removeAttribute('aria-disabled'); wait?.stop(); again.hidden = true; clear();
   }
 
   async function loadMore(): Promise<void> {
@@ -94,7 +126,7 @@ export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = E
   }
   function first(ids: string[]): Row | undefined { return ids.map(id => rows.get(id)).find(Boolean); }
   /** The keyboard is in that row, or nowhere. */
-  function held(node: HTMLElement): boolean { return document.activeElement === document.body || document.activeElement?.closest(`.${prefix}-item`) === node; }
+  function held(node: HTMLElement | undefined): boolean { return document.activeElement === document.body || !!node && document.activeElement?.closest(`.${prefix}-item`) === node; }
 
   /** Something changed from a card: as many rows as there were, and back to the same one or its neighbour. */
   async function refresh(): Promise<boolean> {
@@ -122,7 +154,9 @@ export function mountRows<Item, Answer extends Page<Item>, Row extends Entry = E
   }
 
   return {
-    rows, read, refresh, around, first, held, counted, drop,
+    rows, read, refresh, around, first, held, counted, drop, shut,
+    /** After a row is found gone: whether there is still access, keeping as many rows as there were. */
+    verify: () => read(false, rows.size || 1),
     /** More pages wait. */
     hasMore: () => !!cursor,
     opened: (id: string, opener: HTMLElement) => { seen = { id, opener }; },

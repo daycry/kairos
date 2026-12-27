@@ -93,6 +93,8 @@ function memoryTools(): MemoryTools {
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }
+/** For answers that name a memory and may arrive late: not to another account that has entered in this browser. */
+function toWhoeverAsked(): (message: Sentence) => void { const who = actor?.id; return message => { if (actor?.id === who) announce(message); }; }
 /** `retry` only reads: after a limit it is called once without anybody pressing the button. */
 function failure(target: HTMLElement, error: unknown, retry?: () => unknown): void {
   target.replaceChildren(); const box = el('div', 'state error'); const words = el('p'); box.append(el('strong', '', 'No se pudo cargar'), words); let said = formatError(error);
@@ -318,7 +320,8 @@ function renderView(focus = true): void {
   if (view === 'project') { projectView(); return; }
   if (view === 'review') {
     const chosen = tab;
-    open(import('./review-panel.ts'), ({ mountReview }) => { refreshView = mountReview({ target: content, api, signal, projects: inView(), category, capabilities, tab: chosen, announce, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory) }); });
+    const heard = toWhoeverAsked();
+    open(import('./review-panel.ts'), ({ mountReview }) => { refreshView = mountReview({ target: content, api, signal, projects: inView(), category, capabilities, tab: chosen, announce: heard, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory) }); });
     return;
   }
   if (view === 'home') for (const { id, offer } of offersTo(capabilities, actor!.id)) {
@@ -348,9 +351,8 @@ function renderView(focus = true): void {
       if (section === 'deliveries') refreshLiveMemory = refresh; else refreshView = () => refresh(true); });
   }
   else if (tab === 'trash') {
-    // A late answer names a memory: it is said only to whoever asked.
-    const who = actor?.id;
-    open(import('./trash-panel.ts'), ({ mountTrash }) => { refreshView = mountTrash({ target: content, api, signal, projects: inView(), category, capabilities, announce: message => { if (actor?.id === who) announce(message); }, openMemory: memory => openMemory(memoryTools(), memory) }); });
+    const heard = toWhoeverAsked();
+    open(import('./trash-panel.ts'), ({ mountTrash }) => { refreshView = mountTrash({ target: content, api, signal, projects: inView(), category, capabilities, announce: heard, openMemory: memory => openMemory(memoryTools(), memory) }); });
   }
   else refreshLiveMemory = mountMemory({ ...panel, filter, filtered, memoryCard: card, openDocument: detailsDialog }, tab as 'memories' | 'rules' | 'documents');
 }

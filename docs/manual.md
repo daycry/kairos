@@ -254,13 +254,15 @@ What is withdrawn is kept with no time limit. Each row gives the title, when it 
 | Permission to validate is missing | It was validated, or something extracted from it was: somebody who validates has to recover it |
 | Capture is off | Turn it on in [Captura](#captura-capture) |
 | It changed while you were looking | The list is read again: check it and repeat if you want |
-| Recover first the memory it was extracted from | If that one is not in the trash, this one cannot be recovered |
-| Its source has changed | The memory it came from says something else now, so this one does not come back |
+| The memory it was extracted from is not there | If it is still in the trash, recover it first. If it is not, this one cannot be recovered |
+| The memory it was extracted from has changed since | This one can no longer come back |
 | The secret filter finds something | It cannot come back. Save what you need in a new memory, without that data, and ask for this one to be erased |
 | Ya no está en la papelera (no longer there) | It does not say why |
 | It could not be confirmed | The answer was lost: it may have been recovered. Repeating the same recovery creates no other copy |
 
 No recovery is repeated by itself.
+
+**Machines with `kairos-mem`.** Up to `kairos-mem` 1.11, a recovered memory stays hidden on the machines where it had already been seen as withdrawn; from 1.12.0 it comes back by itself. What somebody forgot there with `memory forget` does not come back to that machine in any version.
 
 ## Revisión (Review)
 

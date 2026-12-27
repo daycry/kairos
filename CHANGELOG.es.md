@@ -14,6 +14,7 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 - **El portal tiene papelera, «Memoria › Papelera»**, para quien puede escribir y leer. La ficha de una memoria recuperada dice de qué versión viene. Al retirar una memoria ahora se dice que su texto se conserva, y la retirada ya no lleva el título de la memoria. [Cómo se usa](docs/manual.es.md#papelera).
 - **Retirar no borra el texto, y se guarda sin plazo.** Para borrarlo de forma definitiva sigue haciendo falta `erase-text`, que ahora alcanza también las copias recuperadas y el título que llevara la retirada. Lo borrado así no aparece en la papelera.
 - **No vuelve lo que hoy no se guardaría**: si el filtro de secretos cambiaría algo, o el proyecto no captura, se rechaza.
+- **Equipos con kairos-mem.** Hasta `kairos-mem` 1.11, una memoria recuperada sigue oculta en los equipos donde ya se había visto retirada; desde la 1.12.0 vuelve sola. Lo que alguien olvidó allí con `memory forget` no vuelve a ese equipo en ninguna versión.
 - **Para los clientes.** `GET /v1/projects/{project_id}/trash` y `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` en las versiones de una memoria; `features.trash` en `/v1/auth/me`.
 
 ### Cambiado — Diagnóstico enseña títulos (memory-learning, T-14)

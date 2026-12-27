@@ -2,7 +2,7 @@ import { MemoryApiError, unanswered, type MemoryApi } from './memory-api.ts';
 import type { MemoryRef } from './memory-card.ts';
 import { mountList } from './list-panel.ts';
 import { reviewsIn, type Capabilities, type Project, type ReviewDecided, type ReviewPage, type ReviewProposal, type Row } from './memory-types.ts';
-import { badge, button, date, day, el, empty, formatError, projectChoice, put, text, type Sentence } from './portal-ui.ts';
+import { badge, button, date, day, el, empty, formatError, projectChoice, put, reason, text, type Sentence } from './portal-ui.ts';
 import { about, mountRows, toldBox, untitled, type Entry, type Message } from './row-list.ts';
 
 export interface ReviewPanel {
@@ -155,20 +155,31 @@ function proposals({ api, announce, openMemory }: ReviewPanel, { target, status,
       : () => [...about('No se ha guardado la decisión sobre ', title, '. '), formatError(error)];
     if (gone) done.add(id);
     if (signal.aborted) { announce(message()); return; }
-    const row = rows.get(id); if (!row) { put(status, message()); return; }
-    if (gone) { await list.drop(id, row, message); return; }
+    // The session ended: no title stays, not even in what is said.
+    if (answered === 401) { list.shut(); put(status, `No se ha guardado la decisión. ${formatError(error)}`); if (held(undefined)) status.focus(); return; }
+    const row = rows.get(id);
+    if (gone) {
+      if (row) await list.drop(id, row, message); else put(status, message());
+      // A 404 is also the answer to somebody who is out of the project: the list says whether it can still be read.
+      if (answered === 404) await list.verify();
+      return;
+    }
+    if (!row) { put(status, message()); return; }
     put(row.told, message());
     if (!stale && !unknown) return;
     const here = held(row.node); const near = [id, ...around(id)];
     if (!await read(false, rows.size)) return;
     const back = first(near); put(back?.told ?? status, message());
-    if (here) (back?.focus ?? status).focus();
+    // The person may have gone on to another row while the list was being read.
+    if (here && held(back?.node)) (back?.focus ?? status).focus();
   }
 }
 
 function archived({ api, announce, memoryCard }: ReviewPanel, { target, status, signal, project }: Place): Refresh {
   const sending = new Set<string>();
   target.append(el('p', 'muted', 'Lo archivado no sale en las búsquedas, el contexto ni las listas. No se ha borrado: al desarchivarlo vuelve con su texto y sus versiones.'), status);
+  /** No access any more: the archived titles go, and why is said. */
+  const shut = (error: unknown) => { target.replaceChildren(status); put(status, `No se pudo cargar la lista. ${reason(error)}`); status.focus(); };
   return mountList({ target, api, signal, projects: [project], category: '', endpoint: 'notes', only: { archived: 'only' }, announce, forget: () => status.replaceChildren(),
     nothing: ['No hay nada archivado', 'Lo que archives aparecerá aquí, listo para desarchivar.'],
     card: (row, refresh) => {
@@ -188,7 +199,13 @@ function archived({ api, announce, memoryCard }: ReviewPanel, { target, status, 
         : answered !== 429 && unanswered(error) ? () => about('No se ha podido confirmar que ', title, ' se haya desarchivado. Pulsa «Actualizar» para ver cómo está; repetirlo no cambia nada.')
         : () => [...about('No se ha desarchivado ', title, '. '), formatError(error)];
       if (signal.aborted) { announce(message()); return; }
-      put(told, message()); made.disabled = answered === 404; return;
+      if (answered === 401) { shut(error); return; }
+      put(told, message()); made.disabled = answered === 404;
+      if (answered !== 404) return;
+      // Also the answer to somebody who is out of the project: one reading says whether the list can still be seen.
+      try { await api.request(`/v1/notes?${new URLSearchParams({ project_id: project.id, archived: 'only', limit: '1' })}`, 'GET', undefined, signal); }
+      catch (unread) { if (!signal.aborted && unread instanceof MemoryApiError && [401, 403, 404].includes(unread.status)) shut(unread); }
+      return;
     } finally { sending.delete(id); }
     const message = about('', title, ' desarchivada: vuelve a salir en las búsquedas y en el contexto. No se propondrá archivarla durante un tiempo.');
     if (signal.aborted) { announce(message); return; }

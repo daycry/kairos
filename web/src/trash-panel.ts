@@ -14,8 +14,7 @@ type Refresh = () => Promise<boolean>;
 interface Row extends Entry { version: number; busy: (on: boolean) => void }
 
 const nothing: Refresh = async () => true;
-/** The withdrawal and not only the memory: withdrawn again, it is a new one. */
-const withdrawal = (item: TrashItem) => `${item.item_id}:${item.version}`;
+
 const kinds: [string, string][] = [
   ['Archivar', 'para lo que ya no hace falta. Deja de salir en las búsquedas, el contexto y las listas, y quien puede validar la desarchiva en «Revisión».'],
   ['Retirar', 'para lo que no debe usarse. Deja de salir en las listas y en las búsquedas y viene aquí, donde quien puede escribir la recupera.'],
@@ -28,9 +27,9 @@ function restored({ extracted, archived }: TrashRestored, title: string, asked: 
     archived ? ' Estaba archivada y sigue archivada.' : '',
     extracted === 'restored' ? ' También ha vuelto lo que Kairos extrajo de ella.'
       : extracted === 'requested' ? ' Se ha pedido volver a extraer de ella.'
-      : extracted === 'disabled' ? ' Lo que Kairos extrajo de ella no ha vuelto: la extracción está apagada en este servidor.'
+      : extracted === 'disabled' ? ' Lo que Kairos extrajo de ella, o tenía pendiente de extraer, no ha vuelto: la extracción está apagada en este servidor.'
       // With the box ticked, only a recovery that was already done answers this.
-      : extracted === 'stays_out' ? ` Lo que Kairos extrajo de ella no ha vuelto.${asked ? ' No se ha pedido volver a extraer: ya se había recuperado antes.' : ''}`
+      : extracted === 'stays_out' ? ` Lo que Kairos extrajo de ella, o tenía pendiente de extraer, no ha vuelto.${asked ? ' No se ha pedido volver a extraer: ya se había recuperado antes.' : ''}`
       : asked ? ' No se ha pedido volver a extraer de ella.' : '',
   ].join('');
   return () => [...about('Memoria ', title, ' recuperada.'), ...(more ? [more] : [])];
@@ -76,6 +75,8 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
     nothing: none => empty(none, 'La papelera está vacía', 'No hay memorias retiradas.'),
   });
   const { rows, read, around, first, held } = list;
+  /** The withdrawal and not only the memory: withdrawn again, it is a new one. */
+  function withdrawal(item: TrashItem): string { return `${project.id}:${item.item_id}:${item.version}`; }
   void read(false, 1);
   return list.refresh;
 
@@ -147,11 +148,14 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
     const code = error instanceof MemoryApiError ? error.code : ''; const answered = error instanceof MemoryApiError ? error.status : 0;
     if (answered === 404) return 'Ya no está en la papelera.';
     if (code === 'trash_conflict') return 'Ha cambiado mientras la mirabas.';
-    if (code === 'trash_source_changed') return source === 'gone' ? 'Recupera antes la memoria de la que se extrajo.' : 'Su origen ha cambiado. Vuelve a extraerlo.';
+    if (code === 'trash_source_changed') return source === 'gone' ? 'La memoria de la que se extrajo no está. Si sigue en la papelera, recupérala antes.' : 'La memoria de la que se extrajo ha cambiado desde entonces, así que esta ya no puede volver.';
     if (code === 'capture_disabled') return 'Este proyecto tiene la captura desactivada. Actívala para recuperar memorias.';
-    if (code === 'forbidden') return !validates && (item.validation_status === 'validated' || item.extracted === 'returns')
-      ? 'Estaba validada, o lo está algo que se extrajo de ella. Para recuperarla necesitas permiso para validar.'
-      : 'No se ha recuperado. Tu acceso no lo permite, o era una captura completa y el proyecto ya no la admite.';
+    if (code === 'forbidden') {
+      if (!validates && item.validation_status === 'validated') return 'Estaba validada, o lo está algo que se extrajo de ella. Para recuperarla necesitas permiso para validar.';
+      // The list does not say whether what was extracted is validated: the answer is the same for both causes.
+      if (!validates && item.extracted === 'returns') return 'No se ha recuperado. O lo que se extrajo de ella está validado y necesitas permiso para validar, o era una captura completa y el proyecto ya no la admite.';
+      return 'No se ha recuperado. Tu acceso no lo permite, o era una captura completa y el proyecto ya no la admite.';
+    }
     if (code === 'sensitive_source_requires_review') return 'El filtro de secretos encuentra en ella algo que hoy no se guardaría, así que no puede volver. Guarda en una memoria nueva lo que necesites, sin ese dato, y pide a un administrador que borre esta de forma definitiva.';
     // The two answers of a server that wrote nothing because something was held.
     if (code === 'store_busy' || code === 'store_timeout') return 'Kairos está ocupado. Inténtalo otra vez. Repetir no crea otra copia.';
@@ -166,8 +170,11 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
     const titled: Message = () => [...about('', title, ': '), ...[refusal(item, error, source)].flat()];
     if (gone) done.add(withdrawal(item));
     if (signal.aborted) { announce(titled()); return; }
-    const row = rows.get(id); if (!row) { put(status, titled()); return; }
-    if (gone) { await list.drop(id, row, titled); return; }
+    if (error instanceof MemoryApiError && error.status === 401) { list.shut(); put(status, refusal(item, error, source)); if (held(undefined)) status.focus(); return; }
+    const row = rows.get(id);
+    // Also the answer of somebody who is out of the project: the list says whether it can still be read.
+    if (gone) { if (row) await list.drop(id, row, titled); else put(status, titled()); await list.verify(); return; }
+    if (!row) { put(status, titled()); return; }
     put(row.told, refusal(item, error, source));
     if (code !== 'trash_conflict' && code !== 'trash_source_changed') return;
     // The list says how it is now.
@@ -176,6 +183,7 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
     const fresh = rows.get(id); const back = first(near);
     if (fresh) { source = (JSON.parse(fresh.key) as TrashItem).source; put(fresh.told, refusal(item, error, source)); }
     else put(back?.told ?? status, titled());
-    if (here) (back?.focus ?? status).focus();
+    // The person may have gone on to another row while the list was being read.
+    if (here && held(back?.node)) (back?.focus ?? status).focus();
   }
 }
