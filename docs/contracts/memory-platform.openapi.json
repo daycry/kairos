@@ -4434,6 +4434,11 @@
       "ReviewPage": {
         "additionalProperties": false,
         "properties": {
+          "archive_after_days": {
+            "description": "Days without use after which this server proposes a memory (`MEMORY_ARCHIVE_AFTER_DAYS`). 0: it proposes nothing; what was proposed stays to be decided.",
+            "title": "Archive After Days",
+            "type": "integer"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -4474,7 +4479,8 @@
           "items",
           "next_cursor",
           "has_more",
-          "measured_since"
+          "measured_since",
+          "archive_after_days"
         ],
         "title": "ReviewPage",
         "type": "object"

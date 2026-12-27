@@ -38,8 +38,8 @@ verificacion: obligatoria
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
 | Fase 1 — Entrega 1: contexto útil y medido | 8 | 10 | 80.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
-| Fase 2 — Entrega 2: papelera y revisión | 1 | 7 | 14.3% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **9** | **17** | **52.9%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| Fase 2 — Entrega 2: papelera y revisión | 2 | 7 | 28.6% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **10** | **17** | **58.8%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -440,7 +440,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-12 — La vista «Revisión» (Kairos)
 
 - **Descripción**: Una página del portal reúne lo que espera una decisión y lo archivado. Se acepta, se pospone o se rechaza con el título delante y la ficha a un clic.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-27
 - **Tiempo humano**: est. 38,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,9h · real —
 - **Supervisión**: est. 1,0h (≈25 % IA) · real —
@@ -451,12 +452,29 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
 
 **Criterios de aceptación**
-- [ ] Cada propuesta dice en una frase por qué está ahí y qué pasará al aceptarla.
-- [ ] Quien no tiene `validate` no ve la entrada del menú; con la dirección a mano, recibe una explicación.
-- [ ] Vacía, dice desde cuándo se mide y cuándo puede aparecer la primera propuesta.
-- [ ] Archivar desde la ficha y desarchivar desde la lista funcionan, y la memoria vuelve a la búsqueda.
-- [ ] Si otra persona ya decidió, lo dice y recarga; no repite la acción.
-- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+- [x] Cada propuesta dice en una frase por qué está ahí y qué pasará al aceptarla.
+- [x] Quien no tiene `validate` no ve la entrada del menú; con la dirección a mano, recibe una explicación.
+- [x] Vacía, dice desde cuándo se mide y cuándo puede aparecer la primera propuesta.
+- [x] Archivar desde la ficha y desarchivar desde la lista funcionan, y la memoria vuelve a la búsqueda.
+- [x] Si otra persona ya decidió, lo dice y recarga; no repite la acción.
+- [x] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+**Evidencia** (cerrada el 2026-12-27)
+
+- **Navegador:** 51 comprobaciones, 0 fallos, sobre `03b01cc` ([ejecución 52122848044](https://github.com/daycry/kairos/actions/runs/52122848044)), con `E2E-03` y `E2E-04`. **CI:** 3.456 pruebas del servidor, 0 fallos y 0 saltadas ([ejecución 52122830420](https://github.com/daycry/kairos/actions/runs/52122830420)).
+- **RED:** las pruebas de la página fallaron antes del código (23 fallos al empezar y 28 al corregir la revisión).
+- **Revisión independiente:** 0 Critical, 4 Important y 9 Minor. Corregidos los Important: el rechazo de una decisión no se veía lejos del principio, nada decía que el título abre la memoria, lo pospuesto con las propuestas apagadas no volvía nunca, y un conflicto devolvía al principio de la lista. También los Minor, salvo el límite del `kind`.
+- **La API gana `archive_after_days`** en `GET /v1/projects/{id}/review`, aditivo: sin él, la página copiaba el plazo por defecto y no sabía si las propuestas están apagadas.
+- **En lo validado se quita «Descartar»:** hacía lo mismo que «Sigue valiendo» y podía leerse como descartar la memoria.
+- **Capturas:** `e2e` las sube siempre (7 días). Al hacerlo se vio que las de otras pantallas enseñaban tokens de un solo uso de servidores de prueba ya destruidos; ahora una sola función las toma y los oculta, y una prueba prohíbe saltársela.
+- **`KAIROS_MIN_TESTS`** sube a 3.456, el recuento observado; iba 200 por detrás.
+
+**Límites declarados**
+
+- **M-02 pendiente**: es de una persona.
+- Si la página queda abierta más de un día y la propuesta cambia de tipo, «Sigue valiendo» podría archivar. La página dice lo que ha pasado y se desarchiva.
+- Tras desarchivar, «Archivadas» vuelve a la primera página. Otras listas del portal conservan sus filas tras un 403.
+- Sin probar: lectores de pantalla, y el foco tras releer en un navegador real. El plazo 0 se ve con la respuesta alterada en el camino.
 
 ### T-13 — Papelera: recuperar lo retirado por error (Kairos) · condicionada a la decisión del usuario
 

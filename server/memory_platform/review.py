@@ -196,7 +196,7 @@ def _place(cursor, binding):
         raise MemoryError('invalid_cursor', 'Cursor does not match this list', 422) from None
 
 
-def page(store, actor, project_id, status='open', limit=50, cursor=None):
+def page(store, actor, project_id, days, status='open', limit=50, cursor=None):
     """`GET /v1/projects/{id}/review`: the proposals about memories that live and are not archived, the oldest first. It shows titles, so it needs `read` as well."""
     binding = [project_id, status]
     at, last = _place(cursor, binding)
@@ -211,7 +211,7 @@ def page(store, actor, project_id, status='open', limit=50, cursor=None):
     more, rows = len(rows) > limit, rows[:limit]
     following = {'v': 1, 'of': binding, 'at': rows[-1]['created_at'].isoformat(), 'id': str(rows[-1]['id'])} if more else None
     return {'items': [{**_entry(row), 'title': row['title'] or '', 'validation_status': row['validation_status'], 'reason': 'unused', 'created_at': row['created_at']} for row in rows],
-            'next_cursor': base64.urlsafe_b64encode(json.dumps(following, separators=(',', ':')).encode()).decode().rstrip('=') if more else None, 'has_more': more, 'measured_since': measured}
+            'next_cursor': base64.urlsafe_b64encode(json.dumps(following, separators=(',', ':')).encode()).decode().rstrip('=') if more else None, 'has_more': more, 'measured_since': measured, 'archive_after_days': days}
 
 
 def decide(store, actor, project_id, review_id, action, snooze_days, days):

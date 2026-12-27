@@ -337,7 +337,7 @@ POST /v1/context y herramienta `context`, con max_tokens: entero 800..8000, opci
 
 GET  /v1/projects/{project_id}/review?status=open&limit=50&cursor=…
   {items: [{id, kind, status, item_id, title, validation_status, reason: "unused", created_at, snoozed_until|null}],
-   next_cursor|null, has_more, measured_since: fecha|null}
+   next_cursor|null, has_more, measured_since: fecha|null, archive_after_days: entero (0 = apagado)}
 POST /v1/projects/{project_id}/review/{id}
   {action: accept|snooze|reject, snooze_days?: 1..365}                 snooze_days sin snooze: 422
   200 {id, kind, status, item_id, snoozed_until|null}                  repetir la misma decisión: 200
