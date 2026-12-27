@@ -259,7 +259,7 @@ class ChunkSearchTests(unittest.TestCase):
         for number in range(4):
             self.insert_chunks(self.pid, f'item-{number}', [[1.0 - number * 0.1, number * 0.1] + [0.0] * 766, [0.2, 0.9] + [0.0] * 766])
 
-        def slow(c, projects, model, dims, unit, categories, tags, size, arm=lambda cap=None: None):
+        def slow(c, projects, model, dims, unit, categories, tags, size, arm=lambda cap=None: None, include_archived=False):
             arm()
             c.execute('SELECT pg_sleep(10)')
         started = time.monotonic()

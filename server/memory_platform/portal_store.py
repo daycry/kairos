@@ -37,7 +37,7 @@ SCANNED = {'sessions': 'memory.sessions s WHERE s.project_id=%s', 'jobs': 'memor
            'history': 'memory.events e WHERE e.project_id=%s', 'activity-log': 'memory.events e WHERE e.project_id=%s'}  # the rest reads the live memories
 
 
-def added_filters(kind, order, since, validation_status, state, retryable=None, agent_id=None):
+def added_filters(kind, order, since, validation_status, state, retryable=None, agent_id=None, archived=None):
     """The filters of A2 and A3 that were asked for (CA-62, CA-64), checked. Only those that are present: without them the binding of a cursor, and so the answer, is the one of before."""
     found = {}
     if order is not None:
@@ -69,6 +69,10 @@ def added_filters(kind, order, since, validation_status, state, retryable=None, 
         if kind != 'sessions' or not isinstance(agent_id, str) or len(agent_id) > 200:
             raise MemoryError('invalid_filter', 'Unsupported agent filter', 422)
         found['agent_id'] = agent_id
+    if archived is not None:
+        if archived != 'only' or kind != 'notes':
+            raise MemoryError('invalid_filter', 'Unsupported archived filter', 422)
+        found['archived'] = archived
     return found
 
 
@@ -119,7 +123,7 @@ class PortalStore:
     def __init__(self, store):
         self.store = store
 
-    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None, agent_id=None):
+    def page(self, actor, project, kind='notes', *, category='', session_id='', query='', limit=50, cursor=None, order=None, since=None, validation_status=None, state=None, retryable=None, agent_id=None, archived=None):
         if kind not in ('notes', 'observations', 'rules', 'activity-log', 'sessions', 'jobs', 'history'):
             raise MemoryError('invalid_collection', 'Unknown portal collection', 422)
         if not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -128,7 +132,7 @@ class PortalStore:
         for key, maximum in (('category', 200), ('session_id', 200), ('query', 4000)):
             if not isinstance(filters[key], str) or len(filters[key]) > maximum:
                 raise MemoryError('invalid_filter', 'Collection filter exceeds its bound', 422)
-        added = added_filters(kind, order, since, validation_status, state, retryable, agent_id)
+        added = added_filters(kind, order, since, validation_status, state, retryable, agent_id, archived)
         filters.update(added)
         binding = digest(filters)
         date, anchor = cursor_anchor(cursor, binding, 'order' in filters)
@@ -137,6 +141,8 @@ class PortalStore:
         if 'retryable' in filters:
             by_state = f'{by_state} AND {RETRYABLE}'
         by_validation, validation_value = (f'AND {VALIDATION}=%s', (validation_status,)) if 'validation_status' in filters else ('', ())
+        current = 'NOT i.deleted AND i.superseded_by IS NULL'
+        live = current + (' AND i.archived_at IS NOT NULL' if archived else ' AND i.archived_at IS NULL')
         edge = None
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
@@ -144,7 +150,8 @@ class PortalStore:
                 c.execute('SET LOCAL plan_cache_mode=force_custom_plan')
             if 'validation_status' in filters or query and kind in SCANNED:
                 alias, dated = ALIASES.get(kind, 'i'), RECENT_DATES.get(kind, 'occurred_at')
-                rows = SCANNED.get(kind, 'memory.memory_items i WHERE i.project_id=%s AND NOT i.deleted AND i.superseded_by IS NULL')
+                # It only counts the rows that the page may examine. The archived count too: no index has that column, and to look at it would visit the table for each of the rows.
+                rows = SCANNED.get(kind, f'memory.memory_items i WHERE i.project_id=%s AND {live if archived else current}')
                 ahead = c.execute(f"""SELECT {alias}.id,{alias}.{dated} AS at FROM {rows} AND {seek} {by_state} ORDER BY {ordering} OFFSET %s LIMIT 2""",
                                   (project, *place, *state_value, PAGE_SCAN-1)).fetchall()
                 if len(ahead) == 2:  # the last row this page examines, and there is another after it
@@ -156,7 +163,7 @@ class PortalStore:
                 records = c.execute(f"""SELECT s.* FROM memory.sessions s WHERE s.project_id=%s
                     AND {seek} {by_agent} AND (%s='' OR s.id=%s)
                     AND (%s='' OR EXISTS(SELECT 1 FROM memory.memory_items i WHERE i.project_id=s.project_id AND i.session_id=s.id
-                        AND NOT i.deleted AND i.superseded_by IS NULL AND i.payload->>'category'=%s))
+                        AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL AND i.payload->>'category'=%s))
                     AND (%s='' OR {fts_inline(SESSION_TEXT)})
                     ORDER BY {ordering} LIMIT %s""", (project, *place, *agent, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
                 items = headed(c, project, clean(records[:limit]))
@@ -189,7 +196,7 @@ class PortalStore:
                 items = [dict(clean(row), ref=f"episodic:{project}:{row['item_id']}:{row['version']}") for row in records[:limit]]
             else:
                 records = c.execute(f"""SELECT {item_columns('i.')} FROM memory.memory_items i WHERE i.project_id=%s
-                    AND NOT i.deleted AND i.superseded_by IS NULL
+                    AND {live}
                     AND {seek} {by_validation}
                     AND (%s='' OR i.payload->>'category'=%s)
                     AND (%s='' OR i.session_id=%s)

@@ -6,6 +6,15 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
+**Esta versión lleva la base de datos a la versión 23 del esquema.** Añade una columna, dos tablas y tres índices y no quita nada. Hay que parar los servicios antes de migrar. Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
+
+### Añadido — Archivar lo que nadie usa (memory-learning, T-11)
+
+- **Una memoria se puede archivar.** Deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y no se pierde nada de ella: puedes sacarla cuando quieras.
+- **Kairos propone qué archivar y decide una persona.** Una vez al día busca memorias que nadie citó ni abrió en 180 días, solo en los proyectos que envían su uso. Nunca archiva por su cuenta, y una memoria validada solo se propone para volver a leerla. [Cómo funciona](docs/integration.es.md#archivar-lo-que-nadie-usa).
+- **`MEMORY_ARCHIVE_AFTER_DAYS`** cambia el plazo (de 90 a 365 días) o apaga las propuestas (0).
+- **Para los clientes.** `GET /v1/projects/{project_id}/review` y `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` y `/unarchive`; `include_archived` en `/v1/search` y `/v1/context`. Una memoria archivada llega con `archived: true` y sigue siendo `live`. `features.review` en `/v1/auth/me` dice si el servidor los tiene.
+
 ## [0.11.0] - 2026-12-26
 
 **Kairos cuenta qué memorias se usan, y el contexto puede tener un tope de tokens.**

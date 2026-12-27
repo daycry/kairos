@@ -141,7 +141,7 @@ class ExtendedStore:
             rows = c.execute("""SELECT e.id,e.body,e.canonical_hash,e.created_at FROM memory.events e
               JOIN memory.memory_items i ON i.project_id=e.project_id AND i.id=e.body->>'item_id'
                 AND i.version=(e.body->>'version')::integer AND i.canonical_hash=e.canonical_hash
-              WHERE e.project_id=%s AND NOT i.deleted AND i.superseded_by IS NULL
+              WHERE e.project_id=%s AND NOT i.deleted AND i.superseded_by IS NULL AND i.archived_at IS NULL
                 AND e.body->'capture'->>'hook_event' IN ('PostToolUse','PostToolUseFailure')
                 AND (%s::text IS NULL OR e.body->>'session_id'=%s)
                 AND (%s::text IS NULL OR e.id>%s)

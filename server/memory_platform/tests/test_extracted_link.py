@@ -41,7 +41,7 @@ class IngestDecisionTests(unittest.TestCase):
     """Without a database: which statement the ingestion runs over the memories extracted from the one that is written."""
     def statements(self, **changes):
         store, seen = Store('unused'), []
-        current = {'version': 1, 'canonical_hash': 'old-hash', 'deleted': False, 'superseded_by': None, 'payload': {**TEXT, 'source': {'uri': 'fixture://public'}, 'facts': [], 'tags': ['capture:summary', 'queue'], 'evidence': ['PR 12'], 'validation_status': 'observed'}}
+        current = {'version': 1, 'canonical_hash': 'old-hash', 'deleted': False, 'superseded_by': None, 'archived_at': None, 'payload': {**TEXT, 'source': {'uri': 'fixture://public'}, 'facts': [], 'tags': ['capture:summary', 'queue'], 'evidence': ['PR 12'], 'validation_status': 'observed'}}
 
         class Connection:
             def execute(self, query, params=None):

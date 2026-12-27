@@ -103,6 +103,9 @@ NO_TEXT_WRITES = {
     ('POST', PROJECT + '/extraction/reprocess'),
     ('POST', PROJECT + '/observations/get'),
     ('POST', PROJECT + '/usage'),
+    ('POST', PROJECT + '/review/{review_id}'),  # one of three words and a number
+    ('POST', '/v1/notes/{item_id}/archive'),
+    ('POST', '/v1/notes/{item_id}/unarchive'),
     ('POST', PROJECT + '/work-state/archive'),
     ('POST', PROJECT + '/team-work/archive'),
     ('POST', CORPUS + '/prime'),

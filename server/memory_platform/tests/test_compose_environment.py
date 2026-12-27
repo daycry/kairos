@@ -89,6 +89,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_every_variable_of_the_settings_reaches_the_service_that_uses_it(self):
         both, api, worker = ('memory-api', 'memory-worker'), ('memory-api',), ('memory-worker',)
         for name, value, field, expected, used_by in (
+                ('MEMORY_ARCHIVE_AFTER_DAYS', '90', 'archive_after_days', 90, both),
                 ('MEMORY_PROVIDER_TIMEOUT', '90', 'provider_timeout', 90.0, both), ('MEMORY_POOL_MIN', '2', 'pool_min', 2, both), ('MEMORY_POOL_MAX', '20', 'pool_max', 20, both),
                 ('MEMORY_POOL_TIMEOUT', '8', 'pool_timeout', 8.0, both), ('MEMORY_CONNECT_TIMEOUT', '7', 'connect_timeout', 7, both),
                 ('MEMORY_STATEMENT_TIMEOUT_MS', '20000', 'statement_timeout_ms', 20000, both), ('MEMORY_TCP_KEEPALIVES_IDLE', '40', 'keepalives_idle', 40, both),

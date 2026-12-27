@@ -22,7 +22,7 @@ from . import observability
 from . import routes_identity
 from . import schemas
 from .auth import Auth, save_write_quota
-from . import generation, limits, store_jobs, usage
+from . import generation, limits, review, store_jobs, usage
 from .config import Settings, trusted_proxies
 from .errors import MemoryError, StoreBusy, Unauthorized, Forbidden, public_store_failure, refused_text
 from .store import Store
@@ -139,6 +139,11 @@ USAGE_BATCH_ERRORS = {
     403: {'model': m.Error, 'description': 'The credential does not read this project, or it is a session: only a key or a connected application sends the use'},
     503: {'model': m.Error, 'description': 'store_busy: somebody holds one of the memories and nothing was counted; send the same batch again',
           'headers': {'Retry-After': {'description': 'Seconds until the client can retry', 'schema': {'type': 'integer', 'minimum': 1}}}},
+}
+REVIEW_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'The credential does not validate in this project, or it is a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this credential, or no such live memory or proposal in it'},
 }
 GENERATION_ERRORS = {401: ACCESS_ERRORS[401], 403: {'model': m.Error, 'description': 'Only the global administrator, with a session and, to change something, its CSRF token; never a key'}}
 GENERATION_REQUEST_ERRORS = {
@@ -506,6 +511,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def metrics_response():
         observability.refresh_queue_depth(store)
+        observability.refresh_review(store, settings.archive_after_days)
         observability.USAGE_FLUSH_AGE.set(store.usage.age())
         return Response(observability.render_metrics(), media_type=observability.METRICS_CONTENT_TYPE)
 
@@ -961,6 +967,26 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
              responses={**USAGE_ERRORS, 404: {'model': m.Error, 'description': 'No such project for this credential, or no such live memory in it'}})
     def note_usage(item_id: str, project_id: str, actor=Depends(identity)):
         return usage.of_item(store, actor, project_id, canonical_id(item_id))
+
+    # The queue of memories that nobody uses and the archiving (T-11 of memory-learning): only a person or an agent with `validate` changes something.
+    @app.get('/v1/projects/{project_id}/review', operation_id='kairos_review', response_model=m.ReviewPage,
+             responses={**USAGE_ERRORS, 403: {'model': m.Error, 'description': 'The credential does not both read and validate in this project'}})
+    def review_page(project_id: str, status: Literal['open', 'snoozed', 'accepted', 'rejected'] = 'open', limit: int = Query(default=50, ge=1, le=100),
+                    cursor: str | None = Query(default=None, max_length=1000), actor=Depends(identity)):
+        return review.page(store, actor, project_id, status, limit, cursor)
+
+    @app.post('/v1/projects/{project_id}/review/{review_id}', operation_id='kairos_review_decide', response_model=m.ReviewDecided,
+              responses={**REVIEW_ERRORS, 409: {'model': m.Error, 'description': 'review_conflict: it is decided already in another way; review_stale: the memory was validated, cited or replaced since, and was not archived'}})
+    def review_decide(project_id: str, review_id: uuid.UUID, payload: m.ReviewDecision, actor=Depends(identity)):
+        return review.decide(store, actor, project_id, review_id, payload.action, payload.snooze_days, settings.archive_after_days)
+
+    @app.post('/v1/notes/{item_id}/archive', operation_id='kairos_note_archive', response_model=m.ArchivedNote, responses=REVIEW_ERRORS)
+    def note_archive(item_id: str, project_id: str, actor=Depends(identity)):
+        return review.archive(store, actor, project_id, canonical_id(item_id), True, settings.archive_after_days)
+
+    @app.post('/v1/notes/{item_id}/unarchive', operation_id='kairos_note_unarchive', response_model=m.ArchivedNote, responses=REVIEW_ERRORS)
+    def note_unarchive(item_id: str, project_id: str, actor=Depends(identity)):
+        return review.archive(store, actor, project_id, canonical_id(item_id), False, settings.archive_after_days)
 
     from .routes_overview import add_overview_routes
     add_overview_routes(app, store, identity)  # A1, A4, A5, A6 and A9 (DC-11)

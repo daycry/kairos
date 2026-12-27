@@ -286,7 +286,7 @@ class VectorSearchPathTests(unittest.TestCase):
 
     def slow_fallback(self):
         """rank_exact stand-in that arms the fallback budget and then overruns it."""
-        def slow(c, projects, model, dims, unit, categories, tags, size, arm=lambda: None):
+        def slow(c, projects, model, dims, unit, categories, tags, size, arm=lambda: None, include_archived=False):
             arm()
             c.execute('SELECT pg_sleep(10)')
         return patch.object(store_vectors, 'rank_exact', side_effect=slow)

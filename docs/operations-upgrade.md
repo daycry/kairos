@@ -166,7 +166,7 @@ The Google configuration is in [Google setup](configuration.md#google-setup-in-m
 
 ## What each migration blocks
 
-`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts of the texts that you erased with 0.10.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
+`migrate` runs the whole schema in **a single transaction**. Either all of it is applied or nothing changes. After it, a short cleaning in another transaction deletes the usage counts and the review proposals of the texts that you erased with 0.10.0 or 0.11.0. If only that cleaning fails, the schema is already applied: repeat the same command. Each lock lasts until the end of the whole transaction, and the previous version keeps running during that phase: its requests wait or fail by their own time limits.
 
 See which versions you have applied:
 
@@ -190,6 +190,7 @@ Only the missing versions affect you:
 | 20 | What the last edit of a team list was made with | Reads and writes of `team_work_lists`, for an instant |
 | 21 | Marks of the [erased texts](operations-erase.md) | Reads and writes of `events`, `memory_items` and `documents`. From 0.9.0 or earlier, until version 22 ends building its index |
 | 22 | How many times each memory is used, and an index of the validated ones | Writes to `memory_items` while the index is built, and then to `projects`, for an instant |
+| 23 | The archive of memories and its review queue | Reads and writes of `memory_items`, and writes to `projects`, for an instant |
 
 The table follows the order in which they are applied: 18 and 19 go before 16, and 20, 21 and 22 go last.
 
@@ -199,7 +200,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
 - Version 22: 1 to 4 s with 400,000 memories.
-- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, from 7 to 14 seconds on a busy machine: each time, it looks for counts of erased memories.
+- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, half a second: each time, it looks for counts of erased memories.
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 
@@ -274,6 +275,10 @@ The rollback is complete when the containers AND `:latest` point to the previous
 | `already_at_previous`, exit code **5** | You already were at the previous version. Nothing changed |
 
 To go forward again, correct the problem and run `--apply`: it will build again.
+
+### Go back to 0.11.0
+
+**The archived memories are seen again.** Version 0.11.0 does not know the archive: they return to the searches, the context, the lists, the map and the counts, and it extracts from them again. Nothing is lost: when you update again they are archived as before, and the review queue goes on where it was. Meanwhile, a program that sends `include_archived` gets a 422, and the routes of the archive a 404.
 
 ### Go back to 0.10.0
 

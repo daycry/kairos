@@ -37,8 +37,9 @@ async def job_filters(state: Annotated[Literal['pending', 'running', 'succeeded'
     return {'state': state, 'retryable': retryable or None, **recent}
 
 
-async def note_filters(validation: dict = Depends(validation_filter), recent: dict = Depends(recent_filters)):
-    return {**validation, **recent}
+async def note_filters(archived: Annotated[Literal['only'] | None, Query(description='`only`: the archived memories, which no other list shows.')] = None,
+                       validation: dict = Depends(validation_filter), recent: dict = Depends(recent_filters)):
+    return {'archived': archived, **validation, **recent}
 
 
 async def session_filters(agent_id: Annotated[str | None, Query(max_length=200, description='Only the sessions this agent opened, and the ones it worked in according to the newest events of the project, as many as `GET /v1/overview` counts. Filtered in the server before the page.')] = None, recent: dict = Depends(recent_filters)):
@@ -81,14 +82,14 @@ RETRYABLE_SQL = f"""SELECT p.id AS project_id,n.n FROM unnest(%s::text[]) AS p(i
         SELECT count(*) AS n FROM (SELECT 1 FROM memory.jobs j WHERE j.project_id=p.id AND {RETRYABLE} ORDER BY j.created_at,j.id LIMIT %s) b) n WHERE n.n>0"""
 # Which of these projects hold a fact among the memories that follow the ones counted: it stops at the first. Index `memory_items_occurred`.
 OLDER_FACTS_SQL = """SELECT p.id FROM unnest(%s::text[]) AS p(id) WHERE EXISTS (SELECT 1 FROM (
-        SELECT m.payload FROM memory.memory_items m WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC OFFSET %s LIMIT %s) i
+        SELECT m.payload FROM memory.memory_items m WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL AND m.archived_at IS NULL ORDER BY m.occurred_at DESC,m.id DESC OFFSET %s LIMIT %s) i
     WHERE i.payload->'facts'->0 IS NOT NULL)"""
 # The newest live memories of each project: index `memory_items_occurred`.
 MEMORIES_SQL = """SELECT p.id AS project_id,w.status,w.is_rule,count(*) FILTER (WHERE w.place<=%s) AS n,count(*) FILTER (WHERE w.place<=%s AND w.has_facts) AS with_facts,bool_or(w.place>%s) AS more
     FROM unnest(%s::text[]) AS p(id) CROSS JOIN LATERAL (
         SELECT COALESCE(i.payload->>'validation_status','observed') AS status,COALESCE((i.payload->'tags') ? 'kairos:rule',false) AS is_rule,i.payload->'facts'->0 IS NOT NULL AS has_facts,i.place FROM (
             SELECT m.payload,row_number() OVER (ORDER BY m.occurred_at DESC,m.id DESC) AS place FROM memory.memory_items m
-            WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC LIMIT %s) i) w
+            WHERE m.project_id=p.id AND NOT m.deleted AND m.superseded_by IS NULL AND m.archived_at IS NULL ORDER BY m.occurred_at DESC,m.id DESC LIMIT %s) i) w
     GROUP BY p.id,w.status,w.is_rule"""
 # The newest events since `since`, by agent: index `memory_events_activity`.
 EVENTS_SQL = """SELECT p.id AS project_id,w.agent_id,count(*) FILTER (WHERE w.place<=%s) AS events,count(DISTINCT w.session_id) FILTER (WHERE w.place<=%s) AS sessions,max(w.created_at) AS last_at,
@@ -238,7 +239,7 @@ TAG_KINDS = {'iniciativa': 'initiative', 'tarea': 'task', 'artefacto': 'artifact
 SESSION_SQL = """SELECT i.id,i.version,i.event_type,i.occurred_at,f.title,f.category,COALESCE(f.validation_status,'observed') AS validation_status,v.hook,
         CASE WHEN v.hook=ANY(%s) AND char_length(f.content)<=%s THEN f.content END AS tool_content,
         CASE WHEN v.hook IS NOT NULL AND jsonb_typeof(f.tags)='array' THEN (SELECT t.tag FROM jsonb_array_elements_text(f.tags) WITH ORDINALITY AS t(tag,n) WHERE starts_with(t.tag,'tool:') ORDER BY t.n LIMIT 1) END AS tool_tag
-    FROM (SELECT m.* FROM memory.memory_items m WHERE m.project_id=%s AND m.session_id=%s AND NOT m.deleted AND m.superseded_by IS NULL ORDER BY m.occurred_at DESC,m.id DESC LIMIT %s) i
+    FROM (SELECT m.* FROM memory.memory_items m WHERE m.project_id=%s AND m.session_id=%s AND NOT m.deleted AND m.superseded_by IS NULL AND m.archived_at IS NULL ORDER BY m.occurred_at DESC,m.id DESC LIMIT %s) i
     CROSS JOIN LATERAL jsonb_to_record(i.payload) AS f(title text,category text,validation_status text,tags jsonb,content text)
     LEFT JOIN LATERAL (SELECT x.body->'capture'->>'hook_event' AS hook FROM memory.item_versions x WHERE x.project_id=i.project_id AND x.item_id=i.id AND x.version=i.version) v ON true
     ORDER BY i.occurred_at DESC,i.id DESC"""
@@ -328,7 +329,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
     """`GET /v1/notes/{id}/versions` (A6, CA-65): the versions of a live memory, the newest first, and the memories it replaced or that replaced it."""
     with store.transaction() as c:
         store._require(c, actor, project_id, 'read')
-        current = c.execute('SELECT version,superseded_by FROM memory.memory_items WHERE project_id=%s AND id=%s AND NOT deleted', (project_id, item_id)).fetchone()
+        current = c.execute('SELECT version,superseded_by,archived_at FROM memory.memory_items WHERE project_id=%s AND id=%s AND NOT deleted', (project_id, item_id)).fetchone()
         if not current:
             raise gone(c, ERASED_ITEM, project_id, item_id)
         rows = c.execute('SELECT version,canonical_hash,body FROM memory.item_versions WHERE project_id=%s AND item_id=%s AND version<%s ORDER BY version DESC LIMIT %s',
@@ -346,7 +347,7 @@ def note_versions(store, actor, project_id, item_id, limit=20, before=None):
         versions.append({'version': row['version'], 'current': row['version'] == current['version'], 'event_type': body['event_type'], 'agent_id': body['agent_id'], 'session_id': body['session_id'],
                          'occurred_at': body['occurred_at'], 'title': payload.get('title', ''), 'content': payload.get('content', ''), 'category': payload.get('category'),
                          'tags': payload.get('tags') or [], 'validation_status': payload.get('validation_status') or 'observed', 'canonical_hash': row['canonical_hash']})
-    return {'project_id': project_id, 'item_id': item_id, 'superseded_by': current['superseded_by'], 'versions': versions, 'has_more': len(rows) > len(versions),
+    return {'project_id': project_id, 'item_id': item_id, 'superseded_by': current['superseded_by'], 'archived': current['archived_at'] is not None, 'versions': versions, 'has_more': len(rows) > len(versions),
             'derived': {'total': derived['total'], 'validated': derived['validated']},
             'chain': [{'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'event_type': row['event_type'], 'agent_id': row['agent_id'], 'occurred_at': row['occurred_at'],
                        'validation_status': row['validation_status'], 'relation': 'newer' if row['depth'] > 0 else 'older', 'distance': abs(row['depth']),

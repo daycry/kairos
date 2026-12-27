@@ -87,11 +87,16 @@ def trigram_wanted(q, found, limit):
 
 # Columns of memory.memory_items that Store._item reads; search paths select these instead of `*` so the three
 # tsvector columns (large) never travel to Python. `alias` is a table alias such as 'i.'.
-ITEM_COLUMNS = ('project_id','id','version','canonical_hash','event_type','payload','session_id','agent_id','occurred_at','deleted','superseded_by')
+ITEM_COLUMNS = ('project_id','id','version','canonical_hash','event_type','payload','session_id','agent_id','occurred_at','deleted','superseded_by','archived_at')
 
 
 def item_columns(alias=''):
     return ','.join(alias+name for name in ITEM_COLUMNS)
+
+
+def unarchived(alias='',include_archived=False):
+    """The condition that hides the archived memories, unless they were asked for."""
+    return '' if include_archived else f' AND {alias}archived_at IS NULL'
 
 
 def clean(value):

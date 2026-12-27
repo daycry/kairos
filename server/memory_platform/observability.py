@@ -250,6 +250,12 @@ LOGIN_USER_FAILURES = Counter('kairos_login_user_failures', 'Logins with Google 
 USAGE_DROPPED = Counter('kairos_usage_dropped', 'Openings of memories that were not counted: a limit was reached, or nobody could save them before the end of the next day', registry=REGISTRY)
 USAGE_FLUSH_FAILURES = Counter('kairos_usage_flush_failures', 'Times that the openings of memories could not be saved or the old use cleaned; it is tried again 30 seconds later', registry=REGISTRY)
 USAGE_FLUSH_AGE = Gauge('kairos_usage_flush_age_seconds', 'Seconds since the openings of memories were last saved without a failure', registry=REGISTRY)
+# The daily look at the memories nobody uses (`review.py`): the worker writes it in `memory.review_runs` and the API reads it from there. No label: neither the project nor the memory.
+REVIEW_SECONDS = Gauge('kairos_review_last_run_seconds', 'How long the last review of unused memories took in the project where it took longest', registry=REGISTRY)
+REVIEW_PROPOSED = Gauge('kairos_review_last_run_proposed', 'Memories that the last review of each project proposed to archive or to look at, added up', registry=REGISTRY)
+REVIEW_FAILED = Gauge('kairos_review_last_run_failed', 'Projects whose last review failed or was interrupted; it is tried again the next day', registry=REGISTRY)
+REVIEW_SQL = """SELECT COALESCE(max(duration_ms), 0) / 1000.0 AS seconds, COALESCE(sum(proposed), 0) AS proposed,
+    count(*) FILTER (WHERE error_code IS NOT NULL AND (error_code <> 'interrupted' OR ran_at < now() - interval '10 minutes')) AS failed FROM memory.review_runs"""  # one that runs now has not failed
 WORKER_JOB_SECONDS = Histogram('kairos_worker_job_seconds', 'Duration of a job in this process, by destination', ['destination'], registry=REGISTRY,
                                buckets=(0.1, 0.5, 1, 5, 15, 60, 180, 600, 1200))
 class _RedactionCollector:
@@ -431,6 +437,15 @@ def refresh_queue_depth(store):
     QUEUE_SCRAPE_SUCCESS.set(1 if ok else 0)
     _QUEUE_CACHE['ok'] = ok
     return ok
+
+
+def refresh_review(store, days):
+    """Set the three gauges of the review from `memory.review_runs`. A read that fails leaves the previous values and is logged. With the proposals off they are 0: an old failure would stay for ever."""
+    rows = _read(store, REVIEW_SQL, 'metrics_review_unavailable') if days else [{'seconds': 0, 'proposed': 0, 'failed': 0}]
+    if rows:
+        REVIEW_SECONDS.set(float(rows[0]['seconds']))
+        REVIEW_PROPOSED.set(int(rows[0]['proposed']))
+        REVIEW_FAILED.set(rows[0]['failed'])
 
 
 def record_offsite(ok, now=None):

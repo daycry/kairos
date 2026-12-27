@@ -88,6 +88,14 @@ def service_setting(name, environ=None):
     raise ValueError(f"{name} must be a {'whole ' if kind is int else ''}number of {unit} between {low} and {high}")
 
 
+def archive_after_days(environ=None) -> int:
+    """MEMORY_ARCHIVE_AFTER_DAYS: days without use after which a memory is proposed for the archive; 0 proposes nothing."""
+    value = (os.environ if environ is None else environ).get('MEMORY_ARCHIVE_AFTER_DAYS', '180').strip()
+    if not re.fullmatch('[0-9]{1,3}', value) or int(value) and not 90 <= int(value) <= 365:
+        raise ValueError('MEMORY_ARCHIVE_AFTER_DAYS must be 0 or a whole number of days between 90 and 365')
+    return int(value)
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -760,6 +768,7 @@ class Settings:
     fusion_k: int = DEFAULT_FUSION_K
     fusion_validated_bonus: float = DEFAULT_FUSION_VALIDATED_BONUS
     fusion_weights: dict = field(default_factory=dict)
+    archive_after_days: int = 180  # MEMORY_ARCHIVE_AFTER_DAYS: 0 proposes nothing (`review.py`)
     abstain_default: bool = False  # MEMORY_ABSTAIN_DEFAULT: abstention when the request does not say
     abstain_thresholds: dict = field(default_factory=dict)  # MEMORY_ABSTAIN_THRESHOLDS: embeddings model -> cosine threshold
     pool_min: int = DEFAULT_POOL_MIN  # MEMORY_POOL_MIN: connections the pool of the API / of the worker keeps open
@@ -893,6 +902,7 @@ class Settings:
             chunk_chars=chunk_chars, chunk_overlap=chunk_overlap, chunk_max=chunk_max, embedding_batch_size=batch_size,
             embedding_batch_timeout=batch_timeout, embedding_job_timeout_max=job_timeout_max,
             fusion_k=fusion_k, fusion_validated_bonus=fusion_bonus, fusion_weights=fusion_weights,
+            archive_after_days=archive_after_days(),
             abstain_default=abstain_default, abstain_thresholds=abstain_thresholds,
             pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout, connect_timeout=connect_timeout, statement_timeout_ms=statement_timeout,
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,

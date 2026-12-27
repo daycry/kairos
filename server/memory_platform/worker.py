@@ -7,10 +7,10 @@ import signal
 import socket
 import time
 import uuid
-from . import generation, observability
+from . import generation, observability, review
 from .config import DEFAULT_BACKOFF_MAX, Settings, embedding_job_timeout
 from .store import Store
-from .store_pool import attach_pool, close_pool
+from .store_pool import attach_pool, close_pool, service_conninfo
 from .store_jobs import job_outcome, stored_item_vector
 from .providers import Ollama, Embeddings, ProviderError
 from .errors import MemoryError, StoreUnavailable, is_store_error, is_store_transient, is_store_unavailable
@@ -440,6 +440,16 @@ class Worker:
                 await self._wait(IDLE_SECONDS)
 
 
+async def keep_reviewing(maintenance, stopping):
+    """The daily look at the memories nobody uses, in a thread and with a connection of its own: no job waits for it."""
+    while not stopping.is_set():
+        await asyncio.to_thread(maintenance.run)
+        try:
+            await asyncio.wait_for(stopping.wait(), review.LOOK_EVERY)
+        except TimeoutError:
+            pass
+
+
 async def serve():
     observability.configure_logging()
     settings = Settings.from_env()
@@ -448,15 +458,21 @@ async def serve():
     attach_pool(store, settings, 'worker')
     generation.watch()
     worker = Worker(store, settings, heartbeat_file=HEARTBEAT_FILE)
+    tcp = (settings.keepalives_idle, settings.keepalives_interval, settings.keepalives_count, settings.tcp_user_timeout_ms)
+    maintenance = review.Maintenance(Store(service_conninfo(settings.dsn, settings.connect_timeout, tcp=tcp)), settings.archive_after_days)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, worker.stopping.set)
         except NotImplementedError:
             pass
+    reviewing = asyncio.create_task(keep_reviewing(maintenance, worker.stopping))
     try:
         await worker.run()
     finally:
+        worker.stopping.set()
+        await asyncio.to_thread(maintenance.stop)
+        await reviewing
         await asyncio.to_thread(close_pool, store)  # the connections are closed on SIGTERM too: the process leaves no session behind in PostgreSQL
 
 

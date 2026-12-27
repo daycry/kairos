@@ -33,7 +33,7 @@ class CaptureFixtureTests(unittest.TestCase):
                 self.assertEqual(receipt['event_id'], event['event_id'])
                 # The columns of the row that the ingestion reads: the whole row in PostgreSQL.
                 current[event['item_id']] = {'version': receipt['version'], 'deleted': event['event_type'] == 'delete',
-                                             'payload': event['payload'], 'canonical_hash': 'a' * 64}
+                                             'archived_at': None, 'payload': event['payload'], 'canonical_hash': 'a' * 64}
 
     def test_pinned_corpus(self):
         index = json.loads((FOLDER / 'index.json').read_bytes())

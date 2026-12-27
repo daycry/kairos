@@ -234,6 +234,9 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_usage_dropped_total` | Openings of memories that were not counted: a limit was reached, or they could not be saved before the end of the next day |
 | `kairos_usage_flush_failures_total` | Times that saving the openings of memories, or cleaning the old counts, failed. It tries again after 30 seconds |
 | `kairos_usage_flush_age_seconds` | Seconds since the openings of memories were last saved. Above 120 something is wrong; reading and searching go on |
+| `kairos_review_last_run_seconds` | How long the last daily search for unused memories took, in the project where it took longest |
+| `kairos_review_last_run_proposed` | Memories proposed by the last search of each project, added up |
+| `kairos_review_last_run_failed` | Projects whose last search failed or was interrupted. It is tried again the next day; look in the logs of `memory-worker` for `review_failed` |
 | `kairos_log_format_failures_total` | Log lines that could not be written |
 
 In the two `kairos_http_*`, `route` is the path as the API declares it (`/v1/jobs/{job_id}`), `mcp` for the internal MCP or `unmatched` if no route serves the request, also when the path exists but not with that method (405). The real address, with its identifiers, never appears. To see which routes are slow:

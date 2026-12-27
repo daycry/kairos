@@ -76,6 +76,7 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (solo `context`) | sin valor | Tokens que puede ocupar la respuesta entera, un entero de 800 a 8000. Cambia la forma de la respuesta: mira [contexto con presupuesto de tokens](#contexto-con-presupuesto-de-tokens) |
+| `include_archived` (solo `/v1`) | `false` | `true` trae también las memorias [archivadas](#archivar-lo-que-nadie-usa), cada una con `archived: true`. Las herramientas MCP no lo tienen |
 | `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
 
 `semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
@@ -173,6 +174,7 @@ Los campos de cada estado dependen de su valor:
 
 - `live`, `superseded` y `deleted` incluyen `id`, `state`, `version`, `validation_status` (`observed` si falta en el payload), `superseded_by` (el `item_id` del sustituto o `null`), `deleted` y `updated_at`. El borrado tiene prioridad sobre la sustitución.
 - `erased: true` aparece solo si un administrador [borró de verdad](operations-erase.es.md) el texto de la versión **actual**. El estado es entonces `deleted`. En cualquier otro caso el campo no está: tampoco si la versión borrada es antigua o si la memoria solo se retiró. Antes de borrar tu copia, sigue la regla de [un texto que un administrador borró](#herramientas-disponibles): puede tener una edición que Kairos nunca tuvo.
+- `archived: true` aparece junto a `state: "live"` si alguien [archivó](#archivar-lo-que-nadie-usa) la memoria. No es un estado nuevo: la memoria vive, conserva tu copia. Si no lo está, el campo falta.
 - `{"id":"...","state":"unknown"}` indica que el ID no está en el proyecto accesible. Un ID de otro proyecto da el mismo resultado.
 
 `updated_at` usa la fecha de registro del evento de la versión actual, incluida una validación o un olvido, o la de la corrección que la sustituyó si es posterior. En memorias derivadas cuenta también el cambio del original que provocó su borrado. Sin historial vinculable se usa `occurred_at`, que puede ser anterior a la curación.
@@ -535,6 +537,33 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 - El receptor puede rechazar con `POST /v1/projects/{id}/owner/decline`. Quien puede transferir puede cancelar con `DELETE /v1/projects/{id}/owner/offer`. Ambos devuelven 204.
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
 - Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.
+
+## Archivar lo que nadie usa
+
+Una memoria archivada no sale en las búsquedas, el contexto, las listas, el mapa, las sesiones, los recuentos ni los corpus nuevos. No se borra: su texto, su versión, su hash y sus relaciones no cambian, y puedes sacarla cuando quieras. Mira antes `capabilities.features.review` en `GET /v1/auth/me`.
+
+- **Leerla.** Por su ID sigue llegando, con `archived: true`: en `details`, en `get_observations` y en sus versiones. `GET /v1/notes?archived=only` enumera las archivadas. `GET /v1/history` sigue enseñando el texto que llegó, sin la marca: es el registro de los eventos, no una lista de memorias.
+- **Archivar y sacar.** `POST /v1/notes/{item_id}/archive?project_id=…` y `…/unarchive` responden `{"item_id", "archived", "archived_at"}`. Repetirlas no cambia nada.
+- **Qué cambia en lo demás.** Una versión nueva de una memoria archivada sigue archivada, y su recibo dice `archived: true`. No se extrae nada de ella: una extracción que esperaba se cancela, y no vuelve a empezar cuando sacas la memoria. Un corpus que la contiene pide que lo reconstruyas.
+
+**La cola de revisión.** Una vez al día el servidor busca memorias que nadie citó ni abrió en [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.es.md#archivo-de-memorias-sin-uso) días (180), y las propone. Nunca archiva por su cuenta. No propone nada en un proyecto hasta que sus clientes han enviado [lo que inyectan y citan](#herramientas-disponibles) durante más tiempo que ese plazo, en 30 días distintos de él y en los últimos 30 días. Que se inyecte no cuenta como uso. Deja fuera lo que otra memoria viva cita, lo que tiene extracciones vivas y lo que sustituyó a otra memoria. Una memoria validada no se propone para el archivo: llega con `kind: "review"`, para que alguien la vuelva a leer.
+
+`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` da las propuestas, las más antiguas primero; `status` puede ser también `snoozed`, `accepted` o `rejected`. Las que se archivaron no están aquí, tampoco con `accepted`: pide `GET /v1/notes?archived=only`. `measured_since` es el primer día con algo inyectado o citado, o `null`. Un proyecto tiene como mucho 500 propuestas abiertas.
+
+`POST /v1/projects/{project_id}/review/{id}` decide, con `{"action": "accept"}`, `{"action": "reject"}` o `{"action": "snooze", "snooze_days": 30}` (de 1 a 365):
+
+| Decisión | Efecto |
+|---|---|
+| `accept` de `kind: "archive"` | Archiva la memoria |
+| `accept` de `kind: "review"` | Sigue siendo buena: no se vuelve a proponer en el doble del plazo |
+| `snooze` | Vuelve pasados esos días, si nadie la ha usado |
+| `reject` | No se vuelve a proponer en el doble del plazo |
+
+Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde ahora. Un 409 `review_conflict` dice que alguien decidió antes otra cosa; un 409 `review_stale`, que la memoria se validó, se citó o se sustituyó mientras tanto, y no se archivó. **Abrirla antes de decidir no te lo impide ese día.** Pero es un uso: si dejas la decisión para otro día, puede que la propuesta ya no esté, y entonces puedes archivar la memoria por su ID. Un ID desconocido, ajeno, retirado o borrado da el mismo 404.
+
+**Permisos.** Para decidir, archivar y sacar hace falta `validate`; para ver la cola, `validate` y `read`. El nivel `write` de una aplicación conectada con Google incluye `validate`, así que **un agente conectado así puede archivar**. Cada decisión queda en la auditoría con su autor.
+
+**Clientes anteriores.** kairos-mem guarda su propia copia, así que una memoria archivada se sigue encontrando en esa máquina.
 
 ## Listar los proyectos sin contar
 

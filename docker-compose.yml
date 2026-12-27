@@ -38,6 +38,7 @@ x-memory-environment: &memory-environment
 x-memory-service: &memory-service
   <<: *memory-environment
   MEMORY_PROVIDER_TIMEOUT: ${MEMORY_PROVIDER_TIMEOUT:-180}
+  MEMORY_ARCHIVE_AFTER_DAYS: ${MEMORY_ARCHIVE_AFTER_DAYS:-180}  # days without use after which a memory is proposed for the archive (90 to 365); 0 proposes nothing
   MEMORY_POOL_MIN: ${MEMORY_POOL_MIN:-1}
   MEMORY_POOL_MAX: ${MEMORY_POOL_MAX:-10}
   MEMORY_POOL_TIMEOUT: ${MEMORY_POOL_TIMEOUT:-5}

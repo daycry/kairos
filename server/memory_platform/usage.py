@@ -42,10 +42,12 @@ RETURNING u.project_id, u.item_id, u.day"""
 
 FORGET = """WITH gone AS MATERIALIZED (
     SELECT i.project_id, i.id FROM memory.memory_items i
-    WHERE i.deleted AND EXISTS (SELECT 1 FROM memory.item_usage u WHERE u.project_id = i.project_id AND u.item_id = i.id)
+    WHERE i.deleted AND (EXISTS (SELECT 1 FROM memory.item_usage u WHERE u.project_id = i.project_id AND u.item_id = i.id)
+           OR EXISTS (SELECT 1 FROM memory.review_queue q WHERE q.project_id = i.project_id AND q.item_id = i.id AND q.kind IN ('archive', 'review')))
       AND (i.payload->'erased' = 'true'::jsonb OR EXISTS (SELECT 1 FROM memory.item_versions v
            WHERE v.project_id = i.project_id AND v.item_id = i.id AND v.body->'payload'->'erased' = 'true'::jsonb))
-    ORDER BY i.project_id, i.id FOR NO KEY UPDATE OF i)
+    ORDER BY i.project_id, i.id FOR NO KEY UPDATE OF i),
+queued AS (DELETE FROM memory.review_queue q USING gone g WHERE q.project_id = g.project_id AND q.item_id = g.id)
 DELETE FROM memory.item_usage u USING gone g WHERE u.project_id = g.project_id AND u.item_id = g.id"""
 
 SWEEPS = (
@@ -228,8 +230,9 @@ def of_item(store, actor, project_id, item_id):
 
 
 def forget_erased(store):
-    """The end of every migration, in a transaction of its own: 0.10.0 erases texts without knowing these tables, so what it erased between two updates still has its use. It looks at the versions and
+    """The end of every migration, in a transaction of its own: 0.10.0 erases texts without knowing these tables, nor 0.11.0 the queue, so what they erased between two updates is still there. It looks at the versions and
     not at `erased_at`, which an extracted memory does not get."""
     with store.transaction() as c:
         c.execute("SET LOCAL lock_timeout = '5s'")
+        c.execute('SET LOCAL jit = off')  # most of its time was to compile the query
         c.execute(FORGET)
