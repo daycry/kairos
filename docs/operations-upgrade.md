@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.11.0](server-install.md#update-from-0110), [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -301,6 +301,8 @@ To go forward again, correct the problem and run `--apply`: it will build again.
 ### Go back to 0.10.0
 
 Nothing is lost. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. Meanwhile, a program that asks for `context` with `max_tokens` gets [a 422](integration.md#context-with-a-token-budget) from `/v1`, and the whole answer, without the limit, from `/mcp/`. If you are going to erase a text with 0.10.0, see [what happens to its counts](operations-erase.md#with-an-earlier-version-of-kairos).
+
+What [0.11.0](#go-back-to-0110) does with the archived memories and with the trash happens here too.
 
 ### Go back to 0.9.0
 

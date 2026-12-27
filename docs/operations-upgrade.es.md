@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.11.0](server-install.es.md#actualizar-desde-la-0110), [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -301,6 +301,8 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 ### Volver a la 0.10.0
 
 No se pierde nada. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Mientras tanto, un programa que pida `context` con `max_tokens` recibe [un 422](integration.es.md#contexto-con-presupuesto-de-tokens) por `/v1`, y la respuesta entera, sin el límite, por `/mcp/`. Si vas a borrar un texto con la 0.10.0, mira [qué pasa con sus recuentos](operations-erase.es.md#con-una-versión-anterior-de-kairos).
+
+Lo que hace la [0.11.0](#volver-a-la-0110) con las memorias archivadas y con la papelera pasa también aquí.
 
 ### Volver a la 0.9.0
 

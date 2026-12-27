@@ -2,11 +2,15 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.11.0.
+The server and kairos-mcp are at version 0.12.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.12.0.
 
 ## [Unreleased]
 
-**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
+## [0.12.0] - 2026-12-27
+
+**You decide what is no longer useful, and you can recover what was withdrawn by mistake.**
+
+**This version updates the database to version 24 of the schema.** It adds one column, two tables and four indexes and removes nothing. Stop the services before you migrate. How to update [the quick install](packaging/standalone/README.md#update-from-0110) and [the advanced deployment](docs/operations-upgrade.md#update). If you go back to 0.11.0, [the archived memories are seen again](docs/operations-upgrade.md#go-back-to-0110) until you update.
 
 ### Added — Recover what was withdrawn by mistake (memory-learning, T-13)
 

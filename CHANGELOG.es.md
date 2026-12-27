@@ -2,11 +2,15 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.11.0.
+El servidor y kairos-mcp están en la versión 0.12.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.12.0.
 
 ## [Sin publicar]
 
-**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
+## [0.12.0] - 2026-12-27
+
+**Tú decides qué ya no sirve, y puedes recuperar lo que se retiró por error.**
+
+**Esta versión lleva la base de datos a la versión 24 del esquema.** Añade una columna, dos tablas y cuatro índices y no quita nada. Hay que parar los servicios antes de migrar. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0110) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar). Si vuelves a la 0.11.0, [las memorias archivadas se vuelven a ver](docs/operations-upgrade.es.md#volver-a-la-0110) hasta que actualices.
 
 ### Añadido — Recuperar lo retirado por error (memory-learning, T-13)
 
