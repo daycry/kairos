@@ -215,6 +215,16 @@ The portal stays open, but it returns API errors until the `start` phase. **If t
 
 This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
 
+### Titles that an earlier erasure left
+
+An `erase-text --version` of 0.11.0 or earlier did not erase the withdrawal put on top of the version, which may hold the title of the memory. The migration makes the memory count as erased and takes it out of the trash, but **that title is still stored**. This order lists those cases, with the version that was erased:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
+```
+
+In the quick package, start it with `docker compose -p kairos -f kairos-compose.yaml exec`. For each row, repeat the same erasure: `erase-text --project <project_id> --memory <item_id> --version <version>`. Then the order does not list it.
+
 ### Space and memory to migrate
 
 - Version 9 leaves `documents` at about 2.5 times its size and `memory_items` at about 3 times. It rewrites `documents`, so it also needs room for a second copy of the table and for the transaction log.
@@ -281,7 +291,7 @@ To go forward again, correct the problem and run `--apply`: it will build again.
 
 **The archived memories are seen again.** Version 0.11.0 does not know the archive: they return to the searches, the context, the lists, the map and the counts, and it extracts from them again. Nothing is lost: when you update again they are archived as before, and the review queue goes on where it was. Meanwhile, a program that sends `include_archived` gets a 422, and the routes of the archive a 404.
 
-**The trash is gone, and what was recovered is still seen**: it is a normal version. If you have to erase a text there, [use `--memory`](operations-erase.md#with-an-earlier-version-of-kairos).
+**The trash is gone, and what was recovered is still seen**: it is a normal version. If you have to erase a text there, [use `--memory`](operations-erase.md#with-an-earlier-version-of-kairos). If you erased there with `--version`, repeat it with `--memory` and no `--version` after you update.
 
 ### Go back to 0.10.0
 

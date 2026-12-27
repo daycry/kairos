@@ -2,17 +2,19 @@
 import json
 from pathlib import Path
 import threading
+import time
 import unittest
 from unittest.mock import patch
 import uuid
 
-from memory_platform import erasure, trash
+from memory_platform import admin, agent_store, erasure, trash
 from memory_platform.agent_store import AgentStore
 from memory_platform.app import session_cookie
 from memory_platform.errors import MemoryError, NotFound
 from memory_platform.store import Store
 from memory_platform.tests.accounts import sign_in
-from memory_platform.tests.test_erasure import OTHER, SECRET, document, text
+from memory_platform.store_ingest import generation_event_id
+from memory_platform.tests.test_erasure import MODEL, OTHER, SECRET, document, text
 from memory_platform.tests.test_migrations_additive import latest_version, section_table_locks, STRONG
 from memory_platform.tests.test_review import ReviewFixture
 from memory_platform.tests.test_usage import ORIGIN
@@ -247,6 +249,28 @@ class RestoreTests(TrashFixture):
         self.assertEqual(answers, {(NotFound, 'Resource not found')})
         self.refused(lambda: self.restore(self.gone()[0], 9), 'trash_conflict', 409)
 
+    def test_a_repetition_of_a_recovery_whose_copy_was_erased_finds_nothing(self):
+        item = self.memory(SECRET)
+        version = self.withdraw(item)
+        self.restore(item, version)
+        self.ingest(OTHER, item, 4)  # the memory lives on with another text
+        self.eraser(item, 1)()
+        self.refused(lambda: self.restore(item, version), 'not_found', 404)
+
+    def test_an_extracted_memory_whose_source_was_replaced_stays(self):
+        source, child = self.pair()
+        version = self.withdraw(child)
+        self.ingest(OTHER, payload={'title': 't', 'content': 'c', 'source': {'uri': 'x:y'}, 'supersedes': source})
+        self.refused(lambda: self.restore(child, version), 'trash_source_changed', 409)
+
+    def test_an_old_end_of_a_session_does_not_move_its_end_back(self):
+        first = self.memory(event_type='session_end', session_id='ended', occurred_at='2026-01-01T10:00:00Z')
+        self.memory(event_type='session_end', session_id='ended', occurred_at='2026-02-01T10:00:00Z')
+        ended = lambda: self.sql("SELECT ended_at FROM memory.sessions WHERE id='ended'")[0]['ended_at']
+        latest = ended()
+        self.restore(first, self.withdraw(first, session_id='ended'))
+        self.assertEqual(ended(), latest)
+
     def test_the_filter_of_today_decides(self):
         item, version = self.gone()
         self.tampered(item, 1)
@@ -312,7 +336,7 @@ class ExtractedTests(TrashFixture):
         row, parent = self.current(child), self.current(source)
         self.assertEqual(answer['extracted'], 'restored')
         self.assertEqual((row['deleted'], row['version'], row['canonical_hash'], row['parent_version'], row['parent_hash']), (False, 1, hash_before, 3, parent['canonical_hash']))
-        self.assertEqual((self.jobs(child), self.jobs(source, 'extract')), ({1: ('succeeded', None)}, {1: ('succeeded', None)}), 'its vector is there and `extract` does nothing')
+        self.assertEqual((self.jobs(child), self.jobs(source, 'extract')), ({1: ('pending', None)}, {1: ('succeeded', None)}), 'its vector is asked again and `extract` does nothing')
         self.assertEqual(self.bodies(source)[3]['generate'], False)
         self.withdraw(source)
         self.assertEqual(self.restore(source, 4)['extracted'], 'restored', 'and again after another withdrawal')
@@ -328,6 +352,40 @@ class ExtractedTests(TrashFixture):
         self.assertEqual(self.jobs(child), {1: ('failed', 'superseded')})
         self.restore(source, version)
         self.assertEqual(self.jobs(child), {1: ('pending', None)})
+
+    def found_by_meaning(self, item, model=MODEL):
+        return item in [row['id'] for row in self.store.search_vectors(self.admin, ['p1'], [1.0, 0.5], model, 20)]
+
+    def test_a_row_of_a_vector_that_serves_nobody_does_not_keep_it_from_being_asked(self):
+        """A vector without fragments that `backfill-chunks` marked as done while the memory was withdrawn, and a vector of another model."""
+        source, child = self.pair()
+        self.sql('DELETE FROM memory.embedding_chunks WHERE item_id=%s', child)
+        self.sql('UPDATE memory.embeddings SET chunked=false WHERE item_id=%s', child)
+        version = self.withdraw(source)
+        admin.backfill_chunks(self.store, MODEL)
+        self.assertEqual(self.restore(source, version)['extracted'], 'restored')
+        self.assertEqual(self.jobs(child), {1: ('pending', None)})
+        self.embed(child)
+        self.assertTrue(self.found_by_meaning(child))
+        version = self.withdraw(source)
+        self.restore(source, version)
+        self.assertFalse(self.found_by_meaning(child, 'new-model'))
+        self.assertEqual(self.jobs(child), {1: ('pending', None)}, 'the worker of the new model has something to do')
+
+    def test_a_good_vector_serves_while_the_new_one_waits(self):
+        source, child = self.pair()
+        self.restore(source, self.withdraw(source))
+        self.assertEqual((self.jobs(child), self.found_by_meaning(child)), ({1: ('pending', None)}, True))
+
+    # 5
+    def test_what_was_extracted_and_already_replaced_is_not_announced(self):
+        source, child = self.pair()
+        self.ingest(OTHER, payload={'title': 't', 'content': 'c', 'source': {'uri': 'x:y'}, 'supersedes': child})
+        version = self.withdraw(source)
+        self.assertIsNone(self.entry(source)['extracted'])
+        before = self.current(child)
+        self.assertIsNone(self.restore(source, version, extract=True)['extracted'])
+        self.assertEqual((self.current(child), sorted(self.jobs(source, 'extract'))), (before, [1]))
 
     def test_what_fell_when_the_source_was_corrected_does_not_come_back_and_can_be_asked_again(self):
         source, child = self.pair()
@@ -404,6 +462,64 @@ class ExtractedTests(TrashFixture):
         self.refused(lambda: self.restore(child, version), 'trash_source_changed', 409)
 
 
+class DatesTests(TrashFixture):
+    """`updated_at` of `get_observations` of what was extracted: a recovery of its source does not take it back."""
+
+    def when(self, item):
+        time.sleep(0.02)
+        return self.state(item)[0][item]['updated_at']
+
+    def test_it_moves_forward_with_the_recovery_and_stays_there(self):
+        source, child = self.pair()
+        made = self.when(child)
+        version = self.withdraw(source)
+        gone = self.when(child)
+        time.sleep(0.02)
+        self.restore(source, version)
+        back = self.when(child)
+        self.assertLess(made, gone)
+        self.assertLess(gone, back)
+        self.ingest(OTHER, source, 4, payload=text(OTHER, validation_status='validated'))  # the link moves past the recovered version
+        self.assertEqual((self.current(child)['parent_version'], self.when(child)), (4, back))
+        self.sql('DELETE FROM memory.events WHERE id=%s', generation_event_id('p1', source, 1))  # `prune-tables`
+        self.assertEqual(self.when(child), back)
+        self.withdraw(source)
+        self.assertLess(back, self.when(child), 'withdrawn again: the date of the new withdrawal')
+
+    def test_also_for_a_version_that_a_person_wrote(self):
+        source, child = self.pair()
+        self.ingest(OTHER, child, 2, payload=text(OTHER, validation_status='validated'))
+        version = self.withdraw(source)
+        gone = self.when(child)
+        time.sleep(0.02)
+        self.restore(source, version)
+        self.assertLess(gone, self.when(child))
+
+    def test_what_was_never_recovered_keeps_the_date_it_had(self):
+        source, child = self.pair()
+        made = self.sql('SELECT created_at FROM memory.events WHERE id=%s', generation_event_id('p1', source, 1))[0]['created_at']
+        self.assertEqual(self.when(child), made.isoformat())
+        self.ingest(OTHER, child, 2)
+        written = self.sql("SELECT created_at FROM memory.events WHERE body->>'item_id'=%s AND body->>'version'='2'", child)[0]['created_at']
+        self.assertEqual(self.when(child), written.isoformat())
+
+    def test_the_date_of_the_recovery_is_read_by_key(self):
+        source, child = self.pair()
+        self.sql("""INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,search_vector)
+            SELECT 'p1',lpad(n::text,8,'0')||'-0000-4000-8000-000000000000',1,'h','note','{}','s','a',now(),''::tsvector FROM generate_series(1,20000) n""")
+        self.sql("""INSERT INTO memory.item_versions SELECT project_id,id,1,'h','{}' FROM memory.memory_items WHERE id LIKE '%-0000-4000-8000-000000000000'""")
+        self.sql('ANALYZE memory.item_versions')
+        with self.store.transaction() as c:
+            plan = c.execute('EXPLAIN (FORMAT JSON) ' + agent_store.CHILD_DATES, ('p1', [child], [None], [None], [None], [2], [source], 'p1', 'p1')).fetchone()['QUERY PLAN']
+        def nodes(node):
+            yield node
+            for child_node in node.get('Plans', []):
+                yield from nodes(child_node)
+        found = [node['Node Type'] for node in nodes(plan[0]['Plan']) if node.get('Relation Name') == 'item_versions']
+        self.assertTrue(found)
+        self.assertNotIn('Seq Scan', found)
+
+
 class SameRulesTests(TrashFixture):
     """A rule of the ingestion reaches the recovery: the same cases through both."""
 
@@ -454,7 +570,10 @@ class MigrationTests(TrashFixture):
         item, _ = self.gone(SECRET)
         self.sql("""UPDATE memory.item_versions SET body=jsonb_set(body,'{payload,erased}','true') WHERE item_id=%s AND version=1""", item)  # erased by 0.11.0
         healthy, _ = self.gone()
+        other = self.pair()[1]
+        self.sql("UPDATE memory.memory_items SET event_type='correction' WHERE id=%s", other)  # a type that hides nothing and no trash reads
         self.store.migrate()
+        self.assertEqual(self.current(other)['event_type'], 'correction')
         self.assertEqual(self.current(child)['event_type'], 'learning')
         self.assertIs(self.current(item)['payload']['erased'], True)
         self.assertNotIn('erased', self.current(healthy)['payload'])
@@ -534,6 +653,20 @@ class RaceTests(TrashFixture):
             self.finish(first, second)
         self.assertEqual((one.get('result', {}).get('extracted'), two.get('result'), two.get('error')), ('restored', True, None), (one, two))
         self.assertEqual(self.jobs(child), {1: ('succeeded', None)})
+
+    def test_while_an_erasure_has_the_project_a_recovery_holds_no_memory_nor_job(self):
+        """Both lock memories, in different orders (a source before what was extracted, against the order of the identifiers): the project keeps them from ever being in together."""
+        source, child = self.pair()
+        version = self.withdraw(source)
+        with self.store.transaction() as erasure_like:
+            erasure_like.execute("SELECT 1 FROM memory.projects WHERE id='p1' FOR NO KEY UPDATE")
+            thread, outcome = self.start(lambda: self.restore(source, version))
+            self.waiting(1)
+            with self.store.transaction() as c:
+                c.execute('SELECT 1 FROM memory.memory_items WHERE id=ANY(%s) FOR UPDATE NOWAIT', ([source, child],))
+                c.execute('SELECT 1 FROM memory.jobs WHERE item_id=ANY(%s) FOR UPDATE NOWAIT', ([source, child],))
+        self.finish(thread)
+        self.assertEqual(outcome.get('result', {}).get('extracted'), 'restored', outcome)
 
     def test_two_at_once_make_one_version(self):
         item, version = self.gone()

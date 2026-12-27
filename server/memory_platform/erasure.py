@@ -202,7 +202,7 @@ def _linked(history, versions):
     title (and not the other way round)."""
     while True:
         found = set(versions)
-        for row in history:
+        for row in (*history, *reversed(history)):  # both ways: a chain of copies is followed whole in one pass, from either end
             if row['restored_from'] is not None and (row['version'] in found or row['restored_from'] in found):
                 found |= {row['version'], row['restored_from']}
             if row['event_type'] == 'delete' and row['version'] - 1 in found:
@@ -271,6 +271,17 @@ def _not_included(c, project, item, history, reached):
             'extracted_from': c.execute('SELECT parent_item_id FROM memory.memory_items WHERE project_id=%s AND id=%s', (project, item)).fetchone()['parent_item_id']}
 
 
+def _withdrawal_named(history, item, version, reached):
+    """The warning of the report when the version asked for is a withdrawal (the trash gives that one) and the version under it keeps its text: erasing it does not take the memory away."""
+    rows = {row['version']: row for row in history}
+    under = None if version is None or rows[version]['event_type'] != 'delete' else rows.get(version - 1)
+    if not under or under['erased'] or under['version'] in reached:
+        return {}
+    return {'text_left': {'id': item, 'version': under['version']},
+            'warning': f'WARNING: version {version} is a withdrawal. Erasing it does NOT erase the text of the memory, which stays in version {under["version"]} and in the history. '
+                       'To erase what is in the trash, run --memory without --version.'}
+
+
 def _plan(c, target):
     """What the target reaches now: the parameters of the steps and what the report says of it."""
     kind, project, item, version = target['kind'], target['project_id'], target.get('id'), target.get('version')
@@ -306,7 +317,7 @@ def _plan(c, target):
                           pending=any(not history[found] or any(not row['erased'] and row['version'] in reached[found] for row in history[found]) for found in reached))
     plan['report'] = {'memories': [{'id': found, 'versions': sorted(reached[found]), 'withdrawn': found in withdrawn or found in following, 'extracted': found != item}
                                    for found in [item, *sorted(set(reached) - {item})]][:LISTED],
-                      'not_included': _not_included(c, project, item, history, reached)}
+                      'not_included': _not_included(c, project, item, history, reached), **_withdrawal_named(history[item], item, version, reached[item])}
     return plan
 
 

@@ -590,7 +590,7 @@ To repeat `accept` or `reject` changes nothing; `snooze` again counts the days f
 | Field | What it is |
 |---|---|
 | `item_id`, `version` | The memory and the version of the withdrawal, the one to send to recover it |
-| `title`, `validation_status` | The ones of the version that would come back. The text is not sent |
+| `title`, `validation_status` | The ones of the version that would come back. The text is not sent. The list does not run the secret filter, so it may show a title that the filter of today would hide |
 | `withdrawn_at` | The date that whoever withdrew it declared |
 | `extracted_from`, `source` | Of an extracted memory that somebody withdrew: its source, and `live` or `gone` when that source is withdrawn or replaced |
 | `extracted` | What happens to what was extracted from it: `returns`, `stays_out` (it can be extracted again) or `null`. The list does not run the secret filter: `returns` may end in `stays_out` |
@@ -601,6 +601,7 @@ To repeat `accept` or `reject` changes nothing; `snooze` again counts the days f
 - **What Kairos extracted from it comes back without a new version** (`extracted: "restored"`). If it cannot come back, `stays_out`: with `extract: true` it is extracted again (`requested`, or `disabled` if the server does not extract). `null`: there is nothing to offer.
 - **The same request again** gets the same answer and writes nothing.
 - **For clients.** `get_observations` with `include_state` gives it as `live` with a higher version; what was extracted and comes back, `live` with the same version. Sending the original event again returns its receipt and creates no other version.
+- **What was extracted gets no event of its own.** After an event of its source (a withdrawal, a recovery, a correction), ask again for what was extracted with `get_observations`.
 
 **Permissions.** To see it you need `write` and `read`. To recover you need `write`, and also `validate` if the version that comes back, or what was extracted and comes back with it, was validated. **Whoever can recover can bring back into view what another person withdrew**; the audit keeps who did it (`memory.restored`).
 

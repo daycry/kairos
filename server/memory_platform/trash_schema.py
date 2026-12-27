@@ -19,7 +19,7 @@ $trash$;
 -- The two corrections run in every migration, outside the guard: going back to 0.11.0 may leave such rows again. Repeated, they change nothing.
 -- 1. Extracted memories that were extracted again after somebody withdrew them kept the type `delete`.
 UPDATE memory.memory_items i SET event_type = v.body->>'event_type' FROM memory.item_versions v
-    WHERE i.parent_item_id IS NOT NULL AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version
+    WHERE i.parent_item_id IS NOT NULL AND i.event_type = 'delete' AND v.project_id = i.project_id AND v.item_id = i.id AND v.version = i.version
       AND i.event_type <> v.body->>'event_type';
 -- 2. Withdrawn memories whose text was erased by a previous release, which did not mark the withdrawal.
 UPDATE memory.memory_items i SET payload = i.payload || '{"erased": true}' FROM memory.item_versions v

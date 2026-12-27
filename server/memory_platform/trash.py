@@ -28,13 +28,13 @@ LIST = f"""WITH page AS MATERIALIZED (
       AND (occurred_at, id) < (COALESCE(%(at)s::timestamptz, 'infinity'), %(last)s::text)
     ORDER BY occurred_at DESC, id DESC LIMIT %(limit)s)
 SELECT p.id, p.version, p.occurred_at, p.parent_item_id, p.archived_at, n.title, n.validation_status, n.canonical_hash, n.asked,
-       k.id AS child, k.deleted AS child_deleted, k.parent_version, k.parent_hash, k.event_type AS child_event, k.archived_at AS child_archived, k.erased AS child_erased, s.live
+       k.id AS child, k.deleted AS child_deleted, k.parent_version, k.parent_hash, k.event_type AS child_event, k.archived_at AS child_archived, k.superseded_by AS child_replaced, k.erased AS child_erased, s.live
 FROM page p
 LEFT JOIN LATERAL (
     SELECT v.body->'payload'->>'title' AS title, v.body->'payload'->>'validation_status' AS validation_status, v.canonical_hash, v.body->'generate' = 'true'::jsonb AS asked
     FROM memory.item_versions v WHERE v.project_id = p.project_id AND v.item_id = p.id AND v.version = p.version - 1 AND NOT v.body->'payload' ? 'erased' OFFSET 0) n ON true
 LEFT JOIN LATERAL (
-    SELECT k.id, k.deleted, k.parent_version, k.parent_hash, k.event_type, k.archived_at,
+    SELECT k.id, k.deleted, k.parent_version, k.parent_hash, k.event_type, k.archived_at, k.superseded_by,
            EXISTS(SELECT 1 FROM memory.item_versions h WHERE h.project_id = p.project_id AND h.item_id = k.id AND h.body->'payload' ? 'erased') AS erased
     FROM memory.memory_items k WHERE k.project_id = p.project_id AND k.parent_item_id = p.id OFFSET 0) k ON true
 LEFT JOIN LATERAL (
@@ -44,8 +44,9 @@ ORDER BY p.occurred_at DESC, p.id DESC"""
 
 def _fate(version, content_hash, asked, archived, child, returns=True):
     """What happens to what was extracted from a memory whose version `version` comes back: `returns`, `stays_out` (there was one, or one was asked for, and it can be asked again) or None
-    (nothing to offer). `child`: the extracted memory, or None. `returns`: false when the filter of today would change it."""
-    if child and (child['erased'] or not child['deleted']):
+    (nothing to offer). `child`: the extracted memory, or None; one that another memory had replaced was not to be seen before the withdrawal either. `returns`: false when the filter of today would
+    change it."""
+    if child and (child['erased'] or not child['deleted'] or child['superseded_by']):
         return None
     fell = child and child['parent_version'] == version and child['parent_hash'] == content_hash and child['event_type'] != 'delete'
     if fell and returns:
@@ -68,7 +69,7 @@ def page(store, actor, project_id, limit=50, cursor=None):
         if row['canonical_hash'] is None:
             continue  # nothing under the withdrawal
         child = row['child'] and {'deleted': row['child_deleted'], 'parent_version': row['parent_version'], 'parent_hash': row['parent_hash'], 'event_type': row['child_event'],
-                                  'archived_at': row['child_archived'], 'erased': row['child_erased']}
+                                  'archived_at': row['child_archived'], 'superseded_by': row['child_replaced'], 'erased': row['child_erased']}
         items.append({'item_id': row['id'], 'version': row['version'], 'title': row['title'] or '', 'validation_status': row['validation_status'] or 'observed', 'withdrawn_at': row['occurred_at'],
                       'extracted_from': row['parent_item_id'], 'source': None if row['parent_item_id'] is None else 'live' if row['live'] else 'gone',
                       'extracted': _fate(row['version'] - 1, row['canonical_hash'], row['asked'], row['archived_at'], child)})
@@ -176,7 +177,7 @@ def _restore(store, c, actor, project_id, item_id, version, extract):
             # Written by the server only: the input model admits none of these. The erasure follows `restored_from`, and a repetition answers from here.
             'restored_from': number, 'restored_extracted': outcome, **({'restored_archived': True} if archived else {}), **({'capture': capture} if capture else {})}
     content_hash = digest(body)
-    write_version(c, body, content_hash, {**payload, **({'validated_by': actor['id']} if validated else {})}, occurred=old['occurred_at'], deleted=False)
+    write_version(c, body, content_hash, {**payload, **({'validated_by': actor['id']} if validated else {})}, occurred=old['occurred_at'], deleted=False, latest_end=True)
     returned = [item_id]
     if memory['parent_item_id']:
         c.execute('UPDATE memory.memory_items SET parent_version = %s, parent_hash = %s WHERE project_id = %s AND id = %s', (source['version'], source['canonical_hash'], project_id, item_id))
@@ -193,8 +194,8 @@ def _restore(store, c, actor, project_id, item_id, version, extract):
 
 
 def _bring_back(store, c, project_id, child, version, content_hash):
-    """What was extracted comes back as it was, linked to the version `version` of its source. It gets its vector back if it has none: withdrawing the source while its job waited ended it."""
+    """What was extracted comes back as it was, linked to the version `version` of its source. Its vector is always asked again: withdrawing the source while its job waited ended it, and a row
+    of `memory.embeddings` does not say that search finds it (no fragments yet, or another model). A good one serves meanwhile."""
     c.execute('UPDATE memory.memory_items SET deleted = false, parent_version = %s, parent_hash = %s WHERE project_id = %s AND id = %s', (version, content_hash, project_id, child['id']))
-    if store.embedding_enabled and not c.execute("SELECT 1 FROM memory.embeddings WHERE project_id = %s AND item_id = %s AND resource_type = 'item' AND version = %s AND canonical_hash = %s LIMIT 1",
-                                                 (project_id, child['id'], child['version'], child['canonical_hash'])).fetchone():
+    if store.embedding_enabled:
         c.execute(BACKFILL_ENQUEUE, (str(uuid.uuid4()), project_id, child['id'], child['version'], child['canonical_hash'], 'item'))

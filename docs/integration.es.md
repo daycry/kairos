@@ -576,7 +576,7 @@ Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde
 | Campo | Qué es |
 |---|---|
 | `item_id`, `version` | La memoria y la versión de la retirada, la que hay que enviar para recuperarla |
-| `title`, `validation_status` | Los de la versión que volvería. El texto no se envía |
+| `title`, `validation_status` | Los de la versión que volvería. El texto no se envía. La lista no pasa el filtro de secretos, así que puede enseñar un título que el filtro de hoy taparía |
 | `withdrawn_at` | La fecha que declaró quien la retiró |
 | `extracted_from`, `source` | De una memoria extraída que alguien retiró: su origen, y `live` o `gone` si ese origen está retirado o sustituido |
 | `extracted` | Qué pasará con lo que se extrajo de ella: `returns`, `stays_out` (se puede volver a extraer) o `null`. La lista no pasa el filtro de secretos: `returns` puede acabar en `stays_out` |
@@ -587,6 +587,7 @@ Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde
 - **Lo que Kairos extrajo de ella vuelve sin versión nueva** (`extracted: "restored"`). Si no puede volver, `stays_out`: con `extract: true` se pide extraer otra vez (`requested`, o `disabled` si el servidor no extrae). `null`: no hay nada que ofrecer.
 - **Repetir la misma petición** da la misma respuesta y no escribe nada.
 - **Para los clientes.** `get_observations` con `include_state` la da como `live` con una versión mayor; lo extraído que vuelve, `live` con la misma versión. Reenviar el alta original devuelve su recibo y no crea otra versión.
+- **Lo extraído no genera un evento propio.** Después de un evento de su origen (una retirada, una recuperación, una corrección), vuelve a preguntar por lo extraído con `get_observations`.
 
 **Permisos.** Ver exige `write` y `read`. Recuperar exige `write`, y además `validate` si la versión que vuelve, o lo extraído que vuelve con ella, estaba validado. **Quien puede recuperar puede devolver a la vista lo que retiró otra persona**; queda en la auditoría con su autor (`memory.restored`).
 

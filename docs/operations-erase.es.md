@@ -26,7 +26,7 @@ Si tu proyecto no se llama `kairos`, como después de una [restauración](operat
 |---|---|
 | `--project P --memory ID` | Todas las versiones de una memoria |
 | `--project P --memory ID --version N` | Esa versión y sus copias: las que se recuperaron de la papelera a partir de ella (o de las que ella se recuperó), la retirada puesta encima de cualquiera de ellas, que puede llevar el título, y, si la extrajo Kairos, las que tengan el mismo texto. Si alcanza la actual, la memoria queda además retirada y sale de la papelera |
-| `--event ID` | La versión de la memoria que escribió ese evento |
+| `--event ID` | La versión de la memoria que escribió ese evento, con sus copias recuperadas de la papelera y las retiradas puestas encima |
 | `--project P --document ID` | Todas las versiones de un documento |
 | `--project P --whole-project` | Todos los textos del proyecto, sus listas de trabajo y sus colecciones de conocimiento. El proyecto y sus miembros se quedan |
 
@@ -37,6 +37,8 @@ Lo que se extrajo de una memoria se va con ella. Con `--version N`, también lo 
 **Lo que escribió una persona solo se borra si lo nombras.** Si alguien editó una memoria extraída, su versión conserva el texto y la respuesta la nombra en `not_included`. Si solo la validó, sin cambiar el texto, no es suya: se borra también. `--whole-project` sí borra todo.
 
 **La versión que alguien editó queda retirada con su origen y no se recupera con el mismo identificador.** Si quieres conservarla, guárdala como memoria nueva antes de confirmar.
+
+**Para borrar algo de la papelera usa `--memory` sin `--version`.** El `version` que da la papelera es el de la retirada, que solo es el aviso: borrarlo deja el texto en la versión anterior, a la vista en el historial. El ensayo y el resultado lo dicen entonces con `warning`, y `text_left` da la versión que conserva el texto.
 
 ## Bórralo
 
@@ -95,7 +97,7 @@ Un worker o una API anteriores a la 0.10.0 no saben que un texto se borró y pue
 
 La 0.10.0 borra el texto, pero no conoce los [recuentos de uso](#qué-se-conserva), y ni ella ni la 0.11.0 conocen la cola de revisión. Se van al actualizar otra vez.
 
-La 0.11.0 y las anteriores no conocen la papelera. Si vuelves a una de ellas, **borra con `--memory`**: su `--version` y su `--event` no siguen las copias recuperadas ni la retirada, aunque las nombran en `not_included`.
+La 0.11.0 y las anteriores no conocen la papelera. Si vuelves a una de ellas, **borra con `--memory`**: su `--version` y su `--event` no siguen las copias recuperadas ni la retirada, aunque las nombran en `not_included`. Si ya borraste allí con `--version`, al actualizar repite el borrado con `--memory` y sin `--version`.
 
 ## Qué se conserva
 

@@ -117,13 +117,15 @@ def is_technical(capture, auto_mode, payload):
     return bool(capture or auto_mode or payload.get('category') == 'agent-activity')
 
 
-def write_version(c, event, content_hash, payload, *, occurred, deleted):
-    """The current row of a memory, its new version and its session. `event` is the immutable body; `payload`, the one of the current view. The caller holds the memory."""
+def write_version(c, event, content_hash, payload, *, occurred, deleted, latest_end=False):
+    """The current row of a memory, its new version and its session. `event` is the immutable body; `payload`, the one of the current view. The caller holds the memory.
+    `latest_end`: the event is of an earlier time (a recovery), so it never takes the end of its session back."""
     pid, iid = event['project_id'], event['item_id']
     heading = payload.get('title','')+' '+payload.get('problem','')+' '+payload.get('correction','')
     c.execute("INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,deleted,search_vector,search_vector_es,search_vector_en) VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'A') || setweight(to_tsvector('simple',%s),'B'),memory.item_fts('spanish',%s,%s),memory.item_fts('english',%s,%s)) ON CONFLICT(project_id,id) DO UPDATE SET version=EXCLUDED.version,canonical_hash=EXCLUDED.canonical_hash,event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,session_id=EXCLUDED.session_id,agent_id=EXCLUDED.agent_id,occurred_at=EXCLUDED.occurred_at,deleted=EXCLUDED.deleted,search_vector=EXCLUDED.search_vector,search_vector_es=EXCLUDED.search_vector_es,search_vector_en=EXCLUDED.search_vector_en", (pid,iid,event['version'],content_hash,event['event_type'],canonical(payload),event['session_id'],event['agent_id'],occurred,deleted,payload.get('title',''),payload.get('problem','')+' '+payload.get('correction',''),payload.get('content',''),*2*(heading,payload.get('content',''))))
     c.execute('INSERT INTO memory.item_versions VALUES(%s,%s,%s,%s,%s::jsonb)', (pid,iid,event['version'],content_hash,canonical(event)))
-    c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)', (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))
+    ended = 'GREATEST(EXCLUDED.ended_at,memory.sessions.ended_at)' if latest_end else 'COALESCE(EXCLUDED.ended_at,memory.sessions.ended_at)'
+    c.execute('INSERT INTO memory.sessions(project_id,id,agent_id,started_at,ended_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(project_id,id) DO UPDATE SET ended_at=' + ended, (pid,event['session_id'],event['agent_id'],occurred,occurred if event['event_type']=='session_end' else None))
 
 
 class IngestMixin:

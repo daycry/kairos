@@ -215,6 +215,16 @@ El portal seguirá abierto, pero devolverá errores de la API hasta la fase `sta
 
 Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar-desde-la-060).
 
+### Títulos que dejó un borrado anterior
+
+Un `erase-text --version` de la 0.11.0 o anterior no borraba la retirada puesta encima de la versión, que puede llevar el título de la memoria. Al migrar, la memoria figura como borrada y sale de la papelera, pero **ese título sigue guardado**. Esta orden lista esos casos, con la versión que se borró:
+
+```sh
+docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
+```
+
+En el paquete rápido, empieza con `docker compose -p kairos -f kairos-compose.yaml exec`. Para cada fila, repite el mismo borrado: `erase-text --project <project_id> --memory <item_id> --version <version>`. Después la orden no la lista.
+
 ### Espacio y memoria para migrar
 
 - La versión 9 deja `documents` en unas 2,5 veces su tamaño y `memory_items` en unas 3 veces. Reescribe `documents`, así que necesita además sitio para una segunda copia de la tabla y para el registro de transacciones.
@@ -281,7 +291,7 @@ Para avanzar de nuevo, corrige el problema y ejecuta `--apply`: construirá otra
 
 **Las memorias archivadas se vuelven a ver.** La 0.11.0 no conoce el archivo: vuelven a las búsquedas, el contexto, las listas, el mapa y los recuentos, y vuelve a extraer de ellas. No se pierde nada: al actualizar otra vez quedan archivadas como antes, y la cola de revisión sigue donde estaba. Mientras tanto, un programa que envíe `include_archived` recibe un 422, y las rutas del archivo un 404.
 
-**La papelera desaparece, y lo recuperado sigue visible**: es una versión normal. Si tienes que borrar un texto allí, [usa `--memory`](operations-erase.es.md#con-una-versión-anterior-de-kairos).
+**La papelera desaparece, y lo recuperado sigue visible**: es una versión normal. Si tienes que borrar un texto allí, [usa `--memory`](operations-erase.es.md#con-una-versión-anterior-de-kairos). Si borraste allí con `--version`, al actualizar repítelo con `--memory` y sin `--version`.
 
 ### Volver a la 0.10.0
 

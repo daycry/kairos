@@ -444,10 +444,11 @@ def main(argv=None):
     erase.add_argument('--project', help='The project; an --event already says it')
     what = erase.add_mutually_exclusive_group(required=True)
     what.add_argument('--memory', metavar='ID', help='Every version of this memory, or only --version')
-    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote')
+    what.add_argument('--event', metavar='ID', help='The version of the memory that this event wrote, with its copies recovered from the trash and the withdrawals on top of them')
     what.add_argument('--document', metavar='ID', help='Every version of this document')
     what.add_argument('--whole-project', action='store_true', help='Every text of the project; the project, its members and its identifiers stay')
-    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version. If it is the current one the memory is withdrawn')
+    erase.add_argument('--version', type=int, metavar='N', help='With --memory: only this version, with its copies recovered from the trash and the withdrawals on top of them. If it reaches the current one the memory is withdrawn. '
+                       'To erase what is in the trash, leave it out')
     erase.add_argument('--confirm', action='store_true', help='Erase. It cannot be undone; it needs --as and --reason')
     erase.add_argument('--as', dest='operator', metavar='USER', help='The active administrator who answers for the erasure: the audit keeps it')
     erase.add_argument('--reason', help='Why, for the audit. Never write in it what you are erasing')
