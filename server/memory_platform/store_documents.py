@@ -9,7 +9,7 @@ from .errors import Conflict, Erased, MemoryError, NotFound
 from .privacy import has_sensitive
 from .auth_scope import invalidate_auth, require_each, savepoint
 from .session_headings import headed
-from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted, unarchived
+from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted, unarchived, with_subjects
 
 
 INDEXED="""EXISTS(SELECT 1 FROM memory.projection_receipts r JOIN memory.jobs j ON j.id=r.job_id
@@ -271,7 +271,7 @@ class DocumentsMixin:
     def list_jobs(self,actor,project_id,limit=20,cursor=None):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            return clean(c.execute('SELECT id,project_id,item_id,version,destination,operation,state,attempts,error_code,created_at FROM memory.jobs WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall())
+            return with_subjects(c,project_id,clean(c.execute('SELECT id,project_id,item_id,version,resource_type,destination,operation,state,attempts,error_code,created_at FROM memory.jobs WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()))
 
     def get_event_receipt(self,actor,event_id):
         with self.transaction() as c:
@@ -329,7 +329,7 @@ class DocumentsMixin:
     def history(self,actor,project_id,limit=20,cursor=None):
         with self.transaction() as c:
             self._require(c,actor,project_id,'read')
-            return clean(c.execute('SELECT id AS event_id,body,created_at FROM memory.events WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall())
+            return with_subjects(c,project_id,clean(c.execute('SELECT id AS event_id,body,created_at FROM memory.events WHERE project_id=%s AND (%s::text IS NULL OR id>%s) ORDER BY id LIMIT %s',(project_id,cursor,cursor,min(limit,100))).fetchall()))
 
     def activity_start(self,actor,project_id):
         """The `cursor` of `list_activity` that leaves out everything already there, and `last_at`, when the last of it was recorded (None: nothing). The cursor is the place of the last event that can be seen, not the time of the clock: `created_at` is written

@@ -40,6 +40,7 @@ PLACES = {
     ('session_headings.py', 'HEADINGS'): (1, 1, ''),
     ('store_auth.py', 'AuthMixin.list_projects'): (2, 2, ''),
     ('store_documents.py', 'trigram_items'): (1, 1, ''),
+    ('store_common.py', 'SUBJECTS'): (1, 0, 'by identifier, for the rows of jobs, history and activity-log: the title, marked as archived'),
     ('store_documents.py', 'ERASED_ITEM'): (1, 0, 'whether an identifier was erased'),
     ('store_documents.py', 'DocumentsMixin.search_items'): (1, 1, ''),
     ('store_documents.py', 'DocumentsMixin.get_item'): (1, 0, 'by identifier: shown, and `_item` marks it'),
@@ -215,11 +216,17 @@ class ReadingTests(UsageFixture):
     def test_the_record_of_what_arrived_is_the_exception(self):
         """The events are not memories: what was withdrawn stays in them too. Only `erase-text` takes a text out."""
         self.archive(self.item)
-        history, *others = (json.dumps(self.ask('GET', '/v1/' + name, params={'project_id': 'p1'})) for name in ('history', 'activity-log', 'jobs'))
-        self.assertIn(WORD, history)
-        for shown in others:
-            self.assertIn(self.item, shown)
-            self.assertNotIn(WORD, shown, 'identifiers only')
+        history, *others = (self.ask('GET', '/v1/' + name, params={'project_id': 'p1'})['items'] for name in ('history', 'activity-log', 'jobs'))
+        self.assertIn(WORD, json.dumps(history))
+        for rows in (history, *others):
+            mine = [row for row in rows if (row.get('body') or row)['item_id'] == self.item]
+            self.assertTrue(mine)
+            for row in mine:
+                self.assertEqual((row['subject']['state'], row['subject']['title']), ('archived', 'Title ' + WORD), 'the name of today, said as archived')
+        for rows in others:  # identifiers and that title: nothing else of the text
+            titles = [row.pop('subject')['title'] for row in rows]
+            self.assertIn('Title ' + WORD, titles)
+            self.assertNotIn(WORD, json.dumps(rows))
 
     def test_the_limit_of_a_page_is_read_from_the_index_alone(self):
         """It goes over up to 10,000 rows: with a column that the index does not have, it would visit the table for each one."""

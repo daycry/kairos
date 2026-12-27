@@ -13,7 +13,7 @@ from memory_platform.app import create_app
 from memory_platform.auth import Auth
 from memory_platform.config import Settings
 from memory_platform.errors import MemoryError, NotFound
-from memory_platform import portal_store
+from memory_platform import erasure, portal_store, review, store_common
 from memory_platform.portal_store import PortalStore
 from memory_platform.store import digest
 from memory_platform.tests.test_store import create_core, event
@@ -141,8 +141,167 @@ class PortalCollectionsTests(unittest.TestCase):
             activity = client.get('/v1/activity-log', params={'project_id': project}, headers=headers)
             self.assertEqual(activity.status_code, 200)
             self.assertNotIn('Private fixture body', activity.text)
-            self.assertNotIn('<script>', activity.text)
-            self.assertEqual(activity.json()['items'][0]['event_id'], value['event_id'])
+            first = activity.json()['items'][0]
+            self.assertEqual(first.pop('subject')['title'], '<script>text only</script>')  # the title and nothing else of the text (T-14): the portal shows it as text
+            self.assertNotIn('<script>', json.dumps(first))
+            self.assertEqual(first['event_id'], value['event_id'])
+
+
+class DiagnosticSubjectsTests(unittest.TestCase):
+    """T-14 of memory-learning: each row of jobs, history and activity-log says what it is about, with the name of today and never the text of its own version."""
+
+    def setUp(self):
+        self.store, self.actor, self.project = create_core(extraction=True)
+        self.service = PortalStore(self.store)
+
+    def save(self, title, item=None, version=1, *, supersedes=None, **changes):
+        payload = {'content': 'Synthetic body %s' % uuid.uuid4().hex, **({} if title is None else {'title': title}), **({'supersedes': supersedes} if supersedes else {})}
+        value = event(self.project, item_id=item or str(uuid.uuid4()), version=version, generate=False, payload=payload, **changes)
+        receipt = self.store.ingest_event(self.actor, value)
+        return value['item_id'], value['event_id'], receipt
+
+    def job(self, item, version=1, kind='item'):
+        with self.store.transaction() as c:
+            identity = str(uuid.uuid4())
+            c.execute("INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,state) VALUES(%s,%s,%s,%s,'h',%s,'embed','upsert','failed')",
+                      (identity, self.project, item, version, kind))
+        return identity
+
+    def document(self, title, *, deleted=False):
+        identity = str(uuid.uuid4())
+        with self.store.transaction() as c:
+            c.execute("INSERT INTO memory.documents(project_id,id,version,canonical_hash,body,deleted) VALUES(%s,%s,2,'h',%s::jsonb,%s)",
+                      (self.project, identity, json.dumps({'content': 'Synthetic', **({} if title is None else {'title': title})}), deleted))
+        return identity
+
+    def subjects(self, kind):
+        """`{row: subject}` as the plain collection and as the portal page answer it: the two have to say the same."""
+        key = 'id' if kind == 'jobs' else 'event_id'
+        listed = {'jobs': self.store.list_jobs, 'history': self.store.history}
+        paged = {row[key]: row.get('subject') for row in self.service.page(self.actor, self.project, kind, limit=100)['items']}
+        if kind in listed:
+            self.assertEqual({row[key]: row.get('subject') for row in listed[kind](self.actor, self.project, limit=100)}, paged)
+        return paged
+
+    def test_each_row_says_the_name_of_today_and_its_state(self):
+        named = lambda title, state='live', older=False, type='memory': {'type': type, 'state': state, 'title': title, 'older': older}
+        gone = {'type': 'memory', 'state': 'removed'}
+        live, first, receipt = self.save('The first name')
+        _, second, _ = self.save('The name of today', live, 2)
+        untitled, of_untitled, _ = self.save(None)
+        blank, of_blank, _ = self.save('   ')
+        archived, of_archived, _ = self.save('Put away')
+        review.archive(self.store, self.actor, self.project, archived, True, 180)
+        retired, of_retired, _ = self.save('Withdrawn title')
+        _, retiring, _ = self.save('Withdrawn title', retired, 2, event_type='delete')
+        erased, of_erased, _ = self.save('Erased title')
+        erasure.erase(self.store, {'kind': 'memory', 'project_id': self.project, 'id': erased, 'version': None}, self.actor, 'requested removal')
+        old, of_old, _ = self.save('Replaced title')
+        new, of_new, _ = self.save('Its replacement', supersedes=old, event_type='correction')
+        expected = {first: named('The name of today', older=True), second: named('The name of today'), of_untitled: named(None), of_blank: named(None),
+                    of_archived: named('Put away', 'archived'), of_retired: gone, retiring: gone, of_erased: gone, of_old: named('Replaced title', 'replaced'), of_new: named('Its replacement')}
+        for kind in ('history', 'activity-log'):
+            with self.subTest(collection=kind):
+                found = self.subjects(kind)
+                self.assertEqual({key: found[key] for key in expected}, expected)
+        told = {row['event_id']: row['body'] for row in self.store.history(self.actor, self.project, limit=100)}  # what «Ver contenido» shows
+        self.assertEqual(told[of_erased]['payload'], erasure.NOTE, 'of an erased memory there is no text to show, only the notice')
+        self.assertNotIn('Erased title', json.dumps(told))
+        self.assertEqual(told[of_retired]['payload']['title'], 'Withdrawn title', 'what was withdrawn stays in the record')
+        jobs = {self.job(live, 1): named('The name of today', older=True), self.job(live, 2): named('The name of today'), self.job(archived): named('Put away', 'archived'),
+                self.job(retired): gone, self.job(erased): gone}
+        paper, plain, withdrawn = self.document('A manual'), self.document(None), self.document('Withdrawn paper', deleted=True)
+        jobs.update({self.job(paper, 2, 'document'): named('A manual', type='document'), self.job(paper, 1, 'document'): named('A manual', older=True, type='document'),
+                     self.job(plain, 2, 'document'): named(None, type='document'), self.job(withdrawn, 2, 'document'): {'type': 'document', 'state': 'removed'}})
+        missing = self.job(str(uuid.uuid4()))  # of nothing that is stored: the row stays with its identifiers
+        jobs[missing] = None
+        other = create_core()[2]  # the same identifier in another project is another thing, and its title stays there
+        foreign = str(uuid.uuid4())
+        with self.store.transaction() as c:
+            c.execute("INSERT INTO memory.documents(project_id,id,version,canonical_hash,body) VALUES(%s,%s,1,'h','{}')", (other, foreign))
+        jobs[self.job(foreign, 1, 'document')] = None
+        found = self.subjects('jobs')
+        self.assertEqual({key: found[key] for key in jobs}, jobs)
+        for row in self.store.list_jobs(self.actor, self.project, limit=100):
+            self.assertNotIn('resource_type', row, 'the answer only gains `subject`')
+
+    def test_the_same_identifier_of_a_memory_and_a_document_is_not_confused(self):
+        item, _, _ = self.save('The memory')
+        with self.store.transaction() as c:
+            c.execute("INSERT INTO memory.documents(project_id,id,version,canonical_hash,body) VALUES(%s,%s,1,'h','{\"title\": \"The document\"}')", (self.project, item))
+        of_item, of_document = self.job(item), self.job(item, 1, 'document')
+        found = self.subjects('jobs')
+        self.assertEqual((found[of_item]['title'], found[of_document]['title']), ('The memory', 'The document'))
+
+    def test_whoever_cannot_read_the_project_gets_no_title(self):
+        item, _, _ = self.save('Confidential heading')
+        self.job(item)
+        elsewhere = create_core()[2]
+        blind = self.store.create_key(self.actor, {'name': 'writes-only', 'project_ids': [self.project], 'scopes': ['write']})['token']
+        foreign = self.store.create_key(self.actor, {'name': 'another-project', 'project_ids': [self.project], 'scopes': ['read']})['token']
+        with TestClient(create_app(Settings('unused'), store=self.store, auth=Auth(self.store))) as client:
+            for kind in ('jobs', 'history', 'activity-log'):
+                for filters in ({}, {'order': 'recent'}):
+                    for token, project in ((blind, self.project), (foreign, elsewhere)):
+                        with self.subTest(collection=kind, filters=filters, project=project == self.project):
+                            response = client.get('/v1/'+kind, params={'project_id': project, **filters}, headers={'Authorization': 'Bearer '+token})
+                            self.assertIn(response.status_code, (403, 404), response.text)
+                            self.assertNotIn('Confidential', response.text)
+                    allowed = client.get('/v1/'+kind, params={'project_id': self.project, **filters}, headers={'Authorization': 'Bearer '+foreign})
+                    self.assertIn('Confidential heading', allowed.text)
+
+    def test_a_page_runs_the_same_statements_with_one_row_as_with_a_hundred(self):
+        ran, execute = [], psycopg.Connection.execute
+
+        def counted(connection, query, *args, **kwargs):
+            ran.append(str(query))
+            return execute(connection, query, *args, **kwargs)
+
+        def statements():
+            found = {}
+            calls = {'jobs': lambda: self.store.list_jobs(self.actor, self.project, limit=100), 'history': lambda: self.store.history(self.actor, self.project, limit=100),
+                     **{'page of '+kind: (lambda kind=kind: self.service.page(self.actor, self.project, kind, limit=100, order='recent')['items']) for kind in ('jobs', 'history', 'activity-log')}}
+            for name, call in calls.items():
+                ran.clear()
+                with patch.object(psycopg.Connection, 'execute', counted):
+                    rows = call()
+                self.assertTrue(all(row['subject']['title'] for row in rows), name)
+                found[name] = (len(rows), list(ran))
+            return found
+        item, _, _ = self.save('The only one')
+        with self.store.transaction() as c:  # one row in each collection
+            c.execute('DELETE FROM memory.jobs WHERE project_id=%s', (self.project,))
+        self.job(item)
+        one = statements()
+        for index in range(99):
+            if index % 3:
+                self.job(self.save('Memory %d' % index)[0])
+            else:
+                self.save('Memory %d' % index)
+                self.job(self.document('Paper %d' % index), 2, 'document')
+        with self.store.transaction() as c:
+            c.execute("DELETE FROM memory.jobs j WHERE project_id=%s AND id NOT IN (SELECT id FROM memory.jobs WHERE project_id=%s ORDER BY created_at DESC LIMIT 100)", (self.project, self.project))
+        hundred = statements()
+        for name, (rows, queries) in one.items():
+            with self.subTest(collection=name):
+                self.assertEqual((rows, hundred[name][0]), (1, 100))
+                self.assertEqual(len(hundred[name][1]), len(queries), hundred[name][1])
+        # With volume and fresh statistics, and nothing forced: each table is entered by its primary key, not by walking the memories of the project.
+        class Undo(Exception):
+            pass
+        with self.assertRaises(Undo), self.store.transaction() as c:
+            c.execute("""INSERT INTO memory.memory_items(project_id,id,version,canonical_hash,event_type,payload,session_id,agent_id,occurred_at,search_vector)
+                SELECT %s,gen_random_uuid()::text,1,'h','note','{}','s','a',now(),''::tsvector FROM generate_series(1,20000)""", (self.project,))
+            c.execute("INSERT INTO memory.documents(project_id,id,version,canonical_hash,body) SELECT %s,gen_random_uuid()::text,1,'h','{}' FROM generate_series(1,20000)", (self.project,))
+            c.execute('ANALYZE memory.memory_items')
+            c.execute('ANALYZE memory.documents')
+            ids = [row['id'] for row in c.execute('SELECT id FROM memory.memory_items WHERE project_id=%s LIMIT 100', (self.project,)).fetchall()]
+            plan = [row['QUERY PLAN'] for row in c.execute('EXPLAIN ' + store_common.SUBJECTS, (self.project, ids, self.project, ids)).fetchall()]
+            raise Undo()  # neither the rows nor their statistics stay
+        said = chr(10).join(plan)
+        self.assertIn('memory_items_pkey', said)
+        self.assertIn('documents_pkey', said)
+        self.assertNotIn('Seq Scan', said)
 
 
 RECENT_KINDS = {'notes': ('item_id', 'occurred_at'), 'sessions': ('id', 'started_at'), 'jobs': ('id', 'created_at'), 'activity-log': ('event_id', 'created_at'), 'history': ('event_id', 'created_at')}

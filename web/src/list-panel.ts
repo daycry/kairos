@@ -39,9 +39,29 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
   // The manifest keeps the retired documents, and does not know of categories.
   const inForce = (row: Row) => endpoint !== 'documents' || !row.deleted && (!category || row.category === category);
 
+  /** The controls of a row, in the order the Tab key meets them. */
+  const controls = (node: Element): HTMLElement[] => [...node.children].flatMap(child => [...(/^(a|button|input|select|summary|textarea)$/i.test(child.tagName) ? [child as HTMLElement] : []), ...controls(child)]);
+  /** What a control is after its row is read again: the title of a memory may be another one by then. */
+  const called = (control: HTMLElement) => control.classList.contains('title-button') ? '.title-button' : control.getAttribute('aria-label') ?? control.textContent;
+  const folds = (row: HTMLElement) => [...row.querySelectorAll<HTMLDetailsElement>('details')];
+  const summed = (fold: HTMLDetailsElement) => fold.querySelector('summary')?.textContent;
+
+  /** A row read again stays as it was: what was unfolded, and the focus on the same control, or on the row if that is gone. The page is not moved to it: a live reading is not asked for.
+   * Only rows with a name (`data-row`). */
+  function keepPlace(): () => void {
+    const unfolded = new Map([...area.querySelectorAll<HTMLElement>('[data-row]')].map(row => [row.dataset.row, folds(row).filter(fold => fold.open).map(summed)]));
+    const focused = document.activeElement as HTMLElement | null; const inside = focused?.closest('.list-area') === area ? focused : null;
+    const from = inside?.closest<HTMLElement>('[data-row]'); const held = from?.dataset.row;
+    const name = from && inside !== from ? called(inside!) : undefined; const nth = name === undefined ? -1 : controls(from!).filter(one => called(one) === name).indexOf(inside!);
+    return () => { for (const row of area.querySelectorAll<HTMLElement>('[data-row]')) {
+      for (const fold of folds(row)) if (unfolded.get(row.dataset.row)?.includes(summed(fold))) fold.open = true;
+      if (held !== undefined && row.dataset.row === held) (controls(row).filter(one => called(one) === name)[nth] ?? row).focus({ preventScroll: true });
+    } };
+  }
+
   const visible = (count: number) => `${count} ${count === 1 ? 'elemento visible' : 'elementos visibles'}`;
   function render(): void {
-    area.replaceChildren(); const needle = searchText(filter.value);
+    const restore = keepPlace(); area.replaceChildren(); const needle = searchText(filter.value);
     const matches = (row: Row) => options.searched ? options.searched(row).some(value => searchText(value).includes(needle)) : searchText(JSON.stringify(row)).includes(needle);
     const shown = needle ? allRows.filter(matches) : allRows;
     label.textContent = `${visible(shown.length)} · ${allRows.length} ${allRows.length === 1 ? 'cargado' : 'cargados'}${remaining.size ? ' · hay más páginas' : ''}`;
@@ -50,7 +70,7 @@ export function mountList(options: ListPanel): (manual?: boolean) => Promise<boo
     else if (remaining.size) empty(area, 'Nada en esta parte', 'Carga más para seguir mirando.');
     else if (state?.value) empty(area, ...options.state!.nothing(state.value));
     else empty(area, ...options.nothing);
-    announce(`${visible(shown.length)}.`);
+    restore(); announce(`${visible(shown.length)}.`);
   }
 
   async function retrieve(append: boolean): Promise<boolean> {

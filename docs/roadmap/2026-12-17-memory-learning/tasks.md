@@ -38,8 +38,8 @@ verificacion: obligatoria
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
 | Fase 1 — Entrega 1: contexto útil y medido | 8 | 10 | 80.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
-| Fase 2 — Entrega 2: papelera y revisión | 2 | 7 | 28.6% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **10** | **17** | **58.8%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| Fase 2 — Entrega 2: papelera y revisión | 3 | 7 | 42.9% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **11** | **17** | **64.7%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -509,7 +509,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-14 — Diagnóstico con títulos (Kairos) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 1 (K-25).** Trabajos, historial y entregas enseñan el título de la memoria y un enlace a su ficha en vez de un identificador. Los datos técnicos quedan plegados.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-27
 - **Tiempo humano**: est. 25,2h · real —
 - **Tiempo IA (ejec.)**: est. 2,6h · real —
 - **Supervisión**: est. 0,7h (≈25 % IA) · real —
@@ -520,11 +521,25 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite del servidor → 0 fallos, 0 saltadas · `npm --prefix web test` → 0 fallos · navegador (`e2e.yml`) en la PR → verde
 
 **Criterios de aceptación**
-- [ ] Quien no puede leer el proyecto no recibe el título, tampoco en la respuesta de la API.
-- [ ] Una memoria retirada, borrada o de una versión antigua se dice como tal, sin enseñar su texto.
-- [ ] Una página hace las mismas sentencias con 1 fila que con 100.
-- [ ] Los identificadores siguen a un clic y se pueden copiar.
-- [ ] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+- [x] Quien no puede leer el proyecto no recibe el título, tampoco en la respuesta de la API.
+- [x] Una memoria retirada, borrada o de una versión antigua se dice como tal, sin enseñar su texto.
+- [x] Una página hace las mismas sentencias con 1 fila que con 100.
+- [x] Los identificadores siguen a un clic y se pueden copiar.
+- [x] Los flujos de `e2e_portal.py` están al día y la ejecución queda enlazada aquí.
+
+**Evidencia** (cerrada el 2026-12-27)
+
+- **CI:** 3.520 pruebas, 0 fallos y 0 saltadas, sobre `6615d11` ([ejecución 52147850094](https://github.com/daycry/kairos/actions/runs/52147850094)). **Navegador:** 52 comprobaciones, 0 fallos ([ejecución 52147866694](https://github.com/daycry/kairos/actions/runs/52147866694)), con `E2E-06`.
+- **Revisión independiente:** 0 Critical, 1 Important y 6 Minor. Corregido el Important: en «Entregas», cada actualización en vivo llevaba la página a la fila enfocada y movía el foco a otro control.
+- **La respuesta gana `subject`**, opcional, en `jobs`, `history` y `activity-log`. Una consulta más por página, igual con 1 fila que con 100. El contrato no cambia, porque esas rutas no declaran esquema.
+- **«Ver contenido» se conserva** en los eventos de memorias retiradas y de versiones anteriores, plegado y con una nota: es el registro, y las guías dicen que quien lee el proyecto lo sigue viendo. De lo borrado con `erase-text` solo sale el aviso de borrado.
+- **Veintidós defectos puestos a propósito** en las dos vueltas de pantalla y servidor, todos detectados.
+
+**Límites declarados**
+
+- La ruta sin filtros, con la página llena, repite una consulta más por el sondeo que ya existía.
+- El diálogo de entregas de una sesión no se entera si la memoria se retira desde su ficha. Al actualizar se pierden las páginas de «Cargar más».
+- Sin probar: lectores de pantalla.
 
 ### T-15 — Revisar desde la terminal (kairos-mem)
 

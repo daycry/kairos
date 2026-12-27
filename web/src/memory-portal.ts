@@ -339,10 +339,13 @@ function renderView(focus = true): void {
     else searchView(tab === 'context');
   }
   else if (view === 'work') open(import('./work-board.ts'), ({ mountWorkBoard }) => mountWorkBoard({ ...panel, visibility: tab === 'mine' ? 'private' : 'team', writable: id => may(id, 'write'), hold: holdTabs, filter }));
-  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, filter, showAll: () => navigate('sessions') }); });
+  else if (view === 'sessions') open(import('./sessions-panel.ts'), ({ mountSessions }) => { refreshLiveMemory = mountSessions({ ...panel, failure, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory), filter, showAll: () => navigate('sessions') }); });
   else if (view === 'diagnostics') {
     const section = tab as 'operations' | 'deliveries' | 'events';
-    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh = mountDiagnostics({ ...panel, may, filter, filtered }, section); if (section === 'deliveries') refreshLiveMemory = refresh; });
+    open(import('./diagnostics-panel.ts'), ({ mountDiagnostics }) => { const refresh: (manual?: boolean) => Promise<boolean> = mountDiagnostics({ ...panel, may, filter, filtered,
+      openMemory: memory => openMemory(memoryTools(), memory) }, section);
+      // «Entregas» is read again by itself; the other two, when the person asks («Actualizar vista»), without drawing the view from scratch.
+      if (section === 'deliveries') refreshLiveMemory = refresh; else refreshView = () => refresh(true); });
   }
   else if (tab === 'trash') {
     // A late answer names a memory: it is said only to whoever asked.

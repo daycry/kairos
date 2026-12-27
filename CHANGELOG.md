@@ -16,6 +16,12 @@ The server and kairos-mcp are at version 0.11.0. The earlier client, the `@daycr
 - **What could not be saved today does not come back**: if the secret filter would change something, or the project does not capture, it is refused.
 - **For clients.** `GET /v1/projects/{project_id}/trash` and `POST /v1/projects/{project_id}/trash/{item_id}/restore`; `restored_from` in the versions of a memory; `features.trash` in `/v1/auth/me`.
 
+### Changed — Diagnóstico shows titles (memory-learning, T-14)
+
+- **Operations, deliveries and events carry the title of the memory** and open its card, instead of an identifier. The identifiers are folded under “Datos técnicos”, with a button to copy each one.
+- **A memory that was withdrawn or erased is said as such**, without title or link. Its text stays in the record of Eventos, folded under “Ver contenido”, which says that it is the one that arrived then, also for an earlier version.
+- **For clients.** The rows of `GET /v1/jobs`, `/v1/history` and `/v1/activity-log` may carry [`subject`](docs/integration.md#what-a-job-a-delivery-or-an-event-is-about). It is a new field; the others do not change.
+
 ### Added — Archive what nobody uses (memory-learning, T-11)
 
 - **A memory can be archived.** It stays out of the searches, the context, the lists, the map and the counts, and nothing of it is lost: you can take it out at any time.
