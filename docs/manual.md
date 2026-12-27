@@ -249,9 +249,11 @@ Once a day Kairos looks for memories that nobody cited or opened within the term
 | **Archivar** (Archive) | It is archived |
 | **Sigue valiendo** (It is still good) | Shown on validated memories: it stays as it is, is not archived, and is not proposed again for twice the term |
 | **Posponer 30 días** (Snooze for 30 days) | It comes back after that time, if nobody has used it |
-| **No archivar** (Do not archive) or **Descartar** (Dismiss) | It is not touched and is not proposed again for twice the term |
+| **No archivar** (Do not archive) | It is not touched and is not proposed again for twice the term |
 
-To read it before you decide, press its title. If somebody else decided first, or the memory was validated or cited since it was proposed, the portal says so, reads the list again and does not repeat your decision. Do the same if the answer is lost: look at the list before you repeat.
+To read it before you decide, press **Leer la memoria** (Read the memory). How each decision went is said in its card or above the list. If it was already decided, or the memory was validated or cited since it was proposed, the portal says so and does not repeat your decision. Do the same if the answer is lost: look at the list before you repeat.
+
+**With the proposals off** (term 0), **Posponer** is not offered, because nothing would bring back what was snoozed. What was snoozed before they were turned off does not come back to the list until they are turned on again; meanwhile you can archive it from its card.
 
 When the list is empty, the page says since when the use is measured and the term of this server. With the proposals off it says so; you can still archive by hand, and decide what was already proposed. A project gets proposals only when its agents have been sending what they receive and cite for longer than the term, on 30 different days of it and in the last 30. Until then it says **Este proyecto aún no se mide** (This project is not measured yet) or **No hay nada que decidir** (There is nothing to decide).
 

@@ -89,7 +89,7 @@ function memoryTools(): MemoryTools {
   return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage, archives: !!capabilities.features?.review,
     correct: (memory, saved) => memoryDialog(memory, false, saved),
     openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
-    changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
+    changed: () => refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.() };
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }

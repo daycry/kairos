@@ -1,13 +1,13 @@
 import { EventSubmission, MemoryApiError, createEvent, lines, unanswered, type MemoryApi } from './memory-api.ts';
 import { tagName, typeName, typeNames } from './server-names.ts';
 import type { ItemUsage, NoteVersions, Payload, Project, ProjectCapabilities, Row } from './memory-types.ts';
-import { badge, button, date, day, dialog, el, empty, field, figure, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, showUse, statusName, text, waitClock } from './portal-ui.ts';
+import { badge, button, date, day, dialog, el, empty, field, figure, formatError, isolated, list, payload, pendingWhile, reason, retryAfterLimit, showUse, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 
 /** What the card needs of the portal, the same from every view. */
 export interface MemoryTools {
   api: MemoryApi; projects: Project[]; author: string;
   may: (projectId: string, permission: ProjectCapabilities['permissions'][number]) => boolean;
-  announce: (message: string) => void;
+  announce: (message: Sentence) => void;
   /** The server counts how each memory is used. */
   measures: boolean;
   /** The server archives memories. */
@@ -15,8 +15,8 @@ export interface MemoryTools {
   /** Opens the form of the next version; `saved` runs when the server has it. */
   correct: (memory: Row, saved: () => void) => void;
   openSession: (projectId: string, sessionId: string) => void;
-  /** Something was written: the view behind the card reads again. */
-  changed: () => void;
+  /** Something was written: the view behind the card reads again. It ends when it has. */
+  changed: () => unknown;
 }
 export interface MemoryRef { project_id: string; item_id: string; title?: string }
 /** One of a row of memories to review. `left`: how many come after it, `more` when that is only the least there are. */
@@ -259,16 +259,21 @@ export function openMemory(tools: MemoryTools, first: MemoryRef | Step, next?: N
     }
     /** Repeating it changes nothing. After a lost answer the card is read again and shows how it is. */
     async function keep(wanted: boolean): Promise<void> {
+      const about = (before: string, after: string): Sentence => [`${before}«`, isolated(heading.textContent ?? ''), `»${after}`]; const done = wanted ? 'archivado' : 'desarchivado';
       if (sending) return; sending = true; status.textContent = wanted ? 'Archivando…' : 'Desarchivando…';
       try {
         await api.request(`/v1/notes/${encodeURIComponent(ref.item_id)}/${wanted ? 'archive' : 'unarchive'}?${new URLSearchParams({ project_id: ref.project_id })}`, 'POST');
       } catch (error) {
-        if (closed.signal.aborted) { announce(`«${heading.textContent}»: ${formatError(error)}`); return; }
-        if (error instanceof MemoryApiError && error.status === 429 || !unanswered(error)) { status.textContent = formatError(error); return; }
-        tools.changed(); void read(ref, 'No se ha podido confirmar: puede que haya llegado. Aquí ves cómo está ahora.'); return;
+        if (error instanceof MemoryApiError && error.status === 429 || !unanswered(error)) {
+          if (closed.signal.aborted) announce(about('No se ha ' + done + ' ', `. ${formatError(error)}`)); else status.textContent = formatError(error); return;
+        }
+        const unsure = ` se haya ${done}: puede que sí.`; const behind = tools.changed();
+        // With the card closed it is said after the view has read again: what it says of its list would cover it.
+        if (closed.signal.aborted) { await behind; announce(about('No se ha podido confirmar que ', unsure)); } else void read(ref, `No se ha podido confirmar que «${heading.textContent}»${unsure} Aquí ves cómo está ahora.`);
+        return;
       } finally { sending = false; }
-      tools.changed(); if (closed.signal.aborted) return;
-      announce(wanted ? 'Memoria archivada.' : 'Memoria desarchivada.');
+      const behind = tools.changed(); if (closed.signal.aborted) await behind;
+      announce(about('', wanted ? ' archivada.' : ' desarchivada.')); if (closed.signal.aborted) return;
       if (wanted) settled(ref, 'Archivada. No se ha borrado: puedes desarchivarla aquí o en «Revisión».');
       else void read(ref, 'Desarchivada: vuelve a salir en las búsquedas y en el contexto.');
     }

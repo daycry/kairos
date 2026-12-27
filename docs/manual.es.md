@@ -249,9 +249,11 @@ Una vez al día Kairos busca memorias que nadie citó ni abrió en el plazo de l
 | **Archivar** | Se archiva |
 | **Sigue valiendo** | Sale en las memorias validadas: se queda como está, no se archiva y no se vuelve a proponer en el doble del plazo |
 | **Posponer 30 días** | Vuelve pasado ese tiempo, si nadie la ha usado |
-| **No archivar** o **Descartar** | No se toca y no se vuelve a proponer en el doble del plazo |
+| **No archivar** | No se toca y no se vuelve a proponer en el doble del plazo |
 
-Para leerla antes de decidir, pulsa su título. Si otra persona decidió antes, o la memoria se ha validado o citado desde que se propuso, el portal lo dice, vuelve a leer la lista y no repite tu decisión. Haz lo mismo si se pierde la respuesta: mira la lista antes de repetir.
+Para leerla antes de decidir, pulsa **Leer la memoria**. Cómo ha ido cada decisión se dice en su tarjeta o arriba de la lista. Si ya se había decidido, o la memoria se ha validado o citado desde que se propuso, el portal lo dice y no repite tu decisión. Haz lo mismo si se pierde la respuesta: mira la lista antes de repetir.
+
+**Con las propuestas apagadas** (plazo 0) no se ofrece **Posponer**, porque nada devolvería lo pospuesto. Lo que se pospuso antes de apagarlas no vuelve a la lista hasta que se enciendan otra vez; mientras tanto puedes archivarlo desde su ficha.
 
 Si la lista está vacía, la página dice desde cuándo se mide el uso y el plazo de este servidor. Con las propuestas apagadas lo dice, se puede seguir archivando a mano y lo ya propuesto se sigue decidiendo. Un proyecto solo recibe propuestas cuando sus agentes llevan enviando lo que reciben y citan más que el plazo, en 30 días distintos de él y en los últimos 30. Hasta entonces dice **Este proyecto aún no se mide** o **No hay nada que decidir**.
 

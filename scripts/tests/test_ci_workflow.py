@@ -809,6 +809,22 @@ class BrowserTestsTests(unittest.TestCase):
         for tag in re.findall(r'(?m)^FROM (kairos-\S+)', harness + base):
             self.assertIn(f'-t {tag} ', self.text)
 
+    def test_every_picture_of_a_page_goes_through_the_one_that_hides_the_secrets(self):
+        """The pictures of a run are published: a one-time token, an invitation link or the code of a device must not be readable in one."""
+        found = {}
+        for path in sorted((self.ROOT / 'server/memory_platform/tests').glob('e2e_*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            uses = [node for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == 'screenshot']
+            inside = [node for function in ast.walk(tree) if isinstance(function, ast.FunctionDef) and function.name == 'picture' for node in ast.walk(function) if node in uses]
+            self.assertEqual(len(uses), len(inside), f'{path.name}: a screenshot outside `picture`')
+            found[path.name] = len(uses)
+            if uses:
+                style, = [node.value.value for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'UNREAD']
+                for secret in ('textarea[name=new-key]', 'textarea[name=invite-link]', '.device-code'):
+                    self.assertIn(secret, style)
+                self.assertIn('color: transparent !important', style)
+        self.assertEqual(found['e2e_portal.py'], 1)
+
     def test_the_address_is_waited_for_after_a_step_of_the_browser(self):
         """The portal puts the address back a moment after the step (`history.go` in a timer): `page.url` read at once is the address of before."""
         source = (self.ROOT / 'server/memory_platform/tests/e2e_portal.py').read_text(encoding='utf-8')

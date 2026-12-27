@@ -54,15 +54,21 @@ def harness_limits():
     return {name: value * PACE if name in PER_MINUTE else value for name, value in config.limit_settings({}).items()}
 
 
+# What no picture shows, because the pictures are published with the run: the one-time token, the invitation link and the code of a device. The first two are in a modal dialog, over which the
+# mask of Playwright is not drawn: the style takes the colour of their text away.
+UNREAD = 'textarea[name=new-key], textarea[name=invite-link], .device-code { color: transparent !important; }'
+
+
+def picture(page, **options):
+    """The only way to a picture of a page."""
+    return page.screenshot(style=UNREAD, **options)
+
+
 def snapshot(page, name):
     path = OUT / (name + '.jpg')
-    # Access flows may stop at the one-time notice even if an assertion fails.
-    hidden = [page.locator('textarea[name=new-key]')]
-    # The pictures are published with the run. The one-time token and the invitation link are in a modal dialog, over which the mask is not drawn: the style hides their text.
-    unread = 'textarea[name=new-key], textarea[name=invite-link] { color: transparent !important; }'
-    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden, style=unread)
+    picture(page, path=str(path), type='jpeg', quality=25, full_page=False)
     if path.stat().st_size > 25000:
-        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden, style=unread)
+        picture(page, path=str(path), type='jpeg', quality=10, full_page=False)
     return path.name
 
 
@@ -74,7 +80,7 @@ def capture(page, name, full_page=True):
         fits(page)
         for asked in page.locator('.memory-ask:visible').all():
             asked.scroll_into_view_if_needed()
-        page.screenshot(path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
+        picture(page, path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
     page.set_viewport_size(size)
 
 
@@ -2011,14 +2017,14 @@ def chained_review_flow(page, _other, store, admin):
 def drawn_size(page, canvas):
     """What the map takes of its place, in pixels, and the short side of the place. The page reads the picture itself: there is no library of images here."""
     import base64
-    picture = base64.b64encode(page.screenshot(clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
+    drawn = base64.b64encode(picture(page, clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
     width, height, side = page.evaluate("""async data => {
         const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
         const sheet = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d'); sheet.drawImage(image, 0, 0);
         const { data: dots } = sheet.getImageData(0, 0, image.width, image.height); let [left, top, right, bottom] = [image.width, image.height, 0, 0];
         for (let y = 4; y < image.height - 4; y++) for (let x = 4; x < image.width - 4; x++) { const at = 4 * (y * image.width + x);
             if (Math.abs(dots[at] - 8) + Math.abs(dots[at + 1] - 12) + Math.abs(dots[at + 2] - 20) > 60) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); } }
-        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", picture)
+        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", drawn)
     return (width, height), side
 
 
@@ -2425,6 +2431,30 @@ def proposals_flow(page, other, store, admin):
     expect(rows.filter(has_text='si confirmas que sigue valiendo')).to_have_count(1)
     expect(page.locator('.review-item b')).to_have_count(0)
     capture(page, 'E2E-03-review-queue')
+
+    # A refusal far from the top of the list is said in its own card.
+    page.route(re.compile(r'/review/[^/?]+$'), lambda route: route.fulfill(status=403, json={'error': {'code': 'forbidden', 'message': 'Operation not permitted'}}))
+    fourth = rows.nth(3)
+    activate(fourth.get_by_role('button', name=re.compile('^Posponer')))
+    expect(fourth.get_by_role('status')).to_contain_text('Tu acceso no permite esta acción')
+    expect(page.locator('.review-status')).to_have_text('')
+    capture(page, 'E2E-03-review-refusal')
+    page.unroute(re.compile(r'/review/[^/?]+$'))
+
+    # With the term at 0 nothing is snoozed. The server of this run has a term: only that field of its answer is changed on the way.
+    def switched_off(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), 'archive_after_days': 0})
+    page.route(re.compile(r'/review\?'), switched_off)
+    page.reload()
+    expect(page.get_by_text('Las propuestas automáticas están desactivadas en este servidor.', exact=False)).to_be_visible()
+    expect(rows).to_have_count(4)
+    expect(page.get_by_role('button', name=re.compile('^Posponer'))).to_have_count(0)
+    capture(page, 'E2E-03-review-term-off')
+    page.unroute(re.compile(r'/review\?'))
+    page.reload()
+    expect(rows).to_have_count(4)
+    expect(rows.first.get_by_role('button', name=re.compile('^Leer la memoria'))).to_be_visible()
     said = page.locator('.review-status')
     for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada'),
                                  ('Sigue valiendo', 'Antigua ya validada', 'sigue valiendo')):
@@ -2507,6 +2537,7 @@ PROVOKED = {
     'E2E-01-two-pages': ('403',),
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
     'E2E-02-usage': ('net::ERR_FAILED',),
+    'E2E-03-review-decide': ('403',),
 }
 
 

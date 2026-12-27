@@ -122,6 +122,8 @@ export interface ItemUsage { item_id: string; measured_since: string | null; inj
 export interface ProjectUsage { project_id: string; days: number; measured_since: string | null; injected: number; cited: number; opened: number; items_used: number; rate: number | null }
 /** `GET /v1/projects/{id}/review`. A newer server may send other kinds and reasons. */
 export interface ReviewProposal { id: string; kind: 'archive' | 'review' | (string & {}); status: string; item_id: string; title: string; validation_status: string; reason: 'unused' | (string & {}); created_at: string; snoozed_until: string | null }
+/** The answer of a decision: what the proposal is now. */
+export interface ReviewDecided { id: string; kind: ReviewProposal['kind']; status: string; item_id: string; snoozed_until: string | null }
 /** `measured_since`: the first day with something injected or cited. Null: nobody measures the project, so nothing is proposed. */
 export interface ReviewPage { items: ReviewProposal[]; next_cursor: string | null; has_more: boolean; measured_since: string | null; /** Days of the term; 0: it proposes nothing. An older server does not say it. */ archive_after_days?: number }
 export interface Payload {
