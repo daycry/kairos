@@ -223,7 +223,12 @@ Un `erase-text --version` de la 0.11.0 o anterior no borraba la retirada puesta 
 docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT w.project_id, w.item_id, v.version FROM memory.item_versions v JOIN memory.item_versions w ON w.project_id = v.project_id AND w.item_id = v.item_id AND w.version = v.version + 1 WHERE v.body->'payload' ? 'erased' AND w.body->>'event_type' = 'delete' AND NOT w.body->'payload' ? 'erased'"
 ```
 
-En el paquete rápido, empieza con `docker compose -p kairos -f kairos-compose.yaml exec`. Para cada fila, repite el mismo borrado: `erase-text --project <project_id> --memory <item_id> --version <version>`. Después la orden no la lista.
+En el paquete rápido, empieza con `docker compose -p kairos -f kairos-compose.yaml exec`. Para cada fila, [bórrala otra vez](operations-erase.es.md#bórralo), primero como ensayo y después con `--confirm`, `--as` y `--reason`:
+
+- **Si no quieres conservar nada de esa memoria**, con `--project <project_id> --memory <item_id>` y **sin `--version`**. Es lo seguro: una versión anterior pudo borrar solo una copia recuperada de la papelera, y el texto original sigue en otra versión.
+- **Si quieres conservar sus otras versiones**, añade `--version <version>` y mira `not_included` en la respuesta: nombra las versiones que conservan su texto.
+
+Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno de estos títulos. Lo prueba la búsqueda del paso 2 de [Bórralo](operations-erase.es.md#bórralo).
 
 ### Espacio y memoria para migrar
 
