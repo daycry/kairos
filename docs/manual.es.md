@@ -367,6 +367,8 @@ Si la captura está desactivada, la página te avisa: Kairos no guardará lo que
 
 Solo para el administrador global. Quien no lo es no lo ve, y encuentra en Inicio los trabajos fallidos de sus proyectos.
 
+Cada fila de Operaciones, Entregas y Eventos lleva el **título de su memoria**, como está hoy. Púlsalo para abrir la ficha; al cerrarla sigues donde estabas. La fila dice si la memoria está **Archivada** o **Sustituida** por otra, y si la fila es de una versión anterior. De una memoria retirada o borrada solo dice **Memoria retirada o borrada**. Un documento enseña su título y va marcado como **Documento**. Los identificadores están en **Datos técnicos**, cada uno con su botón **Copiar**.
+
 ### Operaciones
 
 Cada cosa que se guarda deja trabajos que el servidor hace después: indexarla, extraer lo que enseña. **Recibido no significa terminado.** La memoria está guardada aunque su trabajo falle.
@@ -389,7 +391,7 @@ Qué envió cada agente y cuándo, sin su contenido. Sirve para comprobar si un 
 
 ### Eventos
 
-Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. Para el historial de una sola memoria es más cómoda su ficha.
+Cada cambio de una memoria, en orden de tiempo. **Ver contenido** enseña lo que trajo ese evento. También en una memoria retirada o en una versión anterior, con un aviso de que es el texto que llegó entonces. De lo que un administrador borró con [`erase-text`](operations-erase.es.md) no queda texto: solo el aviso del borrado. Para el historial de una sola memoria es más cómoda su ficha.
 
 ### Usuarios
 

@@ -5,7 +5,7 @@ import json
 from .errors import MemoryError
 from .session_headings import headed
 from .store import clean, digest
-from .store_common import fts_inline, fts_match, item_columns
+from .store_common import fts_inline, fts_match, item_columns, with_subjects
 
 # Text matched by each `query` filter (Spanish, English and `simple` configurations, see store_common.fts_inline). Notes, observations and rules read the stored vectors of the memory instead:
 # title and content, and also the problem and the correction.
@@ -168,7 +168,7 @@ class PortalStore:
                     ORDER BY {ordering} LIMIT %s""", (project, *place, *agent, session_id, session_id, category, category, query, query, query, query, limit+1)).fetchall()
                 items = headed(c, project, clean(records[:limit]))
             elif kind == 'jobs':
-                records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at
+                records = c.execute(f"""SELECT j.id,j.project_id,j.item_id,j.version,j.resource_type,j.destination,j.operation,j.state,j.attempts,j.error_code,j.created_at
                     FROM memory.jobs j LEFT JOIN memory.memory_items i ON i.project_id=j.project_id AND i.id=j.item_id
                     LEFT JOIN memory.documents d ON d.project_id=j.project_id AND d.id=j.item_id
                     WHERE j.project_id=%s AND {seek} {by_state}
@@ -176,14 +176,14 @@ class PortalStore:
                     AND (%s='' OR i.session_id=%s)
                     AND (%s='' OR {fts_inline(JOB_TEXT)})
                     ORDER BY {ordering} LIMIT %s""", (project, *place, *state_value, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
-                items = clean(records[:limit])
+                items = with_subjects(c, project, clean(records[:limit]))
             elif kind == 'history':
                 records = c.execute(f"""SELECT e.id AS event_id,e.body,e.created_at FROM memory.events e {searched(HISTORY_TEXT)} WHERE e.project_id=%s
                     AND {seek} AND (%s='' OR e.body->'payload'->>'category'=%s)
                     AND (%s='' OR e.body->>'session_id'=%s)
                     AND (%s='' OR {fts_inline('t.searched')})
                     ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
-                items = clean(records[:limit])
+                items = with_subjects(c, project, clean(records[:limit]))
             elif kind == 'activity-log':
                 records = c.execute(f"""SELECT e.id AS event_id,e.project_id,e.created_at,
                     e.body->>'event_type' AS event_type,e.body->>'item_id' AS item_id,e.body->>'version' AS version
@@ -193,7 +193,7 @@ class PortalStore:
                     AND (%s='' OR e.body->>'session_id'=%s)
                     AND (%s='' OR {fts_inline('t.searched')})
                     ORDER BY {ordering} LIMIT %s""", (project, *place, category, category, session_id, session_id, query, query, query, query, limit+1)).fetchall()
-                items = [dict(clean(row), ref=f"episodic:{project}:{row['item_id']}:{row['version']}") for row in records[:limit]]
+                items = with_subjects(c, project, [dict(clean(row), ref=f"episodic:{project}:{row['item_id']}:{row['version']}") for row in records[:limit]])
             else:
                 records = c.execute(f"""SELECT {item_columns('i.')} FROM memory.memory_items i WHERE i.project_id=%s
                     AND {live}

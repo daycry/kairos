@@ -2,13 +2,14 @@ import { MemoryApiError, type MemoryApi } from './memory-api.ts';
 import { mountGenerationPanel } from './generation-panel.ts';
 import { mountList } from './list-panel.ts';
 import type { Project, QueueHealth, Row, ScheduledCheck } from './memory-types.ts';
-import { badge, button, date, el, empty, formatError, list, panel, payload, statusName, text } from './portal-ui.ts';
+import { headRow, subjectOf, subjectWords, technical, type OpenMemory } from './row-subject.ts';
+import { badge, button, date, el, empty, formatError, isolated, list, panel, paragraph, payload, statusName, text } from './portal-ui.ts';
 import { destinationName, errorCause, eventName, operationName } from './server-names.ts';
 import { deliveryCard } from './sessions-panel.ts';
 
 export interface DiagnosticsPanel {
   target: HTMLElement; api: MemoryApi; signal: AbortSignal; projects: Project[]; category: string;
-  announce: (message: string) => void; filter: string; filtered: (value: string) => void; may: (projectId: string, permission: 'write') => boolean;
+  announce: (message: string) => void; filter: string; filtered: (value: string) => void; may: (projectId: string, permission: 'write') => boolean; openMemory: OpenMemory;
 }
 const jobStates = ['failed', 'unknown', 'pending', 'running', 'succeeded'];
 /** The failures that trying again may fix: the ones Inicio counts. «Fallido» also shows the ones nothing fixes, as a version that was replaced. */
@@ -16,42 +17,57 @@ const jobChoices: [string, string][] = [['retryable', 'Fallidos por reintentar']
 
 /** The lists of Diagnóstico. «Usuarios» is in access-panel.ts and «Salud» below. */
 export function mountDiagnostics(options: DiagnosticsPanel, tab: 'operations' | 'deliveries' | 'events'): (manual?: boolean) => Promise<boolean> {
-  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: deliveryCard, searched: loggedAs, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
-  if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: eventCard, searched: loggedAs, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
+  if (tab === 'deliveries') return mountList({ ...options, endpoint: 'activity-log', card: row => deliveryCard(row, options.openMemory, options.projects), searched: loggedAs, nothing: ['Sin entregas registradas', 'Cada envío de un agente dejará aquí su registro.'] });
+  if (tab === 'events') return mountList({ ...options, endpoint: 'history', card: row => eventCard(options, row), searched: loggedAs, nothing: ['Sin eventos registrados', 'Cada cambio de una memoria dejará aquí su registro.'] });
   return mountList({ ...options, endpoint: 'jobs', card: (row, refresh) => jobCard(options, row, refresh), nothing: ['Sin operaciones registradas', 'Los trabajos aparecerán al recibir memoria o publicar documentos.'],
     state: { name: 'job-state', label: 'Estado de las operaciones', param: 'state', asks: { retryable: { retryable: 'true' } }, value: jobChoices.some(([state]) => state === options.filter) ? options.filter : '', changed: options.filtered,
       nothing: () => ['Ninguna operación en ese estado', 'Elige otro estado para ver las demás.'], choices: [['', 'Todos los estados'], ...jobChoices] },
-    searched: row => [jobState(row), statusName(jobState(row)), destinationName(text(row.destination)), operationName(text(row.operation)), errorCause(text(row.error_code ?? row.last_error_code)), ...[row.destination ?? row.backend ?? row.target, row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
+    searched: row => [...subjectWords(row), jobState(row), statusName(jobState(row)), destinationName(text(row.destination)), operationName(text(row.operation)), errorCause(text(row.error_code ?? row.last_error_code)), ...[row.destination ?? row.backend ?? row.target, row.kind ?? row.type ?? row.operation, row.id ?? row.job_id, row.item_id, row.project_id,
       row.error_code ?? row.last_error_code, row.version, row.attempts].map(value => text(value))] });
 }
 
-/** The text filter looks at the whole row, and at the name that is seen. */
-const loggedAs = (row: Row): string[] => [JSON.stringify(row), eventName(text(payload(row).event_type ?? payload(row).type))];
+/** The text filter looks at the whole row, folded parts included, and at the name that is seen. */
+const loggedAs = (row: Row): string[] => [JSON.stringify(row), eventName(text(payload(row).event_type ?? payload(row).type)), ...subjectWords(row)];
+/** What is said on opening the text of an event that is not what the memory says today. Of an erased one there is no text to speak of: the notice of the erasure is all it holds. */
+function textOfThen(row: Row): string {
+  const subject = subjectOf(row); if (!subject || payload(row).erased) return '';
+  if (subject.state === 'removed') return 'La memoria está retirada: este es el texto que llegó entonces.';
+  return subject.older ? 'Este es el texto que llegó entonces, no el de hoy.' : '';
+}
 function jobState(row: Row): string { return text(row.state ?? row.status, 'unknown'); }
-function jobCard({ api, announce, may }: DiagnosticsPanel, row: Row, refresh: () => void): HTMLElement {
+function jobCard({ api, announce, may, projects, openMemory }: DiagnosticsPanel, row: Row, refresh: () => void): HTMLElement {
   const card = el('article', 'result-card job-card'); const status = jobState(row); const header = el('div', 'card-meta'); header.append(badge(status), el('span', '', `Destino: ${destinationName(text(row.destination ?? row.backend ?? row.target, 'No indicado'))}`));
-  card.append(header, el('h3', '', operationName(text(row.kind ?? row.type ?? row.operation, 'Proyección de memoria'))), el('p', 'hint', `Proyecto: ${text(row.project_id)} · Versión: ${text(row.version, '—')} · Intentos: ${text(row.attempts, '0')}`), el('p', 'hint', `Operación: ${text(row.id ?? row.job_id)}`));
+  const project = text(row.project_id); const job = text(row.id ?? row.job_id); const operation = operationName(text(row.kind ?? row.type ?? row.operation, 'Proyección de memoria'));
+  card.append(header); headRow(card, row, `${project}:${job}`, operation, openMemory);
+  if (subjectOf(row)) card.append(el('p', 'hint', `Operación: ${operation}`));
+  card.append(paragraph('hint', ['Proyecto: ', isolated(projects.find(p => p.id === project)?.title ?? project), ` · Versión: ${text(row.version, '—')} · Intentos: ${text(row.attempts, '0')}`]));
   if (row.error_code || row.last_error_code) card.append(el('p', 'job-error', `Error: ${errorCause(text(row.error_code ?? row.last_error_code))}`));
   if (status === 'unknown') card.append(el('p', 'callout', 'El destino puede haber recibido el contenido. La conciliación comprueba el resultado antes de volver a enviarlo.'));
   if (may(text(row.project_id), 'write') && ['failed', 'unknown', 'pending'].includes(status)) {
-    const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar', async () => { retry.disabled = true; const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status'); card.append(feedback);
-      try { await api.request(`/v1/jobs/${encodeURIComponent(text(row.id ?? row.job_id))}/retry`, 'POST'); announce('Operación solicitada. Comprueba su nuevo estado.'); refresh(); }
-      catch (e) { feedback.textContent = formatError(e); retry.disabled = false; }
-    }, 'button secondary'); card.append(retry);
+    const feedback = el('p', 'form-status'); feedback.setAttribute('role', 'status');
+    const retry = button(status === 'unknown' ? 'Conciliar resultado' : 'Reintentar', async () => { retry.disabled = true; feedback.textContent = '';
+      try { await api.request(`/v1/jobs/${encodeURIComponent(job)}/retry`, 'POST'); announce('Operación solicitada. Comprueba su nuevo estado.'); refresh(); }
+      catch (e) { feedback.textContent = formatError(e); retry.disabled = false; if (document.activeElement === document.body) retry.focus(); } // unless the person went elsewhere meanwhile
+    }, 'button secondary'); card.append(retry, feedback);
   }
+  technical(card, [['Operación', job], [subjectOf(row)?.type === 'document' ? 'Documento' : 'Elemento', text(row.item_id)], ['Proyecto', project]]);
   return card;
 }
 
 /** A step of the log. Its content is closed: this is not another list of memories. */
-function eventCard(raw: Row): HTMLElement {
+function eventCard({ projects, openMemory }: DiagnosticsPanel, raw: Row): HTMLElement {
   const row = payload(raw); const card = el('article', 'result-card timeline-card'); const meta = el('div', 'card-meta');
-  meta.append(el('span', '', text(row.project_id)), badge(text(row.event_type ?? row.type, 'event'), '', eventName), el('span', '', date(row.occurred_at ?? row.created_at)));
-  card.append(meta, el('h3', '', `Evento ${text(row.event_id ?? row.id)}`),
-    el('p', 'hint', [`Elemento: ${text(row.item_id, 'no indicado')}`, `Versión: ${text(row.version, 'no disponible')}`, row.agent_id && `Agente: ${text(row.agent_id)}`, row.session_id && `Sesión: ${text(row.session_id)}`].filter(Boolean).join(' · ')));
-  const detail = el('details', 'event-detail'); detail.append(el('summary', '', 'Ver contenido'), el('h4', '', text(row.title, 'Sin título')), el('pre', 'prose', text(row.content, 'Sin contenido.')));
+  const project = text(row.project_id); const event = text(row.event_id ?? row.id);
+  meta.append(isolated(projects.find(p => p.id === project)?.title ?? project), badge(text(row.event_type ?? row.type, 'event'), '', eventName), el('span', '', date(row.occurred_at ?? row.created_at)));
+  card.append(meta); headRow(card, raw, `${project}:${event}`, `Evento ${event}`, openMemory);
+  card.append(paragraph('hint', [`Versión: ${text(row.version, 'no disponible')}`, ...row.agent_id ? [' · Agente: ', isolated(text(row.agent_id))] : []]));
+  const detail = el('details', 'event-detail'); const then = textOfThen(raw); detail.append(el('summary', '', 'Ver contenido'));
+  if (then) detail.append(el('p', 'callout', then));
+  detail.append(el('h4', '', text(row.title, 'Sin título')), el('pre', 'prose', text(row.content, 'Sin contenido.')));
   for (const [key, label] of [['problem', 'Problema'], ['correction', 'Corrección'], ['supersedes', 'Sustituye a']] as const) if (row[key]) detail.append(el('p', '', `${label}: ${text(row[key])}`));
   const evidence = list(row.evidence); if (evidence.length) detail.append(el('p', 'hint', `Evidencia: ${evidence.join(' · ')}`));
-  card.append(detail); return card;
+  card.append(detail); technical(card, [['Evento', event], ['Elemento', text(row.item_id)], ['Sesión', text(row.session_id)], ['Proyecto', project]]);
+  return card;
 }
 
 const unscheduled = { backup: 'Esta instalación no hace copias programadas. Las que se hacen a mano no aparecen aquí.', probe: 'Esta instalación no tiene la sonda en marcha.' };

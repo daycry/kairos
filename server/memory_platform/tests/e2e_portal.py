@@ -366,13 +366,16 @@ def run_browser(store,admin):
                 pass
             else:
                 raise AssertionError('Tombstone unexpectedly resurrected')
-            # What was retired is still in the log of events, closed until it is asked for.
+            # What was retired is still in the log of events, closed until it is asked for. Its row says it is gone, without title or link (T-14).
             as_admin('diagnostics&tab=events')
             root.get_by_label('Filtrar elementos cargados',exact=True).fill('Corrección vigente QA')
             logged=root.get_by_role('article').first
+            expect(logged.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
+            expect(logged.locator('.title-button')).to_have_count(0)
             expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).not_to_be_visible()
             logged.get_by_text('Ver contenido',exact=True).click()
             expect(logged.get_by_role('heading',name='Corrección vigente QA',exact=True)).to_be_visible()
+            expect(logged).to_contain_text('La memoria está retirada: este es el texto que llegó entonces.')
         check('E2E-03-correction-authority-tombstone',correction_delete,page)
         def search_context():
             page.goto(BASE+'/portal.html?project=project-a&view=search')
@@ -630,6 +633,90 @@ def run_browser(store,admin):
             from memory_platform.tests.test_store import event
             assert context.request.post(BASE+'/memory-api/v1/events',data=event('project-a',generate=False),headers=headers).status==403
         check('E2E-01-logout-readonly-ui',logout,page)
+        def diagnosis_titles():
+            """E2E-06 of memory-learning: a failed job is recognised by the name of its memory, without reading an identifier."""
+            from memory_platform.tests.test_store import event
+            alive=event('project-a',generate=False,payload={'title':'Memoria viva del diagnóstico','content':'Texto sintético de la memoria viva.'})
+            gone=event('project-a',generate=False,payload={'title':'Memoria que se retira del diagnóstico','content':'Texto sintético de la retirada.'})
+            for value in (alive,gone):
+                store.ingest_event(admin,value)
+            store.ingest_event(admin,event('project-a',item_id=gone['item_id'],version=2,event_type='delete',generate=False))
+            jobs={}
+            with store.transaction() as c:
+                for value in (alive,gone):
+                    jobs[value['item_id']]=str(uuid.uuid4())
+                    c.execute("INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,state,error_code) "
+                              "VALUES(%s,'project-a',%s,1,'synthetic','item','e2e','upsert','failed','synthetic_unavailable')",(jobs[value['item_id']],value['item_id']))
+            root.set_viewport_size({'width':1280,'height':900})
+            root.context.grant_permissions(['clipboard-read','clipboard-write'])
+            as_admin('diagnostics')
+            root.get_by_role('combobox',name='Estado de las operaciones',exact=True).select_option('failed')
+            card=root.locator(f'.job-card[data-row="project-a:{jobs[alive["item_id"]]}"]')
+            removed=root.locator(f'.job-card[data-row="project-a:{jobs[gone["item_id"]]}"]')
+            expect(removed.get_by_role('heading',name='Memoria retirada o borrada',exact=True)).to_be_visible()
+            expect(removed.locator('.title-button')).to_have_count(0)
+            assert 'Memoria que se retira' not in root.locator('.list-area').text_content()
+            link=card.get_by_role('button',name='Memoria viva del diagnóstico',exact=True)
+            expect(card.get_by_text(alive['item_id'])).not_to_be_visible()
+            link.focus()
+            place=root.evaluate('scrollY')
+            root.keyboard.press('Enter')
+            expect(root.get_by_role('dialog')).to_contain_text('Texto sintético de la memoria viva.')
+            root.keyboard.press('Escape')
+            expect(link).to_be_focused()
+            assert root.evaluate('scrollY')==place
+            card.get_by_text('Datos técnicos',exact=True).focus()
+            root.keyboard.press('Enter')
+            expect(card.get_by_text(alive['item_id'])).to_be_visible()
+            card.get_by_role('button',name=f'Copiar elemento: {alive["item_id"]}',exact=True).press('Enter')
+            expect(card.get_by_role('status').filter(has_text='Copiado.')).to_have_count(1)
+            assert root.evaluate('navigator.clipboard.readText()')==alive['item_id']
+            card.scroll_into_view_if_needed()
+            snapshot(root,'E2E-06-diagnosis-desktop')
+            root.set_viewport_size({'width':375,'height':812})
+            card.scroll_into_view_if_needed()
+            assert root.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            snapshot(root,'E2E-06-diagnosis-phone')
+            removed.scroll_into_view_if_needed()
+            snapshot(root,'E2E-06-diagnosis-phone-removed')
+            link.click()
+            expect(root.get_by_role('dialog')).to_contain_text('Texto sintético de la memoria viva.')
+            assert root.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            root.keyboard.press('Escape')
+            for tab,kind in (('events','.timeline-card'),('deliveries','.activity-card')):
+                root.locator(f'[data-tab={tab}]').click()
+                expect(root.locator(kind).filter(has=root.get_by_role('button',name='Memoria viva del diagnóstico',exact=True)).first).to_be_visible()
+                assert root.evaluate('document.documentElement.scrollWidth <= innerWidth'),tab
+                snapshot(root,f'E2E-06-diagnosis-{tab}-phone')
+            root.set_viewport_size({'width':1280,'height':900})
+            # A live reading neither moves the page to the row that has the focus nor changes the control that has it.
+            root.locator('[data-tab=deliveries]').click()
+            expect(root.get_by_text('Actividad en vivo conectada',exact=True)).to_be_visible()
+            far=root.locator('.activity-card').nth(6)
+            far.get_by_text('Datos técnicos',exact=True).click()
+            copy=far.get_by_role('button',name=re.compile('^Copiar referencia: '))
+            copy.focus()
+            label=copy.get_attribute('aria-label')
+            root.evaluate('scrollTo(0,0)')
+            store.ingest_event(admin,event('project-a',generate=False,payload={'title':'Entrega que llega mientras se mira','content':'Texto sintético.'}))
+            expect(root.get_by_role('button',name='Entrega que llega mientras se mira',exact=True)).to_be_visible()
+            expect(root.get_by_role('button',name=label,exact=True)).to_be_focused()
+            assert root.evaluate('scrollY')==0
+            # The text of an event of something retired, and of an earlier version: folded, and said for what it is.
+            then=event('project-a',generate=False,payload={'title':'Versiones del diagnóstico: la primera','content':'Lo que decía la primera versión.'})
+            store.ingest_event(admin,then)
+            store.ingest_event(admin,event('project-a',item_id=then['item_id'],version=2,generate=False,payload={'title':'Versiones del diagnóstico: la de ahora','content':'Lo que dice hoy.'}))
+            root.locator('[data-tab=events]').click()
+            for name,needle,note in (('retired','Memoria que se retira del diagnóstico','La memoria está retirada: este es el texto que llegó entonces.'),
+                                     ('earlier','Versiones del diagnóstico','Este es el texto que llegó entonces, no el de hoy.')):
+                root.get_by_label('Filtrar elementos cargados',exact=True).fill(needle)
+                card=root.locator('.timeline-card').filter(has_text=note)
+                expect(card).to_have_count(1)
+                expect(card.get_by_text(note,exact=True)).not_to_be_visible()
+                card.get_by_text('Ver contenido',exact=True).click()
+                expect(card.get_by_text(note,exact=True)).to_be_visible()
+                capture(root,'E2E-06-content-'+name)
+        check('E2E-06-diagnosis-titles',diagnosis_titles,root)
         context.tracing.stop(path=str(OUT/'trace.zip'))
         browser.close()
 

@@ -235,7 +235,8 @@ Un límite: si la 0.10.0 borra algo extraído y su origen se vuelve a extraer an
 | `details`, `get_observations` por id y versiones | Lo enseñan, con `archived: true` y `state: "live"` |
 | Corpus ya construido que la contiene | Pide reconstruirlo, como con lo retirado |
 | `backfill` de embeddings | Lo incluye, para que vuelva igual |
-| `history` | Enseña el texto que llegó, sin marca: es el registro de eventos, y también conserva lo retirado. `activity-log` y `jobs` dan solo identificadores |
+| `history` | Enseña el texto que llegó, sin marca: es el registro de eventos, y también conserva lo retirado. |
+| `subject` de `history`, `activity-log` y `jobs` (T-14) | Dice de qué trata la fila, con el título **de hoy** y `state: "archived"`. Lo retirado y lo borrado dan `state: "removed"`, sin título. Fuera de eso, `activity-log` y `jobs` dan solo identificadores |
 | Extracción | No se extrae de algo archivado, ni al darlo de alta ni al reclamar el trabajo. **Lo ya extraído sigue visible**: es otra memoria |
 
 Una versión nueva de algo archivado **sigue archivada**. El recibo del alta lo dice con `archived: true`.
