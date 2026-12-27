@@ -86,10 +86,10 @@ async function loadIdentity(): Promise<void> {
 }
 /** One set of tools for the only card of a memory, opened from any view. */
 function memoryTools(): MemoryTools {
-  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage,
+  return { api, projects, author: actor?.username ?? actor?.id ?? 'portal', may, announce, measures: !!capabilities.features?.usage, archives: !!capabilities.features?.review,
     correct: (memory, saved) => memoryDialog(memory, false, saved),
     openSession: (project, session) => { document.querySelectorAll('dialog').forEach(d => d.close()); navigate('sessions', undefined, false, { project, filter: `session:${session}` }); },
-    changed: () => { void (refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.()); } };
+    changed: () => refreshLiveMemory ? refreshLiveMemory(true) : refreshView?.() };
 }
 const card = (row: Row) => memoryRow(memoryTools(), row);
 function announce(message: Sentence): void { if (notice) put(notice, message); }
@@ -316,6 +316,11 @@ function renderView(focus = true): void {
     return;
   }
   if (view === 'project') { projectView(); return; }
+  if (view === 'review') {
+    const chosen = tab;
+    open(import('./review-panel.ts'), ({ mountReview }) => { refreshView = mountReview({ target: content, api, signal, projects: inView(), category, capabilities, tab: chosen, announce, memoryCard: card, openMemory: memory => openMemory(memoryTools(), memory) }); });
+    return;
+  }
   if (view === 'home') for (const { id, offer } of offersTo(capabilities, actor!.id)) {
     const box = el('div', 'callout'); box.append(paragraph('', [...offering(offer), isolated(projects.find(p => p.id === id)?.title ?? id), '». Tú decides si lo aceptas.']), button('Ver la oferta', () => navigate('project', 'share', false, { project: '' }), 'button primary')); content.append(box);
   }

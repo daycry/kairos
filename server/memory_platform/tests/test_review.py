@@ -413,7 +413,14 @@ class RouteTests(ReviewFixture):
         self.post(f"projects/p1/review/{self.entry(third)['id']}", json={'action': 'snooze', 'snooze_days': 3})
         entry = self.get(status='snoozed').json()['items'][0]
         self.assertEqual((entry['item_id'], entry['snoozed_until'] is None), (third, False))
-        self.assertEqual(self.get(project='p2').json(), {'items': [], 'next_cursor': None, 'has_more': False, 'measured_since': None})
+        self.assertEqual(self.get(project='p2').json(), {'items': [], 'next_cursor': None, 'has_more': False, 'measured_since': None, 'archive_after_days': TERM})
+
+    def test_the_list_says_the_term_of_the_server_and_that_it_is_off_with_zero(self):
+        self.assertEqual(self.get().json()['archive_after_days'], TERM, 'the default')
+        for days in (90, 0):
+            self.web = self.client(archive_after_days=days)
+            listed = self.get().json()
+            self.assertEqual((listed['archive_after_days'], len(listed['items'])), (days, 3), 'what was proposed stays to be decided')
 
     def test_to_decide_and_to_archive(self):
         item, other, _ = self.items

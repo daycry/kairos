@@ -13,7 +13,11 @@ El servidor y kairos-mcp están en la versión 0.11.0. El cliente anterior, el C
 - **Una memoria se puede archivar.** Deja de salir en las búsquedas, el contexto, las listas, el mapa y los recuentos, y no se pierde nada de ella: puedes sacarla cuando quieras.
 - **Kairos propone qué archivar y decide una persona.** Una vez al día busca memorias que nadie citó ni abrió en 180 días, solo en los proyectos que envían su uso. Nunca archiva por su cuenta, y una memoria validada solo se propone para volver a leerla. [Cómo funciona](docs/integration.es.md#archivar-lo-que-nadie-usa).
 - **`MEMORY_ARCHIVE_AFTER_DAYS`** cambia el plazo (de 90 a 365 días) o apaga las propuestas (0).
-- **Para los clientes.** `GET /v1/projects/{project_id}/review` y `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` y `/unarchive`; `include_archived` en `/v1/search` y `/v1/context`. Una memoria archivada llega con `archived: true` y sigue siendo `live`. `features.review` en `/v1/auth/me` dice si el servidor los tiene.
+- **Para los clientes.** `GET /v1/projects/{project_id}/review` y `POST /v1/projects/{project_id}/review/{id}`; `POST /v1/notes/{item_id}/archive` y `/unarchive`; `include_archived` en `/v1/search` y `/v1/context`. Una memoria archivada llega con `archived: true` y sigue siendo `live`. `features.review` en `/v1/auth/me` dice si el servidor los tiene. La cola dice también el plazo del servidor en `archive_after_days`.
+
+### Añadido — La página «Revisión» del portal (memory-learning, T-12)
+
+- **Quien puede validar y leer tiene «Revisión»:** acepta, pospone o rechaza lo que Kairos propone archivar, ve lo archivado y lo desarchiva; la ficha de una memoria gana «Archivar» y «Desarchivar». [Cómo se usa](docs/manual.es.md#revisión).
 
 ## [0.11.0] - 2026-12-26
 

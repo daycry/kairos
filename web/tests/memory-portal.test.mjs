@@ -377,7 +377,7 @@ test('operations: the state is asked to the server and starts from its first pag
   const asked = () => app.calls.filter(c => c.path.startsWith('/v1/jobs?')).map(c => new URL(c.path, 'http://fixture').searchParams).map(q => [q.get('state'), q.get('cursor')]);
   assert.deepEqual(state.children.map(option => option.value), ['', 'retryable', 'failed', 'unknown', 'pending', 'running', 'succeeded']);
   await app.fill('list-filter', 'INDICE');
-  assert.match(app.mount.textContent, /1 elementos visibles · 2 cargados/); assert.match(app.mount.textContent, /Operación: ok-1/); assert.equal(asked().length, 1);
+  assert.match(app.mount.textContent, /1 elemento visible · 2 cargados/); assert.match(app.mount.textContent, /Operación: ok-1/); assert.equal(asked().length, 1);
   await app.fill('list-filter', 'verificado'); assert.match(app.mount.textContent, /Operación: ok-1/, 'the name that is read, too');
   await app.fill('list-filter', ''); await change('failed');
   assert.match(app.mount.textContent, /Operación: bad-1/); assert.doesNotMatch(app.mount.textContent, /Operación: ok-1/);
@@ -411,11 +411,11 @@ test('Diagnóstico says in Spanish what the server calls by a name of its own, a
   const job = more => ({ id: 'j', project_id: 'alpha', version: 1, attempts: 1, state: 'failed', ...more });
   const jobs = await portal({ route: '?view=diagnostics', handler: path => path.startsWith('/v1/jobs?') ? { items: [job({ id: 'a', destination: 'extract', operation: 'upsert', error_code: 'extraction_disabled' }), job({ id: 'b', destination: 'grafo<b>', operation: 'compact', error_code: 'new_code' })] } : undefined });
   for (const said of ['Destino: Extracción de hechos', 'Procesar lo guardado', 'Error: La extracción de hechos está apagada (extraction_disabled)', 'Destino: grafo<b>', 'compact', 'Error: new_code']) assert.ok(words(jobs).includes(said), said);
-  await jobs.fill('list-filter', 'apagada'); assert.match(words(jobs), /1 elementos visibles/);
+  await jobs.fill('list-filter', 'apagada'); assert.match(words(jobs), /1 elemento visible/);
   for (const [tab, route] of [['deliveries', '/v1/activity-log?'], ['events', '/v1/history?']]) {
     const app = await portal({ route: '?view=diagnostics&tab=' + tab, handler: path => path.startsWith(route) ? { items: ['note', 'learning', 'session_start', 'delete', 'constructor'].map(event_type => ({ event_id: event_type, project_id: 'alpha', event_type })) } : undefined });
     assert.deepEqual(app.mount.querySelectorAll('.badge').map(n => n.textContent), ['Nota', 'Aprendizaje', 'Inicio de sesión', 'Retirada', 'constructor'], tab);
-    await app.fill('list-filter', 'retirada'); assert.match(words(app), /1 elementos visibles/, 'the filter finds what is seen');
+    await app.fill('list-filter', 'retirada'); assert.match(words(app), /1 elemento visible/, 'the filter finds what is seen');
   }
 });
 

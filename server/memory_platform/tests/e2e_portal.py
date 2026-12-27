@@ -54,14 +54,36 @@ def harness_limits():
     return {name: value * PACE if name in PER_MINUTE else value for name, value in config.limit_settings({}).items()}
 
 
+# What no picture shows, because the pictures are published with the run: the one-time token, the invitation link and the code of a device. The first two are in a modal dialog, over which the
+# mask of Playwright is not drawn: the style takes the colour of their text away.
+UNREAD = 'textarea[name=new-key], textarea[name=invite-link], .device-code { color: transparent !important; }'
+
+
+def picture(page, **options):
+    """The only way to a picture of a page."""
+    return page.screenshot(style=UNREAD, **options)
+
+
 def snapshot(page, name):
     path = OUT / (name + '.jpg')
-    # Access flows may stop at the one-time notice even if an assertion fails.
-    hidden = [page.locator('textarea[name=new-key]')]
-    page.screenshot(path=str(path), type='jpeg', quality=25, full_page=False, mask=hidden)
+    picture(page, path=str(path), type='jpeg', quality=25, full_page=False)
     if path.stat().st_size > 25000:
-        page.screenshot(path=str(path), type='jpeg', quality=10, full_page=False, mask=hidden)
+        picture(page, path=str(path), type='jpeg', quality=10, full_page=False)
     return path.name
+
+
+def capture(page, name, full_page=True):
+    """A screen that a person reads afterwards, on a computer and at 375 px, and that does not scroll sideways in either. The run has no network and only the data of the test."""
+    size = page.viewport_size
+    for suffix, viewport in (('', {'width': 1280, 'height': 900}), ('-phone', {'width': 375, 'height': 812})):
+        page.set_viewport_size(viewport)
+        fits(page)
+        for asked in page.locator('.memory-ask:visible').all():
+            asked.scroll_into_view_if_needed()
+        if full_page:
+            page.evaluate('scrollTo(0, 0)')  # of a page left half way down, the whole picture draws the fixed header and the skip link over its middle
+        picture(page, path=str(OUT / (name + suffix + '.jpg')), type='jpeg', quality=70, full_page=full_page)
+    page.set_viewport_size(size)
 
 
 def watched(context):
@@ -212,9 +234,9 @@ def run_browser(store,admin):
             shown(page,'sessions')
             # On a phone: every view of the administrator fits, and the menu closes when one opens.
             as_admin('home')
-            menu(root,entries+['Diagnóstico'])
+            menu(root,[*entries[:3],'Revisión',*entries[3:],'Diagnóstico'])  # the administrator may validate; alice may not
             root.set_viewport_size({'width':375,'height':812})
-            for view in ('home','search','memory','work','sessions','project','diagnostics'):
+            for view in ('home','search','memory','review','work','sessions','project','diagnostics'):
                 button(root,'Menú').click()
                 root.locator(f'[data-view={view}]').click()
                 shown(root,view)
@@ -1997,14 +2019,14 @@ def chained_review_flow(page, _other, store, admin):
 def drawn_size(page, canvas):
     """What the map takes of its place, in pixels, and the short side of the place. The page reads the picture itself: there is no library of images here."""
     import base64
-    picture = base64.b64encode(page.screenshot(clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
+    drawn = base64.b64encode(picture(page, clip=canvas.bounding_box(), timeout=60000)).decode()  # a slow machine is always drawing it: `canvas.screenshot` would wait for it to be still
     width, height, side = page.evaluate("""async data => {
         const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
         const sheet = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d'); sheet.drawImage(image, 0, 0);
         const { data: dots } = sheet.getImageData(0, 0, image.width, image.height); let [left, top, right, bottom] = [image.width, image.height, 0, 0];
         for (let y = 4; y < image.height - 4; y++) for (let x = 4; x < image.width - 4; x++) { const at = 4 * (y * image.width + x);
             if (Math.abs(dots[at] - 8) + Math.abs(dots[at + 1] - 12) + Math.abs(dots[at + 2] - 20) > 60) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); } }
-        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", picture)
+        return [right - left, bottom - top, Math.min(image.width, image.height)]; }""", drawn)
     return (width, height), side
 
 
@@ -2361,7 +2383,147 @@ def new_project_flow(page, _other, store, admin):
     page.unroute('**/v1/projects')
 
 
-PEOPLE = (('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
+def search_shows(page, pid, title, shown):
+    """«Buscar» of the portal, from a whole load: whether the memory comes back."""
+    page.goto(BASE + f'/portal.html?project={pid}&view=search')
+    page.get_by_label('¿Qué necesitas resolver?', exact=True).fill(title)
+    page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True).click()
+    expect(page.locator('.results-heading')).to_be_visible()
+    expect(page.get_by_role('button', name=title, exact=True)).to_have_count(1 if shown else 0)
+
+
+def proposals_flow(page, other, store, admin):
+    """E2E-03 of the memory-learning test plan: accept, snooze and reject from «Revisión», and whoever may not validate gets an explanation."""
+    from memory_platform import review
+    from memory_platform.tests.test_store import event
+    pid = 'review-e2e'
+    review_project(store, admin, pid, 'Con revisión')
+    titles = ('Antigua que sobra <b>sin marcado</b>', 'Antigua para después', 'Antigua que se queda')
+    old = [event(pid, generate=False, session_id='qa-review', payload={'title': title, 'content': f'Contenido de la memoria {number}'}) for number, title in enumerate(titles)]
+    witness = event(pid, generate=False, session_id='qa-review', payload={'title': 'Reciente y en uso', 'content': 'Sintética'})
+    valid = event(pid, generate=False, session_id='qa-review', payload={'title': 'Antigua ya validada', 'content': 'Contenido validado', 'evidence': ['fixture://review'], 'validation_status': 'validated'})
+    for value in (*old, valid, witness):
+        store.ingest_event(admin, value)
+    with store.transaction() as c:
+        for value in (*old, valid):
+            c.execute("UPDATE memory.memory_items SET occurred_at=now()-interval '200 days' WHERE project_id=%s AND id=%s", (pid, value['item_id']))
+            c.execute("UPDATE memory.events SET created_at=now()-interval '200 days' WHERE project_id=%s AND body->>'item_id'=%s", (pid, value['item_id']))
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=home')
+    activate(page.locator('[data-view=review]'))
+    # Nobody measures the project yet: nothing is proposed, and the page says so.
+    expect(page.get_by_role('heading', name='Este proyecto aún no se mide', exact=True)).to_be_visible()
+    expect(page.locator('.state.empty')).to_contain_text('más de 180 días')  # the term that the server says
+    capture(page, 'E2E-03-review-not-measured')
+
+    def measure(days):
+        with store.transaction() as c:
+            c.execute("""INSERT INTO memory.item_usage(project_id,item_id,day,injected,cited,opened) SELECT %s,%s,(now() AT TIME ZONE 'UTC')::date-ago,1,0,0 FROM unnest(%s::int[]) ago""",
+                      (pid, witness['item_id'], list(days)))
+    measure(range(10))
+    page.reload()
+    expect(page.locator('.state.empty')).to_contain_text('La primera propuesta no puede llegar antes del')
+    capture(page, 'E2E-03-review-measuring')
+    measure([185, *range(10, 40)])
+    review.Maintenance(store, 180).run()
+    page.reload()
+    rows = page.locator('.review-item')
+    expect(rows).to_have_count(4)
+    expect(rows.filter(has_text='pero no se borra')).to_have_count(3)
+    expect(rows.filter(has_text='si confirmas que sigue valiendo')).to_have_count(1)
+    expect(page.locator('.review-item b')).to_have_count(0)
+    capture(page, 'E2E-03-review-queue')
+
+    # A refusal far from the top of the list is said in its own card.
+    page.route(re.compile(r'/review/[^/?]+$'), lambda route: route.fulfill(status=403, json={'error': {'code': 'forbidden', 'message': 'Operation not permitted'}}))
+    fourth = rows.nth(3)
+    activate(fourth.get_by_role('button', name=re.compile('^Posponer')))
+    expect(fourth.get_by_role('status')).to_contain_text('Tu acceso no permite esta acción')
+    expect(page.locator('.review-status')).to_have_text('')
+    capture(page, 'E2E-03-review-refusal')
+    page.unroute(re.compile(r'/review/[^/?]+$'))
+
+    # With the term at 0 nothing is snoozed. The server of this run has a term: only that field of its answer is changed on the way.
+    def switched_off(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), 'archive_after_days': 0})
+    page.route(re.compile(r'/review\?'), switched_off)
+    page.reload()
+    expect(page.get_by_text('Las propuestas automáticas están desactivadas en este servidor.', exact=False)).to_be_visible()
+    expect(rows).to_have_count(4)
+    expect(page.get_by_role('button', name=re.compile('^Posponer'))).to_have_count(0)
+    capture(page, 'E2E-03-review-term-off')
+    page.unroute(re.compile(r'/review\?'))
+    page.reload()
+    expect(rows).to_have_count(4)
+    expect(rows.first.get_by_role('button', name=re.compile('^Leer la memoria'))).to_be_visible()
+    said = page.locator('.review-status')
+    for label, title, result in (('Archivar', titles[0], 'archivada. No se ha borrado'), ('Posponer 30 días', titles[1], 'pospuesta 30 días'), ('No archivar', titles[2], 'Propuesta descartada'),
+                                 ('Sigue valiendo', 'Antigua ya validada', 'sigue valiendo')):
+        activate(button(page, f'{label}: {title}'))
+        expect(said).to_contain_text(result)
+        expect(page.get_by_role('button', name=title, exact=True)).to_have_count(0)
+        if rows.count():
+            expect(page.locator('.review-item :focus')).to_have_count(1)  # the keyboard goes on in the list
+    expect(page.get_by_role('heading', name='No hay nada que decidir', exact=True)).to_be_visible()
+    expect(said).to_be_focused()
+    with store.transaction() as c:
+        states = {row['item_id']: row['status'] for row in c.execute('SELECT item_id,status FROM memory.review_queue WHERE project_id=%s', (pid,)).fetchall()}
+    assert states == {old[0]['item_id']: 'accepted', old[1]['item_id']: 'snoozed', old[2]['item_id']: 'rejected', valid['item_id']: 'accepted'}, states
+    for title, shown in zip((*titles, 'Antigua ya validada'), (False, True, True, True)):
+        search_shows(page, pid, title, shown)
+    # Without `validate`: no entry, and the address explains why.
+    login(other, 'reader')
+    other.goto(BASE + '/portal.html?project=project-a&view=review')
+    expect(other.get_by_role('heading', name='En este proyecto no puedes revisar', exact=True)).to_be_visible()
+    expect(other.locator('[data-view=review]')).to_have_count(0)
+    expect(other.locator('.review-item')).to_have_count(0)
+    snapshot(other, 'E2E-03-review-no-permission')
+
+
+def archive_flow(page, _other, store, admin):
+    """E2E-04 of the memory-learning test plan: archived from its card and taken out from «Revisión», a memory comes back with the same text and versions."""
+    from memory_platform.tests.test_store import event
+    pid = 'archive-e2e'
+    title = 'Memoria de dos versiones'
+    review_project(store, admin, pid, 'Con archivo')
+    first = event(pid, generate=False, session_id='qa-archive', payload={'title': title, 'content': 'Primer texto'})
+    store.ingest_event(admin, first)
+    store.ingest_event(admin, {**first, 'event_id': str(uuid.uuid4()), 'version': 2, 'payload': {**first['payload'], 'content': 'Segundo texto <b>literal</b>'}})
+
+    def stored():
+        with store.transaction() as c:
+            return c.execute('SELECT version,canonical_hash,payload,archived_at IS NOT NULL AS archived FROM memory.memory_items WHERE project_id=%s AND id=%s', (pid, first['item_id'])).fetchone()
+    before = stored()
+    login(page, 'reviewer-one', keyboard=True)
+    search_shows(page, pid, title, True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=memory')
+    card = open_memory(page, title)
+    activate(button(card, 'Archivar'))
+    expect(card.locator('.memory-ask')).to_contain_text('No se borra')
+    capture(page, 'E2E-04-archive-confirm', full_page=False)
+    activate(button(card, 'Confirmar archivado'))
+    expect(card).to_contain_text('Está archivada')
+    expect(button(card, 'Desarchivar')).to_be_visible()
+    focus_is_inside(card)
+    snapshot(page, 'E2E-04-archived-card')
+    assert stored()['archived']
+    search_shows(page, pid, title, False)
+    page.goto(BASE + f'/portal.html?project={pid}&view=review&tab=archived')
+    expect(page.get_by_role('button', name=title, exact=True)).to_be_visible()
+    capture(page, 'E2E-04-archived-list')
+    activate(button(page, f'Desarchivar: {title}'))
+    expect(page.locator('.review-status')).to_contain_text('desarchivada')
+    expect(page.locator('.review-status')).to_be_focused()
+    expect(page.get_by_role('heading', name='No hay nada archivado', exact=True)).to_be_visible()
+    search_shows(page, pid, title, True)
+    card = open_memory(page, title)
+    expect(card.locator('.memory-versions button')).to_have_text(['v2', 'v1'])
+    expect(card).to_contain_text('Segundo texto <b>literal</b>')
+    assert stored() == before, stored()
+
+
+PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.
@@ -2377,6 +2539,7 @@ PROVOKED = {
     'E2E-01-two-pages': ('403',),
     'E2E-11-lost-answers': ('net::ERR_FAILED',),
     'E2E-02-usage': ('net::ERR_FAILED',),
+    'E2E-03-review-decide': ('403',),
 }
 
 
