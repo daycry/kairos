@@ -533,7 +533,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Revisión independiente:** 0 Critical, 1 Important y 6 Minor. Corregido el Important: en «Entregas», cada actualización en vivo llevaba la página a la fila enfocada y movía el foco a otro control.
 - **La respuesta gana `subject`**, opcional, en `jobs`, `history` y `activity-log`. Una consulta más por página, igual con 1 fila que con 100. El contrato no cambia, porque esas rutas no declaran esquema.
 - **«Ver contenido» se conserva** en los eventos de memorias retiradas y de versiones anteriores, plegado y con una nota: es el registro, y las guías dicen que quien lee el proyecto lo sigue viendo. De lo borrado con `erase-text` solo sale el aviso de borrado.
-- **Veintidós defectos puestos a propósito** en las dos vueltas de pantalla y servidor, todos detectados.
+- **Veintisiete defectos puestos a propósito** en las dos vueltas de pantalla y servidor, todos detectados.
 
 **Límites declarados**
 
