@@ -200,7 +200,7 @@ Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dep
 - Versión 9: 87 s con 20.000 documentos y 20.000 notas.
 - Versión 16: de 2 a 14 s por índice con 1 a 2 millones de filas.
 - Versión 22: de 1 a 4 s con 400.000 memorias.
-- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, de 7 a 14 segundos en una máquina ocupada: cada vez busca recuentos de memorias borradas.
+- Una migración repetida, sin versiones pendientes: décimas de segundo. Con 100.000 memorias y 500.000 filas de recuentos de uso, medio segundo: cada vez busca recuentos de memorias borradas.
 
 Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
 

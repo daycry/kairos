@@ -124,7 +124,7 @@ class Maintenance:
                     return None
                 self._running = c
             try:
-                c.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', '1s', true)", (RUN_TIMEOUT,))
+                c.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', '1s', true), set_config('jit', 'off', true)", (RUN_TIMEOUT,))  # to compile it costs seconds
                 return c.execute(MAINTAIN, {'project': project_id, 'days': self.days}).rowcount
             finally:
                 with self._lock:

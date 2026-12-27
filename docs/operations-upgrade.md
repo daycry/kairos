@@ -200,7 +200,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 - Version 9: 87 s with 20,000 documents and 20,000 notes.
 - Version 16: 2 to 14 s per index with 1 to 2 million rows.
 - Version 22: 1 to 4 s with 400,000 memories.
-- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, from 7 to 14 seconds on a busy machine: each time, it looks for counts of erased memories.
+- A repeated migration with no pending versions: tenths of a second. With 100,000 memories and 500,000 rows of usage counts, half a second: each time, it looks for counts of erased memories.
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 

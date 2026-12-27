@@ -634,25 +634,26 @@ class ErasureTests(GateFixture):
                 self.assertEqual(set(self.queue()), {self.item})
 
     def test_who_decides_or_archives_while_it_is_erased_leaves_nothing(self):
-        self.maintain()
-        entry = self.entry(self.item)['id']
-        calls = {'decide': lambda: review.decide(self.store, self.validator, 'p1', entry, 'accept', None, TERM), 'archive': lambda: self.archive(self.item)}
+        """Both wait for the memory, the erasure first. To take out of the archive is what would write a new entry."""
+        calls = {'decide': lambda item, entry: review.decide(self.store, self.validator, 'p1', entry, 'accept', None, TERM),
+                 'archive': lambda item, entry: self.archive(item), 'unarchive': lambda item, entry: self.archive(item, False)}
         for name, call in calls.items():
             with self.subTest(name):
-                item, self.item = self.item, self.old()
+                item = self.old()
                 self.maintain()
-                entry = self.entry(self.item)['id']
-                with self.store.transaction() as c:  # both wait for whoever holds it: the erasure first
-                    c.execute('SELECT 1 FROM memory.memory_items WHERE id=%s FOR UPDATE', (self.item,))
-                    erasing, erased = self.start(self.eraser(self.item))
+                entry = self.entry(item)['id']
+                if name == 'unarchive':
+                    self.archive(item)
+                with self.store.transaction() as c:
+                    c.execute('SELECT 1 FROM memory.memory_items WHERE id=%s FOR UPDATE', (item,))
+                    erasing, erased = self.start(self.eraser(item))
                     self.waiting(1)
-                    deciding, decided = self.start(call)
+                    deciding, decided = self.start(lambda: call(item, entry))
                     self.waiting(2)
                 erasing.join(30), deciding.join(30)
                 self.assertEqual(erased['result']['status'], 'erased')
-                self.assertIsInstance(decided.get('error'), (NotFound, type(None)))
-                self.assertNotIn(self.item, self.queue())
-                self.item = item
+                self.assertIsInstance(decided['error'], NotFound)
+                self.assertEqual(set(self.queue()), {self.item})
 
     def test_what_the_previous_release_erased_loses_its_entry_with_the_next_migration(self):
         """0.11.0 erases texts without knowing the queue."""

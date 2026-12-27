@@ -55,7 +55,7 @@ class ObservationStateTests(unittest.TestCase):
 
     def test_extracted_state_uses_generation_key(self):
         child = dict(id='child', version=2, parent_item_id='parent', parent_version=7,
-                     deleted=False, superseded_by=None, validation_status='unverified',
+                     deleted=False, superseded_by=None, archived_at=None, validation_status='unverified',
                      payload={}, canonical_hash='hash', event_type='learning', session_id='s',
                      occurred_at='2026-11-01T10:00:00Z', event_at=None, updated_at=None)
         generated = '2026-12-01T10:00:00Z'
@@ -81,7 +81,7 @@ class ObservationStateTests(unittest.TestCase):
         self.assertIn([9], parameters)
 
     def test_known_states_keep_nonlive_content_out(self):
-        rows = [dict(id=i, version=2, deleted=i == 'gone', superseded_by='new' if i == 'old' else None,
+        rows = [dict(id=i, version=2, deleted=i == 'gone', superseded_by='new' if i == 'old' else None, archived_at=None,
                      validation_status='validated' if i == 'new' else None, updated_at='2026-12-01T10:00:00Z',
                      payload={'content': i}, canonical_hash='hash', event_type='note', session_id='s',
                      occurred_at='2026-11-01T10:00:00Z') for i in ('new', 'gone', 'old')]
@@ -110,7 +110,7 @@ class ObservationStateTests(unittest.TestCase):
 
     @staticmethod
     def live_row(key, value):
-        return dict(id=key, version=1, deleted=False, superseded_by=None, validation_status=None,
+        return dict(id=key, version=1, deleted=False, superseded_by=None, archived_at=None, validation_status=None,
                     updated_at='2026-12-01T10:00:00Z', payload={'content': value}, canonical_hash='hash',
                     event_type='note', session_id='s', occurred_at='2026-11-01T10:00:00Z')
 

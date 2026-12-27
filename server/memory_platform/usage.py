@@ -234,4 +234,5 @@ def forget_erased(store):
     not at `erased_at`, which an extracted memory does not get."""
     with store.transaction() as c:
         c.execute("SET LOCAL lock_timeout = '5s'")
+        c.execute('SET LOCAL jit = off')  # most of its time was to compile the query
         c.execute(FORGET)
