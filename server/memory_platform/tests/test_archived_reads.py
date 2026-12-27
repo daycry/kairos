@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from memory_platform import context_budget, store_common
 from memory_platform.errors import Conflict
@@ -64,7 +65,7 @@ PLACES = {
     ('usage.py', 'WRITE'): (1, 0, 'the use of a memory counts whether it is archived or not'),
     ('usage.py', 'FORGET'): (1, 0, 'erased memories'),
     ('usage.py', 'of_item'): (1, 0, 'by identifier'),
-    ('review.py', 'MAINTAIN'): (5, 2, 'the archived is not proposed, but what it cites or came out of it still counts; one more only looks at what is withdrawn'),
+    ('review.py', 'MAINTAIN'): (5, 3, 'the archived is not proposed, but what it cites or came out of it still counts; one more only looks at what is withdrawn'),
     ('review.py', '_hold'): (1, 0, 'by identifier, to archive it or take it out'),
     ('review.py', 'decide'): (1, 0, 'it archives'),
     ('review.py', 'archive'): (1, 0, 'it archives'),
@@ -205,6 +206,29 @@ class ReadingTests(UsageFixture):
         self.archive(self.item, False)
         self.assertEqual(self.counts(), counts)
         self.assertEqual(self.showing(self.readings(), WORD, self.item), set(before))
+
+    def test_the_record_of_what_arrived_is_the_exception(self):
+        """The events are not memories: what was withdrawn stays in them too. Only `erase-text` takes a text out."""
+        self.archive(self.item)
+        history, *others = (json.dumps(self.ask('GET', '/v1/' + name, params={'project_id': 'p1'})) for name in ('history', 'activity-log', 'jobs'))
+        self.assertIn(WORD, history)
+        for shown in others:
+            self.assertIn(self.item, shown)
+            self.assertNotIn(WORD, shown, 'identifiers only')
+
+    def test_the_limit_of_a_page_is_read_from_the_index_alone(self):
+        """It goes over up to 10,000 rows: with a column that the index does not have, it would visit the table for each one."""
+        plans, execute = [], self.psycopg.Connection.execute
+        def explained(c, query, *args, **kwargs):
+            if isinstance(query, str) and ' OFFSET ' in query:
+                for setting in ('enable_seqscan', 'enable_bitmapscan', 'enable_sort'):
+                    execute(c, f'SET LOCAL {setting}=off')
+                plans.append(json.dumps(execute(c, 'EXPLAIN ' + query, *args).fetchall()))
+            return execute(c, query, *args, **kwargs)
+        with patch.object(self.psycopg.Connection, 'execute', explained):
+            self.ask('GET', '/v1/notes', params={'project_id': 'p1', 'order': 'recent', 'validation_status': 'validated'})
+        self.assertEqual(len(plans), 1)
+        self.assertIn('Index Only Scan', plans[0])
 
     def test_the_vectors_do_not_find_it_unless_asked(self):
         def found(**asked):

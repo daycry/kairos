@@ -511,7 +511,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
 
     def metrics_response():
         observability.refresh_queue_depth(store)
-        observability.refresh_review(store)
+        observability.refresh_review(store, settings.archive_after_days)
         observability.USAGE_FLUSH_AGE.set(store.usage.age())
         return Response(observability.render_metrics(), media_type=observability.METRICS_CONTENT_TYPE)
 
@@ -976,7 +976,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         return review.page(store, actor, project_id, status, limit, cursor)
 
     @app.post('/v1/projects/{project_id}/review/{review_id}', operation_id='kairos_review_decide', response_model=m.ReviewDecided,
-              responses={**REVIEW_ERRORS, 409: {'model': m.Error, 'description': 'review_conflict: it is decided already in another way; review_stale: the memory was validated or used since, and was not archived'}})
+              responses={**REVIEW_ERRORS, 409: {'model': m.Error, 'description': 'review_conflict: it is decided already in another way; review_stale: the memory was validated, cited or replaced since, and was not archived'}})
     def review_decide(project_id: str, review_id: uuid.UUID, payload: m.ReviewDecision, actor=Depends(identity)):
         return review.decide(store, actor, project_id, review_id, payload.action, payload.snooze_days, settings.archive_after_days)
 

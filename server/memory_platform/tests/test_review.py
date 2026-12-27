@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from memory_platform import config, observability, review, usage, worker
+from memory_platform import config, oauth_routes, observability, review, usage, worker
 from memory_platform.app import session_cookie
 from memory_platform.errors import MemoryError, NotFound
 from memory_platform.store import Store
@@ -205,6 +205,13 @@ class ProposalTests(ReviewFixture):
         self.sql('UPDATE memory.memory_items SET deleted=true WHERE id=ANY(%s)', [name(n) for n in range(1, 11)])
         self.decide(name(11), 'reject')
         self.assertEqual({item for item, (_, status) in self.maintain().items() if status == 'open'}, {name(n) for n in range(12, 512)}, 'the ten that nobody sees make room, and so does the decided')
+        for n in range(12, 22):
+            self.used(name(n), 0, opened=1)
+        with self.psycopg.connect(self.dsn) as busy:
+            taken = [name(n) for n in range(12, 17)]
+            busy.execute('SELECT 1 FROM memory.memory_items WHERE id=ANY(%s) FOR UPDATE', (taken,))
+            left = {item for item, (_, status) in self.maintain().items() if status == 'open'}
+        self.assertEqual(left, {*taken, *(name(n) for n in range(22, 512))}, 'never more than 500: the ones that somebody has locked still count')
 
     def test_nothing_is_done_to_any_memory_without_somebody_who_asks_for_it(self):
         """CA-24: neither the validation, nor what replaces what, nor the archive."""
@@ -272,12 +279,25 @@ class DecisionTests(ReviewFixture):
             self.assertEqual(self.entry(self.item)['status'], 'open')
             self.assertIsNone(self.sql('SELECT archived_at FROM memory.memory_items WHERE id=%s', self.item)[0]['archived_at'])
             return error.exception.code, error.exception.status
-        self.used(self.item, 0, opened=1)
+        self.used(self.item, 0, cited=1)
         self.assertEqual(refused(), ('review_stale', 409))
-        self.used(self.item, 0, injected=1)
+        self.used(self.item, 1, opened=1)
+        self.assertEqual(refused(), ('review_stale', 409), 'the count of a day before the proposal, which arrived late')
+        self.sql('DELETE FROM memory.item_usage WHERE item_id=%s', self.item)
+        self.sql('UPDATE memory.memory_items SET superseded_by=%s WHERE id=%s', self.valid, self.item)
+        self.assertEqual(refused(), ('review_stale', 409), 'the list no longer shows it')
+        self.sql('UPDATE memory.memory_items SET superseded_by=NULL WHERE id=%s', self.item)
         self.sql("""UPDATE memory.memory_items SET payload=payload||'{"validation_status":"validated"}' WHERE id=%s""", self.item)
         self.assertEqual(refused(), ('review_stale', 409))
         self.assertEqual(self.audited(self.item), [])
+
+    def test_to_read_it_before_deciding_does_not_stop_the_decision(self):
+        web = self.client()
+        self.assertEqual(web.post('/v1/details', json={'refs': [f'episodic:p1:{self.item}:1']}, headers=self.headers).status_code, 200)
+        self.counter.flush(force=True)
+        self.assertEqual(self.sql('SELECT opened FROM memory.item_usage WHERE item_id=%s', self.item), [{'opened': 1}])
+        self.assertEqual(self.decide(self.item, 'accept')['status'], 'accepted')
+        self.assertIsNotNone(self.sql('SELECT archived_at FROM memory.memory_items WHERE id=%s', self.item)[0]['archived_at'])
 
     def test_two_people_at_once_one_decides_and_the_other_gets_a_conflict(self):
         with self.store.transaction() as c:  # both arrive while somebody holds the memory
@@ -425,6 +445,15 @@ class RouteTests(ReviewFixture):
         self.assertEqual(self.audited(item), audited)
         self.assertEqual(self.post(f'notes/{item}/archive', validates, params={'project_id': 'p1'}).status_code, 200, 'to decide shows no title')
 
+    def test_an_application_with_the_level_write_archives_and_does_not_see_the_queue(self):
+        actor, headers = self.key('p1', scopes=('publish', 'validate', 'write'))
+        self.sql("UPDATE memory.api_keys SET kind='oauth',client_name='x',resource='r' WHERE id=%s", actor['key_id'])
+        path, request = f'notes/{self.items[0]}/', {'params': {'project_id': 'p1'}}
+        with patch.object(oauth_routes, 'resources', return_value=['r']):
+            self.assertEqual((self.get(headers).status_code, self.post(path + 'archive', headers, **request).status_code), (403, 200))
+            self.sql("UPDATE memory.api_keys SET scopes='[\"read\"]' WHERE id=%s", actor['key_id'])
+            self.assertEqual((self.get(headers).status_code, self.post(path + 'unarchive', headers, **request).status_code), (403, 403))
+
     def test_a_session_needs_its_csrf_token(self):
         session = sign_in(self.auth, 'root-user')
         self.web.cookies.set(session_cookie(False), session['session_token'])
@@ -464,6 +493,8 @@ class RouteTests(ReviewFixture):
         self.assertEqual(metrics()['failed'], 0.0, 'it may be running')
         self.sql("UPDATE memory.review_runs SET ran_at=now()-interval '11 minutes' WHERE project_id='p2'")
         self.assertEqual(metrics()['failed'], 1.0)
+        observability.refresh_review(self.store, 0)
+        self.assertEqual({gauge.collect()[0].samples[0].value for gauge in (observability.REVIEW_SECONDS, observability.REVIEW_PROPOSED, observability.REVIEW_FAILED)}, {0.0}, 'turned off')
 
 
 class GateFixture(ReviewFixture):
@@ -582,20 +613,61 @@ class MaintenanceTests(GateFixture):
         self.assertEqual({name: row['error_code'] for name, row in self.runs().items()}, {'p1': 'interrupted'})
         self.assertEqual(self.queue(), {})
 
-    def test_the_worker_runs_it_beside_its_jobs_and_ends_with_it(self):
-        ran = threading.Event()
+    def test_a_stop_that_arrives_before_the_statement_also_ends_it(self):
+        maintenance, execute, stops = review.Maintenance(Store(self.dsn), TERM), self.psycopg.Connection.execute, []
+        def early(c, query, *args, **kwargs):
+            if args and args[0] == (review.RUN_TIMEOUT,):  # its connection is known, and its statement has not begun
+                stops.append(self.start(maintenance.stop)[0])
+                time.sleep(0.5)
+            return execute(c, query, *args, **kwargs)
+        with patch.object(self.psycopg.Connection, 'execute', early), patch.object(review, 'MAINTAIN', "SELECT pg_sleep(20) WHERE %(project)s<>'' AND %(days)s>0"):
+            started = time.monotonic()
+            maintenance.run()
+        self.assertLess(time.monotonic() - started, 10)
+        stops[0].join(20)
+        self.assertEqual({name: row['error_code'] for name, row in self.runs().items()}, {'p1': 'interrupted'})
+
+    def test_a_project_that_somebody_holds_is_left_for_the_next_look_and_the_others_go_on(self):
+        self.measured('p2')
+        other = self.old(project='p2')
+        with self.psycopg.connect(self.dsn) as busy:
+            busy.execute("SELECT 1 FROM memory.projects WHERE id='p1' FOR UPDATE")
+            review.Maintenance(Store(self.dsn), TERM).run()
+        self.assertEqual((list(self.runs()), list(self.queue())), (['p2'], [other]))
+        review.Maintenance(Store(self.dsn), TERM).run()
+        self.assertEqual(set(self.queue()), {self.item, other})
+
+    def served(self, running, run):
         settings = config.Settings(self.dsn, embed_enabled=False)
-        class Ended(worker.Worker):
+        class Jobs(worker.Worker):
             async def run(inner):
-                while not ran.is_set():
-                    await asyncio.sleep(0.01)
-        def run(maintenance):
-            self.assertIsNone(getattr(maintenance.store, 'pool', None), 'a connection of its own')
-            self.assertEqual(maintenance.days, settings.archive_after_days)
-            ran.set()
-        with patch.object(config.Settings, 'from_env', return_value=settings), patch.object(worker.Settings, 'from_env', return_value=settings), patch.object(worker, 'Worker', Ended), \
+                await running()
+        with patch.object(config.Settings, 'from_env', return_value=settings), patch.object(worker.Settings, 'from_env', return_value=settings), patch.object(worker, 'Worker', Jobs), \
                 patch.object(review.Maintenance, 'run', run), patch.object(observability, 'configure_logging'), patch.object(worker.generation, 'watch'):
             asyncio.run(asyncio.wait_for(worker.serve(), 20))
+
+    def test_the_jobs_go_on_while_it_runs(self):
+        began, advanced, seen = threading.Event(), threading.Event(), []
+        async def running():
+            while not began.is_set():
+                await asyncio.sleep(0.01)
+            advanced.set()
+        def run(maintenance):
+            began.set()
+            seen.append(advanced.wait(5))
+        self.served(running, run)
+        self.assertEqual(seen, [True])
+
+    def test_the_worker_runs_it_beside_its_jobs_and_ends_with_it(self):
+        ran = threading.Event()
+        async def running():
+            while not ran.is_set():
+                await asyncio.sleep(0.01)
+        def run(maintenance):
+            self.assertIsNone(getattr(maintenance.store, 'pool', None), 'a connection of its own')
+            self.assertEqual(maintenance.days, TERM)
+            ran.set()
+        self.served(running, run)
         self.assertTrue(ran.is_set())
 
 

@@ -556,13 +556,13 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 
 An archived memory stays out of the searches, the context, the lists, the map, the sessions, the counts and the new corpora. It is not deleted: its text, version, hash and relations do not change, and you can take it out at any time. Check `capabilities.features.review` in `GET /v1/auth/me` first.
 
-- **Read it.** By its ID it still arrives, with `archived: true`: in `details`, in `get_observations` and in its versions. `GET /v1/notes?archived=only` lists the archived ones.
+- **Read it.** By its ID it still arrives, with `archived: true`: in `details`, in `get_observations` and in its versions. `GET /v1/notes?archived=only` lists the archived ones. `GET /v1/history` still shows the text that arrived, without the mark: it is the record of the events, not a list of memories.
 - **Archive and take out.** `POST /v1/notes/{item_id}/archive?project_id=…` and `…/unarchive` answer `{"item_id", "archived", "archived_at"}`. To repeat them changes nothing.
-- **What changes for the rest.** A new version of an archived memory stays archived, and its receipt says `archived: true`. Nothing is extracted from it. A corpus that contains it asks to be rebuilt.
+- **What changes for the rest.** A new version of an archived memory stays archived, and its receipt says `archived: true`. Nothing is extracted from it: an extraction that was waiting is cancelled, and it does not start again when you take the memory out. A corpus that contains it asks to be rebuilt.
 
 **The review queue.** Once a day the server looks for memories that nobody cited or opened in [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.md#archive-of-unused-memories) days (180), and proposes them. It never archives by itself. It proposes nothing in a project until its clients have sent [what they inject and cite](#available-tools) for longer than that term, on 30 different days of it and in the last 30 days. To be injected does not count as a use. It leaves out what another live memory cites, what has live extractions and what replaced another memory. A validated memory is not proposed for the archive: it comes with `kind: "review"`, so that somebody reads it again.
 
-`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` gives the proposals, the oldest first; `status` can also be `snoozed`, `accepted` or `rejected`. `measured_since` is the first day with something injected or cited, or `null`. A project has 500 open proposals at most.
+`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` gives the proposals, the oldest first; `status` can also be `snoozed`, `accepted` or `rejected`. The ones that were archived are not here, not even with `accepted`: ask `GET /v1/notes?archived=only`. `measured_since` is the first day with something injected or cited, or `null`. A project has 500 open proposals at most.
 
 `POST /v1/projects/{project_id}/review/{id}` decides, with `{"action": "accept"}`, `{"action": "reject"}` or `{"action": "snooze", "snooze_days": 30}` (1 to 365):
 
@@ -573,7 +573,7 @@ An archived memory stays out of the searches, the context, the lists, the map, t
 | `snooze` | It comes back after those days, if nobody has used it |
 | `reject` | It is not proposed again for twice the term |
 
-To repeat the same decision answers the same. A 409 `review_conflict` says that somebody decided something else before; a 409 `review_stale`, that the memory was validated or used in the meantime, and it was not archived. An unknown, foreign, withdrawn or erased ID gives the same 404.
+To repeat `accept` or `reject` changes nothing; `snooze` again counts the days from now. A 409 `review_conflict` says that somebody decided something else before; a 409 `review_stale`, that the memory was validated, cited or replaced in the meantime, and it was not archived. **To open it before you decide does not stop you that day.** But it is a use: if you leave the decision for another day, the proposal may be gone, and you can archive the memory by its ID. An unknown, foreign, withdrawn or erased ID gives the same 404.
 
 **Permissions.** To decide, archive and take out you need `validate`; to see the queue, `validate` and `read`. The level `write` of an application connected with Google includes `validate`, so **an agent connected like that can archive**. Every decision stays in the audit with its author.
 

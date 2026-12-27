@@ -439,9 +439,9 @@ def refresh_queue_depth(store):
     return ok
 
 
-def refresh_review(store):
-    """Set the three gauges of the review from `memory.review_runs`. A read that fails leaves the previous values and is logged."""
-    rows = _read(store, REVIEW_SQL, 'metrics_review_unavailable')
+def refresh_review(store, days):
+    """Set the three gauges of the review from `memory.review_runs`. A read that fails leaves the previous values and is logged. With the proposals off they are 0: an old failure would stay for ever."""
+    rows = _read(store, REVIEW_SQL, 'metrics_review_unavailable') if days else [{'seconds': 0, 'proposed': 0, 'failed': 0}]
     if rows:
         REVIEW_SECONDS.set(float(rows[0]['seconds']))
         REVIEW_PROPOSED.set(int(rows[0]['proposed']))

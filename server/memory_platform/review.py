@@ -6,6 +6,7 @@ memory keeps its version, hash, text and relations.
 Whoever puts or changes a row of `memory.review_queue` holds its memory, locked with `NOT deleted`, for the reason that `usage.py` gives: `admin erase-text` keeps the row of the memory, and a late
 write would bring its entry back."""
 import base64
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import threading
@@ -22,16 +23,20 @@ DEFAULT_DAYS = 180  # MEMORY_ARCHIVE_AFTER_DAYS
 SNOOZE_DAYS = 30
 MAX_OPEN = 500  # proposals of a project that wait for somebody
 MEASURED_DAYS, RECENT_DAYS = 30, 30  # a project is measured with use of that many different days within the term, and of some of the last ones
-RUN_TIMEOUT = '60s'
+RUN_TIMEOUT, SHORT_TIMEOUT = '60s', '10s'
+STOP_WITHIN = 15.0  # seconds that `stop` insists
 LOOK_EVERY = 3600.0  # seconds between two looks of a worker at which projects are due
 
 UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 # Cited or opened since the first day of the term. To be injected is not a use: the program decides it, not who reads.
 USED = "SELECT 1 FROM memory.item_usage u WHERE u.project_id = %(project)s AND u.item_id = {item} AND u.day >= {first} AND (u.cited > 0 OR u.opened > 0)"
 FIRST_DAY = "((now() - make_interval(days => %(days)s)) AT TIME ZONE 'UTC')::date"
+# What makes an acceptance late. To open it after it was proposed does not: the queue only gives titles, and whoever decides reads it first.
+LATE = USED.format(item='%(item)s', first=FIRST_DAY) + " AND (u.cited > 0 OR u.day < (%(proposed)s::timestamptz AT TIME ZONE 'UTC')::date)"
 
 # One statement, so that the texts of the project are read once. `valid` is what may be proposed today. A row that is open but no longer valid goes, and so does one whose silence is over: it says
-# nothing any more. The memories are locked at the end, already chosen, and what the lock finds changed is left for tomorrow.
+# nothing any more. The memories are locked at the end, already chosen, and what the lock finds changed is left for tomorrow. The room that a removed one leaves is also filled then: somebody may
+# have its memory locked, and it would still be seen.
 MAINTAIN = f"""WITH term AS MATERIALIZED (SELECT now() - make_interval(days => %(days)s) AS since, {FIRST_DAY} AS first_day),
 measured AS MATERIALIZED (
     SELECT COALESCE(min(u.day) < min(t.first_day) AND count(DISTINCT u.day) FILTER (WHERE u.day >= t.first_day) >= {MEASURED_DAYS} AND max(u.day) > (now() AT TIME ZONE 'UTC')::date - {RECENT_DAYS}, false) AS enough
@@ -54,13 +59,13 @@ valid AS MATERIALIZED (
            AND NOT EXISTS (SELECT 1 FROM memory.memory_items d WHERE d.project_id = %(project)s AND d.parent_item_id = l.id AND NOT d.deleted AND d.superseded_by IS NULL)
            AND NOT EXISTS (SELECT 1 FROM memory.memory_items o WHERE o.project_id = %(project)s AND o.superseded_by = l.id))),
 queued AS MATERIALIZED (
-    SELECT q.id, q.item_id, q.status, COALESCE(q.quiet_until <= now(), false) AS over, w.kind IS NOT NULL AS stands, i.deleted OR i.superseded_by IS NOT NULL AS gone, i.occurred_at
+    SELECT q.id, q.item_id, q.status, COALESCE(q.quiet_until <= now(), false) AS over, w.kind IS NOT NULL AS stands, i.deleted OR i.superseded_by IS NOT NULL AS gone, i.archived_at IS NOT NULL AS archived, i.occurred_at
     FROM memory.review_queue q JOIN memory.memory_items i ON i.project_id = q.project_id AND i.id = q.item_id LEFT JOIN valid w ON w.id = q.item_id AND (w.kind = q.kind OR q.status <> 'open')
     WHERE q.project_id = %(project)s AND q.kind IN ('archive', 'review')),
 wanted AS (
     SELECT w.id, w.occurred_at, w.kind, NULL::uuid AS stale, NULL::text AS status FROM valid w LEFT JOIN queued q ON q.item_id = w.id
     WHERE q.id IS NULL OR q.status <> 'open' AND q.over
-    ORDER BY w.occurred_at, w.id LIMIT GREATEST(0, {MAX_OPEN} - (SELECT count(*) FROM queued WHERE status = 'open' AND stands))),
+    ORDER BY w.occurred_at, w.id LIMIT GREATEST(0, {MAX_OPEN} - (SELECT count(*) FROM queued WHERE status = 'open' AND NOT gone AND NOT archived))),
 held AS MATERIALIZED (
     SELECT i.id, c.kind, c.stale, c.status FROM (
         SELECT * FROM wanted UNION ALL SELECT item_id, occurred_at, NULL, id, status FROM queued WHERE gone OR (status = 'open' OR over) AND NOT stands) c
@@ -84,24 +89,44 @@ class Maintenance:
         self.store, self.days = store, days
         self._running, self._stopping, self._lock = None, False, threading.Lock()
 
+    @contextmanager
+    def _transaction(self, limit=SHORT_TIMEOUT):
+        """One that `stop` can cancel and that waits for nobody for more than a second. None starts after `stop`."""
+        with self.store.transaction() as c:
+            with self._lock:
+                if self._stopping:
+                    raise InterruptedError('The process is ending')
+                self._running = c
+            try:
+                c.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', '1s', true), set_config('jit', 'off', true)", (limit,))  # to compile a query costs seconds
+                yield c
+            finally:
+                with self._lock:
+                    self._running = None
+
     def run(self):
         """Every project that is due, one after another. It never raises: a failure is written down and that project waits for the next day."""
         if not self.days:
             return
         try:
-            with self.store.transaction() as c:
+            with self._transaction() as c:
                 due = [row['id'] for row in c.execute("SELECT p.id FROM memory.projects p LEFT JOIN memory.review_runs r ON r.project_id = p.id WHERE r.ran_at IS NULL OR r.ran_at < now() - interval '1 day' ORDER BY p.id")]
             for project_id in due:
-                if self._stopping:
-                    return
                 self._project(project_id)
         except Exception as exc:
+            if self._stopping:
+                return
             log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
 
     def _project(self, project_id):
-        with self.store.transaction() as c:
-            if not c.execute(CLAIM, (project_id,)).fetchone():
-                return  # another worker has it
+        try:
+            with self._transaction() as c:
+                if not c.execute(CLAIM, (project_id,)).fetchone():
+                    return  # another worker has it
+        except Exception as exc:
+            if getattr(exc, 'sqlstate', None) != '55P03':
+                raise
+            return  # somebody is changing the project: at the next look
         started, proposed, code = time.monotonic(), None, None
         try:
             proposed = self._propose(project_id)
@@ -110,32 +135,28 @@ class Maintenance:
                 return  # it stays `interrupted`, as when the process dies
             code = {'57014': 'timeout', '55P03': 'busy'}.get(getattr(exc, 'sqlstate', None), 'failed')
             log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
-        if proposed is None and code is None:
-            return
-        with self.store.transaction() as c:
+        with self._transaction() as c:
             c.execute('UPDATE memory.review_runs SET duration_ms = %s, proposed = %s, error_code = %s WHERE project_id = %s', (elapsed_ms(started), proposed, code, project_id))
         if proposed:
             log_event('review_proposed', count=proposed, duration_ms=elapsed_ms(started))
 
     def _propose(self, project_id):
-        with self.store.transaction() as c:
-            with self._lock:
-                if self._stopping:
-                    return None
-                self._running = c
-            try:
-                c.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', '1s', true), set_config('jit', 'off', true)", (RUN_TIMEOUT,))  # to compile it costs seconds
-                return c.execute(MAINTAIN, {'project': project_id, 'days': self.days}).rowcount
-            finally:
-                with self._lock:
-                    self._running = None
+        with self._transaction(RUN_TIMEOUT) as c:
+            return c.execute(MAINTAIN, {'project': project_id, 'days': self.days}).rowcount
 
     def stop(self):
-        """The process is ending: the statement that runs is cancelled and changes nothing."""
+        """The process is ending: the statement that runs is cancelled and changes nothing. It insists, because one that has not begun yet is not cancelled. It never raises."""
         self._stopping = True
-        with self._lock:
-            if self._running is not None:
-                self._running.cancel_safe(timeout=5)
+        until = time.monotonic() + STOP_WITHIN
+        while time.monotonic() < until:
+            with self._lock:
+                if self._running is None:
+                    return
+                try:
+                    self._running.cancel_safe(timeout=5)
+                except Exception as exc:
+                    log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
+            time.sleep(0.1)
 
 
 def silence(days):
@@ -150,7 +171,7 @@ def _authorized(store, c, actor, project_id, *permissions):
 
 def _hold(store, c, actor, project_id, item_id):
     """The memory, locked. The wait may have been for whoever took `validate` away, so the permission is read again (CWE-367)."""
-    row = c.execute('SELECT id, archived_at, payload FROM memory.memory_items WHERE project_id = %s AND id = %s AND NOT deleted FOR NO KEY UPDATE', (project_id, item_id)).fetchone()
+    row = c.execute('SELECT id, archived_at, superseded_by, payload FROM memory.memory_items WHERE project_id = %s AND id = %s AND NOT deleted FOR NO KEY UPDATE', (project_id, item_id)).fetchone()
     invalidate_auth(c)
     _authorized(store, c, actor, project_id, 'validate')
     if not row:
@@ -210,9 +231,9 @@ def decide(store, actor, project_id, review_id, action, snooze_days, days):
                 return _entry(row)
             raise MemoryError('review_conflict', 'Somebody has already decided this proposal in another way', 409)
         archives = action == 'accept' and row['kind'] == 'archive'
-        if archives and (memory['payload'].get('validation_status') == 'validated'
-                         or c.execute(USED.format(item='%(item)s', first=FIRST_DAY), {'project': project_id, 'item': row['item_id'], 'days': days or DEFAULT_DAYS}).fetchone()):
-            raise MemoryError('review_stale', 'The memory was validated or used after this was proposed: it was not archived', 409)
+        if archives and (memory['superseded_by'] or memory['payload'].get('validation_status') == 'validated'
+                         or c.execute(LATE, {'project': project_id, 'item': row['item_id'], 'days': days or DEFAULT_DAYS, 'proposed': row['created_at']}).fetchone()):
+            raise MemoryError('review_stale', 'The memory was validated, cited or replaced after this was proposed: it was not archived', 409)
         quiet = None if archives else (snooze_days or SNOOZE_DAYS) if action == 'snooze' else silence(days)
         row = c.execute('UPDATE memory.review_queue SET status = %s, decided_at = clock_timestamp(), quiet_until = clock_timestamp() + make_interval(days => %s) WHERE id = %s RETURNING *',
                         (status, quiet, review_id)).fetchone()

@@ -12083,7 +12083,7 @@
                 }
               }
             },
-            "description": "review_conflict: it is decided already in another way; review_stale: the memory was validated or used since, and was not archived"
+            "description": "review_conflict: it is decided already in another way; review_stale: the memory was validated, cited or replaced since, and was not archived"
           },
           "422": {
             "content": {

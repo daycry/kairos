@@ -235,6 +235,7 @@ Un límite: si la 0.10.0 borra algo extraído y su origen se vuelve a extraer an
 | `details`, `get_observations` por id y versiones | Lo enseñan, con `archived: true` y `state: "live"` |
 | Corpus ya construido que la contiene | Pide reconstruirlo, como con lo retirado |
 | `backfill` de embeddings | Lo incluye, para que vuelva igual |
+| `history` | Enseña el texto que llegó, sin marca: es el registro de eventos, y también conserva lo retirado. `activity-log` y `jobs` dan solo identificadores |
 | Extracción | No se extrae de algo archivado, ni al darlo de alta ni al reclamar el trabajo. **Lo ya extraído sigue visible**: es otra memoria |
 
 Una versión nueva de algo archivado **sigue archivada**. El recibo del alta lo dice con `archived: true`.
@@ -251,7 +252,7 @@ Una versión nueva de algo archivado **sigue archivada**. El recibo del alta lo 
 | Desarchivar | `rejected`; **si no tenía fila, la crea** | el doble del plazo |
 
 - Se decide sobre `open` y `snoozed`. Lo ya resuelto de otra forma responde 409.
-- **Al aceptar un `archive` se vuelve a comprobar** que la memoria no esté validada ni se haya usado en el plazo. Si no, 409 y no archiva.
+- **Al aceptar un `archive` se vuelve a comprobar** que la memoria no esté validada, sustituida ni citada en el plazo. Si no, 409 y no archiva. **Abrirla desde el día de la propuesta no cuenta**: la cola solo da títulos, y quien decide la lee antes. Para el mantenimiento sí es un uso, y al día siguiente puede quitar la propuesta.
 - La lista solo enseña memorias vivas y sin archivar. Retirar una la quita al momento, y el siguiente mantenimiento borra su entrada.
 - **Auditoría**, con autor e id de la memoria: `review.accepted`, `review.snoozed`, `review.rejected`, `memory.archived` y `memory.unarchived`. La cola no guarda quién.
 
@@ -269,7 +270,7 @@ Con 102.000 memorias tarda de 6 a 9 s; con 10.000, de 2 a 5.
 - **La memoria es antigua.** Lo son `occurred_at` y el evento que la trajo; en lo extraído, el de su origen. **Si la retención ya borró ese evento, no se propone**: no se sabe cuándo llegó.
 - **No se ha citado ni abierto en el plazo.** Que se inyecte no es uso: lo decide el programa.
 - **Para `archive`**, además, no está validada, ninguna memoria viva la cita como evidencia ni se extrajo de ella, y ella no sustituyó a otra. Lo validado va como `review`.
-- **Hay menos de 500 abiertas**, contando solo las que se ven.
+- **Hay menos de 500 abiertas**, contando todas las que se ven. El hueco de las que se quitan se llena al día siguiente.
 
 ### 4.5 Permisos y abuso
 

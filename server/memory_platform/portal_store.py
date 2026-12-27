@@ -141,7 +141,8 @@ class PortalStore:
         if 'retryable' in filters:
             by_state = f'{by_state} AND {RETRYABLE}'
         by_validation, validation_value = (f'AND {VALIDATION}=%s', (validation_status,)) if 'validation_status' in filters else ('', ())
-        live = 'NOT i.deleted AND i.superseded_by IS NULL AND ' + ('i.archived_at IS NOT NULL' if archived else 'i.archived_at IS NULL')
+        current = 'NOT i.deleted AND i.superseded_by IS NULL'
+        live = current + (' AND i.archived_at IS NOT NULL' if archived else ' AND i.archived_at IS NULL')
         edge = None
         with self.store.transaction() as c:
             self.store._require(c, actor, project, 'read')
@@ -149,7 +150,8 @@ class PortalStore:
                 c.execute('SET LOCAL plan_cache_mode=force_custom_plan')
             if 'validation_status' in filters or query and kind in SCANNED:
                 alias, dated = ALIASES.get(kind, 'i'), RECENT_DATES.get(kind, 'occurred_at')
-                rows = SCANNED.get(kind, f'memory.memory_items i WHERE i.project_id=%s AND {live}')
+                # It only counts the rows that the page may examine. The archived count too: no index has that column, and to look at it would visit the table for each of the rows.
+                rows = SCANNED.get(kind, f'memory.memory_items i WHERE i.project_id=%s AND {live if archived else current}')
                 ahead = c.execute(f"""SELECT {alias}.id,{alias}.{dated} AS at FROM {rows} AND {seek} {by_state} ORDER BY {ordering} OFFSET %s LIMIT 2""",
                                   (project, *place, *state_value, PAGE_SCAN-1)).fetchall()
                 if len(ahead) == 2:  # the last row this page examines, and there is another after it

@@ -208,7 +208,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 
 | Variable | Default | Use |
 |---|---|---|
-| `MEMORY_ARCHIVE_AFTER_DAYS` | `180` days (0, or 90 to 365) | Days without being cited or opened after which a memory is proposed for the archive. `0` proposes nothing; people can still archive by hand |
+| `MEMORY_ARCHIVE_AFTER_DAYS` | `180` days (0, or 90 to 365) | Days without being cited or opened after which a memory is proposed for the archive. `0` proposes nothing; people can still archive by hand and decide what was already proposed |
 
 Kairos only proposes, once a day, and only in the projects whose clients send what they inject and cite. A person decides: see [the review queue](integration.md#archive-what-nobody-uses).
 

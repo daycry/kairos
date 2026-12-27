@@ -542,13 +542,13 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 
 Una memoria archivada no sale en las búsquedas, el contexto, las listas, el mapa, las sesiones, los recuentos ni los corpus nuevos. No se borra: su texto, su versión, su hash y sus relaciones no cambian, y puedes sacarla cuando quieras. Mira antes `capabilities.features.review` en `GET /v1/auth/me`.
 
-- **Leerla.** Por su ID sigue llegando, con `archived: true`: en `details`, en `get_observations` y en sus versiones. `GET /v1/notes?archived=only` enumera las archivadas.
+- **Leerla.** Por su ID sigue llegando, con `archived: true`: en `details`, en `get_observations` y en sus versiones. `GET /v1/notes?archived=only` enumera las archivadas. `GET /v1/history` sigue enseñando el texto que llegó, sin la marca: es el registro de los eventos, no una lista de memorias.
 - **Archivar y sacar.** `POST /v1/notes/{item_id}/archive?project_id=…` y `…/unarchive` responden `{"item_id", "archived", "archived_at"}`. Repetirlas no cambia nada.
-- **Qué cambia en lo demás.** Una versión nueva de una memoria archivada sigue archivada, y su recibo dice `archived: true`. No se extrae nada de ella. Un corpus que la contiene pide que lo reconstruyas.
+- **Qué cambia en lo demás.** Una versión nueva de una memoria archivada sigue archivada, y su recibo dice `archived: true`. No se extrae nada de ella: una extracción que esperaba se cancela, y no vuelve a empezar cuando sacas la memoria. Un corpus que la contiene pide que lo reconstruyas.
 
 **La cola de revisión.** Una vez al día el servidor busca memorias que nadie citó ni abrió en [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.es.md#archivo-de-memorias-sin-uso) días (180), y las propone. Nunca archiva por su cuenta. No propone nada en un proyecto hasta que sus clientes han enviado [lo que inyectan y citan](#herramientas-disponibles) durante más tiempo que ese plazo, en 30 días distintos de él y en los últimos 30 días. Que se inyecte no cuenta como uso. Deja fuera lo que otra memoria viva cita, lo que tiene extracciones vivas y lo que sustituyó a otra memoria. Una memoria validada no se propone para el archivo: llega con `kind: "review"`, para que alguien la vuelva a leer.
 
-`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` da las propuestas, las más antiguas primero; `status` puede ser también `snoozed`, `accepted` o `rejected`. `measured_since` es el primer día con algo inyectado o citado, o `null`. Un proyecto tiene como mucho 500 propuestas abiertas.
+`GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` da las propuestas, las más antiguas primero; `status` puede ser también `snoozed`, `accepted` o `rejected`. Las que se archivaron no están aquí, tampoco con `accepted`: pide `GET /v1/notes?archived=only`. `measured_since` es el primer día con algo inyectado o citado, o `null`. Un proyecto tiene como mucho 500 propuestas abiertas.
 
 `POST /v1/projects/{project_id}/review/{id}` decide, con `{"action": "accept"}`, `{"action": "reject"}` o `{"action": "snooze", "snooze_days": 30}` (de 1 a 365):
 
@@ -559,7 +559,7 @@ Una memoria archivada no sale en las búsquedas, el contexto, las listas, el map
 | `snooze` | Vuelve pasados esos días, si nadie la ha usado |
 | `reject` | No se vuelve a proponer en el doble del plazo |
 
-Repetir la misma decisión responde lo mismo. Un 409 `review_conflict` dice que alguien decidió antes otra cosa; un 409 `review_stale`, que la memoria se validó o se usó mientras tanto, y no se archivó. Un ID desconocido, ajeno, retirado o borrado da el mismo 404.
+Repetir `accept` o `reject` no cambia nada; otro `snooze` cuenta los días desde ahora. Un 409 `review_conflict` dice que alguien decidió antes otra cosa; un 409 `review_stale`, que la memoria se validó, se citó o se sustituyó mientras tanto, y no se archivó. **Abrirla antes de decidir no te lo impide ese día.** Pero es un uso: si dejas la decisión para otro día, puede que la propuesta ya no esté, y entonces puedes archivar la memoria por su ID. Un ID desconocido, ajeno, retirado o borrado da el mismo 404.
 
 **Permisos.** Para decidir, archivar y sacar hace falta `validate`; para ver la cola, `validate` y `read`. El nivel `write` de una aplicación conectada con Google incluye `validate`, así que **un agente conectado así puede archivar**. Cada decisión queda en la auditoría con su autor.
 
