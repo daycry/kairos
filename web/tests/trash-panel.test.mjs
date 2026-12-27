@@ -294,6 +294,25 @@ test('after signing out, a late answer says no title', async () => {
   assert.doesNotMatch(words(app.mount), /Memoria 1/);
 });
 
+test('a late answer is not told to another account that entered in this browser', async () => {
+  const wait = held(); let other = false;
+  const capabilities = person(['read', 'write', 'admin']); capabilities.projects.alpha.share = ['read'];
+  const state = server({ restore: async () => { await wait.wait; } }); const base = state.handler;
+  state.handler = async (path, body, options) => {
+    if (path === '/v1/auth/me' && other) return { actor: { id: 'bea-id', username: 'Bea', scopes: [], project_ids: ['alpha'] }, csrf_token: 'csrf', capabilities };
+    if (path === '/v1/projects/alpha/members') return { items: [] };
+    return base(path, body, options);
+  };
+  const app = await open(state, { capabilities });
+  await recover(app, 0);
+  app.mount.querySelectorAll('.nav-item').find(item => item.dataset.view === 'project').dispatchEvent(new Event('click')); await app.settle();
+  app.mount.querySelectorAll('[data-tab]').find(tab => tab.textContent === 'Compartir').dispatchEvent(new Event('click')); await app.settle();
+  other = true; await app.click('Actualizar la lista'); await app.settle();
+  assert.match(words(app.mount), /ha entrado otra cuenta/);
+  wait.release(); await app.settle();
+  assert.doesNotMatch(words(app.mount), /Memoria 1|recuperada/);
+});
+
 test('retiring says that the text stays and where to recover it, and sends a title of its own', async () => {
   const sent = []; const state = server(); const base = state.handler;
   state.handler = async (path, body, options) => {

@@ -260,7 +260,7 @@ Lo retirado se guarda sin plazo. Cada fila dice el título, cuándo se retiró, 
 | Ya no está en la papelera | No se dice por qué |
 | No se ha podido confirmar | Se perdió la respuesta: puede que sí se haya recuperado. Repetir la misma recuperación no crea otra copia |
 
-Nada se repite solo.
+Ninguna recuperación se repite sola.
 
 ## Revisión
 

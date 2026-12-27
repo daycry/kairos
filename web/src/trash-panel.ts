@@ -64,7 +64,7 @@ function withdrawn({ api, capabilities, announce, openMemory }: TrashPanel, targ
   const difference = el('ul', 'trash-kinds muted');
   for (const [name, what] of kinds) { const item = el('li'); item.append(el('strong', '', `${name}: `), el('span', '', what)); difference.append(item); }
   const status = el('p', 'trash-status'); status.setAttribute('role', 'status'); status.tabIndex = -1;
-  target.append(el('p', 'muted', 'Lo que alguien retiró de este proyecto. Su texto no se borró: recuperarla la devuelve a las listas y a las búsquedas.'),
+  target.append(el('p', 'muted', 'Las memorias que alguien retiró de este proyecto. Su texto no se borró y se pueden recuperar.'),
     el('p', 'callout', 'Lo retirado se guarda sin plazo. Un administrador puede borrarlo para siempre con erase-text.'), difference);
   const sending = new Set<string>();
   const listed = el('div'); target.append(listed);

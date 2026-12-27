@@ -260,7 +260,7 @@ What is withdrawn is kept with no time limit. Each row gives the title, when it 
 | Ya no está en la papelera (no longer there) | It does not say why |
 | It could not be confirmed | The answer was lost: it may have been recovered. Repeating the same recovery creates no other copy |
 
-Nothing is repeated by itself.
+No recovery is repeated by itself.
 
 ## Revisión (Review)
 
