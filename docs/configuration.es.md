@@ -216,6 +216,7 @@ Lo que ocurre cuando la base cae está en [operaciones](operations-tuning.es.md#
 | `MEMORY_MAX_ATTEMPTS` | `3` (1 o más) | Intentos de un trabajo. Si su concesión caduca y ya gastó todos, pasa a `failed` con `attempts_exhausted`. No reintenta respuestas generadas de corpus |
 | `MEMORY_WORKER_WRITE_RETRY_SECONDS` | El de `MEMORY_LEASE_SECONDS` (1 a 86400) | Tiempo durante el que el worker repite la escritura de un resultado tras un fallo de la base, con un máximo de 5 fallos seguidos. Después suelta el trabajo (`job_write_abandoned`), que vuelve a la cola. Si esperas caídas largas, sube `MEMORY_LEASE_SECONDS` |
 | `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` segundos (1 a 3600) | Espera máxima entre dos intentos mientras la base no responde: crece 1, 2, 4… segundos hasta este tope |
+| `MEMORY_WORKER_LANES` | `2` (1 o 2) | Trabajos que hace el worker a la vez. Con `2`, un carril hace las extracciones y el otro todo lo demás, así que una memoria nueva no las espera. Con `1`, un solo trabajo, del tipo que sea. [Cuándo elegir `1`](operations-tuning.es.md#uno-o-dos-carriles) |
 
 ### Conexiones y plazos de la base
 

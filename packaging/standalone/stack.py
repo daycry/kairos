@@ -12,7 +12,7 @@ READY = '/state/installed.json'
 # What an operator of the package can also set in `.env`, with the names and the defaults of the advanced deployment: sessions, deadlines, database connections, jobs and archive. The rest of the Compose
 # file keeps the value of the package: the model and the fragments go with its images, and the body limit with its nginx.
 OPTIONS = ('MEMORY_SESSION_TTL', 'MEMORY_LOGIN_IPV6_PREFIX', 'MEMORY_REQUEST_TIMEOUT', 'MEMORY_PROVIDER_TIMEOUT', 'MEMORY_EMBED_QUERY_TIMEOUT', 'MEMORY_EMBED_WORKER_TIMEOUT',
-           'MEMORY_LEASE_SECONDS', 'MEMORY_MAX_ATTEMPTS', 'MEMORY_WORKER_DB_BACKOFF_MAX', 'MEMORY_WORKER_WRITE_RETRY_SECONDS',
+           'MEMORY_LEASE_SECONDS', 'MEMORY_MAX_ATTEMPTS', 'MEMORY_WORKER_DB_BACKOFF_MAX', 'MEMORY_WORKER_WRITE_RETRY_SECONDS', 'MEMORY_WORKER_LANES',
            'MEMORY_POOL_MIN', 'MEMORY_POOL_MAX', 'MEMORY_POOL_TIMEOUT', 'MEMORY_CONNECT_TIMEOUT', 'MEMORY_STATEMENT_TIMEOUT_MS',
            'MEMORY_TCP_KEEPALIVES_IDLE', 'MEMORY_TCP_KEEPALIVES_INTERVAL', 'MEMORY_TCP_KEEPALIVES_COUNT', 'MEMORY_TCP_USER_TIMEOUT_MS',
            'MEMORY_ARCHIVE_AFTER_DAYS')

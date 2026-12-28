@@ -290,6 +290,7 @@ services:
       MEMORY_MAX_ATTEMPTS: ${MEMORY_MAX_ATTEMPTS:-3}
       MEMORY_WORKER_DB_BACKOFF_MAX: ${MEMORY_WORKER_DB_BACKOFF_MAX:-60}
       MEMORY_WORKER_WRITE_RETRY_SECONDS: ${MEMORY_WORKER_WRITE_RETRY_SECONDS:-}  # empty: that of MEMORY_LEASE_SECONDS
+      MEMORY_WORKER_LANES: ${MEMORY_WORKER_LANES:-2}  # 2: an extraction and an indexing at once; 1: one job at a time, when both share one Ollama or GPU
       MEMORY_EMBED_WORKER_TIMEOUT: ${MEMORY_EMBED_WORKER_TIMEOUT:-120}
     secrets: [memory_dsn]
     networks: [memory-data, inference]
@@ -298,7 +299,8 @@ services:
     # Healthy while the worker's beat is on time (T-56): /tmp/kairos-worker-heartbeat (tmpfs of x-process) holds the epoch second by which the next beat is due (the loop
     # writes it every turn, the claim of a job rewrites it with the deadline of the first renewal and every lease renewal (every lease/3) renews it, all only while the
     # database answers). Unhealthy once that second has passed, or when the file is missing or unreadable; `unhealthy` shows interval x retries = 3 x 30 s = 90 s after
-    # the deadline at the latest, for any MEMORY_LEASE_SECONDS and any MEMORY_WORKER_DB_BACKOFF_MAX (a test drives the whole loop and probes every 30 s).
+    # the deadline at the latest, for any MEMORY_LEASE_SECONDS and any MEMORY_WORKER_DB_BACKOFF_MAX (a test drives the whole loop and probes every 30 s). With two lanes it is
+    # the earliest of their deadlines: one that stops is enough.
     healthcheck:
       test: [CMD, python, -c, "import sys, time; sys.exit(0 if time.time() < float(open('/tmp/kairos-worker-heartbeat').read()) else 1)"]
       interval: 30s

@@ -237,6 +237,18 @@ def worker_write_retry_seconds(environ=None, lease_seconds=240):
     return value
 
 
+DEFAULT_WORKER_LANES = 2
+
+
+def worker_lanes(environ=None) -> int:
+    """How many jobs the worker does at once (MEMORY_WORKER_LANES): 2, an extraction and anything else; 1, a single job of any kind, for when both would compete for the same Ollama or GPU."""
+    environ = os.environ if environ is None else environ
+    value = environ.get('MEMORY_WORKER_LANES', str(DEFAULT_WORKER_LANES)).strip()
+    if value not in ('1', '2'):
+        raise ValueError('MEMORY_WORKER_LANES must be 1 or 2')
+    return int(value)
+
+
 DEFAULT_POOL_MIN, DEFAULT_POOL_MAX, DEFAULT_POOL_TIMEOUT = 1, 10, 5.0
 
 
@@ -755,6 +767,7 @@ class Settings:
     max_attempts: int = 3
     worker_db_backoff_max: float = DEFAULT_BACKOFF_MAX  # MEMORY_WORKER_DB_BACKOFF_MAX
     worker_write_retry_seconds: float | None = None  # MEMORY_WORKER_WRITE_RETRY_SECONDS; None = the lease (`lease_seconds`)
+    worker_lanes: int = DEFAULT_WORKER_LANES  # MEMORY_WORKER_LANES
     max_body_bytes: int = 262144
     embed_enabled: bool = True
     embedding_query_timeout: float = 10.0
@@ -895,6 +908,7 @@ class Settings:
             max_attempts=max_attempts(),
             worker_db_backoff_max=worker_db_backoff_max(),
             worker_write_retry_seconds=worker_write_retry_seconds(None, service_setting('MEMORY_LEASE_SECONDS')),
+            worker_lanes=worker_lanes(),
             max_body_bytes=service_setting('MEMORY_MAX_BODY_BYTES'),
             embed_enabled=os.environ.get('MEMORY_EMBED_ENABLED', '1') == '1',
             embedding_query_timeout=service_setting('MEMORY_EMBED_QUERY_TIMEOUT'),
