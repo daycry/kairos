@@ -77,6 +77,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (solo `context`) | sin valor | Tokens que puede ocupar la respuesta entera, un entero de 800 a 8000. Cambia la forma de la respuesta: mira [contexto con presupuesto de tokens](#contexto-con-presupuesto-de-tokens) |
 | `include_archived` (solo `/v1`) | `false` | `true` trae también las memorias [archivadas](#archivar-lo-que-nadie-usa), cada una con `archived: true`. Las herramientas MCP no lo tienen |
+| `occurred_from`, `occurred_to` (solo `POST /v1/search`) | sin valor | Solo las memorias con fecha (`occurred_at`) entre esos dos momentos, los dos incluidos. Llevan zona horaria, o es un 422. Los documentos no tienen fecha: no se consultan, y `backends.documental` dice `off` con el motivo `no_dates` |
+| `highlight` (solo `POST /v1/search`) | `false` | `true` añade a cada resultado su fecha y [el trozo que coincide](#el-trozo-que-coincide) |
 | `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
 
 `semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
@@ -145,6 +147,30 @@ Pedir `semantic: false` no es una degradación. Un fallo de verdad llega como er
 La búsqueda semántica no recorre siempre todo el proyecto. `backends.semantic.candidate_limit` indica el tope de la ruta que respondió, y `candidates_truncated: true` avisa de que se alcanzó: más de 10.000 candidatos autorizados en la ruta exacta, o el tope de tuplas en la del índice. No presentes ese resultado como una búsqueda completa. Las rutas están en [configuración](configuration.es.md#búsqueda-vectorial-pgvector).
 
 La capa `temporal` toma las 10.000 memorias más recientes y lee sus hechos, primero los de las validadas, hasta 2 millones de caracteres. Una memoria más antigua queda fuera aunque esté validada. Si había más, lo dice `backends.temporal.providers.native.scan_limited: true`, y la búsqueda no se abstiene. El mapa lo dice en `stats.truncated.links`.
+
+### El trozo que coincide
+
+Con `highlight: true`, cada resultado de `POST /v1/search` trae además:
+
+| Campo | Qué es |
+|---|---|
+| `occurred_at` | La fecha de la memoria. Un documento no la tiene |
+| `highlight.title` y `highlight.text` | El título, y unos 300 caracteres alrededor de lo que coincide, en trozos |
+| `highlight.before` y `highlight.after` | Si hay más texto por delante o por detrás |
+
+```json
+"highlight": {
+  "title": [{"text": "Cierre de "}, {"text": "facturas", "match": true}],
+  "text": [{"text": "Las "}, {"text": "facturas", "match": true}, {"text": " pendientes se cierran el viernes"}],
+  "before": true, "after": false
+}
+```
+
+- Los trozos, unidos, son el texto tal como está guardado. Es texto, nunca HTML: ponlo en la página como texto.
+- Se marcan las palabras de la consulta sin distinguir mayúsculas ni acentos, y las formas que la búsqueda da por iguales, como `factura` y `facturas`.
+- Si nada va marcado, el resultado ha salido por su significado o por un título parecido.
+- Si el servidor no puede marcar a tiempo, el resultado llega sin `highlight`. Usa entonces `excerpt`.
+- `features.search_highlight` y `features.search_dates` de `/v1/auth/me` dicen si el servidor los admite.
 
 ### Orden, confianza y abstención
 
