@@ -113,6 +113,16 @@ Cada búsqueda combina coincidencia de palabras y búsqueda por significado.
 
 Cambiar el tamaño de los fragmentos no rehace los que ya existen.
 
+### Varias búsquedas a la vez
+
+Para buscar por significado, cada búsqueda necesita el vector de lo que se escribe. Kairos evita que se estorben:
+
+- **No repite cálculos.** Durante 5 minutos, una búsqueda igual de la misma cuenta usa el vector que ya tiene, por ejemplo con **Ver más**. Solo guarda el vector, en memoria y nunca el texto. Los permisos y los resultados se miran cada vez.
+- **En el paquete rápido, quien busca no espera a la indexación.** Medido con 2 procesadores y un documento largo indexándose: el vector de una búsqueda pasó de tardar 2,8 segundos a 0,2, y con ocho a la vez, de 12 a 1. Una búsqueda de más de unos 1.500 caracteres sí espera a la tanda en curso, para no gastar más memoria.
+- **En el despliegue avanzado manda Ollama.** `MEMORY_EMBED_QUERY_SLOTS` dice cuántas búsquedas le piden el vector a la vez. Súbelo solo si Ollama atiende varias peticiones, con [`OLLAMA_NUM_PARALLEL`](https://docs.ollama.com/faq), y si `kairos_embedding_wait_seconds` muestra esperas. En el paquete rápido no existe: allí no serviría de nada.
+
+Detrás hay otro tope, que no se cambia: la base de datos atiende dos búsquedas por significado a la vez.
+
 ### Rellenar los fragmentos que faltan
 
 El despliegue lo hace solo en la fase `backfill`. A mano:

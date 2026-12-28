@@ -553,6 +553,7 @@ async def serve():
         stopping.set()
         await asyncio.gather(*(asyncio.to_thread(maintenance.stop) for maintenance in daily))  # at the same time: each one may insist for 15 seconds, and Docker waits 45
         await asyncio.gather(*keeping)
+        await workers[0].providers['embed'].aclose()
         await asyncio.to_thread(close_pool, store)  # the connections are closed on SIGTERM too: the process leaves no session behind in PostgreSQL
 
 

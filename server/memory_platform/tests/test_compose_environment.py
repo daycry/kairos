@@ -96,6 +96,7 @@ class EnvironmentTests(unittest.TestCase):
                 ('MEMORY_TCP_KEEPALIVES_INTERVAL', '11', 'keepalives_interval', 11, both), ('MEMORY_TCP_KEEPALIVES_COUNT', '4', 'keepalives_count', 4, both),
                 ('MEMORY_TCP_USER_TIMEOUT_MS', '40000', 'tcp_user_timeout_ms', 40000, both), ('MEMORY_SESSION_TTL', '3600', 'session_ttl', 3600, api),
                 ('MEMORY_REQUEST_TIMEOUT', '45', 'request_timeout', 45.0, api), ('MEMORY_MAX_BODY_BYTES', '65536', 'max_body_bytes', 65536, api),
+                ('MEMORY_EMBED_QUERY_SLOTS', '4', 'embed_query_slots', 4, api), ('MEMORY_EMBED_QUERY_CACHE_SECONDS', '0', 'embed_query_cache_seconds', 0, api),
                 ('MEMORY_EMBED_QUERY_TIMEOUT', '12', 'embedding_query_timeout', 12.0, api), ('MEMORY_LOGIN_IPV6_PREFIX', '56', 'login_ipv6_prefix', 56, api),
                 ('MEMORY_LEASE_SECONDS', '600', 'lease_seconds', 600, worker), ('MEMORY_MAX_ATTEMPTS', '5', 'max_attempts', 5, worker),
                 ('MEMORY_WORKER_DB_BACKOFF_MAX', '30', 'worker_db_backoff_max', 30.0, worker), ('MEMORY_WORKER_LANES', '1', 'worker_lanes', 1, worker),

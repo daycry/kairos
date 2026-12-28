@@ -1,10 +1,10 @@
 """Internal service of the standalone package. Embeddings always remain local."""
 import asyncio
+import contextlib
 import json
 import math
 import os
 from pathlib import Path
-import threading
 
 from fastapi import FastAPI, HTTPException, Request
 import httpx
@@ -13,9 +13,11 @@ import uvicorn
 from memory_platform.generation import in_use
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-lock = threading.Lock()
+# Whoever searches does not wait for the worker, which indexes in batches of seconds: one computation of each kind at a time, and two at most (`embed`).
+searching, indexing = asyncio.Lock(), asyncio.Lock()
 MODEL = os.environ.get('KAIROS_ENCODER', 'multilingual-e5-small')
 DIMENSIONS = int(os.environ.get('KAIROS_DIMENSIONS', '384'))
+BATCH = 4  # windows of one computation. Another number changes the vectors a little: the model is quantized
 
 
 def normalized(values):
@@ -37,36 +39,30 @@ def load_encoder():
     session = rt.InferenceSession('/encoder/model.onnx', options, providers=['CPUExecutionProvider'])
     inputs = [i.name for i in session.get_inputs()]
 
-    def encode(texts):
-        encoded = tokenizer.encode_batch(texts)
-        windows = [[e, *e.overflowing] for e in encoded]
-        rows = [w for group in windows for w in group]
-        vectors = []
-        for offset in range(0, len(rows), 4):
-            chunk = rows[offset:offset+4]
-            mask = np.array([e.attention_mask for e in chunk], dtype=np.int64)
-            arrays = {'input_ids': np.array([e.ids for e in chunk], dtype=np.int64),
-                      'attention_mask': mask, 'token_type_ids': np.zeros_like(mask)}
-            raw = session.run(None, {k: arrays[k] for k in inputs})[0]
-            pooled = (raw*mask[:, :, None]).sum(axis=1)/mask.sum(axis=1)[:, None]
-            vectors.extend(pooled)
+    def split(texts):
+        """The windows of 512 tokens of each text."""
+        return [[e, *e.overflowing] for e in tokenizer.encode_batch(texts)]
+
+    def compute(chunk):
+        mask = np.array([e.attention_mask for e in chunk], dtype=np.int64)
+        arrays = {'input_ids': np.array([e.ids for e in chunk], dtype=np.int64),
+                  'attention_mask': mask, 'token_type_ids': np.zeros_like(mask)}
+        raw = session.run(None, {k: arrays[k] for k in inputs})[0]
+        return list((raw*mask[:, :, None]).sum(axis=1)/mask.sum(axis=1)[:, None])
+
+    def join(windows, vectors):
         result = []
         start = 0
         for group in windows:
             result.append(normalized(np.mean(vectors[start:start+len(group)], axis=0)))
             start += len(group)
         return result
-    return encode
+    return split, compute, join
 
 
 @app.get('/health')
 def health():
     return {'status':'ready', 'encoder':MODEL, 'dimensions':DIMENSIONS}
-
-
-def vectors(texts):
-    with lock:
-        return encoder(texts)
 
 
 @app.post('/api/embed')
@@ -76,7 +72,20 @@ async def embed(request: Request):
     if body.get('model') != MODEL or not isinstance(texts, list) or not 1 <= len(texts) <= 4 or any(
             not isinstance(text, str) or not 1 <= len(text) <= 8400 for text in texts):
         raise HTTPException(400)
-    return {'embeddings': await asyncio.to_thread(vectors, texts)}
+    split, compute, join = app.state.encoder
+    search = request.headers.get('x-kairos-caller') == 'query'
+    windows = await asyncio.to_thread(split, texts)
+    rows = [window for group in windows for window in group]
+    # A search of more than one window takes as much memory as a batch of the worker: it takes both turns, so the two never add up. The worker never asks for the turn of the searches.
+    waits = not search or len(rows) > 1
+    vectors = []
+    async with searching if search else contextlib.nullcontext():
+        for offset in range(0, len(rows), BATCH):
+            async with indexing if waits else contextlib.nullcontext():
+                if search and await request.is_disconnected():
+                    raise HTTPException(503)  # whoever searched gave up while it waited: nobody reads this
+                vectors += await asyncio.to_thread(compute, rows[offset:offset+BATCH])
+    return {'embeddings': await asyncio.to_thread(join, windows, vectors)}
 
 
 def generation_request(body, config):
@@ -158,6 +167,6 @@ async def chat(request: Request):
 
 
 if __name__ == '__main__':
-    encoder = load_encoder()
-    encoder(['query: Kairos'])
+    app.state.encoder = load_encoder()
+    app.state.encoder[1](app.state.encoder[0](['query: Kairos'])[0])
     uvicorn.run(app, host='0.0.0.0', port=8090, access_log=False, proxy_headers=False)

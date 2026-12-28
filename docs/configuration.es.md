@@ -157,7 +157,7 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 |---|---|
 | Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | Todos los del servidor |
 | `MEMORY_ARCHIVE_AFTER_DAYS`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | `memory-api` y `memory-worker` |
-| Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
+| Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_*`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` y `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` y `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
 | `MEMORY_RETENTION_*_DAYS` | `memory-admin` y `memory-backup` |
@@ -298,6 +298,8 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fijo en Compose | Indexación semántica |
 | `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda. Déjalo por debajo de 12 segundos: la búsqueda conserva su turno mientras tanto (`MEMORY_READS_PER_USER`), y eso es lo que espera otra lectura del mismo usuario |
+| `MEMORY_EMBED_QUERY_SLOTS` | `1` búsqueda (1 a 8) | Cuántas búsquedas a la vez piden su vector a Ollama. Más de 1 solo ayuda si Ollama atiende varias, con `OLLAMA_NUM_PARALLEL`: [búsquedas a la vez](operations-tuning.es.md#varias-búsquedas-a-la-vez) |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` segundos (0 a 3600) | Tiempo durante el que una búsqueda igual de la misma cuenta no vuelve a calcular su vector. `0` lo calcula siempre |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos (0,1 a 3600) | Plazo de un embedding de texto único en el worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 a 64) | Fragmentos por petición a `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` segundos (1 a 600) | Plazo de cada lote |

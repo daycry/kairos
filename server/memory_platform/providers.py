@@ -1,13 +1,16 @@
 """Bounded server-selected providers. No client controls a URL, tool, or export path."""
 from __future__ import annotations
 import asyncio
+from collections import OrderedDict
+import contextlib
 import hashlib
 import json
 import math
+import time
 import httpx
 from .config import DEFAULT_EMBED_BATCH_TIMEOUT, embedding_job_timeout
 from .models import Payload
-from .observability import count_provider_error, embedding_slot
+from .observability import QUERY_VECTORS, count_provider_error, embedding_slot
 
 
 async def counted(provider, call):
@@ -37,10 +40,11 @@ def sha(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-async def request_json(method, url, *, timeout, payload=None, transport=None, rate_retry=False):
+async def request_json(method, url, *, timeout, payload=None, transport=None, rate_retry=False, client=None, headers=None):
+    """`client`: one that stays open and is not closed here; without it, one for this request."""
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False, transport=transport) as client:
-            response = await client.request(method, url, json=payload)
+        async with contextlib.nullcontext(client) if client else httpx.AsyncClient(follow_redirects=False, trust_env=False, transport=transport) as client:
+            response = await client.request(method, url, json=payload, timeout=timeout, headers=headers)
             if response.status_code == 429 and rate_retry:
                 try:
                     delay = float(response.headers.get('retry-after', '1'))
@@ -49,7 +53,7 @@ async def request_json(method, url, *, timeout, payload=None, transport=None, ra
                 if delay < 0 or delay > min(5, timeout/4):
                     raise ProviderError('provider_rate_limited')
                 await asyncio.sleep(delay)
-                response = await client.request(method, url, json=payload)
+                response = await client.request(method, url, json=payload, timeout=timeout, headers=headers)
             if response.status_code in (400, 401, 403, 404, 409, 422):
                 raise ProviderError('provider_rejected')
             if response.status_code == 429:
@@ -110,11 +114,33 @@ def valid_vector(values):
     return vector
 
 
+KEEP_OPEN = 3.0  # seconds that an idle connection stays open: less than the 5 after which the service of the quick package closes it, so none is used while it is being closed
+
+
 class Embeddings:
-    """Bounded Ollama embeddings, serialized within each process: one request at a time (semaphore)."""
-    def __init__(self, settings, transport=None):
+    """Bounded Ollama embeddings: `slots` requests at a time in this process (semaphore), one in the worker.
+
+    One client for all of them. To make one takes longer than the vector of a search, because it reads the certificates of the system (measured, plan of ready-for-vps)."""
+    def __init__(self, settings, transport=None, slots=1):
         self.settings, self.transport = settings, transport
-        self._semaphore = asyncio.Semaphore(1)
+        self._semaphore = asyncio.Semaphore(slots)
+        self._client = self._loop = None
+
+    def _open(self):
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._loop is not loop:  # a client belongs to the loop that made it
+            self._loop, self._client = loop, httpx.AsyncClient(follow_redirects=False, trust_env=False, transport=self.transport, limits=httpx.Limits(keepalive_expiry=KEEP_OPEN))
+        return self._client
+
+    async def _ask(self, texts, query, timeout):
+        # The service of the quick package gives the searches a turn of their own (`packaging/standalone/inference.py`). Ollama does not read the header.
+        return await request_json('POST', self.settings.ollama_url+'/api/embed', timeout=timeout, client=self._open(), headers={'X-Kairos-Caller': 'query'} if query else None,
+                                  payload={'model': self.settings.embedding_model, 'input': [self._prefix(query)+text[:8000] for text in texts], 'truncate': True})
+
+    async def aclose(self):
+        client, self._client = self._client, None
+        if client is not None and self._loop is asyncio.get_running_loop():
+            await client.aclose()
 
     def _prefix(self, query):
         if self.settings.embedding_model == 'multilingual-e5-small':
@@ -127,12 +153,10 @@ class Embeddings:
     async def _embed(self, text, query):
         if not isinstance(text, str) or not text.strip():
             raise ProviderError('embedding_empty_input')
-        prefix = self._prefix(query)
         timeout = getattr(self.settings, 'embedding_query_timeout', 10.0) if query else getattr(self.settings, 'embedding_worker_timeout', 120.0)
         async with asyncio.timeout(timeout):
             async with embedding_slot(self._semaphore, 'query' if query else 'worker'):
-                result = await request_json('POST', self.settings.ollama_url+'/api/embed', timeout=timeout,
-                                            payload={'model': self.settings.embedding_model, 'input': [prefix+text[:8000]], 'truncate': True}, transport=self.transport)
+                result = await self._ask([text], query, timeout)
         values = result.get('embeddings') if isinstance(result, dict) else None
         if not isinstance(values, list) or len(values) != 1:
             raise ProviderError('embedding_invalid')
@@ -152,7 +176,6 @@ class Embeddings:
         """
         if not isinstance(texts, (list, tuple)) or not texts or any(not isinstance(text, str) or not text.strip() for text in texts):
             raise ProviderError('embedding_empty_input')
-        prefix = self._prefix(query)
         if query:
             timeout = per_request = getattr(self.settings, 'embedding_query_timeout', 10.0)
         else:
@@ -166,8 +189,7 @@ class Embeddings:
             for index in range(0, len(texts), size):
                 part = texts[index:index+size]
                 async with embedding_slot(self._semaphore, 'query' if query else 'worker'):
-                    result = await request_json('POST', self.settings.ollama_url+'/api/embed', timeout=max(0.001, min(per_request, deadline-loop.time())),
-                                                payload={'model': self.settings.embedding_model, 'input': [prefix+text[:8000] for text in part], 'truncate': True}, transport=self.transport)
+                    result = await self._ask(part, query, max(0.001, min(per_request, deadline-loop.time())))
                 values = result.get('embeddings') if isinstance(result, dict) else None
                 if not isinstance(values, list) or len(values) != len(part):
                     raise ProviderError('embedding_invalid')
@@ -175,3 +197,53 @@ class Embeddings:
         if len({len(vector) for vector in vectors}) != 1:
             raise ProviderError('embedding_invalid')
         return {'embeddings': vectors, 'model': self.settings.embedding_model, 'verified': True}
+
+
+class QueryVectors:
+    """The vectors of the last searches of each account (T-04 of ready-for-vps). «Ver más» and the context ask for the same text again, and two equal searches at once are computed once.
+
+    Only in memory, and only the vector: the permissions are read in every search. The key is a digest, never the text, and holds the account: with one memory for all, how long an answer takes would
+    say what somebody else has looked for."""
+    MOST = 256
+
+    def __init__(self, provider, model, seconds, clock=time.monotonic):
+        self.provider, self.model, self.seconds, self.clock = provider, model, seconds, clock
+        self._kept = OrderedDict()  # key -> (until, answer)
+        self._asked = {}  # key -> [the task that computes it, how many wait for it]
+
+    async def embed(self, text, owner):
+        if not self.seconds or not owner:
+            return await self.provider().embed(text, query=True)
+        key = sha(canonical([str(owner), self.model, text[:8000]]))
+        until, answer = self._kept.get(key, (0, None))
+        if until > self.clock():
+            QUERY_VECTORS.labels('hit').inc()
+            return answer
+        entry = self._asked.get(key)
+        QUERY_VECTORS.labels('shared' if entry else 'miss').inc()
+        if entry is None:
+            # A task of its own, with the deadline of the provider: whoever asked first may have less time than the others.
+            entry = self._asked[key] = [asyncio.create_task(self.provider().embed(text, query=True)), 0]
+            entry[0].add_done_callback(lambda task: self._ended(key, entry, task))
+        entry[1] += 1
+        try:
+            return await asyncio.shield(entry[0])
+        finally:
+            entry[1] -= 1
+            if not entry[1] and not entry[0].done():
+                # Nobody waits any more: it gives its slot back. Out of the table first: whoever arrives now starts another one, and does not receive a cancellation that is not theirs.
+                self._forget(key, entry)
+                entry[0].cancel()
+
+    def _forget(self, key, entry):
+        if self._asked.get(key) is entry:
+            del self._asked[key]
+
+    def _ended(self, key, entry, task):
+        self._forget(key, entry)
+        if task.cancelled() or task.exception() is not None:  # a failure is not kept; to read it here is also what says that somebody did
+            return
+        self._kept.pop(key, None)
+        self._kept[key] = (self.clock()+self.seconds, task.result())
+        while len(self._kept) > self.MOST:
+            self._kept.popitem(last=False)

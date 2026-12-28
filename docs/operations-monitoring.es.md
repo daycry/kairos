@@ -234,6 +234,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_retrieval_layer_seconds{layer}` | Duración de cada capa de la búsqueda |
 | `kairos_provider_errors_total{provider,code}` | Errores de embeddings en las búsquedas de la API. Los del trabajador están en `kairos_jobs_failed` |
 | `kairos_embedding_wait_seconds`, `kairos_embedding_slots_in_use` | Espera y ocupación de los turnos de embeddings de la API |
+| `kairos_query_vectors_total` | Vectores que pidieron las búsquedas, por `outcome`: `hit`, ya lo tenía; `shared`, se estaba calculando para otra igual; `miss`, hubo que calcularlo |
 | `kairos_limit_rejections_total{class,reason}` | Peticiones rechazadas por un límite |
 | `kairos_login_user_failures_total` | Accesos con Google rechazados por Kairos |
 | `kairos_redaction_budget_exceeded_total`, `kairos_redaction_unexpected_errors_total` | Textos que la redacción de secretos no pudo revisar |

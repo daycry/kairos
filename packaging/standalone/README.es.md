@@ -352,6 +352,7 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_SESSION_TTL` | `43200` | Segundos que dura una sesión del portal |
 | `MEMORY_LOGIN_IPV6_PREFIX` | `64` | Las direcciones IPv6 que comparten estos bits comparten el bloqueo por accesos fallidos |
 | `MEMORY_REQUEST_TIMEOUT`, `MEMORY_EMBED_QUERY_TIMEOUT` | `30`, `10` | Segundos de una búsqueda y de su parte por significado. Con una CPU lenta, sube la segunda |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` | Segundos durante los que una búsqueda igual de la misma cuenta no repite el cálculo de su significado. `0` lo repite siempre |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` | Segundos para indexar un texto corto |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` | Segundos de un texto generado. El motor del paquete espera 165 como mucho |
 | `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, la de `MEMORY_LEASE_SECONDS` | Intentos y esperas de los trabajos |
@@ -361,7 +362,7 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Días sin uso tras los que una memoria se propone para el archivo, de 90 a 365; `0` no propone nada |
 | `MEMORY_PRUNE_VECTORS_DAYS` | `7` | Días tras los que se borra el vector de algo que ya no está vigente; no se pierde ningún texto. `0` no borra ninguno |
 
-Los valores de las once últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0 `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1 y `MEMORY_PRUNE_VECTORS_DAYS`, hasta la 0.13.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
+Los valores de las doce últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0 `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1, y `MEMORY_PRUNE_VECTORS_DAYS` y `MEMORY_EMBED_QUERY_CACHE_SECONDS`, hasta la 0.13.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
 
 Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
 

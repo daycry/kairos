@@ -206,6 +206,8 @@ services:
       MEMORY_REQUEST_TIMEOUT: ${MEMORY_REQUEST_TIMEOUT:-30}
       MEMORY_MAX_BODY_BYTES: ${MEMORY_MAX_BODY_BYTES:-262144}
       MEMORY_EMBED_QUERY_TIMEOUT: ${MEMORY_EMBED_QUERY_TIMEOUT:-10}
+      MEMORY_EMBED_QUERY_SLOTS: ${MEMORY_EMBED_QUERY_SLOTS:-1}  # searches at a time that ask Ollama for their vector (1 to 8); more only helps with OLLAMA_NUM_PARALLEL above 1
+      MEMORY_EMBED_QUERY_CACHE_SECONDS: ${MEMORY_EMBED_QUERY_CACHE_SECONDS:-300}  # an equal search of the same account does not compute its vector again; 0 keeps none
       MEMORY_EGRESS_PROXY: http://memory-egress:3128
       MEMORY_PUBLIC_URL: ${MEMORY_PUBLIC_URL:-}
       MEMORY_OIDC_GOOGLE_CLIENT_ID: ${MEMORY_OIDC_GOOGLE_CLIENT_ID:-}

@@ -113,6 +113,16 @@ Each search combines word matches and search by meaning.
 
 Changing the size of the fragments does not redo the existing ones.
 
+### Several searches at the same time
+
+To search by meaning, each search needs the vector of what was written. Kairos keeps them from getting in each other's way:
+
+- **It does not repeat computations.** For 5 minutes, an equal search of the same account uses the vector it already has, for example with **Ver más** (See more). It keeps only the vector, in memory, and never the text. The permissions and the results are read every time.
+- **In the quick package, whoever searches does not wait for the indexing.** Measured with 2 processors and a long document being indexed: the vector of one search went from 2.8 seconds to 0.2, and with eight at once, from 12 to 1. A search of more than some 1,500 characters does wait for the batch in hand, so as not to use more memory.
+- **In the advanced deployment it depends on Ollama.** `MEMORY_EMBED_QUERY_SLOTS` says how many searches ask it for their vector at a time. Raise it only if Ollama serves several requests, with [`OLLAMA_NUM_PARALLEL`](https://docs.ollama.com/faq), and if `kairos_embedding_wait_seconds` shows waits. It does not exist in the quick package: there it would be of no use.
+
+Behind it there is another cap, which cannot be changed: the database serves two searches by meaning at a time.
+
 ### Fill in the missing fragments
 
 The deployment does it by itself in the `backfill` phase. By hand:
