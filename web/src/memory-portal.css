@@ -140,6 +140,15 @@ fieldset { margin: 0; }
 .layers legend, .selection legend { color: var(--muted); font-size: 11px; margin-bottom: 10px; }
 .check { display: inline-flex; gap: 8px; align-items: flex-start; min-height: 28px; padding: 3px 0; font-size: 12px; line-height: 1.6; }
 .check input { width: 16px; height: 16px; padding: 0; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--accent); min-height: 0; }
+.search-filters { flex-wrap: wrap; }
+.search-dates { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 0; min-width: 0; }
+.search-dates legend { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.search-dates .field { margin: 0; min-width: 140px; }
+.search-dates .form-status { flex-basis: 100%; margin: 0; }
+.project-scope { flex-basis: 100%; max-width: none; }
+.project-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px 18px; max-height: 260px; overflow: auto; border: 0; padding: 4px; margin: 0 0 8px; min-width: 0; }
+.result-card mark { color: inherit; background: #99e3c833; border-bottom: 2px solid var(--accent); border-radius: 2px; padding: 0 1px; }
+.results-more { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 18px 0; }
 .advanced-filters { min-width: 190px; max-width: 300px; flex: 1; }
 .advanced-filters summary { font-size: 12px; color: var(--muted); min-height: 32px; padding: 4px 0; }
 .advanced-filters[open] summary { margin-bottom: 8px; }

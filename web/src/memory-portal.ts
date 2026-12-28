@@ -1,6 +1,6 @@
 import './memory-portal.css';
 import { MemoryApi, MemoryApiError, EventSubmission, ActivitySubscription, createEvent, lines, unanswered } from './memory-api.ts';
-import { el, button, badge, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, reason, retryAfterLimit, rows, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
+import { el, button, badge, date, empty, formatError, field, check, givenNow, submitButton, dialog, isolated, leaveDialogs, list, losesOnLeave, offering, paragraph, payload, pendingWhile, put, reason, retryAfterLimit, rows, statusName, text, waitClock, type Sentence } from './portal-ui.ts';
 import { mountHome } from './home-panel.ts';
 import { startVisit, stillHere } from './last-visit.ts';
 import { mountMemory } from './memory-panel.ts';
@@ -11,8 +11,9 @@ import { entries, menu, routeOf, tabsOf, type View } from './portal-routes.ts';
 import { connectEntry, connectPage, devicePage, requestInAddress } from './connect-page.ts';
 import { deviceEntry } from './device-page.ts';
 import { googleEntry, inviteEntry, takeInvitation, takeLoginError } from './entry-pages.ts';
+import { projectScope } from './project-scope.ts';
 import { canOpenAccount, canOpenDiagnostics, offersTo } from './memory-types.ts';
-import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, SearchInput, SearchResult, ContextBudget, ContextGroup, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
+import type { Actor, Capabilities, Project, ProjectList, Layer, Hit, Piece, SearchInput, SearchResult, ContextBudget, ContextGroup, ContextResult, Row, Payload, NoteVersions, ProjectCapabilities } from './memory-types.ts';
 
 const layerNames: Record<Layer, string> = { episodic: layerName('episodic'), documental: layerName('documental'), temporal: layerName('temporal') };
 
@@ -56,7 +57,7 @@ let content: HTMLElement;
 const activityCursors = new Map<string, string>();
 /** What is written in «Buscar», shared with «Contexto». It never goes to the address: a question may be private. */
 interface Place { project?: string; filter?: string }
-interface Draft { q: string; layers: Layer[]; category: string; tags: string; /** Tokens of the context; none is the whole texts. */ budget: string }
+interface Draft { q: string; layers: Layer[]; category: string; tags: string; /** Tokens of the context; none is the whole texts. */ budget: string; /** Days of the calendar, only of the search. */ from: string; to: string }
 let draft: Draft | undefined;
 let keepDraft: (() => void) | undefined;
 let refreshLiveMemory: ((manual?: boolean) => Promise<boolean>) | undefined;
@@ -73,7 +74,10 @@ function brand(home = false): HTMLElement {
   if (home) box.setAttribute('aria-label', 'Kairos, inicio');
   return box;
 }
-function scope(): string[] { return projectId ? [projectId] : projects.map(p => p.id); }
+/** The projects of a search, a context or a Map: the one of the side bar, or the chosen ones when there are more than fit. */
+let wide = projectScope(api, () => projects);
+function scope(): string[] { return projectId ? [projectId] : wide.ids(); }
+function chooseProjects(parent: HTMLElement, changed: () => void = () => {}): void { if (!projectId) wide.draw(parent, controller.signal, changed); }
 /** What this person may do in a project, as the server publishes it (DC-04). */
 function may(id: string, permission: ProjectCapabilities['permissions'][number]): boolean { return !!capabilities.projects?.[id]?.permissions.includes(permission); }
 function publishes(project: Project): boolean { return may(project.id, 'publish') && may(project.id, 'validate'); }
@@ -172,7 +176,7 @@ function showLogin(error?: unknown): void {
   document.title = 'Entrar · Kairos';
 }
 function entryScreen(...content: HTMLElement[]): void {
-  controller.abort(); categoryRead?.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; document.querySelectorAll('dialog').forEach(d => d.remove());
+  controller.abort(); categoryRead?.abort(); activityCursors.clear(); draft = undefined; keepDraft = undefined; wide = projectScope(api, () => projects); document.querySelectorAll('dialog').forEach(d => d.remove());
   mount.replaceChildren(); const screen = el('main', 'login-screen'); screen.id = 'main';
   const story = el('section', 'login-story'); story.append(brand(), el('span', 'eyebrow', 'CONTINUIDAD PARA TU TRABAJO'),
     el('h1', '', 'El siguiente paso empieza con lo aprendido.'), el('p', '', 'Memoria de agentes, fuentes documentales e historia. Un lugar para recuperar contexto, revisar evidencia y evitar repetir errores.'));
@@ -437,7 +441,7 @@ function mapView(): void {
   const form = el('form', 'panel'); const query = field(form, 'Buscar en el mapa', { name: 'map-query', type: 'search', max: 4000, hint: 'Opcional. El proyecto y la categoría seleccionados en la barra lateral delimitan el mapa.' });
   const layerField = el('fieldset', 'layers'); layerField.append(el('legend', '', 'Contenido del mapa'));
   const layers = (Object.keys(layerNames) as Layer[]).map(layer => ({ layer, input: check(layerField, layerNames[layer], true) }));
-  form.append(layerField); const tags = field(form, 'Etiquetas del mapa', { name: 'map-tags', multiline: true, hint: 'Una etiqueta por línea. Puedes dejarlo vacío para incluir todas.' });
+  chooseProjects(form); form.append(layerField); const tags = field(form, 'Etiquetas del mapa', { name: 'map-tags', multiline: true, hint: 'Una etiqueta por línea. Puedes dejarlo vacío para incluir todas.' });
   submitButton(form, 'Aplicar al mapa'); const target = el('section', 'memory-map'); target.setAttribute('aria-label', 'Mapa del conocimiento'); content.append(form, target);
   const viewSignal = controller.signal; let mapController: AbortController | undefined; let generation = 0;
   viewSignal.addEventListener('abort', () => mapController?.abort(), { once: true });
@@ -445,7 +449,7 @@ function mapView(): void {
   const draw = async (input = asked()) => {
     mapController?.abort(); mapController = new AbortController(); const signal = mapController.signal; const current = ++generation;
     if (!input.layers.length) { failure(target, new Error('Selecciona al menos una capa para el mapa.')); return; }
-    if (input.project_ids.length > 20) { failure(target, new Error('Selecciona un proyecto de la barra lateral para acotar el mapa.')); return; }
+    if (!input.project_ids.length) { failure(target, new Error('Elige al menos un proyecto para el mapa.')); return; }
     target.replaceChildren(el('p', 'loading', 'Preparando el mapa integrado…'));
     try {
       const { mountMemoryMap } = await import('./memory-map.ts');
@@ -466,7 +470,7 @@ function categoryChoices(asked: string): [string, string][] {
   const known = new Set(inView().flatMap(p => p.categories ?? [])); if (asked) known.add(asked);
   return [['', 'Todas las categorías'], ...[...known].sort((a, b) => a.localeCompare(b, 'es')).map((name): [string, string] => [name, name])];
 }
-function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '', budget: '' }; }
+function emptyDraft(): Draft { return { q: '', layers: Object.keys(layerNames) as Layer[], category, tags: '', budget: '', from: '', to: '' }; }
 const budgets: [string, string][] = [['', 'Textos enteros, hasta 12.000 caracteres'], ...[1000, 2000, 4000, 8000].map((size): [string, string] => [String(size), `Hasta ${size.toLocaleString('es')} tokens`])];
 function searchView(contextMode: boolean): void {
   const kept = draft ?? emptyDraft();
@@ -482,20 +486,27 @@ function searchView(contextMode: boolean): void {
   drawCategories = () => { const chosen = cat.value; cat.replaceChildren(...categoryChoices(chosen).map(([value, text]) => { const option = el('option', '', text); option.value = value; return option; })); cat.value = chosen; const held = !!note.querySelector('button') && note.querySelector('button') === document.activeElement; note.replaceChildren(...categoryNote()); if (held) cat.focus(); };
   note.replaceChildren(...categoryNote()); whenUnfolded(details, () => { void needCategories(); });
   details.open = !!kept.tags;
-  keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget }; };
+  const dates = !contextMode && capabilities.features?.search_dates ? el('fieldset', 'search-dates') : undefined; const dateNote = el('p', 'form-status'); dateNote.setAttribute('role', 'status');
+  if (dates) dates.append(el('legend', '', 'Fecha de la memoria'));
+  const from = dates && field(dates, 'Desde', { name: 'from', type: 'date', value: kept.from }); const to = dates && field(dates, 'Hasta', { name: 'to', type: 'date', value: kept.to }); if (dates) { dates.append(dateNote); filters.append(dates); }
+  const sayDates = () => { dateNote.textContent = from?.value || to?.value ? 'Los documentos no tienen fecha, así que no salen con este filtro.' : ''; }; from?.addEventListener('input', sayDates); to?.addEventListener('input', sayDates); sayDates();
+  chooseProjects(filters);
+  keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget, from: from?.value ?? kept.from, to: to?.value ?? kept.to }; };
   const actions = el('div', 'search-actions');
-  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
+  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; if (from) from.value = ''; if (to) to.value = ''; sayDates(); chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
   const result = el('section', 'results'); result.setAttribute('aria-label', 'Resultados de recuperación'); content.append(form, result);
   const start = () => contextMode ? empty(result, 'Prepara la tarea con lo que ya sabes', 'Describe lo que vas a hacer y Kairos reúne en un texto las decisiones, los errores conocidos y sus fuentes.')
     : empty(result, 'Busca en tu conocimiento', 'Busca memoria, documentos y hechos. Cada resultado conserva su origen y su estado de validación.');
   start();
   let searchController: AbortController | undefined; let request = 0;
   controller.signal.addEventListener('abort', () => searchController?.abort(), { once: true });
-  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: 20, ...(budget?.value ? { max_tokens: Number(budget.value) } : {}) });
+  const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: FIRST_HITS, ...(budget?.value ? { max_tokens: Number(budget.value) } : {}),
+    ...(from?.value ? { occurred_from: startOf(from.value) } : {}), ...(to?.value ? { occurred_to: endOf(to.value) } : {}), ...(!contextMode && capabilities.features?.search_highlight ? { highlight: true } : {}) });
   const run = async (input = asked()) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
-    if (input.project_ids.length > 20) { failure(result, new Error('Elige un proyecto en la barra lateral: se puede buscar en 20 a la vez como mucho. Lo que has escrito no se pierde.')); return; }
+    if (!input.project_ids.length) { failure(result, new Error('Elige al menos un proyecto donde buscar.')); return; }
+    if (input.occurred_from && input.occurred_to && input.occurred_from > input.occurred_to) { failure(result, new Error('La fecha «Desde» es posterior a la de «Hasta».')); return; }
     result.setAttribute('aria-busy', 'true'); result.replaceChildren(el('p', 'loading', contextMode ? 'Preparando contexto con fuentes…' : 'Buscando en las capas seleccionadas…'));
     go.disabled = true;
     try {
@@ -515,14 +526,38 @@ function searchView(contextMode: boolean): void {
         if (responseContext.context) result.append(contextText(responseContext.context, shared ? budgetSaid(shared, !!responseContext.truncated) : []));
       }
       if (shared ? !(response as ContextResult).context : !response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
-      else for (const hit of response.items) result.append(hitCard(hit));
+      else { for (const hit of response.items) result.append(hitCard(hit)); if (!contextMode) offerMore(input, response.items, signal); }
       announce(`${shared ? `Contexto preparado: unos ${shared.estimated_tokens.toLocaleString('es')} tokens` : `${response.items.length} resultados`}${response.partial ? '. Hay capas no disponibles.' : '.'}`);
     } catch (e) { if (!signal.aborted) failure(result, e, () => run(input)); }
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
+  /** The rest of the same question, below what is already seen, which does not move. The question is the one of what is on the screen, not what the form says now. */
+  function offerMore(input: SearchInput, seen: Hit[], signal: AbortSignal): void {
+    if (seen.length < FIRST_HITS) return;
+    const foot = el('div', 'results-more'); const status = el('p', 'form-status'); status.setAttribute('role', 'status');
+    const more = button('Ver más', async () => {
+      more.disabled = true; status.textContent = 'Buscando más…';
+      try {
+        const answer = await api.request<SearchResult>('/v1/search', 'POST', { ...input, limit: MOST_HITS }, signal); if (signal.aborted) return;
+        if (!Array.isArray(answer.items)) throw new MemoryApiError(502, 'invalid_response');
+        const known = new Set(seen.map(placeOf)); const added = answer.items.filter(hit => !known.has(placeOf(hit))).slice(0, MOST_HITS - seen.length); const cards = added.map(hitCard);
+        for (const card of cards) result.insertBefore(card, foot); more.remove(); const total = seen.length + added.length; const count = result.querySelector('.result-count'); if (count) count.textContent = `${total} resultados recibidos`;
+        status.textContent = `${added.length ? `${added.length} resultados más.` : 'No hay más resultados.'}${total >= MOST_HITS ? ` ${MOST_HITS} es el máximo: concreta la búsqueda para ver otros.` : ''}`;
+        cards[0]?.querySelector<HTMLElement>('.title-button')?.focus();
+      } catch (error) { if (!signal.aborted) { more.disabled = false; status.textContent = formatError(error); } }
+    }, 'button secondary'); foot.append(more, status); result.append(foot);
+  }
   form.addEventListener('submit', e => { e.preventDefault(); void run(); });
   refreshView = async () => { if (request) await run(); return true; };
 }
+const FIRST_HITS = 20; const MOST_HITS = 100;
+/** A hit is the same one in two answers by its place, not by its version: it may have been corrected between them. */
+const placeOf = (hit: Hit) => `${hit.layer}\n${hit.project_id}\n${hit.item_id}`;
+/** A day of the calendar of who searches, whole: from its first moment to its last. */
+const startOf = (date: string) => new Date(`${date}T00:00:00`).toISOString();
+const endOf = (date: string) => new Date(`${date}T23:59:59.999`).toISOString();
+/** A text in pieces, with the ones that matched marked. Each one goes in as text: nothing of a memory becomes markup. */
+function inPieces(target: HTMLElement, pieces: Piece[]): HTMLElement { target.append(...pieces.map(({ text: said, match }) => el(match ? 'mark' : 'span', '', said))); return target; }
 const groupNames: [ContextGroup, string][] = [['recent', 'Reciente'], ['validated', 'Validado'], ['relevant', 'Relevante para tu tarea']];
 /** The limit is of the whole answer that an agent receives; what is copied here is only its text, which is what the groups share. */
 function budgetSaid({ max_tokens: most, estimated_tokens: taken, split }: ContextBudget, cut: boolean): HTMLElement[] {
@@ -554,9 +589,11 @@ function source(parent: HTMLElement, sourceValue: unknown): void {
 }
 function hitCard(hit: Hit): HTMLElement {
   const card = el('article', 'result-card'); const meta = el('div', 'card-meta'); meta.append(badge(hit.layer, layerNames[hit.layer] ? '' : 'Capa: ')); meta.firstElementChild!.textContent = layerNames[hit.layer] ?? hit.layer;
-  meta.append(el('span', '', projects.find(p => p.id === hit.project_id)?.title ?? hit.project_id), badge(hit.validation_status), el('span', '', `Versión ${hit.version}`)); if (hit.superseded) meta.append(badge('superseded')); card.append(meta);
+  meta.append(el('span', '', projects.find(p => p.id === hit.project_id)?.title ?? hit.project_id), badge(hit.validation_status), el('span', '', `Versión ${hit.version}`)); if (hit.superseded) meta.append(badge('superseded')); if (hit.occurred_at) meta.append(el('span', '', date(hit.occurred_at))); card.append(meta);
   const memory = memoryOf(hit.ref, hit.title) ?? (hit.layer === 'episodic' ? { project_id: hit.project_id, item_id: hit.item_id, title: hit.title } : undefined);
-  const title = el('h3'); title.append(button(hit.title || 'Sin título', () => memory ? openMemory(memoryTools(), memory) : detailsDialog(hit), 'title-button')); card.append(title, el('p', 'excerpt', hit.excerpt));
+  const title = el('h3'); title.append(button(hit.title || 'Sin título', () => memory ? openMemory(memoryTools(), memory) : detailsDialog(hit), 'title-button'));
+  const found = hit.highlight; if (found?.title.length) { const heading = title.querySelector('.title-button') as HTMLElement; heading.replaceChildren(); inPieces(heading, found.title); }
+  const excerpt = found?.text.length ? inPieces(el('p', 'excerpt'), [...(found.before ? [{ text: '… ' }] : []), ...found.text, ...(found.after ? [{ text: ' …' }] : [])]) : el('p', 'excerpt', hit.excerpt); card.append(title, excerpt);
   if (hit.category || hit.tags?.length) { const tags = el('div', 'tags'); if (hit.category) tags.append(el('span', 'category-label', hit.category)); for (const tag of hit.tags ?? []) tags.append(el('span', 'tag', tagName(tag))); card.append(tags); }
   source(card, hit.source); return card;
 }
