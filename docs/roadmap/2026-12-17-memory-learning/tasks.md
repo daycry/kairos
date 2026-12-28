@@ -595,7 +595,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-17 — Cierre y publicación de la entrega 2 (Kairos y kairos-mem)
 
 - **Descripción**: Revisión independiente de todo lo cambiado desde la entrega 1, ensayo del paquete y publicación de Kairos 0.12.0 y `kairos-mem` 1.12.0 (números propuestos).
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,6h · real —
 - **Supervisión**: est. 0,9h (≈25 % IA) · real —
@@ -605,8 +605,23 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: suite completa y navegador en GitHub sobre el commit que se publica → verde · ensayo con Docker aislado → los tres recorridos sin perder filas · descarga de lo publicado → arranca de cero
 
 **Criterios de aceptación**
-- [ ] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
-- [ ] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 y desde la 0.11.0; y vuelta atrás a la 0.11.0. La guía avisa de que una versión anterior vuelve a enseñar lo archivado.
-- [ ] Los cruces de versiones del contrato, probados con los programas reales, incluida la 1.9.0 frente a memorias archivadas.
+- [x] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
+- [x] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 y desde la 0.11.0; y vuelta atrás a la 0.11.0. La guía avisa de que una versión anterior vuelve a enseñar lo archivado.
+- [x] Los cruces de versiones del contrato, probados con los programas reales, incluida la 1.9.0 frente a memorias archivadas.
 - [ ] Con un reloj adelantado 181 días, el paquete propone, y aceptar en el portal se ve en la terminal.
 - [ ] Se publica en orden: Kairos, contrato adoptado y `kairos-mem`.
+
+**Evidencia** (2026-12-27): **Kairos 0.12.0 publicada** (PR 29, `36f2f0fa`, etiqueta `v0.12.0`, esquema 24).
+
+- **Lo probado:** `cab72359`, con la suite completa (3.522 pruebas como mínimo exigido) y el navegador en verde ([52160712563](https://github.com/daycry/kairos/actions/runs/52160712563) y [52160725646](https://github.com/daycry/kairos/actions/runs/52160725646)). Después solo cambian documentos: las guías del ZIP y del manual del portal no llevan el enlace a «Títulos que dejó un borrado anterior», que sí está en el repositorio y en las notas.
+- **Dos revisiones del conjunto**, READY las dos. Seguridad: 1 Important, en una guía. Rendimiento: 6 Minor; en sentencias y bloques, las lecturas habituales no empeoran respecto a la 0.11.0.
+- **Ensayo del ZIP `4bf30260…`:** instalación nueva; 0.11.0 y 0.10.0 → 0.12.0 sin perder filas; vuelta a la 0.11.0, borrado allí y subida, sin rastro; copia y restauración; y `kairos-mcp` y `kairos-mem` de versiones anteriores.
+- **181 días:** el worker del paquete propuso las 6 memorias esperadas y ninguna más. Simulado restando 182 días por SQL, no adelantando el reloj.
+- **Desde lo publicado, sin cuenta:** las cinco imágenes, el ZIP y los ficheros de instalación; arranca de cero y busca por significado.
+
+**Queda abierto**
+
+- Que aceptar en Kairos se vea en la terminal, y publicar `kairos-mem` 1.12.0 con el contrato adoptado: dependen de su sesión y del permiso del usuario.
+- **Latencia sin certificar**, abierta desde T-10: el equipo estuvo al 100 % todo el día.
+- Sin probar: Portainer, `kairos-backup.sh` en Linux y una cuenta real de Google.
+- **Límite:** la búsqueda diaria tiene 60 s por proyecto; con varios cientos de miles de memorias podría no acabar (estimado).
