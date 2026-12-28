@@ -129,6 +129,7 @@ NO_TEXT_WRITES = {
     ('POST', '/v1/graph'),
     ('POST', '/v1/timeline'),
     ('POST', '/v1/jobs/{job_id}/retry'),
+    ('POST', '/v1/jobs/retry'),
     ('DELETE', '/v1/keys/{key_id}'),
     ('DELETE', PROJECT + '/documents/{document_id}'),
     ('DELETE', '/v1/generation/requests/{request_id}'),  # the id is a UUID or 422, and only one that this server made is kept
