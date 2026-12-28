@@ -62,7 +62,7 @@ verificacion: obligatoria
 ### T-02 — Buscar entre dos fechas (servidor)
 
 - **Descripción**: `POST /v1/search` admite `occurred_from` y `occurred_to`. Filtran por la fecha de la memoria (`occurred_at`) en todas las rutas de la búsqueda: texto, títulos parecidos, significado y hechos. El índice `memory_items_occurred` ya existe.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 16,8h · real —
 - **Tiempo IA (ejec.)**: est. 1,7h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -81,7 +81,7 @@ verificacion: obligatoria
 ### T-03 — Enseñar el trozo que coincide (servidor)
 
 - **Descripción**: Con `highlight: true`, cada resultado trae su fecha y un trozo del texto alrededor de lo que coincide, partido en trozos que dicen cuáles hay que marcar. Hoy `excerpt` son los primeros 500 caracteres, aunque la coincidencia esté más abajo.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -107,7 +107,7 @@ verificacion: obligatoria
 ### T-04 — Fechas, texto marcado y «Ver más» (portal)
 
 - **Descripción**: La página «Buscar» gana un filtro por fechas, enseña el trozo marcado y la fecha de cada resultado, y un botón «Ver más». La primera petición sigue siendo de 20; al pulsar pide 100 y añade debajo los que faltan.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -127,7 +127,7 @@ verificacion: obligatoria
 ### T-05 — Elegir proyectos cuando hay más de 20 (portal)
 
 - **Descripción**: Con «Todos los proyectos» y más de 20, «Buscar», «Preparar contexto» y el Mapa dan hoy un error. Pasan a ofrecer una lista para elegir hasta 20, con los de actividad más reciente ya marcados.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 12,0h · real —
 - **Tiempo IA (ejec.)**: est. 1,2h · real —
 - **Supervisión**: est. 0,3h (≈25 % IA) · real —
@@ -151,7 +151,7 @@ verificacion: obligatoria
 ### T-06 — Coger trabajos por carril (servidor)
 
 - **Descripción**: La cola ya reparte trabajos entre varios trabajadores sin repetirlos (`SKIP LOCKED`). Falta poder pedir «solo extracciones» o «todo lo demás». Los trabajos de un destino retirado van con «todo lo demás».
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 19,2h · real —
 - **Tiempo IA (ejec.)**: est. 2,0h · real —
 - **Supervisión**: est. 0,5h (≈25 % IA) · real —
@@ -170,7 +170,7 @@ verificacion: obligatoria
 ### T-07 — Dos carriles en el worker
 
 - **Descripción**: El mismo proceso atiende los dos carriles a la vez. `MEMORY_WORKER_LANES=1` vuelve a uno solo, para equipos donde las dos cosas compiten por la misma tarjeta gráfica.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 38,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,9h · real —
 - **Supervisión**: est. 1,0h (≈25 % IA) · real —

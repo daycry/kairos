@@ -581,6 +581,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_identity.py', 'record_google_failure'): 'a refused login: no actor (T-40)',
         ('auth.py', 'logout'): 'revokes the session of the cookie it holds', ('auth.py', 'require_csrf'): 'reads the live session row itself',
         ('observability.py', '_read'): 'metrics read, no actor', ('store.py', 'transaction'): 'the provider of the transaction', ('auth_scope.py', 'savepoint'): 'a savepoint, not a transaction',
+        ('highlight.py', 'roots'): 'the roots of some words, from the dictionaries of PostgreSQL: it reads no table (T-03 of search-and-worker)',
         ('usage.py', '_save'): 'the loop of this process: it saves the counts of openings that a reading already authorized (T-03 of memory-learning)',
         ('usage.py', '_sweep'): 'the daily cleaning of old receipts and counts, in the same loop: no actor (T-03 of memory-learning)',
         ('usage.py', 'forget_erased'): 'the end of `admin migrate`: deletes the use of what was erased, no request actor (T-03 of memory-learning)',

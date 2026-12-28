@@ -85,6 +85,7 @@ function inView(): Project[] { return projects.filter(p => !projectId || p.id ==
 let capabilities: Capabilities;
 async function loadIdentity(): Promise<void> {
   const identity = await api.authenticate();
+  if (actor?.id !== identity.actor.id) wide = projectScope(api, () => projects);  // what one person chose is not of the next one, whatever way they came in
   actor = identity.actor;
   capabilities = identity.capabilities ?? { actions: [], delegate: {}, delegate_keys: {} };
 }
@@ -446,8 +447,10 @@ function mapView(): void {
   const viewSignal = controller.signal; let mapController: AbortController | undefined; let generation = 0;
   viewSignal.addEventListener('abort', () => mapController?.abort(), { once: true });
   const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: layers.filter(l => l.input.checked).map(l => l.layer), categories: category ? [category] : [], tags: lines(tags.value), limit: 100 });
-  const draw = async (input = asked()) => {
+  const draw = async (again?: SearchInput) => {
     mapController?.abort(); mapController = new AbortController(); const signal = mapController.signal; const current = ++generation;
+    const pending = projectId ? undefined : wide.ready(); if (pending) { target.replaceChildren(el('p', 'loading', 'Preparando el mapa integrado…')); await pending; if (viewSignal.aborted || signal.aborted || current !== generation) return; }
+    const input = again ?? asked();
     if (!input.layers.length) { failure(target, new Error('Selecciona al menos una capa para el mapa.')); return; }
     if (!input.project_ids.length) { failure(target, new Error('Elige al menos un proyecto para el mapa.')); return; }
     target.replaceChildren(el('p', 'loading', 'Preparando el mapa integrado…'));
@@ -488,7 +491,7 @@ function searchView(contextMode: boolean): void {
   details.open = !!kept.tags;
   const dates = !contextMode && capabilities.features?.search_dates ? el('fieldset', 'search-dates') : undefined; const dateNote = el('p', 'form-status'); dateNote.setAttribute('role', 'status');
   if (dates) dates.append(el('legend', '', 'Fecha de la memoria'));
-  const from = dates && field(dates, 'Desde', { name: 'from', type: 'date', value: kept.from }); const to = dates && field(dates, 'Hasta', { name: 'to', type: 'date', value: kept.to }); if (dates) { dates.append(dateNote); filters.append(dates); }
+  const from = dates && field(dates, 'Desde', { name: 'from', type: 'date', value: kept.from }); const to = dates && field(dates, 'Hasta', { name: 'to', type: 'date', value: kept.to }); if (dates) { for (const day of [from, to]) (day as HTMLInputElement).max = '9999-12-31'; dates.append(dateNote); filters.append(dates); }
   const sayDates = () => { dateNote.textContent = from?.value || to?.value ? 'Los documentos no tienen fecha, así que no salen con este filtro.' : ''; }; from?.addEventListener('input', sayDates); to?.addEventListener('input', sayDates); sayDates();
   chooseProjects(filters);
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget, from: from?.value ?? kept.from, to: to?.value ?? kept.to }; };
@@ -502,8 +505,11 @@ function searchView(contextMode: boolean): void {
   controller.signal.addEventListener('abort', () => searchController?.abort(), { once: true });
   const asked = (): SearchInput => ({ project_ids: scope(), q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), categories: cat.value ? [cat.value] : [], tags: lines(tags.value), limit: FIRST_HITS, ...(budget?.value ? { max_tokens: Number(budget.value) } : {}),
     ...(from?.value ? { occurred_from: startOf(from.value) } : {}), ...(to?.value ? { occurred_to: endOf(to.value) } : {}), ...(!contextMode && capabilities.features?.search_highlight ? { highlight: true } : {}) });
-  const run = async (input = asked()) => {
+  const run = async (again?: SearchInput) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
+    if ([from, to].some(day => day?.value && Number.isNaN(Date.parse(`${day.value}T00:00:00`)))) { failure(result, new Error('Revisa las fechas: el año lleva cuatro cifras.')); return; }
+    const pending = projectId ? undefined : wide.ready(); if (pending) { result.replaceChildren(el('p', 'loading', 'Buscando en las capas seleccionadas…')); await pending; if (signal.aborted || requestId !== request) return; }
+    const input = again ?? asked();
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
     if (!input.project_ids.length) { failure(result, new Error('Elige al menos un proyecto donde buscar.')); return; }
     if (input.occurred_from && input.occurred_to && input.occurred_from > input.occurred_to) { failure(result, new Error('La fecha «Desde» es posterior a la de «Hasta».')); return; }
@@ -543,7 +549,7 @@ function searchView(contextMode: boolean): void {
         const known = new Set(seen.map(placeOf)); const added = answer.items.filter(hit => !known.has(placeOf(hit))).slice(0, MOST_HITS - seen.length); const cards = added.map(hitCard);
         for (const card of cards) result.insertBefore(card, foot); more.remove(); const total = seen.length + added.length; const count = result.querySelector('.result-count'); if (count) count.textContent = `${total} resultados recibidos`;
         status.textContent = `${added.length ? `${added.length} resultados más.` : 'No hay más resultados.'}${total >= MOST_HITS ? ` ${MOST_HITS} es el máximo: concreta la búsqueda para ver otros.` : ''}`;
-        cards[0]?.querySelector<HTMLElement>('.title-button')?.focus();
+        const next = cards[0]?.querySelector<HTMLElement>('.title-button'); if (!next) status.tabIndex = -1; (next ?? status).focus();  // the button that had it is gone
       } catch (error) { if (!signal.aborted) { more.disabled = false; status.textContent = formatError(error); } }
     }, 'button secondary'); foot.append(more, status); result.append(foot);
   }

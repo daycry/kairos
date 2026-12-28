@@ -1693,7 +1693,7 @@
             "type": "boolean"
           },
           "text": {
-            "description": "About 300 characters around the match. Without a marked piece, the hit was found by its meaning or by a title that looks like the query",
+            "description": "About 300 characters around the match. Without a marked piece, what matched is not in the title nor in the text: the hit was found by its meaning, by a title that looks like the query, or by another field",
             "items": {
               "$ref": "#/components/schemas/Piece"
             },

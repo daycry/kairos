@@ -56,6 +56,13 @@ class PiecesTests(unittest.TestCase):
         self.assertEqual(marked('factura', '')[2], {'title': [], 'text': [], 'before': False, 'after': False})
         self.assertEqual(marked('🎉 --- !!', 'texto')[1], 'texto', 'a query without words')
 
+    def test_past_its_time_the_rest_of_the_hits_go_without_it(self):
+        hit = {'title': 't', 'content': 'la factura', 'excerpt': 'x', 'more': (False, False)}
+        clock = iter([0, 0, 0, 0, 2, 2, 2, 2, 2])
+        with patch.object(highlight, 'roots', lambda _store, words: {word: {word} for word in words}), patch.object(highlight.time, 'monotonic', lambda: next(clock)):
+            found = highlight.highlights(None, 'factura', [hit] * 3, until=1)
+        self.assertEqual([bool(one) for one in found], [True, False, False])
+
     def test_words_with_signs_and_the_ones_of_a_pattern(self):
         self.assertEqual(marked('store.mjs T-30', 'lib/store.mjs cierra T-30 y T-301')[1], 'lib/[store].[mjs] cierra [T]-[30] y [T]-301')
         self.assertEqual(marked('a+b (c|d', 'a+b (c|d')[1], '[a]+[b] ([c]|[d]')
@@ -94,6 +101,10 @@ class SearchTests(UsageFixture):
         self.assertEqual([piece['text'] for piece in hit['highlight']['text'] if piece.get('match')], ['facturas'])
         self.assertEqual((hit['occurred_at'][:19], hit['highlight']['before'], hit['highlight']['after']), ('2026-03-03T10:00:00', True, True))
 
+    def test_the_empty_words_are_the_ones_of_the_dictionaries(self):
+        hit = self.ask(q='las facturas se cierran', highlight=True)['items'][0]
+        self.assertEqual([piece['text'] for piece in hit['highlight']['text'] if piece.get('match')], ['facturas', 'cierran'])
+
     def test_the_facts_mark_their_quote_and_have_the_date_of_the_memory(self):
         hit = self.ask(highlight=True, layers=['temporal'])['items'][0]
         self.assertEqual(([piece['text'] for piece in hit['highlight']['text'] if piece.get('match')], hit['occurred_at'][:10]), (['facturas'], '2026-03-03'))
@@ -130,7 +141,7 @@ class SearchTests(UsageFixture):
         def slow(*_):
             time.sleep(0.3)
         for broken in (patch.object(highlight, 'highlights', side_effect=RuntimeError('broken')), patch.object(highlight, 'highlights', slow)):
-            with broken, patch.object(retrieval, 'HIGHLIGHT_SECONDS', 0.05):
+            with broken, patch.object(retrieval, 'HIGHLIGHT_SECONDS', 0.02):
                 items = self.ask(highlight=True)['items']
             self.assertEqual([hit['item_id'] for hit in items], [hit['item_id'] for hit in plain])
             self.assertNotIn('highlight', json.dumps(items))

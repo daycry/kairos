@@ -2795,7 +2795,7 @@ def search_flow(page, _other, store, admin):
     pid = 'search-e2e'
     review_project(store, admin, pid, 'Con mucho que buscar')
     for number in range(1, 31):
-        store.ingest_event(admin, event(pid, generate=False, session_id='qa-search', occurred_at=f'2026-03-{number:02d}T22:30:00Z', payload={
+        store.ingest_event(admin, event(pid, generate=False, session_id='qa-search', occurred_at=f'2026-02-{number:02d}T23:30:00Z' if number <= 28 else f'2026-01-{number:02d}T23:30:00Z', payload={
             'title': f'Cierre {number} <b>sin marcado</b>', 'content': 'Relleno largo. ' * 60 + f'La factura «{number}» 🎉 se paga el viernes. ' + 'Resto. ' * 60}))
     login(page, 'reviewer-one', keyboard=True)
     page.goto(BASE + f'/portal.html?project={pid}&view=search')
@@ -2816,20 +2816,20 @@ def search_flow(page, _other, store, admin):
     expect(page.locator('.results-more')).to_contain_text('10 resultados más')
     expect(results.nth(20).locator('.title-button')).to_be_focused()
 
-    # 22:30 in UTC on the 9th is already the 9th in Madrid, at 23:30; on the 31st there is nothing.
-    page.get_by_label('Desde', exact=True).fill('2026-03-09')
-    page.get_by_label('Hasta', exact=True).fill('2026-03-10')
+    # 23:30 in UTC on the 8th is already the 9th in Madrid: with days of UTC it would bring the 9th and the 10th.
+    page.get_by_label('Desde', exact=True).fill('2026-02-09')
+    page.get_by_label('Hasta', exact=True).fill('2026-02-10')
     expect(page.locator('.search-dates')).to_contain_text('Los documentos no tienen fecha')
     ask()
     expect(results).to_have_count(2)
-    assert sorted(re.search(r'Cierre (\d+)', text)[1] for text in results.locator('h3').all_inner_texts()) == ['10', '9']
+    assert sorted(re.search(r'Cierre (\d+)', text)[1] for text in results.locator('h3').all_inner_texts()) == ['8', '9']
     capture(page, 'search-dates')
     card = page.get_by_role('dialog')
     activate(results.first.locator('.title-button'))
     expect(card.locator('.memory-actions')).to_be_visible()
     page.keyboard.press('Escape')
     expect(results).to_have_count(2)
-    expect(page.get_by_label('Desde', exact=True)).to_have_value('2026-03-09')
+    expect(page.get_by_label('Desde', exact=True)).to_have_value('2026-02-09')
     activate(button(page, 'Limpiar filtros'))
     expect(page.get_by_label('Desde', exact=True)).to_have_value('')
 

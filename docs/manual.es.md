@@ -121,7 +121,7 @@ Qué puedes esperar de la búsqueda:
 
 - **Español e inglés, con o sin tildes.** `configuración` y `configuracion`, o un plural, encuentran lo mismo. No hace falta escribir en el idioma del documento.
 - **Errores al teclear.** Si hay pocos resultados exactos, el servidor añade detrás títulos parecidos: `ERR4471` encuentra `ERR-4471`. Compruébalos antes de fiarte.
-- **Textos largos.** Se indexa el texto entero por fragmentos, y el resultado enseña el que coincide. Si no hay ninguna palabra marcada, ha salido por su significado o porque su título se parece. Un documento recién publicado se encuentra por su primera parte hasta que termina su trabajo.
+- **Textos largos.** Se indexa el texto entero por fragmentos, y el resultado enseña el que coincide. Si no hay ninguna palabra marcada, ha salido por su significado, porque su título se parece o porque coincide en otro campo, como la corrección. Un documento recién publicado se encuentra por su primera parte hasta que termina su trabajo.
 - **Resultados parciales.** «Resultados parciales» quiere decir que una capa no ha respondido. El resto vale; repite más tarde si necesitas esa capa.
 - **El orden no es la verdad.** Lo validado se prefiere ligeramente, pero un resultado que encaja mejor y está sin validar puede ir antes.
 

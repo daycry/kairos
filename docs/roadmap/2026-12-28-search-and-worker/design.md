@@ -47,6 +47,7 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 
 - **Los valores van escritos en la consulta**, no como parámetros. Salen de `datetime.isoformat()` de una fecha ya validada, así que solo llevan cifras y `-:T+.`. Con parámetros habría que mover los de ocho consultas con orden propio, y un orden cambiado no siempre falla.
 - **Los documentos no se consultan** con fechas. La capa responde `{"status": "off", "count": 0, "reason": "no_dates"}`. No cuenta como respuesta parcial: es lo que se ha pedido.
+- **La abstención** sigue funcionando: una capa con `no_dates` cuenta como completa, porque no hay nada suyo que buscar.
 - **El plazo estrecho.** El índice vectorial recorre un máximo de filas y puede quedarse corto. Ya hay una segunda pasada exacta cuando faltan resultados; las fechas entran también en ella.
 
 ## Cómo se elige el trozo y qué se marca
@@ -61,7 +62,8 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 - Se mira el texto hasta 100.000 caracteres, el máximo de una memoria. Un documento puede ser más largo: se miran los primeros 100.000.
 - Un resultado que sale solo por significado trae el fragmento que respondió, sin marcas.
 - Un hecho marca sobre su cita.
-- Si el marcado falla o pasa de 500 ms, los resultados salen sin él. Nunca hace fallar una búsqueda.
+- El marcado tiene 500 ms. Los resultados a los que no llega salen sin él, los últimos primero. Nunca hace fallar una búsqueda. Dos a la vez como mucho en cada proceso.
+- Entre todos los resultados se mira 1.000.000 de caracteres: con 100 textos de tamaño máximo, los primeros 10.000 de cada uno.
 
 ## Cómo se reparten los trabajos
 
@@ -88,10 +90,11 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 - La primera petición pide 20. «Ver más» repite la misma con `limit: 100` y añade los que no estaban, en su orden. Lo que ya se veía no se mueve.
 - La petición de «Ver más» es la de los resultados que hay en pantalla, no la de un formulario que se ha cambiado después.
 - El día elegido se convierte en hora local: desde las 00:00:00 del primero hasta el final del último.
-- `web/src/project-scope.ts` guarda la elección en memoria, no en el navegador: desaparece al recargar o al cambiar de cuenta. Marca de entrada los 20 proyectos con actividad más reciente según `/v1/overview`; si no la hay, los 20 primeros de la lista.
+- `web/src/project-scope.ts` guarda la elección en memoria, no en el navegador: desaparece al recargar o al cambiar de cuenta. Marca de entrada los 20 proyectos con actividad más reciente en los últimos 90 días, según `/v1/overview`. La primera búsqueda y el primer Mapa la esperan, 1,5 segundos como mucho. Sin ella, van los 20 primeros de la lista.
 
 ## Qué queda como límite
 
 - Un documento muy largo sigue reteniendo su carril.
 - Con un solo Ollama para las dos cosas, trabajar a la vez puede alargar cada una.
+- Se miran 500 palabras parecidas por cada una de la consulta en un mismo texto. Una coincidencia posterior no se marca.
 - «Ver más» puede enseñar, entre los nuevos, alguno que en una búsqueda de 100 habría salido más arriba.

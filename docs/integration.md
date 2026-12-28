@@ -170,7 +170,7 @@ With `highlight: true`, each hit of `POST /v1/search` also brings:
 
 - Put together, the pieces are the text as it is stored. It is text, never HTML: put it in your page as text.
 - The words of the query are marked whatever their capitals and accents, and so are the forms that the search takes as the same, such as `invoice` and `invoices`.
-- If nothing is marked, the hit came out by its meaning or by a title that looks like the query.
+- If nothing is marked, what matched is not in the title nor in the text: the hit came out by its meaning, by a title that looks like the query, or by another field, such as the correction.
 - If the server cannot mark in time, the hit comes without `highlight`. Use `excerpt` then.
 - `features.search_highlight` and `features.search_dates` of `/v1/auth/me` say whether the server takes them.
 

@@ -121,7 +121,7 @@ What you can expect from the search:
 
 - **Spanish and English, with or without accents.** `configuración` and `configuracion`, or a plural, find the same. You do not have to write in the language of the document.
 - **Typing errors.** If there are few exact results, the server adds similar titles after them: `ERR4471` finds `ERR-4471`. Check those before you trust them.
-- **Long texts.** The whole text is indexed in fragments, and the result shows the one that matches. If no word is marked, it came out by its meaning or because its title looks like what you wrote. A document just published is found by its first part until its job ends.
+- **Long texts.** The whole text is indexed in fragments, and the result shows the one that matches. If no word is marked, it came out by its meaning, because its title looks like what you wrote, or because it matches in another field, such as the correction. A document just published is found by its first part until its job ends.
 - **Partial results.** «Resultados parciales» (Partial results) means that one layer did not answer. The rest is valid; try again later if you need that layer.
 - **Order is not truth.** Validated content is slightly preferred, but a better match that is not validated can come first.
 

@@ -6,12 +6,13 @@ counts UTF-16 units, and an emoji before the match would move the mark.
 """
 from collections import Counter
 import re
+import time
 import unicodedata
 
 QUERY_WORDS = 64  # the same as `lexical_query`
 MAX_TEXT = 100_000  # characters looked at in one text: the most that a memory has
-MAX_ALL = 2_000_000  # and in all the hits of a search: with many long ones, less of each
-MAX_FOUND = 500  # candidates of one text
+MAX_ALL = 1_000_000  # and in all the hits of a search: with many long ones, less of each
+MAX_FOUND = 500  # candidates of one text for each word of the query
 MAX_WORDS = 2_000  # different words that are asked to the database
 WINDOW, LEAD = 300, 60  # characters shown, and how many of them go before the first match
 SAME_ROOT = """SELECT w.word,ts_lexize('spanish_stem',w.word) AS es,ts_lexize('english_stem',w.word) AS en FROM unnest(%s::text[]) AS w(word)"""
@@ -68,7 +69,7 @@ class Query:
                         found.append((at, word.end(), word.group()))
                         seen, at = seen+1, word.end()-1
                 at = folded.find(start, at+1)
-        return sorted(found)[:MAX_FOUND]
+        return sorted(found)[:4*MAX_FOUND]
 
     def meant(self, word, given):
         """The words of the query that this one of the text is."""
@@ -116,18 +117,25 @@ def window(text, marks):
     return start, end
 
 
-def highlights(store, q, hits):
-    """One `highlight` for each hit. `hits`: `{'title', 'content', 'excerpt', 'more'}`; `excerpt` is what is shown when no word matches, and `more` whether there is text before and after it."""
+def highlights(store, q, hits, until=None):
+    """One `highlight` for each hit, or None for the ones that `time.monotonic()` did not reach before `until`. `hits`: `{'title', 'content', 'excerpt', 'more'}`; `excerpt` is what is shown when no word matches, and `more` whether there is text before and after it."""
     asked = list(dict.fromkeys(WORD.findall(fold(q))))[:QUERY_WORDS]
     query = Query(q, roots(store, asked) if asked else {})
     limit = min(MAX_TEXT, MAX_ALL//max(1, len(hits)))
     read = [(hit, hit['title'], hit['content'][:limit]) for hit in hits]
-    found = [(query.candidates(fold(title)), query.candidates(fold(content))) for _, title, content in read]
+    late = lambda: until is not None and time.monotonic() > until
+    found = []
+    for _, title, content in read:
+        if late():
+            break
+        found.append((query.candidates(fold(title)), query.candidates(fold(content))))
     words = list(dict.fromkeys(word for pair in found for some in pair for _, _, word in some if word not in query.roots))[:MAX_WORDS]
     given = {**(roots(store, words) if words else {}), **query.roots}
     meant = {word: query.meant(word, given) for pair in found for some in pair for _, _, word in some}
     out = []
     for (hit, title, content), (in_title, in_content) in zip(read, found):
+        if late():
+            break
         titled, marked = ([(first, last, meant[word]) for first, last, word in some if meant[word]] for some in (in_title, in_content))
         answer = {'title': pieces(title, [mark[:2] for mark in titled])}
         if marked:
@@ -138,4 +146,4 @@ def highlights(store, q, hits):
             before, after = hit['more']
             answer.update(text=[{'text': shown}] if shown else [], before=before, after=after or len(shown) < len(hit['excerpt']))
         out.append(answer)
-    return out
+    return out+[None]*(len(hits)-len(out))

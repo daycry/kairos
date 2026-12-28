@@ -18,7 +18,7 @@ from .store_common import dated
 from .usage import count_opened
 
 _VECTOR_EXECUTOR=ThreadPoolExecutor(max_workers=2,thread_name_prefix='kairos-vectors')
-HIGHLIGHT_SECONDS = 0.5  # what the marking may take: past it the hits go without it
+HIGHLIGHT_SECONDS = 0.5  # what the marking may take: the hits that it does not reach go without it
 
 
 def published_score(best):
@@ -76,6 +76,8 @@ def fuzzy_status(status, values):
 def lexical_complete(status):
     """A lexical layer gave its whole signal: `ok` (not `unavailable`, `partial`, `off` or degraded) and, in it and in every provider, without the trigram
     fallback running out of time (`fuzzy_timeout`) or a search of facts that stopped before the last memory (`scan_limited`). Only then does the absence of a match mean something (docs/architecture.md, "Abstention: the signal")."""
+    if status.get('reason') == 'no_dates':
+        return True  # with dates, the documents are out because it was asked: there is nothing of theirs to find
     if status.get('status') != 'ok' or status.get('fuzzy_timeout') or status.get('scan_limited'):
         return False
     return all(lexical_complete(provider) for provider in status.get('providers', {}).values())
@@ -110,6 +112,7 @@ class Retrieval:
         self.store, self.settings = store, settings
         self.embeddings = embeddings or Embeddings(settings)
         self._vector_slots=asyncio.BoundedSemaphore(2)
+        self._marking=asyncio.BoundedSemaphore(2)  # it is work of the processor: it does not take the threads of the reads, however many ask for it
         # The reads of the database have threads of their own, as many as the pool has connections: the default executor of asyncio has the CPUs of the machine + 4, and authenticates.
         self._executor = ThreadPoolExecutor(max_workers=getattr(settings, 'pool_max', 10), thread_name_prefix='kairos-retrieval')
 
@@ -215,6 +218,9 @@ class Retrieval:
                     deadline=time.monotonic()+budget
                     if not await read(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model, include_archived=request.include_archived, **dated(request.between)):
                         record_layer('semantic', time.monotonic()-started, 'off')
+                        # With dates, there may be vectors and none of those days: that is an answer, not a degraded one.
+                        if request.between and await read(self.store.has_vectors, actor, request.project_ids, self.settings.embedding_model, include_archived=request.include_archived):
+                            return 'semantic', [], {'status': 'off', 'count': 0}
                         return 'semantic', [], {'status': 'off', 'count': 0, 'reason': 'no_vectors'}
                     phase = 'provider'
                     embedded = await self.embeddings.embed(request.q, query=True)
@@ -286,13 +292,15 @@ class Retrieval:
             for value, one in zip(items, found):
                 if one['occurred_at']:
                     value['occurred_at'] = one['occurred_at']
-            async with asyncio.timeout(HIGHLIGHT_SECONDS):
-                marked = await self._read(highlight.highlights, self.store, q, found)
+            # The work looks at the clock itself, because a thread cannot be stopped; the wait only covers a database that does not answer.
+            async with asyncio.timeout(HIGHLIGHT_SECONDS*2):
+                marked = await self._thread((self._marking,), self._executor, highlight.highlights, self.store, q, found, time.monotonic()+HIGHLIGHT_SECONDS)
         except Exception as exc:
             log_failure('highlight_failed', exc, 'warning')
             return
         for value, one in zip(items, marked):
-            value['highlight'] = one
+            if one:
+                value['highlight'] = one
 
     def _confidence(self, answer, signal, backends):
         """`confidence` (T-10, CA-07): the best cosine of the semantic layer with its model and, when the model has one, the abstention threshold and whether the score is under it.

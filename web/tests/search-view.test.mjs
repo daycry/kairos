@@ -1,3 +1,4 @@
+process.env.TZ = 'Europe/Madrid';  // not the zone of the machine that runs this: a day of UTC would pass there
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { admin, portal } from './portal-fixture.mjs';
@@ -18,8 +19,8 @@ test('the dates are whole days of who searches, and the documents that stay out 
   const app = await view(() => ({ items: many(1) })); const note = () => within(app.mount, '.search-dates', '.form-status').textContent;
   await look(app); assert.deepEqual(['occurred_from', 'occurred_to'].filter(key => key in searches(app)[0]), []); assert.equal(note(), '');
   await app.fill('from', '2026-03-01'); await app.fill('to', '2026-03-03'); assert.match(note(), /documentos no tienen fecha/); await app.submit('q');
-  const { occurred_from, occurred_to } = searches(app).at(-1); const from = new Date(occurred_from), to = new Date(occurred_to);
-  assert.deepEqual([from.getFullYear(), from.getMonth(), from.getDate(), from.getHours(), from.getMinutes()], [2026, 2, 1, 0, 0]); assert.deepEqual([to.getDate(), to.getHours(), to.getMinutes(), to.getSeconds()], [3, 23, 59, 59]);
+  const { occurred_from, occurred_to } = searches(app).at(-1); assert.deepEqual([occurred_from, occurred_to], ['2026-02-28T23:00:00.000Z', '2026-03-03T22:59:59.999Z'], 'the days of Madrid');
+  await app.fill('from', '20266-03-01'); const asked = searches(app).length; await app.submit('q'); assert.equal(searches(app).length, asked); assert.match(app.mount.querySelector('.results').textContent, /cuatro cifras/);
   await app.fill('from', '2026-04-01'); const before = searches(app).length; await app.submit('q'); assert.equal(searches(app).length, before, 'it is said here, without asking'); assert.match(app.mount.querySelector('.results').textContent, /posterior/);
   await app.click('Limpiar filtros'); assert.equal(note(), ''); await look(app); assert.equal('occurred_from' in searches(app).at(-1), false);
 });
@@ -46,7 +47,7 @@ test('«Ver más» adds what was missing below, in its order, and moves nothing'
 test('it stops at 100, says it, and only offers more when there may be', async () => {
   let app = await view(body => ({ items: many(body.limit) })); await look(app); await app.click('Ver más'); assert.equal(titles(app).length, 100); assert.match(shown(app), /100 es el máximo/);
   app = await view(() => ({ items: many(7) })); await look(app); assert.equal(button(app, 'Ver más'), undefined);
-  app = await view(() => ({ items: many(20) })); await look(app); await app.click('Ver más'); assert.match(shown(app), /No hay más resultados/);
+  app = await view(() => ({ items: many(20) })); await look(app); await app.click('Ver más'); assert.match(shown(app), /No hay más resultados/); assert.match(app.document.activeElement?.textContent ?? '', /No hay más resultados/, 'the button that had the focus is gone');
 });
 
 test('when asking for more fails, what is seen stays and it can be asked again', async () => {
@@ -62,8 +63,10 @@ test('an earlier server, and the context, are asked for nothing that they do not
 
 const ids = ['alpha', ...Array.from({ length: 24 }, (_, i) => `p${i}`)]; const everyone = { ...able, projects: Object.fromEntries(ids.map(id => [id, { permissions: ['read'] }])) };
 const activity = id => ({ agents: id === 'p23' || id === 'p20' ? [{ agent_id: 'a', events: 1, sessions: 1, last_at: `2026-12-2${id === 'p23' ? 8 : 7}T00:00:00Z`, by_type: {} }] : [], truncated: false });
-const crowded = (more = {}) => portal({ route: '?view=search', capabilities: everyone, ...more, handler: (path, body) => path === '/v1/projects' ? { projects: ids.map(id => ({ id, title: `Título ${id}`, categories: [], capture_mode: 'summary' })) }
-  : path === '/v1/overview' ? { projects: ids.map(project_id => ({ project_id, activity: activity(project_id) })), attention: [], attention_more: {}, projects_truncated: false, since: '2026-12-01T00:00:00Z' } : path === '/v1/search' ? { items: many(1), backends: {}, partial: false } : path === '/v1/graph' ? { nodes: [], edges: [] } : undefined });
+/** What the server says of the activity. It only counts the last 24 hours if nobody says since when. */
+let overview = path => { assert.ok(Date.now() - Date.parse(new URLSearchParams(path.split('?')[1]).get('since')) > 60 * 86_400_000, 'a project of last month is recent too'); };
+const crowded = (more = {}) => portal({ route: '?view=search', capabilities: everyone, ...more, handler: (path, body, init) => more.handler?.(path, body, init) ?? (path === '/v1/projects' ? { projects: ids.map(id => ({ id, title: `Título ${id}`, categories: [], capture_mode: 'summary' })) }
+  : path.startsWith('/v1/overview') ? Promise.resolve(overview(path)).then(answer => answer ?? ({ projects: ids.map(project_id => ({ project_id, activity: activity(project_id) })), attention: [], attention_more: {}, projects_truncated: false, since: '2026-12-01T00:00:00Z' })) : path === '/v1/search' ? { items: many(1), backends: {}, partial: false } : path === '/v1/graph' ? { nodes: [], edges: [] } : undefined) });
 const choices = app => app.mount.querySelector('.project-choices').querySelectorAll('input');
 
 test('with 25 projects it looks in the 20 with the newest activity, says so, and lets choose', async () => {
@@ -78,4 +81,28 @@ test('with 25 projects it looks in the 20 with the newest activity, says so, and
 test('with 20 or fewer there is nothing to choose, and one project of the side bar decides', async () => {
   const app = await view(() => ({ items: many(1) })); assert.equal(app.mount.querySelectorAll('.project-scope').length, 0);
   const one = await crowded({ route: '?view=search&project=p7' }); assert.equal(one.mount.querySelectorAll('.project-scope').length, 0); await look(one); assert.deepEqual(searches(one)[0].project_ids, ['p7']);
+});
+
+test('the Map, and a question from Inicio, wait to know which projects they look at', async () => {
+  const known = overview; let release; overview = path => new Promise(resolve => { release = () => resolve(known(path)); });
+  try {
+    const app = await crowded({ route: '?view=search&tab=map' }); const drawn = () => app.calls.filter(call => call.path === '/v1/graph');
+    assert.equal(drawn().length, 0, 'nobody knows yet'); assert.match(app.mount.querySelector('.memory-map').textContent, /Preparando/); release(); await app.fill('map-query', '');
+    assert.equal(drawn().length, 1); assert.ok(drawn()[0].body.project_ids.includes('p23')); assert.equal(choices(app).filter(input => input.checked).length, 20);
+  } finally { overview = known; }
+});
+
+test('what the person chooses is not undone by an activity that arrives late, and a failure is asked again', async () => {
+  const known = overview; let release; overview = () => new Promise(resolve => { release = () => resolve(undefined); });
+  try {
+    const app = await crowded(); await app.click('Quitar todos'); choices(app)[1].checked = true; await choices(app)[1].dispatchEvent(new Event('change')); release(); await look(app); assert.deepEqual(searches(app).at(-1).project_ids, ['p0']);
+    let times = 0; overview = () => { times++; return new Response('{}', { status: 503 }); }; const down = await crowded(); await look(down); assert.equal(searches(down).length, 1); assert.equal(searches(down)[0].project_ids.length, 20, 'without an answer, the first ones'); assert.ok(times >= 2);
+  } finally { overview = known; }
+});
+
+test('another account does not inherit the choice', async () => {
+  let who = 'ana-id'; const app = await crowded({ handler: (path, _body, { method }) => path === '/v1/auth/me' ? { actor: { id: who, username: who, scopes: ['read'], project_ids: ids }, csrf_token: 'csrf', capabilities: everyone } : path === '/v1/projects' && method === 'POST' ? { id: 'nuevo', title: 'Nuevo' } : undefined });
+  await app.click('Quitar todos'); assert.match(within(app.mount, '.project-scope', 'summary').textContent, /Buscas en 0/);
+  await app.click('⚙ Proyecto'); who = 'bea-id'; await app.fill('title', 'Nuevo'); await app.fill('id', 'nuevo'); await app.submit('id'); await app.click('⌕ Buscar');
+  assert.match(within(app.mount, '.project-scope', 'summary').textContent, /Buscas en 20 de 25/);
 });

@@ -1,5 +1,5 @@
 """Strict request and response types matching the reviewed API contract."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator
@@ -644,6 +644,11 @@ class Search(Model):
 
     @model_validator(mode='after')
     def _in_order(self):
+        for moment in (self.occurred_from, self.occurred_to):
+            try:
+                moment and moment.astimezone(timezone.utc)
+            except OverflowError:
+                raise ValueError('That date does not exist in UTC') from None
         if self.occurred_from and self.occurred_to and self.occurred_from > self.occurred_to:
             raise ValueError('occurred_from is later than occurred_to')
         return self
@@ -659,7 +664,7 @@ class Piece(Model):
 class Highlight(Model):
     """The title and the part of the text that matched, in pieces: together they are the text as it is stored. It is plain text, never HTML."""
     title: list[Piece]
-    text: Annotated[list[Piece], Field(description='About 300 characters around the match. Without a marked piece, the hit was found by its meaning or by a title that looks like the query')]
+    text: Annotated[list[Piece], Field(description='About 300 characters around the match. Without a marked piece, what matched is not in the title nor in the text: the hit was found by its meaning, by a title that looks like the query, or by another field')]
     before: bool = Field(description='There is more text before')
     after: bool = Field(description='There is more text after')
 

@@ -27,7 +27,7 @@ MARCH = (moment('2026-03-01T00:00:00+00:00'), moment('2026-03-31T23:59:59+00:00'
 class RequestTests(unittest.TestCase):
     def test_a_date_needs_its_zone_and_the_order_counts(self):
         base = {'project_ids': ['p1'], 'q': 'x'}
-        for wrong in ({'occurred_from': '2026-03-01T00:00:00'}, {'occurred_to': '2026-03-01'}, {'occurred_from': '2026-03-02T00:00:00Z', 'occurred_to': '2026-03-01T00:00:00Z'}, {'occurred_from': "2026-03-01' OR true --"}):
+        for wrong in ({'occurred_from': '2026-03-01T00:00:00'}, {'occurred_to': '2026-03-01'}, {'occurred_from': '2026-03-02T00:00:00Z', 'occurred_to': '2026-03-01T00:00:00Z'}, {'occurred_from': "2026-03-01' OR true --"}, {'occurred_to': '9999-12-31T23:59:59-14:00'}):
             with self.subTest(wrong=wrong), self.assertRaises(ValidationError):
                 m.Search.model_validate({**base, **wrong})
         same = m.Search.model_validate({**base, 'occurred_from': '2026-03-01T00:00:00+02:00', 'occurred_to': '2026-02-28T22:00:00Z'})
@@ -35,8 +35,8 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(m.Search.model_validate(base).between)
 
     def test_the_condition_only_has_digits_and_signs_of_a_date(self):
-        for between in (MARCH, (MARCH[0], None), (None, MARCH[1]), (datetime.min.replace(tzinfo=timezone.utc), datetime.max.replace(tzinfo=timezone(timedelta(hours=-14))))):
-            self.assertRegex(within('i.', between), r"^( AND i\.occurred_at(>=|<=)'[-0-9:T+.]+'::timestamptz){1,2}$")
+        for between in (MARCH, (MARCH[0], None), (None, MARCH[1]), (datetime.min.replace(tzinfo=timezone.utc), datetime.max.replace(tzinfo=timezone.utc)), (moment('2026-03-01T00:00:00+20:00'), None)):
+            self.assertRegex(within('i.', between), r"^( AND i\.occurred_at(>=|<=)'[-0-9:T.]+\+00:00'::timestamptz){1,2}$", 'in UTC: PostgreSQL does not take a zone of more than 15 hours')
         self.assertEqual((within('i.', None), store_vectors.current_resource()), ('', store_vectors.CURRENT_RESOURCE))
 
 
@@ -107,6 +107,10 @@ class RouteTests(UsageFixture):
         self.assertEqual(dated['backends']['documental'], {'status': 'off', 'count': 0, 'reason': 'no_dates'})
         self.assertEqual((dated['partial'], self.named(dated['items'])), (False, {OLD, MIDDLE, NEW}))
         self.assertEqual(self.ask(layers=['documental'], occurred_to='2030-01-01T00:00:00Z')['items'], [])
+        self.embed('11111111-1111-4111-8111-111111111111')
+        def by_vector(**asked):
+            return {hit['layer'] for hit in self.store.search_vectors(self.admin, ['p1'], [1.0, 0.5], MODEL, **asked)}
+        self.assertEqual((by_vector(), by_vector(between=(moment('2020-01-01T00:00:00+00:00'), None))), ({'episodic', 'documental'}, {'episodic'}), 'nor by its vector')
 
     def test_without_dates_the_answer_is_the_same_as_before(self):
         answer = self.ask(layers=['episodic', 'temporal'])
