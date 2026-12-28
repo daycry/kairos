@@ -128,6 +128,19 @@ def unarchived(alias='',include_archived=False):
     return '' if include_archived else f' AND {alias}archived_at IS NULL'
 
 
+def within(alias='',between=None):
+    """The condition that keeps the memories dated between two moments, both included and either of them None. The values go in the text of the query and not as parameters: they
+    come from `isoformat()` of a `datetime`, which only gives digits and `-:T+.`, and eight queries with an order of parameters of their own do not have to change it."""
+    if not between:
+        return ''
+    return ''.join(f" AND {alias}occurred_at{sign}'{moment.isoformat()}'::timestamptz" for sign,moment in zip(('>=','<='),between) if moment)
+
+
+def dated(between):
+    """The filter by dates as an argument that is only there when it was asked for."""
+    return {'between':between} if between else {}
+
+
 def clean(value):
     """Convert database UUID/datetime values without leaking internal row objects."""
     return json.loads(json.dumps(value, default=lambda v: v.isoformat() if isinstance(v, datetime) else str(v)))

@@ -9,7 +9,7 @@ from .errors import Conflict, Erased, MemoryError, NotFound
 from .privacy import has_sensitive
 from .auth_scope import invalidate_auth, require_each, savepoint
 from .session_headings import headed
-from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, trigram_wanted, unarchived, with_subjects
+from .store_common import TRIGRAM_FALLBACK_MS, TRIGRAM_THRESHOLD, LexicalResults, as_dict, canonical, digest, fts_match, fts_rank, item_columns, lexical_query, clean, dated, trigram_wanted, unarchived, with_subjects, within
 
 
 INDEXED="""EXISTS(SELECT 1 FROM memory.projection_receipts r JOIN memory.jobs j ON j.id=r.job_id
@@ -41,14 +41,14 @@ def bounded_fallback(c,fetch):
 # `memory.trigram_key` of the title is computed once per candidate row for the score (LATERAL with OFFSET 0, so the
 # planner cannot flatten it and re-substitute the expression); the index recheck is
 # bounded by the fallback's statement_timeout. Parameters: q, q (score), projects, q, q (match), filters, limit.
-def trigram_items(c,project_ids,q,limit,categories,tags,exclude_categories,include_archived=False):
+def trigram_items(c,project_ids,q,limit,categories,tags,exclude_categories,include_archived=False,between=None):
     """Current memory items whose title is close to `q` (pg_trgm, word similarity). Authorization is the caller's.
 
     Returns (rows, timed_out)."""
     key="memory.trigram_key(i.payload->>'title')"
     return bounded_fallback(c,lambda:c.execute(f"""SELECT {item_columns('i.')},GREATEST(word_similarity(memory.trigram_words(%s),k.tkey),word_similarity(memory.trigram_compact(%s),k.tkey)) AS rank
         FROM memory.memory_items i CROSS JOIN LATERAL (SELECT {key} AS tkey OFFSET 0) k
-        WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}
+        WHERE i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}{within('i.',between)}
         AND ({key} %%> memory.trigram_words(%s) OR {key} %%> memory.trigram_compact(%s))
         AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)
         AND NOT (coalesce(i.payload->>'category','')=ANY(%s::text[]))
@@ -172,7 +172,7 @@ class DocumentsMixin:
             result['archived']=True
         return result
 
-    def search_items(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all',exclude_categories=None,include_archived=False):
+    def search_items(self, actor, project_ids, q='', limit=20, categories=None, tags=None, *, match_mode='all',exclude_categories=None,include_archived=False,between=None):
         categories,tags=categories or None,tags or None
         asked=q  # only the list without text shows everything: a query of signs or emoji asks for something, and `any` leaves no word of it
         query_function,q=lexical_query(q,match_mode)
@@ -184,13 +184,13 @@ class DocumentsMixin:
             require_each(self,c,actor,project_ids,'read')
             rank_sql=fts_rank(query_function) if q else "0::real"
             rank_args=[q]*3 if q else []
-            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL{unarchived('',include_archived)} AND (%s OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
+            rows=c.execute(f"SELECT {item_columns()},{rank_sql} AS rank FROM memory.memory_items WHERE project_id=ANY(%s) AND NOT deleted AND superseded_by IS NULL{unarchived('',include_archived)}{within('',between)} AND (%s OR {fts_match(query_function)}) AND (%s::text[] IS NULL OR payload->>'category'=ANY(%s)) AND (%s::text[] IS NULL OR (payload->'tags') ?| %s) AND NOT (coalesce(payload->>'category','')=ANY(%s::text[])) ORDER BY (event_type='correction' AND payload->>'validation_status'='validated') DESC,rank DESC,occurred_at DESC,project_id,id LIMIT %s",(*rank_args,project_ids,not asked,q,q,q,categories,categories,tags,tags,exclude_categories or [],min(max(limit,1),100))).fetchall()
             items=[self._item(r) for r in rows]
             timed_out=False
             wanted=min(max(limit,1),100)
             if trigram_wanted(asked,len(rows),wanted):
                 # The lexical answer is short: complete it with titles close to the query. Marked, never silent.
-                found,timed_out=trigram_items(c,project_ids,asked[:200],wanted+len(rows),categories,tags,exclude_categories,include_archived)
+                found,timed_out=trigram_items(c,project_ids,asked[:200],wanted+len(rows),categories,tags,exclude_categories,include_archived,**dated(between))
                 items+=[dict(self._item(r),lexical_match='trigram') for r in fill_up(rows,found,wanted)]
             items=LexicalResults(items)
             items.fuzzy_timed_out=timed_out

@@ -8,7 +8,7 @@ from psycopg import Rollback
 
 from .auth_scope import require_each,savepoint
 from .errors import NotFound
-from .store_common import LexicalResults, as_dict, clean, fts_inline, unarchived
+from .store_common import LexicalResults, as_dict, clean, fts_inline, unarchived, within
 
 FACT_TEXT="concat_ws(' ',f.fact->>'subject',f.fact->>'predicate',f.fact->>'object',f.fact->>'evidence_quote')"
 
@@ -212,11 +212,11 @@ class GraphMixin:
             items.sort(key=lambda item:(item['occurred_at'],item['project_id'],item['item_id']))
             return {'items':items,'anchor':anchor,'partial':False,'ordering':'recorded_time','validity':'source_declared_only'}
 
-    def search_native_facts(self,actor,project_ids,q='',limit=20,categories=None,tags=None,*,include_archived=False):
+    def search_native_facts(self,actor,project_ids,q='',limit=20,categories=None,tags=None,*,include_archived=False,between=None):
         categories,tags=categories or None,tags or None
         if isinstance(project_ids,str):
             project_ids=[project_ids]
-        source=f"""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}
+        source=f"""i.project_id=ANY(%s) AND NOT i.deleted AND i.superseded_by IS NULL{unarchived('i.',include_archived)}{within('i.',between)}
                 AND EXISTS(SELECT 1 FROM memory.projects p WHERE p.id=i.project_id AND COALESCE((p.policy->>'temporal_projection')::boolean,false))
                 AND (%s::text[] IS NULL OR i.payload->>'category'=ANY(%s))
                 AND (%s::text[] IS NULL OR (i.payload->'tags') ?| %s)"""

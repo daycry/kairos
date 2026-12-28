@@ -332,6 +332,8 @@ class Features(Model):
     projects: dict[str, ProjectFeatures] | None = None
     tool_profiles: Annotated[list[str], Field(default_factory=list, description='Values of the `X-Kairos-Tool-Profile` header that shorten the '
                              '`tools/list` of the MCP; absent in older servers. Ignore the values you do not know.')]
+    search_dates: bool | None = Field(default=None, description='`POST /v1/search` takes `occurred_from` and `occurred_to`; absent in older servers.')
+    search_highlight: bool | None = Field(default=None, description='`POST /v1/search` takes `highlight`; absent in older servers.')
     trash: bool | None = Field(default=None, description='The server lists what was withdrawn and recovers it (`/v1/projects/{project_id}/trash`); absent in older servers.')
     usage: bool | None = Field(default=None, description='The server counts how the memories are used (`/v1/projects/{project_id}/usage`); absent in older servers.')
     review: bool | None = Field(default=None, description='The server proposes what to archive and archives (`/v1/projects/{project_id}/review`, `/v1/notes/{item_id}/archive`); absent in older servers.')
@@ -636,6 +638,30 @@ class Search(Model):
     tags: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=64)] | None = None
     abstain: bool | None = Field(None, description='Optional: answer `abstained: true` with no items when the best semantic similarity is below the threshold of the embeddings model and no lexical layer returned anything; unset follows the server setting MEMORY_ABSTAIN_DEFAULT (off by default)')
     include_archived: bool = Field(False, description='Also the archived memories, each one with `archived: true`. `POST /v1/graph` ignores it: the Map never draws them')
+    occurred_from: AwareDatetime | None = Field(None, description='Only the memories dated at this moment or later. The documents have no date: with a date they are not searched, and their layer says `no_dates`. `POST /v1/graph` ignores it')
+    occurred_to: AwareDatetime | None = Field(None, description='Only the memories dated at this moment or before. `POST /v1/graph` ignores it')
+    highlight: bool = Field(False, description='Each hit also says its date (`occurred_at`) and brings the part of its text that matched (`highlight`). `POST /v1/graph` ignores it')
+
+    @model_validator(mode='after')
+    def _in_order(self):
+        if self.occurred_from and self.occurred_to and self.occurred_from > self.occurred_to:
+            raise ValueError('occurred_from is later than occurred_to')
+        return self
+
+    @property
+    def between(self):
+        return (self.occurred_from, self.occurred_to) if self.occurred_from or self.occurred_to else None
+
+class Piece(Model):
+    text: str
+    match: bool | None = Field(None, description='true in the pieces to mark; absent in the others')
+
+class Highlight(Model):
+    """The title and the part of the text that matched, in pieces: together they are the text as it is stored. It is plain text, never HTML."""
+    title: list[Piece]
+    text: Annotated[list[Piece], Field(description='About 300 characters around the match. Without a marked piece, the hit was found by its meaning or by a title that looks like the query')]
+    before: bool = Field(description='There is more text before')
+    after: bool = Field(description='There is more text after')
 
 class MatchedChunk(Model):
     """The fragment that answered a semantic hit. Offsets are Unicode code points (not bytes or UTF-16 units) into title + newline + content."""
@@ -659,6 +685,8 @@ class Hit(Model):
     superseded: bool | None = None
     lexical_match: Literal['trigram'] | None = None  # present only on hits added by the trigram fallback (approximate title match)
     archived: bool | None = Field(None, description='true when the memory is archived; only in the answer to a request with `include_archived`')
+    occurred_at: AwareDatetime | None = Field(None, description='The date of the memory; only with `highlight`, and never in a document')
+    highlight: Highlight | None = Field(None, description='Only in the answer to a request with `highlight`')
     matched_chunk: MatchedChunk | None = Field(None, description='Fragment that answered this semantic hit, present only when it is not the whole text; offsets are Unicode code points of title + newline + content')  # present only on semantic hits answered by a fragment that is not the whole text; offsets in Unicode code points of title+newline+content
 
 class Degraded(Model):

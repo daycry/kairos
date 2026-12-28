@@ -1275,6 +1275,30 @@
             "description": "The server proposes what to archive and archives (`/v1/projects/{project_id}/review`, `/v1/notes/{item_id}/archive`); absent in older servers.",
             "title": "Review"
           },
+          "search_dates": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`POST /v1/search` takes `occurred_from` and `occurred_to`; absent in older servers.",
+            "title": "Search Dates"
+          },
+          "search_highlight": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`POST /v1/search` takes `highlight`; absent in older servers.",
+            "title": "Search Highlight"
+          },
           "server_extraction": {
             "anyOf": [
               {
@@ -1654,6 +1678,45 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Highlight": {
+        "additionalProperties": false,
+        "description": "The title and the part of the text that matched, in pieces: together they are the text as it is stored. It is plain text, never HTML.",
+        "properties": {
+          "after": {
+            "description": "There is more text after",
+            "title": "After",
+            "type": "boolean"
+          },
+          "before": {
+            "description": "There is more text before",
+            "title": "Before",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "About 300 characters around the match. Without a marked piece, the hit was found by its meaning or by a title that looks like the query",
+            "items": {
+              "$ref": "#/components/schemas/Piece"
+            },
+            "title": "Text",
+            "type": "array"
+          },
+          "title": {
+            "items": {
+              "$ref": "#/components/schemas/Piece"
+            },
+            "title": "Title",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "before",
+          "after"
+        ],
+        "title": "Highlight",
+        "type": "object"
+      },
       "Hit": {
         "additionalProperties": false,
         "properties": {
@@ -1685,6 +1748,18 @@
           "excerpt": {
             "title": "Excerpt",
             "type": "string"
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Highlight"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only in the answer to a request with `highlight`"
           },
           "index_status": {
             "anyOf": [
@@ -1739,6 +1814,20 @@
             ],
             "default": null,
             "description": "Fragment that answered this semantic hit, present only when it is not the whole text; offsets are Unicode code points of title + newline + content"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The date of the memory; only with `highlight`, and never in a document",
+            "title": "Occurred At"
           },
           "project_id": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -3793,6 +3882,33 @@
         "title": "PendingOwner",
         "type": "object"
       },
+      "Piece": {
+        "additionalProperties": false,
+        "properties": {
+          "match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true in the pieces to mark; absent in the others",
+            "title": "Match"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Piece",
+        "type": "object"
+      },
       "Policy": {
         "additionalProperties": false,
         "properties": {
@@ -4714,6 +4830,12 @@
             "title": "Exclude Categories",
             "type": "array"
           },
+          "highlight": {
+            "default": false,
+            "description": "Each hit also says its date (`occurred_at`) and brings the part of its text that matched (`highlight`). `POST /v1/graph` ignores it",
+            "title": "Highlight",
+            "type": "boolean"
+          },
           "include_archived": {
             "default": false,
             "description": "Also the archived memories, each one with `archived: true`. `POST /v1/graph` ignores it: the Map never draws them",
@@ -4755,6 +4877,32 @@
             ],
             "title": "Match Mode",
             "type": "string"
+          },
+          "occurred_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the memories dated at this moment or later. The documents have no date: with a date they are not searched, and their layer says `no_dates`. `POST /v1/graph` ignores it",
+            "title": "Occurred From"
+          },
+          "occurred_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the memories dated at this moment or before. `POST /v1/graph` ignores it",
+            "title": "Occurred To"
           },
           "project_ids": {
             "items": {

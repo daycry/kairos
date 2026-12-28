@@ -81,6 +81,45 @@
           "title": "Degraded",
           "type": "object"
         },
+        "Highlight": {
+          "additionalProperties": false,
+          "description": "The title and the part of the text that matched, in pieces: together they are the text as it is stored. It is plain text, never HTML.",
+          "properties": {
+            "after": {
+              "description": "There is more text after",
+              "title": "After",
+              "type": "boolean"
+            },
+            "before": {
+              "description": "There is more text before",
+              "title": "Before",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "About 300 characters around the match. Without a marked piece, the hit was found by its meaning or by a title that looks like the query",
+              "items": {
+                "$ref": "#/$defs/Piece"
+              },
+              "title": "Text",
+              "type": "array"
+            },
+            "title": {
+              "items": {
+                "$ref": "#/$defs/Piece"
+              },
+              "title": "Title",
+              "type": "array"
+            }
+          },
+          "required": [
+            "title",
+            "text",
+            "before",
+            "after"
+          ],
+          "title": "Highlight",
+          "type": "object"
+        },
         "Hit": {
           "additionalProperties": false,
           "properties": {
@@ -112,6 +151,18 @@
             "excerpt": {
               "title": "Excerpt",
               "type": "string"
+            },
+            "highlight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Highlight"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only in the answer to a request with `highlight`"
             },
             "index_status": {
               "anyOf": [
@@ -166,6 +217,20 @@
               ],
               "default": null,
               "description": "Fragment that answered this semantic hit, present only when it is not the whole text; offsets are Unicode code points of title + newline + content"
+            },
+            "occurred_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The date of the memory; only with `highlight`, and never in a document",
+              "title": "Occurred At"
             },
             "project_id": {
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -277,6 +342,33 @@
             "char_end"
           ],
           "title": "MatchedChunk",
+          "type": "object"
+        },
+        "Piece": {
+          "additionalProperties": false,
+          "properties": {
+            "match": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "true in the pieces to mark; absent in the others",
+              "title": "Match"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "title": "Piece",
           "type": "object"
         },
         "Source": {
