@@ -6,6 +6,19 @@ The server and kairos-mcp are at version 0.12.1. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+### Added — A better search in the portal (search-and-worker, T-02 to T-05)
+
+- **Search between two dates.** Each result also says its date. The documents have none, so they do not come out with this filter, and the page says it.
+- **You see where it matches.** Each result shows the part of the text with what you look for, marked, also when it is far from the start. [How to use it](docs/manual.md#buscar-search-1).
+- **“Ver más” (See more)** adds results up to 100, and does not move the ones you already saw.
+- **With more than 20 projects** and none chosen, **Buscar**, **Contexto** and the map no longer fail: they look in the 20 with the newest activity, and you can choose others.
+- **For clients.** `POST /v1/search` takes `occurred_from`, `occurred_to` and [`highlight`](docs/integration.md#the-part-that-matched); without them the answer does not change. `features.search_dates` and `features.search_highlight` in `/v1/auth/me` say whether the server has them.
+
+### Changed — A new memory is found sooner (search-and-worker, T-06 and T-07)
+
+- **The worker does two things at a time:** one lane for the extractions and another for everything else. A new memory no longer waits for the extractions before it to be found by its meaning.
+- **`MEMORY_WORKER_LANES=1`** goes back to one. [When it suits you](docs/operations-tuning.md#one-lane-or-two).
+
 ### Changed — kairos-mem 1.13.0 is the recommended version
 
 - **The portal and the guides install `kairos-mem` 1.13.0.** Before it connects, it checks that the address can be a Kairos: it refuses the link-local ones and those that clouds use to give the credentials of a machine. 1.12.0 still works with this server.

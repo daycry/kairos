@@ -2861,7 +2861,9 @@ def crowded_flow(page, _other, store, admin):
         expect(chooser.locator('summary')).to_contain_text('Buscas en 1 de')
         go.click()
         expect(page.get_by_role('heading', name='No hay coincidencias', exact=True)).to_be_visible()
-        page.locator('[data-tab=map]').click()
+        with page.expect_response(lambda answer: answer.url.endswith('/v1/graph')) as drawn:  # before the projects are taken back
+            page.locator('[data-tab=map]').click()
+        assert drawn.value.request.post_data_json['project_ids'] == [names[3]]
         expect(page.locator('.project-scope summary')).to_contain_text('Buscas en 1 de')
     finally:
         with store.transaction() as c:

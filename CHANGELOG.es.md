@@ -6,6 +6,19 @@ El servidor y kairos-mcp están en la versión 0.12.1. El cliente anterior, el C
 
 ## [Sin publicar]
 
+### Añadido — Una búsqueda mejor en el portal (search-and-worker, T-02 a T-05)
+
+- **Buscar entre dos fechas.** Cada resultado dice además de cuándo es. Los documentos no tienen fecha, así que no salen con este filtro, y la página lo avisa.
+- **Ves dónde coincide.** Cada resultado enseña el trozo del texto con lo que buscas, marcado, aunque esté lejos del principio. [Cómo se usa](docs/manual.es.md#buscar-1).
+- **«Ver más»** añade resultados hasta 100, sin mover los que ya veías.
+- **Con más de 20 proyectos** y ninguno elegido, **Buscar**, **Contexto** y el mapa ya no fallan: miran en los 20 con actividad más reciente, y puedes elegir otros.
+- **Para clientes.** `POST /v1/search` admite `occurred_from`, `occurred_to` y [`highlight`](docs/integration.es.md#el-trozo-que-coincide); sin ellos la respuesta no cambia. `features.search_dates` y `features.search_highlight` de `/v1/auth/me` dicen si el servidor los tiene.
+
+### Cambiado — Una memoria nueva se encuentra antes (search-and-worker, T-06 y T-07)
+
+- **El worker hace dos cosas a la vez:** un carril para las extracciones y otro para todo lo demás. Una memoria nueva ya no espera a las extracciones que tenga delante para encontrarse por su significado.
+- **`MEMORY_WORKER_LANES=1`** vuelve a uno solo. [Cuándo te conviene](docs/operations-tuning.es.md#uno-o-dos-carriles).
+
 ### Cambiado — La versión recomendada de kairos-mem es la 1.13.0
 
 - **El portal y las guías instalan `kairos-mem` 1.13.0.** Antes de conectarse, comprueba que la dirección pueda ser un Kairos: rechaza las de enlace local y las que usan las nubes para dar las credenciales de una máquina. La 1.12.0 sigue funcionando con este servidor.
