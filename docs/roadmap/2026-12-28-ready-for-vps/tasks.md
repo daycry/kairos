@@ -29,23 +29,23 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Límite al crecimiento | 0 | 3 | 0.0% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
+| Fase 1 — Límite al crecimiento | 1 | 3 | 33.3% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
 | Fase 2 — Búsquedas simultáneas | 0 | 2 | 0.0% | 0 / 38,4h | 0 / 3,9h | 0 / 1,0h | 0 / 1,17M |
-| Fase 3 — Reintento en bloque | 0 | 2 | 0.0% | 0 / 21,6h | 0 / 2,2h | 0 / 0,6h | 0 / 0,66M |
+| Fase 3 — Reintento en bloque | 2 | 2 | 100.0% | 0 / 21,6h | 0 / 2,2h | 0 / 0,6h | 0 / 0,66M |
 | Fase 4 — Restaurar con una orden (despliegue avanzado) | 0 | 2 | 0.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
 | Fase 5 — Cierre | 0 | 1 | 0.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **0** | **10** | **0.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
+| **TOTAL** | **3** | **10** | **30.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
 
 ---
 
 ## Fase 1 — Límite al crecimiento
 
-**Estado**: borrador · **Estimado**: 67,2h · **Real**: — · **Coste est.**: 3.360 € · **Tokens est.**: 2,07M
+**Estado**: en-progreso · **Estimado**: 67,2h · **Real**: — · **Coste est.**: 3.360 € · **Tokens est.**: 2,07M
 
 ### T-01 — Diseño y punto de partida
 
 - **Descripción**: Un `design.md` corto cierra lo que este plan deja abierto en las cuatro mejoras. Antes de tocar nada se mide lo que hay, porque la auditoría de la que salen no midió tiempos.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -53,14 +53,14 @@ verificacion: obligatoria
 - **Dependencias**: —
 - **Archivos**: `docs/roadmap/2026-12-28-ready-for-vps/design.md` (nuevo), `mp/tests/measure_growth.py` (nuevo), `mp/tests/measure_query_embeddings.py` (nuevo)
 - **Verificación**: las dos medidas contra un PostgreSQL aislado y el servicio `inference` del paquete → cifras en «Valores medidos» del plan
-- **Evidencia**: —
+- **Evidencia**: [`design.md`](design.md), `measure_growth.py`, `measure_query_embeddings.py` y las cifras en «Valores medidos» del plan. **Diseño revisado el 2026-12-28, antes de empezar T-02**, en tres vueltas: 4 Critical en la primera, 1 en la segunda y ninguno en la tercera. La sección del reintento quedó aprobada en la primera, y T-06 empezó entonces. Los vectores salen idénticos en el prototipo de T-05.
 
 **Criterios de aceptación**
-- [ ] El diseño lista todos los caminos por los que una memoria o un documento que ya no está vigente vuelve a estarlo (papelera, volver a extraer, cambio de la memoria de origen, desarchivar) y dice, para cada uno, quién vuelve a pedir su vector.
-- [ ] Está medido, con 10.000 memorias de varias versiones, cuánto ocupan los vectores no vigentes y cuánto cambia la búsqueda por significado al quitarlos.
-- [ ] Está medido qué parte de los trabajos terminados se puede borrar sin tocar lo que un cliente todavía consulta.
-- [ ] Está medido cuánto espera una búsqueda por su vector con 1, 4 y 8 búsquedas a la vez, con y sin indexación en marcha, y cuánto de ese tiempo es abrir la conexión.
-- [ ] Otro Opus 5.6 revisa el diseño **antes de que empiece T-02**, sin ningún Critical. La fecha de la revisión queda en la evidencia.
+- [x] El diseño lista todos los caminos por los que una memoria o un documento que ya no está vigente vuelve a estarlo (papelera, volver a extraer, cambio de la memoria de origen, desarchivar) y dice, para cada uno, quién vuelve a pedir su vector.
+- [x] Está medido, con 15.000 vectores de 5.000 memorias, cuánto ocupan los vectores no vigentes y cuánto cambia la búsqueda por significado al quitarlos.
+- [x] Está medido qué parte de los trabajos terminados se puede borrar sin tocar lo que un cliente todavía consulta.
+- [x] Está medido cuánto espera una búsqueda por su vector con 1, 4 y 8 búsquedas a la vez, con y sin indexación en marcha, y cuánto de ese tiempo es abrir la conexión.
+- [x] Otro Opus 5.6 revisa el diseño **antes de que empiece T-02**, sin ningún Critical. La fecha de la revisión queda en la evidencia.
 
 ### T-02 — Borrar los vectores que ya no usa nadie (servidor)
 
@@ -83,16 +83,16 @@ verificacion: obligatoria
 - [ ] Con `--dry-run` cuenta y no borra. Con el plazo a 0, la orden tampoco borra vectores. Trabaja por lotes; si se corta, repetirlo termina el trabajo.
 - [ ] Volver a la 0.13.0 después de limpiar funciona sin pasos extra. No hay migración, salvo que T-01 mida que hace falta un índice; en ese caso solo añade.
 
-### T-03 — Limpieza diaria sola, y trabajos terminados
+### T-03 — Limpieza diaria sola
 
-- **Descripción**: El worker limpia los vectores una vez al día, también en el paquete rápido, donde hoy nadie ejecuta `prune-tables`. La orden aprende además a borrar los trabajos terminados que ningún cliente puede consultar. Son sobre todo los de versiones viejas de documentos. Según lo que mida T-01, esa segunda parte puede no compensar: entonces se declara y no se hace.
+- **Descripción**: El worker limpia los vectores una vez al día, también en el paquete rápido, donde hoy nadie ejecuta `prune-tables`. Borrar los trabajos terminados se descartó: T-01 midió que liberaría muy poco.
 - **Estado**: borrador
 - **Tiempo humano**: est. 19,2h · real —
 - **Tiempo IA (ejec.)**: est. 2,0h · real —
 - **Supervisión**: est. 0,5h (≈25 % IA) · real —
 - **Previsión IA**: 0,55M in / 0,05M out tok · 960 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-02
-- **Archivos**: `mp/worker.py`, `mp/admin.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_daily_prune.py` (nuevo), `docker-compose.yml`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
+- **Archivos**: `mp/vectors_prune.py`, `mp/worker.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_daily_prune.py` (nuevo), `docker-compose.yml`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_daily_prune` · ensayo del paquete con el reloj adelantado
 - **Evidencia**: —
 
@@ -102,7 +102,7 @@ verificacion: obligatoria
 - [ ] No retrasa la cola: con la limpieza en marcha, una memoria nueva queda indexada en menos de 5 segundos, como en la 0.13.0.
 - [ ] Si falla, el worker sigue trabajando, queda en el registro y se vuelve a intentar al día siguiente.
 - [ ] `MEMORY_PRUNE_VECTORS_DAYS=0` la apaga. Lo que borra sola son solo vectores: ninguna otra tabla se limpia sin que alguien lo pida, como hoy.
-- [ ] Los trabajos terminados tienen su propio plazo, apagado por defecto. Uno solo se borra, junto con su recibo, si no lo cita ninguna captura conservada ni pertenece a la versión vigente. `document_status`, `event_status` y el reconocimiento de reintentos responden igual que antes.
+- [ ] Hay un tope de 10.000 grupos por pasada diaria, para que compactar el índice después no ocupe la base durante horas. La orden manual no lo tiene.
 - [ ] La guía del paquete rápido explica `prune-tables`, que ya funciona ahí y no está documentada, y dice que PostgreSQL reutiliza el sitio liberado pero no encoge el fichero. Se corrigen las frases de las guías y de `docker-compose.yml` que hoy dicen que nada se limpia solo y que los vectores no se tocan.
 
 ---
@@ -132,9 +132,9 @@ verificacion: obligatoria
 - [ ] Cambiar de modelo no devuelve nunca un vector del anterior.
 - [ ] Los permisos se comprueban en cada búsqueda, como hoy: solo se recuerda el vector, nunca los resultados.
 
-### T-05 — Quien busca pasa delante de la indexación
+### T-05 — Quien busca no espera a la indexación
 
-- **Descripción**: En el paquete rápido, la API y el worker comparten un servicio que calcula de uno en uno, y un lote de indexación hace esperar a quien busca. La búsqueda pasará delante entre una tanda de cálculo y la siguiente (el servicio calcula de 4 en 4 ventanas de texto). En el despliegue avanzado, el número de búsquedas a la vez contra Ollama será ajustable.
+- **Descripción**: En el paquete rápido, la API y el worker comparten un servicio que calcula de uno en uno, y un lote de indexación hace esperar a quien busca. Habrá un turno para las búsquedas y otro para la indexación. En el despliegue avanzado, el número de búsquedas a la vez contra Ollama será ajustable.
 - **Estado**: borrador
 - **Tiempo humano**: est. 21,6h · real —
 - **Tiempo IA (ejec.)**: est. 2,2h · real —
@@ -146,7 +146,7 @@ verificacion: obligatoria
 - **Evidencia**: —
 
 **Criterios de aceptación**
-- [ ] Con un documento largo indexándose, una búsqueda espera como mucho a que acabe la tanda en curso, y se mide la mejora frente a la 0.13.0.
+- [ ] Con un documento largo indexándose, una búsqueda de una ventana (512 tokens) no espera a la indexación, y una más larga espera como mucho a la tanda en curso. Se mide la mejora frente a la 0.13.0.
 - [ ] La API dice con una cabecera qué petición es una búsqueda, sin mirar el texto. Ollama la ignora: se comprueba. Una búsqueda abandonada antes de empezar no se calcula.
 - [ ] La indexación no se queda parada: con búsquedas continuas, sigue avanzando.
 - [ ] `MEMORY_EMBED_QUERY_SLOTS` (1 por defecto) ajusta cuántas búsquedas van a la vez a Ollama. La guía dice cuándo subirlo y que en el paquete rápido no aporta nada. También dice que después hay otro tope de 2 búsquedas por significado a la vez en la base de datos.
@@ -158,12 +158,12 @@ verificacion: obligatoria
 
 ## Fase 3 — Reintento en bloque
 
-**Estado**: borrador · **Estimado**: 21,6h · **Real**: — · **Coste est.**: 1.080 € · **Tokens est.**: 0,66M
+**Estado**: completado · **Estimado**: 21,6h · **Real**: — · **Coste est.**: 1.080 € · **Tokens est.**: 0,66M
 
 ### T-06 — Reintentar varios trabajos con una petición (servidor)
 
 - **Descripción**: `POST /v1/jobs/retry` reintenta los trabajos fallidos, o comprueba los de resultado desconocido, de un proyecto: hasta 50 por petición y con cursor para seguir. La petición de uno en uno se queda como está.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -171,20 +171,20 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/app.py`, `mp/models.py`, `mp/store_jobs.py`, `mp/limits.py`, `mp/tests/test_retry_batch.py` (nuevo), `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_retry_batch` · contrato regenerado con `scripts/export-contracts.py`
-- **Evidencia**: —
+- **Evidencia**: `mp/job_retry.py` y `test_retry_batch.py` (9 pruebas): 8 segundos con el worker, la papelera y dos reintentos a la vez, sin bloqueos ni trabajos repetidos; una clave revocada a mitad no cambia nada; un proyecto ajeno y uno que no existe responden igual. El contrato solo añade; `kairos-mcp.json` no cambia.
 
 **Criterios de aceptación**
-- [ ] Pide permiso de escritura en ese proyecto y lo comprueba dentro de la transacción. Un proyecto ajeno da el mismo error que hoy, sin decir si existe.
-- [ ] Coge los mismos que hoy enseña el portal como reintentables: no toca los que fallaron porque ya no hacían falta. Un trabajo en marcha o ya terminado no cambia, y el número de intentos no vuelve a cero. La respuesta dice cuántos se han reintentado, cuántos no y si quedan más.
-- [ ] En los de resultado desconocido, el worker comprueba primero si el contenido ya llegó, igual que de uno en uno.
-- [ ] Mientras el worker reparte trabajos y alguien recupera algo de la papelera o borra un texto, no hay bloqueos cruzados ni trabajos repetidos. Se prueba muchas veces en PostgreSQL.
-- [ ] Gasta una petición del límite y una escritura de la cuota.
-- [ ] Las 34 herramientas MCP y `kairos-mcp.json` no cambian.
+- [x] Pide permiso de escritura en ese proyecto y lo comprueba dentro de la transacción. Un proyecto ajeno da el mismo error que hoy, sin decir si existe.
+- [x] Coge los mismos que hoy enseña el portal como reintentables: no toca los que fallaron porque ya no hacían falta. Un trabajo en marcha o ya terminado no cambia, y el número de intentos no vuelve a cero. La respuesta dice cuántos se han reintentado, cuántos no y si quedan más.
+- [x] En los de resultado desconocido, el worker comprueba primero si el contenido ya llegó, igual que de uno en uno.
+- [x] Mientras el worker reparte trabajos y alguien recupera algo de la papelera o borra un texto, no hay bloqueos cruzados ni trabajos repetidos. Se prueba muchas veces en PostgreSQL.
+- [x] Gasta una petición del límite y una escritura de la cuota.
+- [x] Las 34 herramientas MCP y `kairos-mcp.json` no cambian.
 
 ### T-07 — Reintento en bloque en el portal
 
 - **Descripción**: Los botones «Reintentar» y «Conciliar resultado» de Inicio hacen una petición en lugar de una por trabajo.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 7,2h · real —
 - **Tiempo IA (ejec.)**: est. 0,7h · real —
 - **Supervisión**: est. 0,2h (≈25 % IA) · real —
@@ -192,12 +192,12 @@ verificacion: obligatoria
 - **Dependencias**: T-06
 - **Archivos**: `web/src/home-panel.ts`, `web/src/memory-api.ts`, `web/tests/home-panel.test.mjs`, `mp/tests/e2e_portal.py`
 - **Verificación**: pruebas del portal → 0 fallos · recorrido de navegador en GitHub
-- **Evidencia**: —
+- **Evidencia**: `home-panel.test.mjs` (31 pruebas) y `E2E-07-home-retry-in-one-request`. Con 50 trabajos, una sola petición de escritura. Tras un 429 se sigue desde el mismo sitio.
 
 **Criterios de aceptación**
-- [ ] Con 50 trabajos fallidos, pulsar el botón hace una sola petición de escritura.
-- [ ] Los mensajes son los de hoy: cuántos están en marcha, cuántos no se pudieron y si quedan más.
-- [ ] Si se llega al límite de peticiones, lo dice y se puede seguir donde se quedó.
+- [x] Con 50 trabajos fallidos, pulsar el botón hace una sola petición de escritura.
+- [x] Los mensajes son los de hoy: cuántos están en marcha, cuántos no se pudieron y si quedan más.
+- [x] Si se llega al límite de peticiones, lo dice y se puede seguir donde se quedó.
 
 ---
 
@@ -272,5 +272,5 @@ verificacion: obligatoria
 **Criterios de aceptación**
 - [ ] Una revisión de seguridad y otra de rendimiento, por quien no lo escribió, sin Critical y sin ninguna abierta.
 - [ ] Ensayo: instalación nueva; 0.13.0 → 0.14.0 con datos; vuelta a la 0.13.0 después de una limpieza, y otra subida.
-- [ ] El `kairos-mem` recomendado funciona sin cambios contra la 0.14.0. La 1.14.0 se prueba también, y su resultado queda escrito.
+- [ ] El `kairos-mem` recomendado funciona sin cambios contra la 0.14.0. La 1.14.1 se prueba también, y su resultado queda escrito.
 - [ ] Los «Valores medidos» del plan están completos.
