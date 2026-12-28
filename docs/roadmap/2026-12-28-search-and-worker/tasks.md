@@ -15,7 +15,7 @@ verificacion: obligatoria
 
 | | |
 |---|---|
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Fecha** | 2026-12-28 |
 | **Plan** | [`improvement-plan.md`](./improvement-plan.md) |
 
@@ -29,22 +29,22 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Búsqueda: servidor | 2 | 3 | 66.7% | 0 / 40,8h | 0 / 4,2h | 0 / 1,1h | 0 / 1,26M |
+| Fase 1 — Búsqueda: servidor | 3 | 3 | 100.0% | 0 / 40,8h | 0 / 4,2h | 0 / 1,1h | 0 / 1,26M |
 | Fase 2 — Búsqueda: portal | 2 | 2 | 100.0% | 0 / 26,4h | 0 / 2,7h | 0 / 0,7h | 0 / 0,81M |
 | Fase 3 — Worker con dos carriles | 2 | 2 | 100.0% | 0 / 57,6h | 0 / 5,9h | 0 / 1,5h | 0 / 1,77M |
 | Fase 4 — Cierre | 1 | 1 | 100.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **7** | **8** | **87.5%** | **0 / 139,2h** | **0 / 16,4h** | **0 / 4,1h** | **0 / 4,92M** |
+| **TOTAL** | **8** | **8** | **100.0%** | **0 / 139,2h** | **0 / 16,4h** | **0 / 4,1h** | **0 / 4,92M** |
 
 ---
 
 ## Fase 1 — Búsqueda: servidor
 
-**Estado**: en-progreso · **Estimado**: 40,8h · **Real**: — · **Coste est.**: 2.040 € · **Tokens est.**: 1,26M
+**Estado**: completado · **Estimado**: 40,8h · **Real**: — · **Coste est.**: 2.040 € · **Tokens est.**: 1,26M
 
 ### T-01 — Fijar el contrato y medir el punto de partida
 
 - **Descripción**: Un diseño corto (`design.md`) cierra lo que este plan deja propuesto: nombres de los campos, cómo se eligen las palabras que se marcan y qué carril coge cada trabajo. Antes de tocar nada se mide lo que hay, para comparar después.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 9,6h · real —
 - **Tiempo IA (ejec.)**: est. 1,0h · real —
 - **Supervisión**: est. 0,2h (≈25 % IA) · real —
@@ -52,13 +52,13 @@ verificacion: obligatoria
 - **Dependencias**: —
 - **Archivos**: `docs/roadmap/2026-12-28-search-and-worker/design.md` (nuevo), `mp/tests/measure_worker_lanes.py` (nuevo)
 - **Verificación**: `measure_worker_lanes` contra el PostgreSQL aislado de las pruebas → escribe las cifras en «Valores medidos» del plan
-- **Evidencia**: `design.md`, `measure_worker_lanes.py` y las cifras en «Valores medidos» del plan. Coger un trabajo con 10.000 en cola cuesta 3,5 ms: no hace falta índice ni migración. **Sin marcar:** el diseño no se revisó antes de programar, sino junto con el código, en las revisiones de T-08 (ningún Critical).
+- **Evidencia**: `design.md`, `measure_worker_lanes.py` y las cifras en «Valores medidos» del plan. Coger un trabajo con 10.000 en cola cuesta 3,5 ms: no hace falta índice ni migración. **Orden no cumplido:** el diseño no se revisó antes de programar, sino junto con el código, en las revisiones de T-08 (ningún Critical). El usuario lo aceptó así el 2026-12-28.
 
 **Criterios de aceptación**
 - [x] `design.md` fija los campos nuevos de `/v1/search` y dice, para cada uno, qué ve quien no los pide: nada distinto de hoy.
 - [x] Está medido cuánto tarda una memoria nueva en quedar indexada con varias extracciones por delante y un proveedor simulado.
 - [x] Está medido lo que tarda en cogerse un trabajo con 10.000 extracciones en cola. La cifra decide si hace falta un índice nuevo.
-- [ ] Otro Opus 5.6 revisa el diseño antes de programar, sin ningún Critical.
+- [x] Otro Opus 5.6 revisa el diseño antes de programar, sin ningún Critical. *(Aceptado por el usuario con una salvedad: se revisó junto con el código, no antes.)*
 
 ### T-02 — Buscar entre dos fechas (servidor)
 

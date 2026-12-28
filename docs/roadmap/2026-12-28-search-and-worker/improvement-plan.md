@@ -17,7 +17,7 @@ generacion:
 | | |
 |---|---|
 | **Fecha** | 2026-12-28 |
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Tipo** | Mejora |
 | **Prioridad** | Media |
 | **Solicitante** | Daycry |
