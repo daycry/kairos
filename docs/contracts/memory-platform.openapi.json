@@ -2227,6 +2227,88 @@
         "title": "ItemUsage",
         "type": "object"
       },
+      "JobsRetried": {
+        "additionalProperties": false,
+        "description": "`skipped`: somebody else was changing them, or they were no longer in that state. They are not in the next page.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "retried": {
+            "title": "Retried",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retried",
+          "skipped",
+          "has_more",
+          "next_cursor"
+        ],
+        "title": "JobsRetried",
+        "type": "object"
+      },
+      "JobsRetry": {
+        "additionalProperties": false,
+        "description": "`failed`: the ones that `GET /v1/jobs?retryable=true` lists. `unknown`: the ones without a confirmed result; Kairos checks whether the content arrived before it sends it again.",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "`next_cursor` of the answer before, with the same project and state.",
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project_id": {
+            "maxLength": 200,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "state": {
+            "default": "failed",
+            "enum": [
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "JobsRetry",
+        "type": "object"
+      },
       "KeyIdentity": {
         "additionalProperties": false,
         "description": "The key a request was made with (DC-7): never the token.",
@@ -8186,6 +8268,101 @@
           }
         },
         "summary": "Endpoint"
+      }
+    },
+    "/v1/jobs/retry": {
+      "post": {
+        "operationId": "memory_retry_jobs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobsRetry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsRetried"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No credential, or one that is revoked, expired or of a disabled user",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer, with `resource_metadata` (where an OAuth client finds out how to sign in) and, if a token came, `error=\"invalid_token\"`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The credential does not write in this project, or it is a session without an allowed origin and the CSRF token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such project for this credential"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "rate_limited: the credential spent its bucket of requests (MEMORY_RATE_LIMIT_*). quota_exceeded: the key spent its daily quota of writes (MEMORY_WRITE_QUOTA_PER_DAY); reads go on",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the client can retry",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry Many"
       }
     },
     "/v1/jobs/{job_id}": {

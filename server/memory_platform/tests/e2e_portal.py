@@ -506,6 +506,30 @@ def run_browser(store,admin):
             snapshot(page,'E2E-07-home-phone')
             page.set_viewport_size({'width':1280,'height':900})
         check('E2E-07-home-notices',home,page)
+        def retry_batch():
+            # T-07 of ready-for-vps: the notice retries what failed with one write, whatever the number of jobs.
+            made=[str(uuid.uuid4()) for _ in range(3)]
+            with store.transaction() as c:
+                before=[row['id'] for row in c.execute("SELECT id FROM memory.jobs WHERE project_id='project-a' AND state='failed'").fetchall()]
+                for job in made:
+                    c.execute("INSERT INTO memory.jobs(id,project_id,item_id,version,canonical_hash,resource_type,destination,operation,state,error_code) "
+                              "VALUES(%s,'project-a',%s,1,'synthetic','item','e2e-batch','upsert','failed','synthetic_unavailable')",(job,str(uuid.uuid4())))
+            page.goto(BASE+'/app/?project=project-a')
+            asked=[]
+            listen=lambda request: asked.append((request.method,request.url.split('/memory-api')[-1])) if '/v1/jobs' in request.url else None
+            page.on('request',listen)
+            page.locator('.home-notices').get_by_text('Reintentar',exact=True).click()
+            page.get_by_role('dialog').get_by_role('button',name='Confirmar',exact=True).click()
+            expect(page.locator('.home-status')).to_contain_text('En marcha otra vez')
+            page.remove_listener('request',listen)
+            assert asked==[('POST','/v1/jobs/retry')],asked
+            with store.transaction() as c:
+                states={row['state'] for row in c.execute('SELECT state FROM memory.jobs WHERE id=ANY(%s)',(made,)).fetchall()}
+                assert states=={'pending'},states
+                # As it was: other checks need the job that failed in this project.
+                c.execute('DELETE FROM memory.jobs WHERE id=ANY(%s)',(made,))
+                c.execute("UPDATE memory.jobs SET state='failed' WHERE id=ANY(%s)",(before,))
+        check('E2E-07-home-retry-in-one-request',retry_batch,page)
         def written_before():
             """What the cases wrote until now was there before the next page opens: it is not new for whoever opens it."""
             with store.transaction() as c:

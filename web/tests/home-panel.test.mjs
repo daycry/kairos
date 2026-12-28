@@ -62,38 +62,43 @@ test('Revisar opens the operations that failed in that project', async () => {
   assert.doesNotMatch(app.calls.at(-1).path, /state=/); await app.fill('job-state', 'failed'); app.named('job-state').dispatchEvent(new Event('change')); await app.fill('list-filter', ''); assert.match(app.calls.at(-1).path, /state=failed/, 'the other failures are still there');
 });
 
-test('Reintentar asks, retries the jobs that failed and says how it went', async () => {
-  let left = 3; const app = await home(() => summary([project('alpha', 'Alfa')], left ? [failed({ count: left })] : []), { handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'j/1' }, { id: 'j2' }, { id: 'j3' }] } : path.endsWith('/retry') ? (left--, { status: 'accepted' }) : undefined });
-  const retried = () => app.calls.filter(c => c.path.endsWith('/retry')).map(c => c.path);
-  await app.click('Reintentar'); assert.deepEqual(retried(), []); await app.confirm('Confirmar');
-  assert.deepEqual(retried(), ['/v1/jobs/j%2F1/retry', '/v1/jobs/j2/retry', '/v1/jobs/j3/retry']);
-  const listed = new URL(app.calls.find(c => c.path.startsWith('/v1/jobs?')).path, 'http://fixture').searchParams; assert.deepEqual([listed.get('project_id'), listed.get('retryable')], ['alpha', 'true'], 'only the ones that trying again may fix');
-  assert.match(app.mount.querySelector('.home-status').textContent, /3 trabajos/); assert.equal(block(app, 'Avisos'), undefined); assert.equal(app.document.activeElement, app.mount.querySelector('.home-status'));
+/** What each press of a button asked the server to retry. */
+const retried = app => app.calls.filter(c => c.path === '/v1/jobs/retry').map(c => c.body);
+const answers = (more = {}) => ({ retried: 3, skipped: 0, has_more: false, next_cursor: null, ...more });
+
+test('Reintentar asks, retries the jobs that failed with one request and says how it went', async () => {
+  let left = 50; const app = await home(() => summary([project('alpha', 'Alfa')], left ? [failed({ count: left })] : []), { handler: path => path === '/v1/jobs/retry' ? (left = 0, answers({ retried: 50 })) : undefined });
+  await app.click('Reintentar'); assert.deepEqual(retried(app), []); const before = app.calls.length; await app.confirm('Confirmar');
+  assert.deepEqual(retried(app), [{ project_id: 'alpha', state: 'failed', limit: 50 }]);
+  assert.deepEqual(app.calls.slice(before).filter(c => c.options.method === 'POST').map(c => c.path), ['/v1/jobs/retry'], 'fifty jobs are one write');
+  assert.match(app.mount.querySelector('.home-status').textContent, /50 trabajos/); assert.equal(block(app, 'Avisos'), undefined); assert.equal(app.document.activeElement, app.mount.querySelector('.home-status'));
 });
 
-test('one job that fails does not stop the others; a refusal of all or a lost connection does', async () => {
-  const run = async answer => { const app = await home(summary([project('alpha', 'Alfa')], [failed()]), { handler: path => path.startsWith('/v1/jobs?') ? { items: [{ id: 'j1' }, { id: 'j2' }, { id: 'j3' }] } : path === '/v1/jobs/j2/retry' ? answer() : undefined });
-    await app.click('Reintentar'); await app.confirm('Confirmar'); assert.ok(block(app, 'Avisos')); return [app.calls.some(c => c.path === '/v1/jobs/j3/retry'), app.mount.querySelector('.home-status').textContent]; };
-  for (const status of [404, 409, 500, 503]) { const [went, said] = await run(() => new Response('{}', { status })); assert.equal(went, true, String(status)); assert.match(said, /2 trabajos/); assert.match(said, /1 no se pudo reintentar/); }
-  for (const status of [401, 403, 429, 0]) { const [went, said] = await run(() => { if (!status) throw new TypeError('lost'); return new Response('{}', { status }); }); assert.equal(went, false, String(status)); assert.match(said, /1 de 3/); }
+test('the ones that could not be retried are said, and a refusal or a lost connection keeps the place', async () => {
+  const run = async answer => { const app = await home(summary([project('alpha', 'Alfa')], [failed()]), { handler: path => path === '/v1/jobs/retry' ? answer() : undefined });
+    await app.click('Reintentar'); await app.confirm('Confirmar'); assert.ok(block(app, 'Avisos')); return app.mount.querySelector('.home-status').textContent; };
+  const said = await run(() => answers({ retried: 2, skipped: 1 })); assert.match(said, /2 trabajos/); assert.match(said, /1 no se pudo reintentar/);
+  assert.match(await run(() => answers({ retried: 0 })), /Ya no queda ninguno/);
+  for (const status of [401, 403, 429, 503, 0]) { const text = await run(() => { if (!status) throw new TypeError('lost'); return new Response('{}', { status }); }); assert.doesNotMatch(text, /En marcha/, String(status)); assert.ok(text, String(status)); }
 });
 
-test('with more failures than fit in one go, the next press goes on where the last one ended', async () => {
-  const app = await home(summary([project('alpha', 'Alfa')], [failed({ count: 60 })]), { handler: path => path.startsWith('/v1/jobs?') ? path.includes('cursor=c2') ? { items: [{ id: 'old' }], has_more: false } : { items: [{ id: 'new' }], has_more: true, next_cursor: 'c2' } : undefined });
-  const cursors = () => app.calls.filter(c => c.path.startsWith('/v1/jobs?')).map(c => new URL(c.path, 'http://fixture').searchParams.get('cursor'));
-  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.match(app.mount.querySelector('.home-status').textContent, /Quedan más/);
-  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.deepEqual(cursors(), [null, 'c2'], 'the ones that fail again do not hide the old ones'); assert.ok(app.calls.some(c => c.path === '/v1/jobs/old/retry'));
-  await app.click('Reintentar'); await app.confirm('Confirmar'); assert.deepEqual(cursors(), [null, 'c2', null]);
+test('with more failures than fit in one go, the next press goes on where the last one ended, also after a limit', async () => {
+  let limited = false; const app = await home(summary([project('alpha', 'Alfa')], [failed({ count: 60 })]), { handler: (path, body) => path !== '/v1/jobs/retry' ? undefined : limited ? new Response('{}', { status: 429 })
+    : body.cursor === 'c2' ? answers({ retried: 10 }) : answers({ retried: 50, has_more: true, next_cursor: 'c2' }) });
+  const press = async () => { await app.click('Reintentar'); await app.confirm('Confirmar'); }; const cursors = () => retried(app).map(asked => asked.cursor);
+  await press(); assert.match(app.mount.querySelector('.home-status').textContent, /Quedan más/);
+  limited = true; await press(); limited = false; await press(); assert.deepEqual(cursors(), [undefined, 'c2', 'c2'], 'the ones that fail again do not hide the old ones, and a limit does not lose the place');
+  await press(); assert.deepEqual(cursors(), [undefined, 'c2', 'c2', undefined]);
 });
 
 test('whoever cannot open Diagnóstico sees why the jobs failed and reconciles the ones without a result', async () => {
   const jobs = [{ id: 'j1', error_code: 'provider_timeout' }, { id: 'j2', error_code: 'provider_timeout' }, { id: 'j3', error_code: 'raro<b>' }];
   const answer = summary([project('alpha', 'Alfa', { jobs: { counts: { unknown: 2 }, capped: [] } }), project('beta', 'Beta', { jobs: { counts: { unknown: 1 }, capped: [] } })], [failed()]);
-  const app = await home(answer, { capabilities: permits({ alpha: everything, beta: ['read'] }), handler: path => path.startsWith('/v1/jobs?') ? { items: path.includes('state=unknown') ? [{ id: 'u1' }, { id: 'u2' }] : jobs } : undefined });
+  const app = await home(answer, { capabilities: permits({ alpha: everything, beta: ['read'] }), handler: path => path.startsWith('/v1/jobs?') ? { items: jobs } : path === '/v1/jobs/retry' ? answers({ retried: 2 }) : undefined });
   const notices = () => block(app, 'Avisos'); assert.deepEqual(buttons(notices()), ['Reintentar', 'Ver la causa', 'Conciliar resultado'], 'without `write` there is nothing to reconcile'); assert.match(words(notices()), /2 trabajos sin resultado confirmado en Alfa/);
   await app.click('Ver la causa'); assert.match(words(notices()), /2 · .*provider_timeout/); assert.match(words(notices()), /1 · raro<b>/); assert.equal(all(notices()).some(n => n.tagName === 'b'), false);
   await app.click('Ocultar la causa'); assert.doesNotMatch(words(notices()), /provider_timeout/);
-  await app.click('Conciliar resultado'); await app.confirm('Confirmar'); assert.deepEqual(app.calls.filter(c => c.path.endsWith('/retry')).map(c => c.path), ['/v1/jobs/u1/retry', '/v1/jobs/u2/retry']); assert.match(app.mount.querySelector('.home-status').textContent, /2 trabajos/);
+  await app.click('Conciliar resultado'); await app.confirm('Confirmar'); assert.deepEqual(retried(app), [{ project_id: 'alpha', state: 'unknown', limit: 50 }]); assert.match(app.mount.querySelector('.home-status').textContent, /2 trabajos/);
 });
 
 test('the projects that do not capture are one notice, and the person chooses where to turn it on', async () => {
