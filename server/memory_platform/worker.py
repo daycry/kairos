@@ -153,11 +153,11 @@ class Worker:
         self.store_failures = 0  # consecutive failures of the database or of the loop; any access that works sets it back to 0
         self.heartbeat = heartbeat or Heartbeat(heartbeat_file, (lane,))
 
-    def _log_event(self, event, level='info', **fields):
+    def log_event(self, event, level='info', **fields):
         """`observability.log_event`, with the lane when there is one."""
         observability.log_event(event, level, **fields, **({'lane': self.lane} if self.lane else {}))
 
-    def _log_failure(self, event, exc, level='error', **fields):
+    def log_failure(self, event, exc, level='error', **fields):
         observability.log_failure(event, exc, level, **fields, **({'lane': self.lane} if self.lane else {}))
 
     def beat(self, allowance=None):
@@ -191,7 +191,7 @@ class Worker:
             if not is_store_unavailable(exc):
                 raise
             self.store_failures += 1
-            self._log_failure('store_unavailable', exc, 'warning', reason=stage, count=self.store_failures)
+            self.log_failure('store_unavailable', exc, 'warning', reason=stage, count=self.store_failures)
             raise StoreUnavailable(getattr(exc, 'cause_type', None) or type(exc).__name__) from None
         self.store_failures = 0
         self.last_store_ok = self.clock()
@@ -204,7 +204,7 @@ class Worker:
         try:
             row = await self._store('read', job_outcome, self.store, job['id'], job['fence'])
         except Exception as exc:  # StoreUnavailable (also logged by `_store`) or any other error: not proven
-            self._log_failure('job_outcome_unread', exc, 'warning', reason=stage)
+            self.log_failure('job_outcome_unread', exc, 'warning', reason=stage)
             return False
         if not row:
             return False
@@ -229,7 +229,7 @@ class Worker:
         if budget is None:
             budget = self.settings.lease_seconds
         def abandon(reason):
-            self._log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':'+reason)  # `reason` is `<stage>:<why>`, e.g. complete:lease_expired
+            self.log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':'+reason)  # `reason` is `<stage>:<why>`, e.g. complete:lease_expired
             raise Abandoned(reason)
         failures, first = 0, None
         while True:
@@ -242,10 +242,10 @@ class Worker:
                 if not is_store_transient(exc):
                     raise
                 transient = exc
-                self._log_failure('store_retry', exc, 'warning', reason=stage, count=failures+1)
+                self.log_failure('store_retry', exc, 'warning', reason=stage, count=failures+1)
             else:
                 if written is False:
-                    self._log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':fence')
+                    self.log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':fence')
                 return written
             failures += 1
             if first is None:
@@ -336,7 +336,7 @@ class Worker:
                     if renewed:
                         lease[0] = beat+self.settings.lease_seconds
                     else:
-                        self._log_event('lease_lost', 'warning', destination=destination)
+                        self.log_event('lease_lost', 'warning', destination=destination)
                         lost.set()
                         cancel_work()
                         return
@@ -346,11 +346,11 @@ class Worker:
                     continue  # logged by `_store`: the lease is what the database says, so it is asked again after a short wait; the job is lost only when it says so
                 except Exception as exc:
                     if is_store_transient(exc):  # the database answered with an error worth repeating: asked again after a short wait while the lease lives
-                        self._log_failure('store_retry', exc, 'warning', reason='heartbeat')
+                        self.log_failure('store_retry', exc, 'warning', reason='heartbeat')
                         misses += 1
                         wait = retry_wait(misses)
                         continue
-                    self._log_failure('heartbeat_failed', exc, 'warning', destination=destination)
+                    self.log_failure('heartbeat_failed', exc, 'warning', destination=destination)
                     lost.set()
                     cancel_work()
                     return
@@ -396,7 +396,7 @@ class Worker:
                 receipt = await work[0]
             except asyncio.CancelledError:
                 if lost.is_set() and work[0].cancelled() and not asyncio.current_task().cancelling():  # the heartbeat cancelled the call, not whoever runs this worker
-                    self._log_event('job_cancelled', 'warning', destination=destination, reason='lease_lost')
+                    self.log_event('job_cancelled', 'warning', destination=destination, reason='lease_lost')
                     outcome = 'lost'
                     return True
                 raise
@@ -408,7 +408,7 @@ class Worker:
                 outcome = 'lost'  # the lease or fence was no longer ours: somebody else owns the job, nothing was completed
             else:
                 outcome, written = 'completed', True
-                self._log_event('job_completed', destination=destination, duration_ms=observability.elapsed_ms(started))
+                self.log_event('job_completed', destination=destination, duration_ms=observability.elapsed_ms(started))
         except Abandoned:
             outcome = 'lost'  # already logged (`job_write_abandoned`): the job stays as the database has it and is claimed again
         except StoreUnavailable:
@@ -416,25 +416,25 @@ class Worker:
             # It stays `running` and is claimed again when its lease expires (the attempt of this claim is spent; `complete_job`/`fail_job` are retried in place instead).
             outcome = 'lost'
         except ProviderError as exc:
-            self._log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
+            self.log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = None
                 if exc.retryable and job['attempts'] < self.settings.max_attempts:
                     retry_at = datetime.now(timezone.utc)+timedelta(seconds=min(60, 2**job['attempts']))
                 await failed(exc.code, retry_at, False)
         except TimeoutError as exc:
-            self._log_failure('job_failed', exc, 'warning', destination=destination, code='provider_timeout', duration_ms=observability.elapsed_ms(started))
+            self.log_failure('job_failed', exc, 'warning', destination=destination, code='provider_timeout', duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = datetime.now(timezone.utc)+timedelta(seconds=30) if job['attempts'] < self.settings.max_attempts else None
                 await failed('provider_timeout', retry_at, False)
         except MemoryError as exc:
-            self._log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
+            self.log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 await failed(exc.code)
         except Exception as exc:
             # An error of the database that is not an outage (a cancelled query, a lock timeout...) is told apart from a provider failure by its code.
             code = 'store_error' if is_store_error(exc) else 'provider_error'
-            self._log_failure('job_failed', exc, 'error', destination=destination, code=code, duration_ms=observability.elapsed_ms(started))
+            self.log_failure('job_failed', exc, 'error', destination=destination, code=code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = None
                 if is_store_transient(exc) and job['attempts'] < self.settings.max_attempts:
@@ -462,7 +462,7 @@ class Worker:
                 if not isinstance(exc, StoreUnavailable):  # a database failure is already logged and counted by `_store`
                     self.store_failures += 1
                     unavailable = is_store_unavailable(exc)
-                    self._log_failure('store_unavailable' if unavailable else 'worker_loop_error', exc, 'warning' if unavailable else 'error',
+                    self.log_failure('store_unavailable' if unavailable else 'worker_loop_error', exc, 'warning' if unavailable else 'error',
                                               reason='loop', count=self.store_failures)
             if self.store_failures:
                 self.beat()  # a job that ended with its renewals working may leave the last beat older than this wait: the deadline covers the wait that follows (a database that is down gives no beat)
