@@ -15,7 +15,7 @@ verificacion: obligatoria
 
 | | |
 |---|---|
-| **Estado** | borrador |
+| **Estado** | en-progreso |
 | **Fecha** | 2026-12-28 |
 | **Plan** | [`improvement-plan.md`](./improvement-plan.md) |
 
@@ -23,7 +23,7 @@ verificacion: obligatoria
 
 **Cómo leerlo.** `mp/` es `server/memory_platform/`. Las horas llevan el margen del 20 %. Un fichero marcado «nuevo» lleva un nombre propuesto. Las [reglas para implementar](./improvement-plan.md#reglas-para-quien-lo-implemente) están en el plan.
 
-**No se empieza nada** hasta que el usuario apruebe el plan y conteste a sus [dos decisiones](./improvement-plan.md#decisiones-que-necesita-el-usuario).
+**Aprobado por el usuario el 2026-12-28**, con las dos recomendaciones: documentos fuera del filtro de fechas y dos carriles encendidos. El [diseño](./design.md) manda sobre el plan.
 
 ## Resumen de progreso
 
@@ -44,7 +44,7 @@ verificacion: obligatoria
 ### T-01 — Fijar el contrato y medir el punto de partida
 
 - **Descripción**: Un diseño corto (`design.md`) cierra lo que este plan deja propuesto: nombres de los campos, cómo se eligen las palabras que se marcan y qué carril coge cada trabajo. Antes de tocar nada se mide lo que hay, para comparar después.
-- **Estado**: borrador
+- **Estado**: en-progreso
 - **Tiempo humano**: est. 9,6h · real —
 - **Tiempo IA (ejec.)**: est. 1,0h · real —
 - **Supervisión**: est. 0,2h (≈25 % IA) · real —
@@ -80,7 +80,7 @@ verificacion: obligatoria
 
 ### T-03 — Enseñar el trozo que coincide (servidor)
 
-- **Descripción**: Con `highlight: true`, cada resultado trae su fecha y un trozo del texto alrededor de lo que coincide, con las posiciones que hay que marcar. Hoy `excerpt` son los primeros 500 caracteres, aunque la coincidencia esté más abajo.
+- **Descripción**: Con `highlight: true`, cada resultado trae su fecha y un trozo del texto alrededor de lo que coincide, partido en trozos que dicen cuáles hay que marcar. Hoy `excerpt` son los primeros 500 caracteres, aunque la coincidencia esté más abajo.
 - **Estado**: borrador
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
@@ -94,7 +94,7 @@ verificacion: obligatoria
 - [ ] Si la palabra está en el carácter 5.000, el trozo la contiene y la marca.
 - [ ] Se marca sin distinguir mayúsculas ni acentos, y también las formas que la búsqueda da por iguales («factura» y «facturas»).
 - [ ] Un resultado que sale solo por significado trae el fragmento que respondió, sin marcas inventadas.
-- [ ] Las marcas son posiciones, no HTML. Un texto con etiquetas llega como texto.
+- [ ] Las marcas son trozos de texto, no HTML. Un texto con etiquetas llega como texto.
 - [ ] Sin `highlight`, la respuesta no gana ningún campo: los agentes no gastan más tokens.
 - [ ] Pedirlo no sube el p95 de `search` más de un 10 % con 20 resultados.
 

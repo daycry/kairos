@@ -17,12 +17,13 @@ generacion:
 | | |
 |---|---|
 | **Fecha** | 2026-12-28 |
-| **Estado** | borrador |
+| **Estado** | en-progreso |
 | **Tipo** | Mejora |
 | **Prioridad** | Media |
 | **Solicitante** | Daycry |
 | **Responsable** | Daycry; implementa y revisa Opus 5.6 |
 | **Origen** | K-24 y K-19 de la [auditoría de la 0.9.0](../2026-12-25-production-ready/analysis.md) |
+| **Diseño** | [`design.md`](design.md), que manda sobre este plan |
 | **Tareas** | [`tasks.md`](tasks.md) |
 
 ## Qué pasa hoy
@@ -45,11 +46,13 @@ Lo que ya ayuda: la cola reparte sin repetir entre varios trabajadores, y existe
 |---|---|---|
 | D-01 | «Ver más» pide 100 y añade debajo los que faltan. La primera petición sigue siendo de 20 | Pedir 100 desde el principio cambiaría el orden de los primeros: entran más candidatos y se activa más la búsqueda por parecido |
 | D-02 | El texto que coincide se pide con `highlight: true` | Añadirlo siempre gastaría tokens de los agentes, que no lo necesitan |
-| D-03 | El servidor devuelve posiciones y el portal pinta las marcas | Ningún texto de una memoria se convierte en HTML |
+| D-03 | El servidor devuelve el texto en trozos y el portal pinta las marcas | Ningún texto de una memoria se convierte en HTML |
 | D-04 | Los dos carriles van en el mismo proceso, no en otro contenedor | No gasta más memoria base ni cambia la instalación |
 | D-05 | La lista de más de 20 proyectos vale para las tres páginas que hoy fallan | Es el mismo error en las tres |
 
 ## Decisiones que necesita el usuario
+
+**Contestadas el 2026-12-28:** las dos, como se recomienda.
 
 | # | Pregunta | Recomendación | Alternativa |
 |---|---|---|---|
