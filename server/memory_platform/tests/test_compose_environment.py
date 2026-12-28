@@ -98,7 +98,7 @@ class EnvironmentTests(unittest.TestCase):
                 ('MEMORY_REQUEST_TIMEOUT', '45', 'request_timeout', 45.0, api), ('MEMORY_MAX_BODY_BYTES', '65536', 'max_body_bytes', 65536, api),
                 ('MEMORY_EMBED_QUERY_TIMEOUT', '12', 'embedding_query_timeout', 12.0, api), ('MEMORY_LOGIN_IPV6_PREFIX', '56', 'login_ipv6_prefix', 56, api),
                 ('MEMORY_LEASE_SECONDS', '600', 'lease_seconds', 600, worker), ('MEMORY_MAX_ATTEMPTS', '5', 'max_attempts', 5, worker),
-                ('MEMORY_WORKER_DB_BACKOFF_MAX', '30', 'worker_db_backoff_max', 30.0, worker),
+                ('MEMORY_WORKER_DB_BACKOFF_MAX', '30', 'worker_db_backoff_max', 30.0, worker), ('MEMORY_WORKER_LANES', '1', 'worker_lanes', 1, worker),
                 ('MEMORY_WORKER_WRITE_RETRY_SECONDS', '100', 'worker_write_retry_seconds', 100, worker), ('MEMORY_EMBED_WORKER_TIMEOUT', '200', 'embedding_worker_timeout', 200.0, worker)):
             for service in used_by:
                 with self.subTest(name=name, service=service):

@@ -8,10 +8,10 @@ import socket
 import time
 import uuid
 from . import generation, observability, review
-from .config import DEFAULT_BACKOFF_MAX, Settings, embedding_job_timeout
+from .config import DEFAULT_BACKOFF_MAX, DEFAULT_WORKER_LANES, Settings, embedding_job_timeout
 from .store import Store
 from .store_pool import attach_pool, close_pool, service_conninfo
-from .store_jobs import job_outcome, stored_item_vector
+from .store_jobs import LANES, claim, job_outcome, stored_item_vector
 from .providers import Ollama, Embeddings, ProviderError
 from .errors import MemoryError, StoreUnavailable, is_store_error, is_store_transient, is_store_unavailable
 from .chunking import chunk_text, embedding_text
@@ -23,6 +23,7 @@ BACKOFF_FIRST = 1.0  # ceiling of the wait after the first consecutive database 
 HEARTBEAT_FILE = '/tmp/kairos-worker-heartbeat'  # written by `Worker.beat` (tmpfs of memory-worker): the epoch second by which the next beat is due; the Compose healthcheck compares it with the clock (T-56)
 STORE_OK_MAX_AGE = 120.0  # seconds since the last access to the database that worked after which the worker stops writing the heartbeat file (R-01)
 HEARTBEAT_MARGIN = 60.0  # seconds added to the wait between two beats (a loop wait, or the renewal period lease/3) to get the deadline the file holds
+STOP_SECONDS = 35.0  # with two lanes, how long the process waits for the jobs in hand once it stops; then it lets them go. Docker kills it at 45 (`stop_grace_period`), and the pool and the daily look are closed in between
 
 
 class Abandoned(Exception):
@@ -98,22 +99,51 @@ async def embed_receipt(provider, settings, payload, canonical_hash, item_vector
     return receipt
 
 
+class Heartbeat:
+    """The heartbeat file of the process. With two lanes there is still one file: it holds the EARLIEST of their deadlines, so a lane that stops beating makes it pass however well the other
+    goes on. Nothing is written until every lane has beaten once: a lane that never worked must not look healthy either."""
+
+    def __init__(self, path, lanes=(None,)):
+        self.path, self.due, self.failed = path, dict.fromkeys(lanes), False
+
+    def write(self, lane, due):
+        """Move the deadline of `lane` (epoch seconds) and write the file; it says whether it wrote."""
+        self.due[lane] = due
+        if None in self.due.values():
+            return False
+        try:
+            with open(self.path, 'w', encoding='utf-8') as handle:
+                handle.write(f'{min(self.due.values()):.3f}' + chr(10))
+        except OSError as exc:
+            if not self.failed:
+                self.failed = True
+                observability.log_failure('heartbeat_file_failed', exc, 'warning')
+            return False
+        return True
+
+
+def default_providers(settings):
+    # The language-model provider exists only when the operator turned extraction on (MEMORY_EXTRACT_ENABLED).
+    providers = {'embed': Embeddings(settings)}
+    if getattr(settings, 'extract_enabled', False):
+        providers['extract'] = Ollama(settings)
+    return providers
+
+
 class Worker:
-    def __init__(self, store, settings, providers=None, worker_id=None, *, clock=None, rng=None, waiter=None, heartbeat_wait=None, heartbeat_file=None, wall=None):
+    def __init__(self, store, settings, providers=None, worker_id=None, *, clock=None, rng=None, waiter=None, heartbeat_wait=None, heartbeat_file=None, wall=None,
+                 lane=None, heartbeat=None, stopping=None):
         """`clock` (monotonic seconds), `rng` (jitter, [0, 1)), `waiter` (the wait between claims; default: ends early when the worker is told to stop)
         and `heartbeat_wait` (the pause of the lease heartbeat) exist so that a test drives time and does not wait for it. `heartbeat_file`: the file `beat`
         writes (None: none; the service passes HEARTBEAT_FILE). `wall` (epoch seconds, default `time.time`; the injected `clock` when there is one and no `wall`)
-        is the reading `beat` turns into the deadline of the file: the healthcheck compares it with the wall clock of the container."""
+        is the reading `beat` turns into the deadline of the file: the healthcheck compares it with the wall clock of the container. `lane` (a key of `store_jobs.LANES`): it
+        takes only the jobs of that lane, and its log lines say so; None: every job. `heartbeat` and `stopping` are what the lanes of a process share (`lane_workers`)."""
         self.store, self.settings = store, settings
         self.store.max_attempts = settings.max_attempts  # the cap `claim_job` applies to a job whose lease expired (`attempts_exhausted`); same value as the retry policy below
         self.id = worker_id or socket.gethostname()+':'+str(uuid.uuid4())
-        if providers is None:
-            # The language-model provider exists only when the operator turned extraction on (MEMORY_EXTRACT_ENABLED).
-            providers = {'embed': Embeddings(settings)}
-            if getattr(settings, 'extract_enabled', False):
-                providers['extract'] = Ollama(settings)
-        self.providers = providers
-        self.stopping = asyncio.Event()
+        self.lane = lane
+        self.providers = default_providers(settings) if providers is None else providers
+        self.stopping = stopping or asyncio.Event()
         self.clock = clock or time.monotonic
         self.rng = rng or random.random
         self._wait = waiter or self._wait_or_stop
@@ -121,30 +151,28 @@ class Worker:
         self.wall = wall or (clock if clock else time.time)
         self.last_store_ok = None  # `clock()` of the last access to the database that worked; None until the first one (R-01: an outage, or a start without database, must not look healthy)
         self.store_failures = 0  # consecutive failures of the database or of the loop; any access that works sets it back to 0
-        self.heartbeat_file = heartbeat_file
-        self._beat_failed = False
+        self.heartbeat = heartbeat or Heartbeat(heartbeat_file, (lane,))
+
+    def _log_event(self, event, level='info', **fields):
+        """`observability.log_event`, with the lane when there is one."""
+        observability.log_event(event, level, **fields, **({'lane': self.lane} if self.lane else {}))
+
+    def _log_failure(self, event, exc, level='error', **fields):
+        observability.log_failure(event, exc, level, **fields, **({'lane': self.lane} if self.lane else {}))
 
     def beat(self, allowance=None):
         """Write the heartbeat file: the DEADLINE (epoch seconds) by which the next beat is due, `allowance` + HEARTBEAT_MARGIN seconds from now (default: the longest
         wait of a loop turn, MEMORY_WORKER_DB_BACKOFF_MAX; a lease renewal passes its period lease/3). It says whether it wrote. It writes nothing before the first access
         to the database that worked, nor when the last one is older than STORE_OK_MAX_AGE: a worker that loops over a database it cannot reach must not look healthy
         (R-01), and the deadline it left then simply passes, for any lease. The healthcheck is `unhealthy` once it has passed. A file that cannot be written is logged
-        once and never stops the worker."""
-        if not self.heartbeat_file:
+        once and never stops the worker. With two lanes the file holds the earliest of their deadlines (`Heartbeat`)."""
+        if not self.heartbeat.path:
             return False
         if self.last_store_ok is None or self.clock()-self.last_store_ok > STORE_OK_MAX_AGE:
             return False
         if allowance is None:
             allowance = max(IDLE_SECONDS, getattr(self.settings, 'worker_db_backoff_max', DEFAULT_BACKOFF_MAX))
-        try:
-            with open(self.heartbeat_file, 'w', encoding='utf-8') as handle:
-                handle.write(f'{self.wall()+allowance+HEARTBEAT_MARGIN:.3f}' + chr(10))
-        except OSError as exc:
-            if not self._beat_failed:
-                self._beat_failed = True
-                observability.log_failure('heartbeat_file_failed', exc, 'warning')
-            return False
-        return True
+        return self.heartbeat.write(self.lane, self.wall()+allowance+HEARTBEAT_MARGIN)
 
     async def _wait_or_stop(self, seconds):
         """Wait `seconds`, or less when the worker is told to stop: a stop never waits for a backoff."""
@@ -163,7 +191,7 @@ class Worker:
             if not is_store_unavailable(exc):
                 raise
             self.store_failures += 1
-            observability.log_failure('store_unavailable', exc, 'warning', reason=stage, count=self.store_failures)
+            self._log_failure('store_unavailable', exc, 'warning', reason=stage, count=self.store_failures)
             raise StoreUnavailable(getattr(exc, 'cause_type', None) or type(exc).__name__) from None
         self.store_failures = 0
         self.last_store_ok = self.clock()
@@ -176,7 +204,7 @@ class Worker:
         try:
             row = await self._store('read', job_outcome, self.store, job['id'], job['fence'])
         except Exception as exc:  # StoreUnavailable (also logged by `_store`) or any other error: not proven
-            observability.log_failure('job_outcome_unread', exc, 'warning', reason=stage)
+            self._log_failure('job_outcome_unread', exc, 'warning', reason=stage)
             return False
         if not row:
             return False
@@ -201,7 +229,7 @@ class Worker:
         if budget is None:
             budget = self.settings.lease_seconds
         def abandon(reason):
-            observability.log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':'+reason)  # `reason` is `<stage>:<why>`, e.g. complete:lease_expired
+            self._log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':'+reason)  # `reason` is `<stage>:<why>`, e.g. complete:lease_expired
             raise Abandoned(reason)
         failures, first = 0, None
         while True:
@@ -214,10 +242,10 @@ class Worker:
                 if not is_store_transient(exc):
                     raise
                 transient = exc
-                observability.log_failure('store_retry', exc, 'warning', reason=stage, count=failures+1)
+                self._log_failure('store_retry', exc, 'warning', reason=stage, count=failures+1)
             else:
                 if written is False:
-                    observability.log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':fence')
+                    self._log_event('job_write_abandoned', 'warning', destination=destination, reason=stage+':fence')
                 return written
             failures += 1
             if first is None:
@@ -267,7 +295,10 @@ class Worker:
             return False
 
     async def run_once(self):
-        job = await self._store('claim', self.store.claim_job, self.id, self.settings.lease_seconds)
+        if self.lane:
+            job = await self._store('claim', claim, self.store, self.id, self.settings.lease_seconds, self.lane)
+        else:
+            job = await self._store('claim', self.store.claim_job, self.id, self.settings.lease_seconds)
         if not job:
             return False
         lost = asyncio.Event()
@@ -305,7 +336,7 @@ class Worker:
                     if renewed:
                         lease[0] = beat+self.settings.lease_seconds
                     else:
-                        observability.log_event('lease_lost', 'warning', destination=destination)
+                        self._log_event('lease_lost', 'warning', destination=destination)
                         lost.set()
                         cancel_work()
                         return
@@ -315,11 +346,11 @@ class Worker:
                     continue  # logged by `_store`: the lease is what the database says, so it is asked again after a short wait; the job is lost only when it says so
                 except Exception as exc:
                     if is_store_transient(exc):  # the database answered with an error worth repeating: asked again after a short wait while the lease lives
-                        observability.log_failure('store_retry', exc, 'warning', reason='heartbeat')
+                        self._log_failure('store_retry', exc, 'warning', reason='heartbeat')
                         misses += 1
                         wait = retry_wait(misses)
                         continue
-                    observability.log_failure('heartbeat_failed', exc, 'warning', destination=destination)
+                    self._log_failure('heartbeat_failed', exc, 'warning', destination=destination)
                     lost.set()
                     cancel_work()
                     return
@@ -365,7 +396,7 @@ class Worker:
                 receipt = await work[0]
             except asyncio.CancelledError:
                 if lost.is_set() and work[0].cancelled() and not asyncio.current_task().cancelling():  # the heartbeat cancelled the call, not whoever runs this worker
-                    observability.log_event('job_cancelled', 'warning', destination=destination, reason='lease_lost')
+                    self._log_event('job_cancelled', 'warning', destination=destination, reason='lease_lost')
                     outcome = 'lost'
                     return True
                 raise
@@ -377,7 +408,7 @@ class Worker:
                 outcome = 'lost'  # the lease or fence was no longer ours: somebody else owns the job, nothing was completed
             else:
                 outcome, written = 'completed', True
-                observability.log_event('job_completed', destination=destination, duration_ms=observability.elapsed_ms(started))
+                self._log_event('job_completed', destination=destination, duration_ms=observability.elapsed_ms(started))
         except Abandoned:
             outcome = 'lost'  # already logged (`job_write_abandoned`): the job stays as the database has it and is claimed again
         except StoreUnavailable:
@@ -385,25 +416,25 @@ class Worker:
             # It stays `running` and is claimed again when its lease expires (the attempt of this claim is spent; `complete_job`/`fail_job` are retried in place instead).
             outcome = 'lost'
         except ProviderError as exc:
-            observability.log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
+            self._log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = None
                 if exc.retryable and job['attempts'] < self.settings.max_attempts:
                     retry_at = datetime.now(timezone.utc)+timedelta(seconds=min(60, 2**job['attempts']))
                 await failed(exc.code, retry_at, False)
         except TimeoutError as exc:
-            observability.log_failure('job_failed', exc, 'warning', destination=destination, code='provider_timeout', duration_ms=observability.elapsed_ms(started))
+            self._log_failure('job_failed', exc, 'warning', destination=destination, code='provider_timeout', duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = datetime.now(timezone.utc)+timedelta(seconds=30) if job['attempts'] < self.settings.max_attempts else None
                 await failed('provider_timeout', retry_at, False)
         except MemoryError as exc:
-            observability.log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
+            self._log_failure('job_failed', exc, 'warning', destination=destination, code=exc.code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 await failed(exc.code)
         except Exception as exc:
             # An error of the database that is not an outage (a cancelled query, a lock timeout...) is told apart from a provider failure by its code.
             code = 'store_error' if is_store_error(exc) else 'provider_error'
-            observability.log_failure('job_failed', exc, 'error', destination=destination, code=code, duration_ms=observability.elapsed_ms(started))
+            self._log_failure('job_failed', exc, 'error', destination=destination, code=code, duration_ms=observability.elapsed_ms(started))
             if not lost.is_set():
                 retry_at = None
                 if is_store_transient(exc) and job['attempts'] < self.settings.max_attempts:
@@ -431,13 +462,60 @@ class Worker:
                 if not isinstance(exc, StoreUnavailable):  # a database failure is already logged and counted by `_store`
                     self.store_failures += 1
                     unavailable = is_store_unavailable(exc)
-                    observability.log_failure('store_unavailable' if unavailable else 'worker_loop_error', exc, 'warning' if unavailable else 'error',
+                    self._log_failure('store_unavailable' if unavailable else 'worker_loop_error', exc, 'warning' if unavailable else 'error',
                                               reason='loop', count=self.store_failures)
             if self.store_failures:
                 self.beat()  # a job that ended with its renewals working may leave the last beat older than this wait: the deadline covers the wait that follows (a database that is down gives no beat)
                 await self._wait(backoff_delay(self.store_failures, cap, self.rng))
             elif not worked:
                 await self._wait(IDLE_SECONDS)
+
+
+def lane_workers(store, settings, providers=None, *, heartbeat_file=None, **options):
+    """What the process runs (MEMORY_WORKER_LANES): with 2, one worker for each lane, so that an extraction does not hold back what is found by meaning; with 1, a single one that takes every job.
+    The two share the store, the providers, the heartbeat and the notice to stop; each one has its own identifier, count of failures and waits. `options` are those of `Worker`."""
+    if getattr(settings, 'worker_lanes', DEFAULT_WORKER_LANES) == 1:
+        return [Worker(store, settings, providers, heartbeat_file=heartbeat_file, **options)]
+    if providers is None:
+        providers = default_providers(settings)
+    heartbeat, stopping = Heartbeat(heartbeat_file, LANES), asyncio.Event()
+    return [Worker(store, settings, providers, lane=lane, heartbeat=heartbeat, stopping=stopping, **options) for lane in LANES]
+
+
+async def run_lanes(workers):
+    """Run what `lane_workers` gives until the process is told to stop. A lane that ends by itself takes the other with it and its error is raised: the process ends and Docker starts it again,
+    because one lane alone would leave half of the queue still without anybody noticing. Once it stops, both have STOP_SECONDS to end the job in hand; one that needs more is let go as if the
+    process had been killed: nothing of it is written, and it goes back to the queue when its lease ends."""
+    if len(workers) == 1:
+        return await workers[0].run()
+    stopping = workers[0].stopping
+    lanes = {asyncio.create_task(one.run(), name=one.lane): one.lane for one in workers}
+    told = asyncio.create_task(stopping.wait())
+    errors = []
+
+    def ended(tasks):
+        for task in tasks:
+            error = RuntimeError(f'the lane {lanes[task]} was cancelled') if task.cancelled() else task.exception()
+            if error:
+                observability.log_failure('worker_lane_failed', error, lane=lanes[task])
+                errors.append(error)
+    try:
+        done, _ = await asyncio.wait([told, *lanes], return_when=asyncio.FIRST_COMPLETED)
+        first = done - {told}
+        ended(first)
+        stopping.set()
+        rest = lanes.keys() - first
+        if rest:
+            done, late = await asyncio.wait(rest, timeout=STOP_SECONDS)
+            ended(done)
+            for task in late:
+                observability.log_event('worker_stop_timeout', 'warning', lane=lanes[task])
+    finally:
+        for task in (told, *lanes):
+            task.cancel()
+        await asyncio.gather(told, *lanes, return_exceptions=True)
+    if errors:
+        raise errors[0]
 
 
 async def keep_reviewing(maintenance, stopping):
@@ -457,20 +535,21 @@ async def serve():
     store.extraction_enabled = getattr(settings, 'extract_enabled', False)
     attach_pool(store, settings, 'worker')
     generation.watch()
-    worker = Worker(store, settings, heartbeat_file=HEARTBEAT_FILE)
+    workers = lane_workers(store, settings, heartbeat_file=HEARTBEAT_FILE)
+    stopping = workers[0].stopping
     tcp = (settings.keepalives_idle, settings.keepalives_interval, settings.keepalives_count, settings.tcp_user_timeout_ms)
     maintenance = review.Maintenance(Store(service_conninfo(settings.dsn, settings.connect_timeout, tcp=tcp)), settings.archive_after_days)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            loop.add_signal_handler(sig, worker.stopping.set)
+            loop.add_signal_handler(sig, stopping.set)
         except NotImplementedError:
             pass
-    reviewing = asyncio.create_task(keep_reviewing(maintenance, worker.stopping))
+    reviewing = asyncio.create_task(keep_reviewing(maintenance, stopping))
     try:
-        await worker.run()
+        await run_lanes(workers)
     finally:
-        worker.stopping.set()
+        stopping.set()
         await asyncio.to_thread(maintenance.stop)
         await reviewing
         await asyncio.to_thread(close_pool, store)  # the connections are closed on SIGTERM too: the process leaves no session behind in PostgreSQL
