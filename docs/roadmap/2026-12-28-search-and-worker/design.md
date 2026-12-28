@@ -78,7 +78,8 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 - **Dos `Worker` en el mismo proceso**, uno por carril, con identificadores distintos. Comparten el almacén y los proveedores. Cada uno lleva su cuenta de fallos y su espera.
 - **Un solo latido.** Un objeto común guarda el plazo de cada carril y escribe el menor en `/tmp/kairos-worker-heartbeat`. Un carril parado deja de mover el suyo, y el fichero caduca. El `healthcheck` del Compose no cambia.
 - **Si un carril termina con un error que no esperaba**, el proceso entero para y Docker lo levanta. Nunca queda uno solo trabajando sin que se note.
-- **Al parar**, los dos reciben el aviso a la vez, con las reglas de hoy.
+- **Al parar**, los dos reciben el aviso a la vez y tienen 35 segundos. Lo que no acaba se suelta: vuelve a la cola cuando caduca su turno, y gasta un intento. Así el proceso cierra sus conexiones y sale bien antes de los 45 segundos en que Docker lo mata. El límite sirve también cuando un carril falla: el otro no retiene el proceso. Con un solo carril no se aplica.
+- **Con la base caída**, cada carril registra sus propios avisos, con su `lane`.
 - **`MEMORY_WORKER_LANES`**: `2` por defecto. Con `1` hay un único `Worker` sin carril, como en la 0.12.1. Cualquier otro valor impide arrancar y nombra la variable.
 - Los registros de los trabajos ganan `lane`. Las métricas no cambian de nombre ni de etiquetas.
 
