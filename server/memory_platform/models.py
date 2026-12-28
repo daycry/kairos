@@ -1008,6 +1008,20 @@ class TrashPage(Model):
     has_more: bool
 
 
+class JobsRetry(Model):
+    """`failed`: the ones that `GET /v1/jobs?retryable=true` lists. `unknown`: the ones without a confirmed result; Kairos checks whether the content arrived before it sends it again."""
+    project_id: Annotated[str, Field(max_length=200)]
+    state: Literal['failed', 'unknown'] = 'failed'
+    limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 50
+    cursor: Annotated[str, Field(max_length=1000, description='`next_cursor` of the answer before, with the same project and state.')] | None = None
+
+class JobsRetried(Model):
+    """`skipped`: somebody else was changing them, or they were no longer in that state. They are not in the next page."""
+    retried: int
+    skipped: int
+    has_more: bool
+    next_cursor: str | None
+
 class TrashRestore(Model):
     version: Annotated[int, Field(ge=1, le=2_147_483_646, strict=True, description='The version of the withdrawal, as the list gives it')]
     extract: bool = Field(False, description='Ask to extract again when what was extracted from it does not come back')

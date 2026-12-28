@@ -561,6 +561,26 @@ A document with the same hash but another UUID does not confirm the right delive
 
 For an explicitly authorised retirement use `revoke_document` with the UUID and the next remote version. Keep the tombstone and check its state. Publishing a retired ID again does not bring it back. To reorganise the categories of a current source, publish its next version instead of creating duplicates.
 
+## Retry several jobs with one request
+
+`POST /v1/jobs/retry` sends the failed jobs of a project again, up to 50 in each request, the newest first. It needs write permission, and it spends one request and one write of the quota, however many they are.
+
+```json
+{"project_id": "my-project", "state": "failed", "limit": 50}
+```
+
+| Field | What it is |
+|---|---|
+| `state` | `failed`, the default: the same ones that `GET /v1/jobs?retryable=true` gives. `unknown`: the ones left without a confirmed result. Kairos checks whether the content arrived before it sends it again |
+| `limit` | From 1 to 50; 50 by default |
+| `cursor` | The `next_cursor` of the answer before, with the same project and the same `state` |
+
+```json
+{"retried": 48, "skipped": 2, "has_more": true, "next_cursor": "…"}
+```
+
+`skipped` are the ones that somebody else was changing at that moment, or that were no longer in that state. They are not in the next page: start again without `cursor` to see them. Always go on with `next_cursor`: the ones that fail again, and the `unknown` ones not checked yet, would come first again.
+
 ## How far the automation goes
 
 The basic MCP installation offers explicit operations; custom-agents decides when to call them. [`kairos-mem`](https://github.com/daycry/kairos-mem) adds the automatic part: with the hooks of each client it saves the decisions and pending items of a session, and gives them to the agent in the next one. It does not cover every action or every runtime. You can reuse it without writing another publisher. Both modes require consent, policy and current authorisation per project.

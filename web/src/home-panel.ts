@@ -131,7 +131,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     const id = item.project_id; const title = projects.find(project => project.id === id)?.title ?? ''; const credential = item.credential_id; const named = item.name ?? '';
     if (item.kind === 'jobs_failed' && id) {
       const actions: HTMLButtonElement[] = []; let more: HTMLElement | undefined;
-      if (item.action === 'retry' && may(id, 'write')) actions.push(action('Reintentar', title, () => ask('Reintentar los trabajos', ['Se vuelven a enviar los trabajos fallidos de «', name(id), `», hasta ${batch} cada vez.`], () => resend(id, { retryable: 'true' })), 'button primary'));
+      if (item.action === 'retry' && may(id, 'write')) actions.push(action('Reintentar', title, () => ask('Reintentar los trabajos', ['Se vuelven a enviar los trabajos fallidos de «', name(id), `», hasta ${batch} cada vez.`], () => resend(id, 'failed')), 'button primary'));
       if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', title, () => go('diagnostics', 'operations', { project: id, filter: 'retryable' })));
       else if (actions.length) { more = el('div', 'home-causes'); more.setAttribute('aria-live', 'polite'); actions.push(why(id, title, more)); }
       return actions.length ? { said: [amount(item.count ?? 0, ['trabajo fallido', 'trabajos fallidos'], item.capped), ' en ', name(id), '. Esa memoria está guardada, pero aún no sale en todas las búsquedas.'], actions, more } : undefined;
@@ -165,7 +165,7 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
   /** Jobs whose destination may have received the content: neither done nor failed until somebody asks. */
   function unresolved(project: OverviewProject): Notice | undefined {
     const id = project.project_id; const count = project.jobs?.counts.unknown ?? 0; if (!count || !may(id, 'write')) return undefined;
-    const actions = [action('Conciliar resultado', project.title, () => ask('Conciliar los trabajos', ['Kairos comprueba si «', name(id), `» ya tiene el contenido antes de volver a enviarlo, hasta ${batch} trabajos cada vez.`], () => resend(id, { state: 'unknown' })))];
+    const actions = [action('Conciliar resultado', project.title, () => ask('Conciliar los trabajos', ['Kairos comprueba si «', name(id), `» ya tiene el contenido antes de volver a enviarlo, hasta ${batch} trabajos cada vez.`], () => resend(id, 'unknown')))];
     if (canOpenDiagnostics(capabilities)) actions.push(action('Revisar', project.title, () => go('diagnostics', 'operations', { project: id, filter: 'unknown' })));
     return { said: [amount(count, ['trabajo', 'trabajos'], project.jobs?.capped.includes('unknown')), ' sin resultado confirmado en ', name(id), '.'], actions };
   }
@@ -190,20 +190,12 @@ export function mountHome(options: HomePanel): () => Promise<boolean> {
     try { said = await run(); } catch (error) { said = formatError(error); }
     if (!signal.aborted) { await read(said); if (!signal.aborted) status.focus(); }
   }
-  /** One batch. A job that is refused is not the others' problem; a refusal of everything, or no connection, is. */
-  async function resend(id: string, which: Record<string, string>): Promise<string> {
-    const key = JSON.stringify([id, which]); const query = new URLSearchParams({ project_id: id, ...which, order: 'recent', limit: String(batch) }); const from = reached.get(key); if (from) query.set('cursor', from);
-    const page = await api.request<{ items: Row[]; has_more?: boolean; next_cursor?: string | null }>(`/v1/jobs?${query}`, 'GET', undefined, signal); const jobs = rows(page); let sent = 0; let refused = 0;
-    for (const job of jobs) {
-      if (signal.aborted) return '';
-      try { await api.request(`/v1/jobs/${encodeURIComponent(text(job.id ?? job.job_id))}/retry`, 'POST', undefined, signal); sent++; }
-      catch (error) {
-        if (!(error instanceof MemoryApiError) || [0, 401, 403, 429].includes(error.status)) return `Se han reintentado ${sent} de ${jobs.length}. ${formatError(error)}`;
-        refused++;
-      }
-    }
-    const more = !!page.has_more && !!page.next_cursor; if (more) reached.set(key, page.next_cursor!); else reached.delete(key);
-    const said = [sent ? `En marcha otra vez: ${amount(sent, ['trabajo', 'trabajos'])}. Si alguno vuelve a fallar, saldrá aquí.` : '', refused ? `${refused} no se ${refused === 1 ? 'pudo' : 'pudieron'} reintentar.` : '', more ? 'Quedan más: vuelve a pulsar para seguir.' : ''];
+  /** One batch, with one request: what fails again does not hide the older ones, because the next press goes on from `next_cursor`. */
+  async function resend(id: string, state: 'failed' | 'unknown'): Promise<string> {
+    const key = JSON.stringify([id, state]); const from = reached.get(key);
+    const done = await api.request<{ retried: number; skipped: number; has_more: boolean; next_cursor: string | null }>('/v1/jobs/retry', 'POST', { project_id: id, state, limit: batch, ...(from ? { cursor: from } : {}) }, signal);
+    const more = done.has_more && !!done.next_cursor; if (more) reached.set(key, done.next_cursor!); else reached.delete(key);
+    const said = [done.retried ? `En marcha otra vez: ${amount(done.retried, ['trabajo', 'trabajos'])}. Si alguno vuelve a fallar, saldrá aquí.` : '', done.skipped ? `${done.skipped} no se ${done.skipped === 1 ? 'pudo' : 'pudieron'} reintentar.` : '', more ? 'Quedan más: vuelve a pulsar para seguir.' : ''];
     return said.filter(Boolean).join(' ') || (from ? 'Has llegado al final de la lista. Vuelve a pulsar para empezar otra vez.' : 'Ya no queda ninguno.');
   }
   /** The policy is written whole: read it first, so that only what the button says changes. */

@@ -23,7 +23,7 @@ generacion:
 | **Solicitante** | Daycry |
 | **Responsable** | Daycry; implementa y revisa Opus 5.6 |
 | **Origen** | K-20, K-21, K-23 y K-27 de la [auditoría de la 0.9.0](../2026-12-25-production-ready/analysis.md) |
-| **Diseño** | `design.md`, que escribe T-01 y mandará sobre este plan |
+| **Diseño** | [`design.md`](design.md), que manda sobre este plan |
 | **Tareas** | [`tasks.md`](tasks.md) |
 
 **Aprobado el 2026-12-28.** Las dos preguntas que tenía [ya están decididas](#las-dos-preguntas-del-plan); el usuario dio el visto bueno para programarlo el mismo día. Una revisión independiente lo contrastó con el código antes de empezar: encontró 4 fallos graves del plan, ya corregidos aquí.
@@ -46,8 +46,8 @@ Leído en el código de `main` (`45c0e3bb`, la 0.13.0). `mp/` es `server/memory_
 
 La auditoría leyó la 0.9.0. Al mirar el código de hoy, cuatro propuestas cambian:
 
-1. **Borrar trabajos terminados liberará poco.** Las capturas citan los trabajos de sus memorias, y no se borran salvo que alguien lo pida. Quedan los de versiones viejas de documentos, que no cita nadie. Los vectores van primero.
-2. **Subir el número de búsquedas a la vez no ayuda en el paquete rápido.** La cola solo se movería al servicio de embeddings. Ahí sirve más no repetir cálculos y dejar pasar primero a quien busca.
+1. **Borrar trabajos terminados liberaría poco, y no se hará.** Las capturas citan los trabajos de sus memorias, y no se borran salvo que alguien lo pida. Quedan los de versiones viejas de documentos, que no cita nadie: 80 de 480 en la medida de T-01. Lo que pesa son los vectores.
+2. **Subir el número de búsquedas a la vez no ayuda en el paquete rápido.** La cola solo se movería al servicio de embeddings. Ahí sirve más no repetir cálculos y que quien busca no espere a la indexación.
 3. **Reutilizar la conexión sí compensa.** Parecía que no, porque los servicios están en la misma máquina. Medido en T-01 con el equipo cargado: 147 ms con una conexión nueva y 69 ms con una abierta.
 4. **El paquete rápido ya restaura con una orden** desde la 0.10.0. Falta el despliegue avanzado.
 
@@ -109,7 +109,7 @@ T-01 va primero, con su diseño revisado antes de programar. Después hay cuatro
 | La limpieza borra el vector de algo vigente | Baja | Alto: deja de encontrarse por significado | Se bloquea la memoria y se repite la condición antes de borrar. Una prueba por estado, y otra con el worker reindexando a la vez |
 | Algo vuelve a estar vigente por un camino que nadie reindexa | Media | Alto: no se encuentra por significado y nadie lo avisa | T-01 lista los caminos y T-02 prueba cada uno |
 | Un borrado grande frena la base de datos o la búsqueda | Media | Medio | Lotes pequeños y con pausa. Se mide la búsqueda durante la primera limpieza |
-| Dejar pasar a quien busca para la indexación | Baja | Medio | Prueba con búsquedas continuas |
+| Las búsquedas frenan la indexación | Baja | Medio | Cada una tiene su turno. Medido: de 22 a 18 lotes por minuto con búsquedas continuas |
 | Una restauración a medias deja Kairos sin base de datos | Baja | Muy alto | Los dos cambios de nombre van juntos, la base anterior no se borra nunca, y se prueba un corte en cada paso |
 | Restaurar o volver atrás trae textos borrados para siempre, o reabre accesos retirados | Alta si no se hace nada | Muy alto: privacidad y seguridad | Se vuelven a aplicar antes de arrancar. Si la base actual no se puede leer, no arranca sin confirmación |
 | La clave privada queda expuesta en el servidor | Baja | Muy alto | No se usa salvo que se dé su ruta. Contenedor sin red, y ninguna copia. La guía recomienda quitarla del servidor al acabar |
@@ -121,11 +121,13 @@ Los rellenan T-01 y T-10.
 
 | Medida | Antes | Después |
 |---|---|---|
-| Espacio de los vectores con 10.000 memorias de varias versiones | — | — |
-| Búsqueda por significado en esa base, p50 y p95 | — | — |
-| Trabajos terminados que se pueden borrar | — | — |
-| Espera por el vector con 1, 4 y 8 búsquedas a la vez, sin indexación | — | — |
-| Lo mismo, con un documento largo indexándose | — | — |
+| Espacio de los vectores de 5.000 memorias con 3 versiones: dos de cada tres sobran | 120 MB, unos 8 KB cada uno | — |
+| Búsqueda por significado en esa base (40 búsquedas) | mediana 329 ms · p95 411 ms | Tras borrar a mano los que sobran: mediana 262 ms · p95 358 ms, con la misma respuesta en 39 de 40 |
+| Borrar 10.000 vectores y compactar después el índice | — | 0,4 s y 56 s: por eso la limpieza diaria lleva un tope |
+| Trabajos terminados que se pueden borrar | 80 de 480, los de versiones viejas de documentos | No se borran: no compensa |
+| Espera por el vector con 1, 4 y 8 búsquedas a la vez, sin indexación (medianas) | 126 · 283 · 551 ms | — |
+| Lo mismo, con un documento largo indexándose | 2,8 · 7,5 · 12,2 s | Prototipo: 0,2 · 0,5 · 1,1 s |
+| Memoria máxima del servicio de embeddings, con todo a la vez | 665 MB | Prototipo: 671 MB |
 | Vector de una búsqueda, con conexión nueva y con una abierta (medianas de 40, equipo cargado) | 147 ms y 69 ms: la 0.13.0 abre una nueva cada vez | — |
 | Peticiones para reintentar 50 trabajos | 51: una para leerlos y 50 para reintentarlos (leído, no medido) | — |
 | Tiempo de la restauración completa, con el servicio parado | — | — |
@@ -135,7 +137,7 @@ Los rellenan T-01 y T-10.
 - **Borrar capturas.** Se puede desde antes con `MEMORY_RETENTION_EVENTS_DAYS`, y cambia respuestas que se ven. Sigue siendo decisión de cada instalación.
 - **Encoger los ficheros de la base.** El sitio liberado se reutiliza, pero devolverlo al disco obliga a parar o a bloquear tablas.
 - **Varias API a la vez (N-03)** y el sondeo único de la actividad (K-28).
-- **Cambiar la versión recomendada de `kairos-mem`** a la 1.14.0, que deja de admitir OpenCode 1. T-10 la prueba; recomendarla lo decide el usuario.
+- **Cambiar la versión recomendada de `kairos-mem`** a la rama 1.14, que deja de admitir OpenCode 1. T-10 la prueba; recomendarla lo decide el usuario.
 - **Portal en inglés (K-26)** y las entregas 3 a 5 de memory-learning.
 - **Desplegar en el VPS.** Este plan prepara el producto; la instalación es otro trabajo.
 

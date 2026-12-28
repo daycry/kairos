@@ -547,6 +547,26 @@ Un documento con igual hash pero otro UUID no confirma automáticamente la entre
 
 Para una retirada explícitamente autorizada usa `revoke_document` con el UUID y la siguiente versión remota. Conserva el tombstone y comprueba su estado. Un ID retirado no se resucita publicándolo de nuevo. Para reorganizar categorías de una fuente vigente, publica su siguiente versión en vez de crear duplicados.
 
+## Reintentar varios trabajos con una petición
+
+`POST /v1/jobs/retry` vuelve a enviar los trabajos fallidos de un proyecto, hasta 50 por petición, los más recientes primero. Necesita permiso de escritura y gasta una petición y una escritura de la cuota, sean cuantos sean.
+
+```json
+{"project_id": "mi-proyecto", "state": "failed", "limit": 50}
+```
+
+| Campo | Qué es |
+|---|---|
+| `state` | `failed`, por defecto: los mismos que da `GET /v1/jobs?retryable=true`. `unknown`: los que quedaron sin resultado confirmado. Kairos comprueba si el contenido llegó antes de volver a enviarlo |
+| `limit` | De 1 a 50; 50 por defecto |
+| `cursor` | El `next_cursor` de la respuesta anterior, con el mismo proyecto y el mismo `state` |
+
+```json
+{"retried": 48, "skipped": 2, "has_more": true, "next_cursor": "…"}
+```
+
+`skipped` son los que otro estaba cambiando en ese momento o ya no estaban en ese estado. No salen en la página siguiente: empieza otra vez sin `cursor` para volver a verlos. Sigue siempre con `next_cursor`: los que fallan otra vez, y los `unknown` que aún no se han comprobado, volverían a salir los primeros.
+
 ## Alcance de la automatización
 
 La instalación MCP básica ofrece operaciones explícitas; custom-agents decide cuándo llamarlas. [`kairos-mem`](https://github.com/daycry/kairos-mem) añade la parte automática: con los hooks de cada cliente guarda las decisiones y los pendientes de una sesión y se los da al agente en la siguiente. No cubre todas las acciones ni todos los runtimes. Puede reutilizarse sin escribir otro publicador. En ambos modos se exige consentimiento, política y autorización actual por proyecto.

@@ -150,6 +150,11 @@ TRASH_ERRORS = {
     403: {'model': m.Error, 'description': 'The credential does not both write and read in this project'},
     404: {'model': m.Error, 'description': 'No such project for this credential'},
 }
+JOBS_RETRY_ERRORS = {
+    401: ACCESS_ERRORS[401],
+    403: {'model': m.Error, 'description': 'The credential does not write in this project, or it is a session without an allowed origin and the CSRF token'},
+    404: {'model': m.Error, 'description': 'No such project for this credential'},
+}
 TRASH_RESTORE_ERRORS = {
     401: ACCESS_ERRORS[401],
     403: {'model': m.Error, 'description': 'capture_disabled: the project does not capture. forbidden: the credential does not write in this project, or does not validate and what comes back was validated, or '
@@ -1051,6 +1056,11 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
     @app.get('/v1/stats', operation_id='memory_stats')
     def stats(project_id: str, actor=Depends(identity)):
         return store.stats(actor, project_id)
+
+    @app.post('/v1/jobs/retry', operation_id='memory_retry_jobs', response_model=m.JobsRetried, responses=JOBS_RETRY_ERRORS)
+    def retry_many(payload: m.JobsRetry, actor=Depends(identity)):
+        from .job_retry import retry_jobs
+        return retry_jobs(store, actor, payload.project_id, payload.state, payload.limit, payload.cursor)
 
     @app.post('/v1/jobs/{job_id}/retry', operation_id='memory_retry_job')
     def retry(job_id: str, actor=Depends(identity)):
