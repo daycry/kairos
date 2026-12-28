@@ -168,7 +168,7 @@ Con `highlight: true`, cada resultado de `POST /v1/search` trae además:
 
 - Los trozos, unidos, son el texto tal como está guardado. Es texto, nunca HTML: ponlo en la página como texto.
 - Se marcan las palabras de la consulta sin distinguir mayúsculas ni acentos, y las formas que la búsqueda da por iguales, como `factura` y `facturas`.
-- Si nada va marcado, lo que coincide no está en el título ni en el texto: el resultado ha salido por su significado, por un título parecido o por otro campo, como la corrección.
+- Si nada va marcado, lo que coincide no está en el título ni en el texto: el resultado ha salido por su significado, por un título parecido o por otro campo, como la corrección. En un texto muy largo, también puede estar más allá de lo que se mira.
 - Si el servidor no puede marcar a tiempo, el resultado llega sin `highlight`. Usa entonces `excerpt`.
 - `features.search_highlight` y `features.search_dates` de `/v1/auth/me` dicen si el servidor los admite.
 

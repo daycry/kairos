@@ -106,3 +106,20 @@ test('another account does not inherit the choice', async () => {
   await app.click('⚙ Proyecto'); who = 'bea-id'; await app.fill('title', 'Nuevo'); await app.fill('id', 'nuevo'); await app.submit('id'); await app.click('⌕ Buscar');
   assert.match(within(app.mount, '.project-scope', 'summary').textContent, /Buscas en 20 de 25/);
 });
+
+test('the page says the projects where it looked: a late activity changes nothing, and one read again is drawn', async () => {
+  const known = overview; const ticked = app => choices(app).map((input, place) => input.checked && ids[place]).filter(Boolean);
+  try {
+    let release; overview = path => new Promise(resolve => { release = () => resolve(known(path)); }); const late = await crowded(); late.named('q').value = 'cola'; await late.submit('q'); await new Promise(resolve => setTimeout(resolve, 1600)); await late.fill('q', 'cola');
+    assert.equal(searches(late).length, 1); release(); await late.fill('q', 'cola'); assert.deepEqual(ticked(late), searches(late)[0].project_ids); assert.equal(ticked(late).includes('p23'), false);
+    let times = 0; overview = path => times++ ? known(path) : new Response('{}', { status: 503 }); const again = await crowded(); await look(again); assert.ok(searches(again)[0].project_ids.includes('p23')); assert.deepEqual(ticked(again), searches(again)[0].project_ids);
+  } finally { overview = known; }
+});
+
+test('clearing the filters while it waits asks nothing, and what is asked is what was sent', async () => {
+  const known = overview; let release; overview = path => new Promise(resolve => { release = () => resolve(known(path)); });
+  try {
+    const app = await crowded(); app.named('q').value = 'cola'; await app.submit('q'); await app.click('Limpiar filtros'); release(); await app.fill('q', ''); assert.equal(searches(app).length, 0);
+    const other = await crowded(); other.named('q').value = 'cola'; await other.submit('q'); await other.fill('q', 'otra'); release(); await other.fill('q', 'otra'); assert.deepEqual(searches(other).map(body => body.q), ['cola']); assert.ok(searches(other)[0].project_ids.includes('p23'));
+  } finally { overview = known; }
+});

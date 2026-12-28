@@ -117,25 +117,34 @@ def window(text, marks):
     return start, end
 
 
+def shares(lengths, total):
+    """How much is looked at in each text so that all together stay within `total`: the short ones whole, and the long ones what is left, in equal parts."""
+    out, left = [0]*len(lengths), total
+    for done, place in enumerate(sorted(range(len(lengths)), key=lengths.__getitem__)):
+        out[place] = min(lengths[place], left//(len(lengths)-done))
+        left -= out[place]
+    return out
+
+
 def highlights(store, q, hits, until=None):
-    """One `highlight` for each hit, or None for the ones that `time.monotonic()` did not reach before `until`. `hits`: `{'title', 'content', 'excerpt', 'more'}`; `excerpt` is what is shown when no word matches, and `more` whether there is text before and after it."""
+    """One `highlight` for each hit, or None for the last ones when `time.monotonic()` gets to `until`. `hits`: `{'title', 'content', 'excerpt', 'more'}`; `excerpt` is what is shown when no word
+    matches, and `more` whether there is text before and after it."""
     asked = list(dict.fromkeys(WORD.findall(fold(q))))[:QUERY_WORDS]
     query = Query(q, roots(store, asked) if asked else {})
-    limit = min(MAX_TEXT, MAX_ALL//max(1, len(hits)))
-    read = [(hit, hit['title'], hit['content'][:limit]) for hit in hits]
-    late = lambda: until is not None and time.monotonic() > until
-    found = []
-    for _, title, content in read:
-        if late():
+    # To look for the words is what takes long. It has part of the time, and what it finds is always finished: otherwise a slow machine would do the work and give nothing.
+    now = time.monotonic() if until is not None else 0
+    stop, read, found = until is not None and now+(until-now)*0.6, [], []
+    for hit, looked in zip(hits, shares([min(len(hit['content']), MAX_TEXT) for hit in hits], MAX_ALL)):
+        if until is not None and time.monotonic() > stop:
             break
-        found.append((query.candidates(fold(title)), query.candidates(fold(content))))
-    words = list(dict.fromkeys(word for pair in found for some in pair for _, _, word in some if word not in query.roots))[:MAX_WORDS]
-    given = {**(roots(store, words) if words else {}), **query.roots}
-    meant = {word: query.meant(word, given) for pair in found for some in pair for _, _, word in some}
+        read.append((hit, hit['title'], hit['content'][:looked]))
+        found.append((query.candidates(fold(hit['title'])), query.candidates(fold(read[-1][2]))))
+    words = {word for pair in found for some in pair for _, _, word in some}
+    unknown = [word for word in words if word not in query.roots][:MAX_WORDS]
+    given = {**(roots(store, unknown) if unknown else {}), **query.roots}
+    meant = {word: query.meant(word, given) for word in words}
     out = []
     for (hit, title, content), (in_title, in_content) in zip(read, found):
-        if late():
-            break
         titled, marked = ([(first, last, meant[word]) for first, last, word in some if meant[word]] for some in (in_title, in_content))
         answer = {'title': pieces(title, [mark[:2] for mark in titled])}
         if marked:

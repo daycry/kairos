@@ -56,12 +56,21 @@ class PiecesTests(unittest.TestCase):
         self.assertEqual(marked('factura', '')[2], {'title': [], 'text': [], 'before': False, 'after': False})
         self.assertEqual(marked('🎉 --- !!', 'texto')[1], 'texto', 'a query without words')
 
-    def test_past_its_time_the_rest_of_the_hits_go_without_it(self):
+    def test_past_its_time_the_last_hits_go_without_it_and_what_was_done_is_given(self):
         hit = {'title': 't', 'content': 'la factura', 'excerpt': 'x', 'more': (False, False)}
-        clock = iter([0, 0, 0, 0, 2, 2, 2, 2, 2])
-        with patch.object(highlight, 'roots', lambda _store, words: {word: {word} for word in words}), patch.object(highlight.time, 'monotonic', lambda: next(clock)):
-            found = highlight.highlights(None, 'factura', [hit] * 3, until=1)
-        self.assertEqual([bool(one) for one in found], [True, False, False])
+        for reached in (0, 1, 2, 3):
+            clock = iter([0] + [0.1] * reached + [0.7] + [9] * 20)  # the time ends while it looks for the words, which has 60 % of it
+            with self.subTest(reached=reached), patch.object(highlight, 'roots', lambda _store, words: {word: {word} for word in words}), patch.object(highlight.time, 'monotonic', lambda: next(clock)):
+                found = highlight.highlights(None, 'factura', [hit] * 3, until=1)
+                self.assertEqual([bool(one) for one in found], [place < reached for place in range(3)])
+
+    def test_a_long_text_among_short_ones_is_looked_at_whole(self):
+        long, short = 'relleno ' * 2500 + 'la factura', 'nota'
+        with patch.object(highlight, 'roots', lambda _store, words: {word: {word} for word in words}):
+            found = highlight.highlights(None, 'factura', [{'title': 't', 'content': text, 'excerpt': 'x', 'more': (False, True)} for text in [short] * 99 + [long]])
+        self.assertEqual([piece['text'] for piece in found[-1]['text'] if piece.get('match')], ['factura'])
+        self.assertEqual(highlight.shares([10, 1000, 5, 1000], 115), [10, 50, 5, 50])
+        self.assertEqual((highlight.shares([3, 4], 100), highlight.shares([], 9)), ([3, 4], []))
 
     def test_words_with_signs_and_the_ones_of_a_pattern(self):
         self.assertEqual(marked('store.mjs T-30', 'lib/store.mjs cierra T-30 y T-301')[1], 'lib/[store].[mjs] cierra [T]-[30] y [T]-301')

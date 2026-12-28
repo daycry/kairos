@@ -496,7 +496,7 @@ function searchView(contextMode: boolean): void {
   chooseProjects(filters);
   keepDraft = () => { draft = { q: query.value, layers: chosen.filter(c => c.input.checked).map(c => c.layer), category: cat.value, tags: tags.value, budget: budget?.value ?? kept.budget, from: from?.value ?? kept.from, to: to?.value ?? kept.to }; };
   const actions = el('div', 'search-actions');
-  const reset = button('Limpiar filtros', () => { query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; if (from) from.value = ''; if (to) to.value = ''; sayDates(); chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
+  const reset = button('Limpiar filtros', () => { searchController?.abort(); query.value = ''; cat.value = ''; tags.value = ''; if (budget) budget.value = ''; if (from) from.value = ''; if (to) to.value = ''; sayDates(); chosen.forEach(c => c.input.checked = true); result.replaceChildren(); start(); query.focus(); }, 'button quiet'); actions.append(reset); form.append(actions);
   const result = el('section', 'results'); result.setAttribute('aria-label', 'Resultados de recuperación'); content.append(form, result);
   const start = () => contextMode ? empty(result, 'Prepara la tarea con lo que ya sabes', 'Describe lo que vas a hacer y Kairos reúne en un texto las decisiones, los errores conocidos y sus fuentes.')
     : empty(result, 'Busca en tu conocimiento', 'Busca memoria, documentos y hechos. Cada resultado conserva su origen y su estado de validación.');
@@ -508,8 +508,8 @@ function searchView(contextMode: boolean): void {
   const run = async (again?: SearchInput) => {
     searchController?.abort(); searchController = new AbortController(); const signal = searchController.signal; const requestId = ++request;
     if ([from, to].some(day => day?.value && Number.isNaN(Date.parse(`${day.value}T00:00:00`)))) { failure(result, new Error('Revisa las fechas: el año lleva cuatro cifras.')); return; }
-    const pending = projectId ? undefined : wide.ready(); if (pending) { result.replaceChildren(el('p', 'loading', 'Buscando en las capas seleccionadas…')); await pending; if (signal.aborted || requestId !== request) return; }
-    const input = again ?? asked();
+    let input = again ?? asked();  // what was asked when it was sent: the wait changes only where
+    const pending = projectId ? undefined : wide.ready(); if (pending) { result.replaceChildren(el('p', 'loading', 'Buscando en las capas seleccionadas…')); await pending; if (signal.aborted || requestId !== request) return; input = { ...input, project_ids: scope() }; }
     if (!input.layers.length) { result.replaceChildren(); failure(result, new Error('Selecciona al menos una capa de conocimiento.')); return; }
     if (!input.project_ids.length) { failure(result, new Error('Elige al menos un proyecto donde buscar.')); return; }
     if (input.occurred_from && input.occurred_to && input.occurred_from > input.occurred_to) { failure(result, new Error('La fecha «Desde» es posterior a la de «Hasta».')); return; }
