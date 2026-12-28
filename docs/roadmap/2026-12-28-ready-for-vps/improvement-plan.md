@@ -125,10 +125,10 @@ Los rellenan T-01 y T-10.
 | Búsqueda por significado en esa base (40 búsquedas) | mediana 329 ms · p95 411 ms | Tras borrar a mano los que sobran: mediana 262 ms · p95 358 ms, con la misma respuesta en 39 de 40 |
 | Borrar 10.000 vectores y compactar después el índice | — | 0,4 s y 56 s: por eso la limpieza diaria lleva un tope |
 | Trabajos terminados que se pueden borrar | 80 de 480, los de versiones viejas de documentos | No se borran: no compensa |
-| Espera por el vector con 1, 4 y 8 búsquedas a la vez, sin indexación (medianas) | 126 · 283 · 551 ms | — |
-| Lo mismo, con un documento largo indexándose | 2,8 · 7,5 · 12,2 s | Prototipo: 0,2 · 0,5 · 1,1 s |
-| Memoria máxima del servicio de embeddings, con todo a la vez | 665 MB | Prototipo: 671 MB |
-| Vector de una búsqueda, con conexión nueva y con una abierta (medianas de 40, equipo cargado) | 147 ms y 69 ms: la 0.13.0 abre una nueva cada vez | — |
+| Espera por el vector con 1, 4 y 8 búsquedas a la vez, sin indexación (medianas) | 126 · 283 · 551 ms | 64 · 245 · 419 ms |
+| Lo mismo, con un documento largo indexándose | 2,8 · 7,5 · 12,2 s | 0,1 · 0,3 · 0,8 s |
+| Memoria máxima del servicio de embeddings, con todo a la vez | 665 MB | 671 MB |
+| Vector de una búsqueda, con conexión nueva y con una abierta (medianas de 40, equipo cargado) | 147 ms y 69 ms: la 0.13.0 abre una nueva cada vez | 65 ms: la conexión queda abierta |
 | Peticiones para reintentar 50 trabajos | 51: una para leerlos y 50 para reintentarlos (leído, no medido) | — |
 | Tiempo de la restauración completa, con el servicio parado | — | — |
 
