@@ -68,6 +68,7 @@ Tras una caída de la base, la API y el trabajador se recuperan solos. No hace f
 | `MEMORY_LEASE_SECONDS` | `240` s | Turno de un trabajo. El trabajador lo renueva cada tercio |
 | `MEMORY_WORKER_WRITE_RETRY_SECONDS` | Igual que el turno | Cuánto insiste en guardar un resultado ya calculado |
 | `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` s | Espera máxima entre intentos con la base caída |
+| `MEMORY_WORKER_LANES` | `2` | Trabajos a la vez: [uno o dos carriles](#uno-o-dos-carriles) |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` s | Plazo de un texto que cabe en un fragmento |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` s | Plazo de cada lote de fragmentos |
 | `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` s | Tope de todos los lotes de un trabajo |
@@ -75,9 +76,22 @@ Tras una caída de la base, la API y el trabajador se recuperan solos. No hace f
 - **Base caída.** El trabajador sigue vivo, espera 1, 2, 4… segundos hasta el máximo y registra `store_unavailable`. Conserva en memoria el resultado que no pudo guardar.
 - **Una caída más larga que el turno** puede costar un intento. Si esperas cortes largos, sube `MEMORY_LEASE_SECONDS`.
 - **Fallo del proveedor.** Un error pasajero se reintenta hasta `MEMORY_MAX_ATTEMPTS`; uno definitivo queda fallido. Los códigos están en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).
-- **Un solo trabajo a la vez.** Lo que escribe una persona o un agente va antes que el relleno, pero no interrumpe el trabajo en curso.
+- **Un solo trabajo a la vez en cada carril.** Lo que escribe una persona o un agente va antes que el relleno, pero no interrumpe el trabajo en curso.
+- **Al parar.** Cada carril termina el trabajo que tiene entre manos si puede en 35 s. Si no, lo suelta: el trabajo vuelve a la cola cuando acaba su turno, y el intento se gasta.
+- **Si un carril falla con un error no previsto**, el trabajador entero para con `worker_lane_failed` y Docker lo vuelve a arrancar.
 
-Un documento muy largo puede ocupar al trabajador unos 1.030 s con los valores por defecto. En un equipo sin GPU, 200 fragmentos tardaron entre 5 y 7 minutos. Si ves `provider_timeout` en documentos largos, sube `MEMORY_EMBED_BATCH_TIMEOUT` o baja `MEMORY_EMBED_BATCH` antes de tocar el tope global.
+### Uno o dos carriles
+
+El trabajador hace dos trabajos a la vez: las extracciones en un carril y todo lo demás en el otro. Una memoria nueva se encuentra por significado sin esperar a las extracciones que tiene delante.
+
+- **Deja `2`** en el paquete rápido, donde los embeddings tienen su propio servicio, y siempre que la extracción use otro equipo o un servicio en la nube.
+- **Pon `MEMORY_WORKER_LANES=1`** si un mismo Ollama o una misma tarjeta gráfica hace las dos cosas y no puede tener cargados los dos modelos. Cargaría uno y luego el otro en cada trabajo, y los dos tardarían más. Se nota porque aparece `provider_timeout` o porque sube `duration_ms` en `job_completed` en los dos carriles.
+
+Con `1`, el trabajador hace un solo trabajo cada vez, del tipo que sea, como hasta la 0.12.1. Sin extracción, los dos valores dan el mismo resultado.
+
+### Documentos largos
+
+Un documento muy largo puede ocupar su carril unos 1.030 s con los valores por defecto. En un equipo sin GPU, 200 fragmentos tardaron entre 5 y 7 minutos. Si ves `provider_timeout` en documentos largos, sube `MEMORY_EMBED_BATCH_TIMEOUT` o baja `MEMORY_EMBED_BATCH` antes de tocar el tope global.
 
 ## Búsqueda y fragmentos
 

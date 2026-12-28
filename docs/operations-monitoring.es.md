@@ -46,7 +46,7 @@ Para ver por qué falla uno:
 docker inspect --format '{{json .State.Health.Log}}' <contenedor>
 ```
 
-- **`memory-worker`** escribe el plazo de su siguiente latido solo si ha llegado a la base en los últimos 120 s. Con los valores por defecto, un bucle parado o una base inaccesible se ve en unos 210 s. Durante un trabajo largo renueva el latido, así que un trabajo lento no lo marca.
+- **`memory-worker`** escribe el plazo de su siguiente latido solo si ha llegado a la base en los últimos 120 s. Con los valores por defecto, un bucle parado o una base inaccesible se ve en unos 210 s. Durante un trabajo largo renueva el latido, así que un trabajo lento no lo marca. Con dos carriles, basta con que se pare uno. Las líneas de los trabajos dicen el suyo en `lane`: `extract` o `index`.
 - **`memory-api`** sigue sana cuando todas sus conexiones están ocupadas: lo registra como `readiness_pool_saturated`. Si la base no contesta responde 503 `not_ready`. El resultado se comparte durante 1 s entre todas las peticiones.
 - **`memory-web`** en `unhealthy`, con `memory-api` y `memory-mcp` sanos, apunta al propio nginx.
 
@@ -56,7 +56,7 @@ El ensayo `python scripts/rehearse-reliable-operations.py --project-name kairos-
 
 Lee los de un servicio con `docker compose logs --tail 100 memory-api`. `memory-api`, `memory-worker` y `memory-mcp` escriben una línea JSON por evento. Docker conserva tres ficheros de 10 MB por contenedor y borra los más antiguos: si necesitas más historia, recógelos en otro sitio.
 
-Cada línea lleva `ts`, `level` y `event`. Según el evento añade otros campos cerrados: `request_id`, `layer`, `duration_ms`, `status`, `method`, `route`, `destination`, `code`, `kind`, `reason`, `count`, `exc_type`, `stage`, `key_id` o `user_id`.
+Cada línea lleva `ts`, `level` y `event`. Según el evento añade otros campos cerrados: `request_id`, `layer`, `duration_ms`, `status`, `method`, `route`, `destination`, `code`, `kind`, `reason`, `count`, `exc_type`, `stage`, `lane`, `key_id` o `user_id`.
 
 - **Para seguir una petición**, busca su `request_id`. Es el de la cabecera `X-Request-ID` de la respuesta y une el acceso con cada capa de la búsqueda y con los fallos.
 - Un fallo registra el **tipo** de error, nunca su mensaje. No aparecen consultas, contenido, claves ni nombres de proyecto.
@@ -85,6 +85,7 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `review_proposed` | Trabajador | La búsqueda diaria de memorias sin uso propuso algunas. `count` dice cuántas |
 | `review_failed` | Trabajador | Esa búsqueda falló en un proyecto, o no pudo empezar. Se repite al día siguiente. Con `code` `57014` necesitaba más de sus 60 segundos: puede pasar cada día en un proyecto con varios cientos de miles de memorias, y entonces allí no se propone nada. Se puede seguir archivando a mano |
 | `job_completed`, `job_failed` | Trabajador | Fin de un trabajo, con `destination` y `code` |
+| `worker_lane_failed`, `worker_stop_timeout` | Trabajador | Un [carril](operations-tuning.es.md#uno-o-dos-carriles) falló y para el trabajador entero, o no terminó su trabajo a tiempo al parar |
 | `store_unavailable`, `store_retry` | Trabajador | La base no responde o dio un error pasajero. `count` son los fallos seguidos |
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Trabajador | Perdió el trabajo o no pudo guardar el resultado. El trabajo se repetirá |
 | `heartbeat_failed`, `heartbeat_file_failed` | Trabajador | No pudo renovar su turno o escribir el latido |

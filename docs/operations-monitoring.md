@@ -46,7 +46,7 @@ To see why one fails:
 docker inspect --format '{{json .State.Health.Log}}' <container>
 ```
 
-- **`memory-worker`** writes the deadline of its next heartbeat only if it has reached the database in the last 120 s. With the default values, a stopped loop or an unreachable database shows in about 210 s. During a long job it renews the heartbeat, so a slow job does not trigger it.
+- **`memory-worker`** writes the deadline of its next heartbeat only if it has reached the database in the last 120 s. With the default values, a stopped loop or an unreachable database shows in about 210 s. During a long job it renews the heartbeat, so a slow job does not trigger it. With two lanes, one that stops is enough. The lines of the jobs say theirs in `lane`: `extract` or `index`.
 - **`memory-api`** stays healthy when all its connections are busy: it logs `readiness_pool_saturated`. If the database does not answer, it returns 503 `not_ready`. All requests share the result for 1 s.
 - **`memory-web`** in `unhealthy`, with `memory-api` and `memory-mcp` healthy, points to nginx itself.
 
@@ -56,7 +56,7 @@ The rehearsal `python scripts/rehearse-reliable-operations.py --project-name kai
 
 Read those of a service with `docker compose logs --tail 100 memory-api`. `memory-api`, `memory-worker` and `memory-mcp` write one JSON line per event. Docker keeps three files of 10 MB per container and deletes the oldest: if you need more history, collect them somewhere else.
 
-Each line has `ts`, `level` and `event`. Depending on the event it adds other fixed fields: `request_id`, `layer`, `duration_ms`, `status`, `method`, `route`, `destination`, `code`, `kind`, `reason`, `count`, `exc_type`, `stage`, `key_id` or `user_id`.
+Each line has `ts`, `level` and `event`. Depending on the event it adds other fixed fields: `request_id`, `layer`, `duration_ms`, `status`, `method`, `route`, `destination`, `code`, `kind`, `reason`, `count`, `exc_type`, `stage`, `lane`, `key_id` or `user_id`.
 
 - **To follow a request**, search for its `request_id`. It is the one in the `X-Request-ID` header of the answer, and it joins the access with each search layer and with the failures.
 - A failure logs the **type** of the error, never its message. Queries, content, keys and project names do not appear.
@@ -85,6 +85,7 @@ Even so, review any log before you share it.
 | `review_proposed` | Worker | The daily search for unused memories proposed some. `count` says how many |
 | `review_failed` | Worker | That search failed in a project, or could not start. It is tried again the next day. With `code` `57014` it needed more than its 60 seconds: it can happen every day in a project with several hundred thousand memories, and then nothing is proposed there. You can still archive by hand |
 | `job_completed`, `job_failed` | Worker | End of a job, with `destination` and `code` |
+| `worker_lane_failed`, `worker_stop_timeout` | Worker | A [lane](operations-tuning.md#one-lane-or-two) failed and the whole worker stops, or it did not end its job in time when stopping |
 | `store_unavailable`, `store_retry` | Worker | The database does not answer or gave a passing error. `count` is the number of failures in a row |
 | `lease_lost`, `job_cancelled`, `job_write_abandoned` | Worker | It lost the job or could not store the result. The job will be repeated |
 | `heartbeat_failed`, `heartbeat_file_failed` | Worker | It could not renew its turn or write the heartbeat |
