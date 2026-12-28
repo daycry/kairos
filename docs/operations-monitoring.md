@@ -84,6 +84,8 @@ Even so, review any log before you share it.
 | `metrics_review_unavailable` | API | `/metrics` gives the last good values of the `kairos_review_*` metrics |
 | `review_proposed` | Worker | The daily search for unused memories proposed some. `count` says how many |
 | `review_failed` | Worker | That search failed in a project, or could not start. It is tried again the next day. With `code` `57014` it needed more than its 60 seconds: it can happen every day in a project with several hundred thousand memories, and then nothing is proposed there. You can still archive by hand |
+| `vectors_pruned` | Worker | The daily clean-up deleted vectors that nobody uses any more. `count` says how many |
+| `vectors_prune_failed` | Worker | That clean-up failed. It is tried again the next day; meanwhile they only take room |
 | `job_completed`, `job_failed` | Worker | End of a job, with `destination` and `code` |
 | `worker_lane_failed`, `worker_stop_timeout` | Worker | A [lane](operations-tuning.md#one-lane-or-two) failed and the whole worker stops, or it did not end its job in time when stopping |
 | `store_unavailable`, `store_retry` | Worker | The database does not answer or gave a passing error. `count` is the number of failures in a row |

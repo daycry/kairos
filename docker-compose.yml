@@ -39,6 +39,7 @@ x-memory-service: &memory-service
   <<: *memory-environment
   MEMORY_PROVIDER_TIMEOUT: ${MEMORY_PROVIDER_TIMEOUT:-180}
   MEMORY_ARCHIVE_AFTER_DAYS: ${MEMORY_ARCHIVE_AFTER_DAYS:-180}  # days without use after which a memory is proposed for the archive (90 to 365); 0 proposes nothing
+  MEMORY_PRUNE_VECTORS_DAYS: ${MEMORY_PRUNE_VECTORS_DAYS:-7}  # the worker deletes every day the vectors of what is no longer current, computed longer ago than this; 0 deletes none
   MEMORY_POOL_MIN: ${MEMORY_POOL_MIN:-1}
   MEMORY_POOL_MAX: ${MEMORY_POOL_MAX:-10}
   MEMORY_POOL_TIMEOUT: ${MEMORY_POOL_TIMEOUT:-5}
@@ -49,13 +50,14 @@ x-memory-service: &memory-service
   MEMORY_TCP_KEEPALIVES_COUNT: ${MEMORY_TCP_KEEPALIVES_COUNT:-3}
   MEMORY_TCP_USER_TIMEOUT_MS: ${MEMORY_TCP_USER_TIMEOUT_MS:-30000}
 
-# Only `prune-tables` and `backup-cycle --prune-tables` read them, so only the two services that can run those commands take them. Nothing is pruned by itself.
+# Only `prune-tables` and `backup-cycle --prune-tables` read them, so only the two services that can run those commands take them. None of these is pruned by itself; only the vectors are (the last one), and the worker takes it above.
 x-memory-retention: &memory-retention
   MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS: ${MEMORY_RETENTION_LOGIN_ATTEMPTS_DAYS:-30}
   MEMORY_RETENTION_WEB_SESSIONS_DAYS: ${MEMORY_RETENTION_WEB_SESSIONS_DAYS:-30}
   MEMORY_RETENTION_AUDIT_EVENTS_DAYS: ${MEMORY_RETENTION_AUDIT_EVENTS_DAYS:-365}
   MEMORY_RETENTION_JOBS_FAILED_DAYS: ${MEMORY_RETENTION_JOBS_FAILED_DAYS:-90}
   MEMORY_RETENTION_EVENTS_DAYS: ${MEMORY_RETENTION_EVENTS_DAYS:-}  # empty: the events are not pruned
+  MEMORY_PRUNE_VECTORS_DAYS: ${MEMORY_PRUNE_VECTORS_DAYS:-7}
 
 # json-file rotation of every service (T-55): 3 files of 10 MB each, so no container fills the disk with its log.
 x-logging: &logging

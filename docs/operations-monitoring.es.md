@@ -84,6 +84,8 @@ Aun así, revisa cualquier registro antes de compartirlo.
 | `metrics_review_unavailable` | API | `/metrics` da los últimos valores buenos de las métricas `kairos_review_*` |
 | `review_proposed` | Trabajador | La búsqueda diaria de memorias sin uso propuso algunas. `count` dice cuántas |
 | `review_failed` | Trabajador | Esa búsqueda falló en un proyecto, o no pudo empezar. Se repite al día siguiente. Con `code` `57014` necesitaba más de sus 60 segundos: puede pasar cada día en un proyecto con varios cientos de miles de memorias, y entonces allí no se propone nada. Se puede seguir archivando a mano |
+| `vectors_pruned` | Trabajador | La limpieza diaria borró vectores que ya no usa nadie. `count` dice cuántos |
+| `vectors_prune_failed` | Trabajador | Esa limpieza falló. Se repite al día siguiente; mientras tanto solo ocupan sitio |
 | `job_completed`, `job_failed` | Trabajador | Fin de un trabajo, con `destination` y `code` |
 | `worker_lane_failed`, `worker_stop_timeout` | Trabajador | Un [carril](operations-tuning.es.md#uno-o-dos-carriles) falló y para el trabajador entero, o no terminó su trabajo a tiempo al parar |
 | `store_unavailable`, `store_retry` | Trabajador | La base no responde o dio un error pasajero. `count` son los fallos seguidos |

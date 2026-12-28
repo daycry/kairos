@@ -84,6 +84,7 @@ ON CONFLICT(project_id) DO UPDATE SET ran_at = now(), duration_ms = NULL, propos
 
 class Maintenance:
     """The daily look at every project, in a thread of the worker and with a connection of its own: the jobs neither wait for it nor share theirs. `store` has no pool."""
+    FAILED = 'review_failed'  # what a failure is called in the log
 
     def __init__(self, store, days):
         self.store, self.days = store, days
@@ -116,7 +117,7 @@ class Maintenance:
         except Exception as exc:
             if self._stopping:
                 return
-            log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
+            log_failure(self.FAILED, exc, 'warning', code=getattr(exc, 'sqlstate', None))
 
     def _project(self, project_id):
         try:
@@ -134,7 +135,7 @@ class Maintenance:
             if self._stopping:
                 return  # it stays `interrupted`, as when the process dies
             code = {'57014': 'timeout', '55P03': 'busy'}.get(getattr(exc, 'sqlstate', None), 'failed')
-            log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
+            log_failure(self.FAILED, exc, 'warning', code=getattr(exc, 'sqlstate', None))
         with self._transaction() as c:
             c.execute('UPDATE memory.review_runs SET duration_ms = %s, proposed = %s, error_code = %s WHERE project_id = %s', (elapsed_ms(started), proposed, code, project_id))
         if proposed:
@@ -155,7 +156,7 @@ class Maintenance:
                 try:
                     self._running.cancel_safe(timeout=5)
                 except Exception as exc:
-                    log_failure('review_failed', exc, 'warning', code=getattr(exc, 'sqlstate', None))
+                    log_failure(self.FAILED, exc, 'warning', code=getattr(exc, 'sqlstate', None))
             time.sleep(0.1)
 
 

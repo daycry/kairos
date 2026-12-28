@@ -131,7 +131,7 @@ Abstention makes a search say that nothing is relevant, instead of returning the
 
 ## Delete old data (`prune-tables`)
 
-Some tables only grow. **Nothing prunes them by itself**, except the counts of [how much each memory is used](operations-erase.md#what-stays): Kairos deletes them after 400 days, and the receipts of the batches that bring them after 90. This command does not touch those. First see how much it would delete:
+Some tables only grow. **Kairos prunes only two things by itself:** the [vectors that nobody uses any more](#the-vectors-that-nobody-uses-any-more), every day, and the counts of [how much each memory is used](operations-erase.md#what-stays), which it deletes after 400 days, with the receipts of the batches that bring them after 90. This command does not touch the counts. The rest is for you to delete. First see how much it would delete:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
@@ -150,6 +150,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `api_keys` | Only tokens of OAuth applications that expired or were revoked, and that no other key still needs for its daily quota. Never an `mp_` key, a CI token or the key of a service | 90 days, fixed | — |
 | `events` | Received captures | **Not deleted** unless you ask | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Failed jobs that no client can query any more | 90 days | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
+| `embeddings` | [Vectors that nobody uses any more](#the-vectors-that-nobody-uses-any-more), with their fragments | 7 days since they were computed | `MEMORY_PRUNE_VECTORS_DAYS` |
 | `invitations`, `pending_links` | Nothing: **they keep the e-mail** of the person, also once used, revoked or expired | **Never deleted**, not even by this command | — |
 
 Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one command with `-e`. **Up to 0.8.0 the ones in `.env` did nothing. Now they delete**, also when `backup-cycle --prune-tables` runs, so after an update look at `--dry-run` first.
@@ -158,7 +159,7 @@ Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one comman
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables
 ```
 
-- Memories, documents, versions and vectors are never touched. To remove a text, use [`erase-text`](operations-erase.md); the identifiers of the events it erased are never pruned.
+- Memories, documents and versions are never touched. Of the vectors, only those that nobody uses any more. To remove a text, use [`erase-text`](operations-erase.md); the identifiers of the events it erased are never pruned.
 - **Think before you turn on `MEMORY_RETENTION_EVENTS_DAYS`.** A deleted event no longer appears in the activity, and if a client sends it again it is treated as new. The age must be well above any resend.
 - `--table` limits the command to one table and can be repeated. `--batch` changes the rows per transaction: 1,000 by default, up to 5,000.
 - If it is interrupted, repeat it: what was deleted stays deleted and there are no half batches. Each run leaves a `retention_prune` row in the audit.
@@ -166,6 +167,17 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 - It has not been measured on tables with millions of rows: do it at a quiet time.
 
 To schedule it, use cron or the scheduler of your host. The service `memory-backup` does not prune tables.
+
+### The vectors that nobody uses any more
+
+A vector is what lets a text be found by its meaning. When you correct a memory, withdraw it or publish another version of a document, the vector before it is of no use any more. **The worker deletes those vectors once a day**, with their fragments, when they were computed more than 7 days ago. In a test with three versions of each memory, two of every three were not needed, and searching by meaning took 20% less without them.
+
+- **No text is lost.** A vector is computed again from it.
+- **What you recover from the trash** is found by its words at once, and by its meaning as soon as the worker indexes it again.
+- **What is archived keeps its own**, because it can be searched.
+- Each day it deletes 10,000 at most, so that PostgreSQL does not spend hours compacting the index. `prune-tables --table embeddings` deletes them all at once. There each vector counts as one, with all its fragments.
+- `MEMORY_PRUNE_VECTORS_DAYS` changes the days, from 0 to 36500. `0` deletes none, neither every day nor with the command.
+- Each run leaves a `vectors_prune` row in the audit, with how many it deleted. If it fails, the logs of `memory-worker` have [`vectors_prune_failed`](operations-monitoring.md), and it is tried again the next day.
 
 ## Caps on what the portal reads
 

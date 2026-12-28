@@ -167,6 +167,7 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` and `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
 | `MEMORY_RETENTION_*_DAYS` | `memory-admin` and `memory-backup` |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `memory-api`, `memory-worker`, `memory-admin` and `memory-backup` |
 | `MEMORY_BACKUP_*` | `memory-backup` |
 | `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe`; the last one, `memory-alerts` too |
 | `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` and `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
@@ -209,6 +210,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` days (0, or 90 to 365) | Days without being cited or opened after which a memory is proposed for the archive. `0` proposes nothing; people can still archive by hand and decide what was already proposed |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `7` days (0 to 36500) | Days since a vector was computed after which the worker deletes it, **only if it is of nothing current any more**. `0` deletes none. No text is lost: [how it works](operations-tuning.md#the-vectors-that-nobody-uses-any-more) |
 
 Kairos only proposes, once a day, and only in the projects whose clients send what they inject and cite. A person decides: see [the review queue](integration.md#archive-what-nobody-uses).
 

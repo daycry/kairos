@@ -96,6 +96,14 @@ def archive_after_days(environ=None) -> int:
     return int(value)
 
 
+def prune_vectors_days(environ=None) -> int:
+    """MEMORY_PRUNE_VECTORS_DAYS: days since it was computed after which the vector of something no longer current is deleted; 0 deletes none."""
+    value = (os.environ if environ is None else environ).get('MEMORY_PRUNE_VECTORS_DAYS', '').strip() or '7'
+    if not re.fullmatch('[0-9]{1,5}', value) or int(value) > RETENTION_MAX_DAYS:
+        raise ValueError(f'MEMORY_PRUNE_VECTORS_DAYS must be a whole number of days between 0 and {RETENTION_MAX_DAYS}')
+    return int(value)
+
+
 def secret(name: str, *, required: bool = False) -> str:
     filename = os.environ.get(name + '_FILE')
     value = Path(filename).read_text(encoding='utf-8').strip() if filename else os.environ.get(name, '').strip()
@@ -782,6 +790,7 @@ class Settings:
     fusion_validated_bonus: float = DEFAULT_FUSION_VALIDATED_BONUS
     fusion_weights: dict = field(default_factory=dict)
     archive_after_days: int = 180  # MEMORY_ARCHIVE_AFTER_DAYS: 0 proposes nothing (`review.py`)
+    prune_vectors_days: int = 7  # MEMORY_PRUNE_VECTORS_DAYS: 0 deletes none (`vectors_prune.py`)
     abstain_default: bool = False  # MEMORY_ABSTAIN_DEFAULT: abstention when the request does not say
     abstain_thresholds: dict = field(default_factory=dict)  # MEMORY_ABSTAIN_THRESHOLDS: embeddings model -> cosine threshold
     pool_min: int = DEFAULT_POOL_MIN  # MEMORY_POOL_MIN: connections the pool of the API / of the worker keeps open
@@ -917,6 +926,7 @@ class Settings:
             embedding_batch_timeout=batch_timeout, embedding_job_timeout_max=job_timeout_max,
             fusion_k=fusion_k, fusion_validated_bonus=fusion_bonus, fusion_weights=fusion_weights,
             archive_after_days=archive_after_days(),
+            prune_vectors_days=prune_vectors_days(),
             abstain_default=abstain_default, abstain_thresholds=abstain_thresholds,
             pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout, connect_timeout=connect_timeout, statement_timeout_ms=statement_timeout,
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,

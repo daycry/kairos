@@ -131,7 +131,7 @@ La abstención hace que una búsqueda diga que no hay nada relevante en vez de d
 
 ## Borrar datos antiguos (`prune-tables`)
 
-Algunas tablas solo crecen. **Nada las poda por sí solo**, salvo los recuentos de [cuánto se usa cada memoria](operations-erase.es.md#qué-se-conserva): Kairos los borra a los 400 días, y los recibos de los lotes que los traen a los 90. Esta orden no los toca. Mira primero cuánto borraría:
+Algunas tablas solo crecen. **Kairos solo poda dos cosas por sí solo:** los [vectores que ya no usa nadie](#los-vectores-que-ya-no-usa-nadie), cada día, y los recuentos de [cuánto se usa cada memoria](operations-erase.es.md#qué-se-conserva), que borra a los 400 días, con los recibos de los lotes que los traen a los 90. Esta orden no toca los recuentos. Lo demás lo borras tú. Mira primero cuánto borraría:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
@@ -150,6 +150,7 @@ Después ejecútalo sin `--dry-run`. **El borrado es definitivo**: haz antes una
 | `api_keys` | Solo tokens de aplicaciones OAuth caducados o revocados, si ninguna otra clave los necesita todavía para su cuota diaria. Nunca una clave `mp_`, un token de CI ni la clave de un servicio | 90 días, fijo | — |
 | `events` | Capturas recibidas | **No se borran** salvo que lo pidas | `MEMORY_RETENTION_EVENTS_DAYS` |
 | `jobs` | Trabajos fallidos que ningún cliente puede consultar ya | 90 días | `MEMORY_RETENTION_JOBS_FAILED_DAYS` |
+| `embeddings` | [Vectores que ya no usa nadie](#los-vectores-que-ya-no-usa-nadie), con sus fragmentos | 7 días desde que se calcularon | `MEMORY_PRUNE_VECTORS_DAYS` |
 | `invitations`, `pending_links` | Nada: **guardan el correo** de la persona, también cuando ya se han usado, revocado o caducado | **No se borran nunca**, tampoco con esta orden | — |
 
 Cada variable acepta de 1 a 36500 días. Ponlas en `.env`, o en una sola orden con `-e`. **Hasta la 0.8.0 las de `.env` no hacían nada. Ahora borran**, también cuando se ejecuta `backup-cycle --prune-tables`, así que después de actualizar mira antes `--dry-run`.
@@ -158,7 +159,7 @@ Cada variable acepta de 1 a 36500 días. Ponlas en `.env`, o en una sola orden c
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables
 ```
 
-- Memorias, documentos, versiones y vectores no se tocan nunca. Para quitar un texto usa [`erase-text`](operations-erase.es.md); los identificadores de los eventos que borró no se podan nunca.
+- Memorias, documentos y versiones no se tocan nunca. De los vectores, solo los que ya no usa nadie. Para quitar un texto usa [`erase-text`](operations-erase.es.md); los identificadores de los eventos que borró no se podan nunca.
 - **Piénsalo antes de activar `MEMORY_RETENTION_EVENTS_DAYS`.** Un evento borrado deja de aparecer en la actividad, y si un cliente lo reenvía se trata como nuevo. La antigüedad debe superar con holgura cualquier reenvío.
 - `--table` limita la orden a una tabla y se puede repetir. `--batch` cambia las filas por transacción: 1.000 por defecto, hasta 5.000.
 - Si se interrumpe, repítelo: lo ya borrado queda borrado y no hay lotes a medias. Cada ejecución deja una fila `retention_prune` en la auditoría.
@@ -166,6 +167,17 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 - En tablas de millones de filas no está medido: hazlo en una hora tranquila.
 
 Para programarlo, usa cron o el programador de tu equipo. El servicio `memory-backup` no poda tablas.
+
+### Los vectores que ya no usa nadie
+
+Un vector es lo que permite encontrar un texto por su significado. Al corregir una memoria, retirarla o publicar otra versión de un documento, el vector anterior ya no sirve para nada. **El worker borra esos vectores una vez al día**, con sus fragmentos, cuando hace más de 7 días que se calcularon. En una prueba con tres versiones por memoria, sobraban dos de cada tres, y buscar por significado tardó un 20 % menos sin ellos.
+
+- **No se pierde ningún texto.** Un vector se vuelve a calcular a partir de él.
+- **Lo que recuperas de la papelera** se encuentra por sus palabras en el acto, y por su significado en cuanto el worker lo indexa otra vez.
+- **Lo archivado conserva los suyos**, porque se puede buscar.
+- Cada día borra 10.000 como mucho, para que PostgreSQL no pase horas compactando el índice. Con `prune-tables --table embeddings` los borras todos de una vez. Ahí cada vector cuenta uno, con todos sus fragmentos.
+- `MEMORY_PRUNE_VECTORS_DAYS` cambia el plazo, de 0 a 36500 días. `0` no borra ninguno, ni cada día ni con la orden.
+- Cada pasada deja una fila `vectors_prune` en la auditoría, con cuántos borró. Si falla, queda [`vectors_prune_failed`](operations-monitoring.es.md) en los registros de `memory-worker` y se repite al día siguiente.
 
 ## Topes de las lecturas del portal
 
