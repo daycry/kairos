@@ -161,6 +161,7 @@ NO_TEXT_BODY_EXCEPTIONS = {
     ('POST', '/v1/search'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
     ('POST', '/v1/context'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
     ('POST', '/v1/graph'): ({'q', 'exclude_categories[]', 'categories[]', 'tags[]', 'project_ids[]'}, 'Read-only search.'),
+    ('POST', '/v1/jobs/retry'): ({'project_id', 'cursor'}, 'Existing project reference, and a cursor that this server made: it is only compared, never stored.'),
     ('POST', '/v1/details'): ({'refs[]'}, 'Read-only lookup by existing references.'),
     ('POST', '/v1/timeline'): ({'project_ids[]', 'anchor_ref'}, 'Read-only lookup by existing references.'),
 }
