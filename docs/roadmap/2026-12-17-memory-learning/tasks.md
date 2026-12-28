@@ -646,6 +646,13 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Límite que ya existía:** el texto de una sesión tiene 100.000 caracteres como máximo. `kairos-mem` no llega: su almacén rechaza antes una sesión de más de 32.768 bytes (la mayor que midió su sesión genera 32.547 caracteres).
 - **Sin probar:** muchas sesiones atrasadas a la vez contra un Kairos real; `kairos-mem` lo probó con 70 contra uno simulado.
 
+**Kairos 0.12.1** (2026-12-28): publicada porque el portal de la 0.12.0 daba la orden de `kairos-mem` 1.11.1 (PR 32, `af811143`, etiqueta `v0.12.1`). No cambia el esquema ni lo que acepta el servidor.
+
+- **CI y navegador** en verde sobre `6a967e1f` ([52258804165](https://github.com/daycry/kairos/actions/runs/52258804165) y [52258803048](https://github.com/daycry/kairos/actions/runs/52258803048)); lo fusionado es idéntico a lo probado.
+- **Ensayo del ZIP `7db458e4…`:** instalación nueva; 0.12.0 → 0.12.1 con datos y con los pasos de la guía, sin que cambie ninguna fila; vuelta a la 0.12.0 y otra subida, bien.
+- **Desde lo publicado, sin cuenta:** las cinco imágenes y los ficheros; arranca de cero y busca por significado. El portal del paquete da la orden de la 1.12.0.
+- `kairos-mem` 1.13.0 salió durante el ensayo. No se recomienda todavía: cambia cómo se conecta y no se ha probado con Kairos.
+
 **Queda abierto**
 
 - **Latencia sin certificar**; sigue en T-10, que no se cierra por eso: el equipo estuvo al 100 % todo el día.
