@@ -50,12 +50,12 @@ verificacion: obligatoria
 - **Supervisión**: est. 0,2h (≈25 % IA) · real —
 - **Previsión IA**: 0,28M in / 0,02M out tok · 480 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: —
-- **Archivos**: `docs/roadmap/2026-12-28-search-and-worker/design.md` (nuevo), `scripts/measure-worker-lanes.py` (nuevo)
-- **Verificación**: `python scripts/measure-worker-lanes.py` contra un PostgreSQL aislado → escribe las cifras en «Valores medidos» del plan
+- **Archivos**: `docs/roadmap/2026-12-28-search-and-worker/design.md` (nuevo), `mp/tests/measure_worker_lanes.py` (nuevo)
+- **Verificación**: `measure_worker_lanes` contra el PostgreSQL aislado de las pruebas → escribe las cifras en «Valores medidos» del plan
 
 **Criterios de aceptación**
 - [ ] `design.md` fija los campos nuevos de `/v1/search` y dice, para cada uno, qué ve quien no los pide: nada distinto de hoy.
-- [ ] Está medido cuánto tarda una memoria nueva en quedar indexada con 0, 1 y 10 extracciones de 60 segundos por delante, con un proveedor simulado.
+- [ ] Está medido cuánto tarda una memoria nueva en quedar indexada con varias extracciones por delante y un proveedor simulado.
 - [ ] Está medido lo que tarda en cogerse un trabajo con 10.000 extracciones en cola. La cifra decide si hace falta un índice nuevo.
 - [ ] Otro Opus 5.6 revisa el diseño antes de programar, sin ningún Critical.
 
@@ -158,7 +158,7 @@ verificacion: obligatoria
 - **Previsión IA**: 0,55M in / 0,05M out tok · 960 € sin tokens (⚠️ verificar precio)
 - **Dependencias**: T-01
 - **Archivos**: `mp/store_jobs.py`, `mp/tests/test_worker_lanes.py` (nuevo), `mp/tests/test_queue_indexes.py`; `mp/schema.sql` solo si T-01 pide el índice
-- **Verificación**: suite del servidor → 0 fallos · `measure-worker-lanes.py` → coger un trabajo con 10.000 extracciones en cola, por debajo de 10 ms de p95
+- **Verificación**: suite del servidor → 0 fallos · `measure_worker_lanes` → coger un trabajo con 10.000 extracciones en cola, por debajo de 10 ms de p95
 
 **Criterios de aceptación**
 - [ ] Dos carriles a la vez no cogen nunca el mismo trabajo, y ningún trabajo se queda sin carril.

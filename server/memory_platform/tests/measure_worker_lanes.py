@@ -86,13 +86,14 @@ class MeasureLanes(unittest.TestCase):
         assert "destination" in query
 
         def sample():
-            taken = []
-            for _ in range(200):
-                with store.transaction() as c:
-                    started = time.perf_counter()
-                    assert c.execute(query).fetchone()['destination'] == 'embed'
-                    taken.append((time.perf_counter() - started) * 1000)
-            return {'median_ms': round(statistics.median(taken), 2), 'p95_ms': round(sorted(taken)[189], 2)}
+            """What the statement takes in the database: here each transaction opens a connection, which costs ten times more and says nothing of the queue."""
+            with store.transaction() as c:
+                c.execute('ANALYZE memory.jobs')
+                plans = [c.execute('EXPLAIN (ANALYZE, FORMAT JSON) ' + query).fetchone()['QUERY PLAN'][0] for _ in range(40)]
+            taken, scan = sorted(plan['Execution Time'] for plan in plans), plans[-1]['Plan']
+            while 'Plans' in scan:
+                scan = scan['Plans'][0]
+            return {'median_ms': round(statistics.median(taken), 2), 'p95_ms': round(taken[37], 2), 'by': scan.get('Index Name', scan['Node Type'])}
         plain = sample()
         with store.transaction() as c:
             c.execute("CREATE INDEX measure_lane ON memory.jobs(priority,available_at,created_at,id) WHERE state IN ('pending','unknown') AND destination<>'extract'")

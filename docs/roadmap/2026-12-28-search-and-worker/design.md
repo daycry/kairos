@@ -81,7 +81,7 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 
 **Extracción e indexación de la misma memoria a la vez.** Ya puede pasar hoy con dos contenedores. Aquí será lo normal, así que se prueba en PostgreSQL con muchas repeticiones.
 
-**Índice.** Solo si coger un trabajo con 10.000 extracciones por delante pasa de 10 ms de p95. En ese caso, uno parcial y aditivo sobre los trabajos en espera que no son extracciones, con el esquema 25.
+**Sin índice nuevo ni migración.** Con 10.000 extracciones por delante, la consulta tarda 3,5 ms en la base, por debajo de los 10 ms que se pusieron como límite. Con un índice serían 0,2 ms: no compensa parar los servicios para migrar.
 
 ## «Ver más» y la elección de proyectos
 

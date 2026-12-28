@@ -103,8 +103,8 @@ Los rellenan T-01 y T-08.
 
 | Medida | Antes | Después |
 |---|---|---|
-| Tiempo hasta indexar una memoria nueva, con 0, 1 y 10 extracciones de 60 s delante | — | — |
-| p95 de coger un trabajo con 10.000 extracciones en cola | — | — |
+| Tiempo hasta indexar una memoria nueva, con 0, 1 y 4 extracciones de 3 s delante (simuladas; crece en línea recta con lo que dura cada una) | 0,7 s · 3,0 s · 12,7 s | — |
+| Coger un trabajo con 10.000 extracciones en cola, en la base de datos | 3,5 ms, sin índice nuevo | — |
 | p95 de `search` con 20 resultados, sin y con `highlight` | — | — |
 | p95 de `search` con 100 resultados | — | — |
 | Memoria máxima del worker con los dos carriles ocupados | — | — |
