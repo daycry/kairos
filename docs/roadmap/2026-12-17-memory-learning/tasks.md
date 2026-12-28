@@ -643,7 +643,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Comprobado con los hooks reales:** Kairos rechazó con `invalid_capture_summary` las dos sesiones de la 1.11.1; la 1.12.0 subió sola esas dos y una nueva, sin duplicar.
 - **Para que no se repita:** la lista se publica en `session-journal.v1.schema.json`, una prueba la mantiene igual que el servidor, y los eventos de ejemplo son los de la 1.12.0, con una sesión que lleva todos los campos.
 - **Revisión independiente:** READY, 4 Minor; tres corregidos y uno declarado aquí: con claves JSON repetidas gana la última, y un entero de más de 4.300 cifras se rechaza aunque cumpla el esquema.
-- **Límite que ya existía:** una sesión cuyo resumen pase de 100.000 caracteres se rechaza, y `kairos-mem` 1.12.0 no la recorta (leído en su código, sin probar).
+- **Límite que ya existía:** el texto de una sesión tiene 100.000 caracteres como máximo. `kairos-mem` no llega: su almacén rechaza antes una sesión de más de 32.768 bytes (la mayor que midió su sesión genera 32.547 caracteres).
 - **Sin probar:** muchas sesiones atrasadas a la vez contra un Kairos real; `kairos-mem` lo probó con 70 contra uno simulado.
 
 **Queda abierto**
