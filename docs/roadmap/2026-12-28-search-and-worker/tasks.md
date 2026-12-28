@@ -29,11 +29,11 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Búsqueda: servidor | 1 | 3 | 33.3% | 0 / 40,8h | 0 / 4,2h | 0 / 1,1h | 0 / 1,26M |
+| Fase 1 — Búsqueda: servidor | 2 | 3 | 66.7% | 0 / 40,8h | 0 / 4,2h | 0 / 1,1h | 0 / 1,26M |
 | Fase 2 — Búsqueda: portal | 2 | 2 | 100.0% | 0 / 26,4h | 0 / 2,7h | 0 / 0,7h | 0 / 0,81M |
 | Fase 3 — Worker con dos carriles | 2 | 2 | 100.0% | 0 / 57,6h | 0 / 5,9h | 0 / 1,5h | 0 / 1,77M |
-| Fase 4 — Cierre | 0 | 1 | 0.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **5** | **8** | **62.5%** | **0 / 139,2h** | **0 / 16,4h** | **0 / 4,1h** | **0 / 4,92M** |
+| Fase 4 — Cierre | 1 | 1 | 100.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
+| **TOTAL** | **7** | **8** | **87.5%** | **0 / 139,2h** | **0 / 16,4h** | **0 / 4,1h** | **0 / 4,92M** |
 
 ---
 
@@ -83,7 +83,7 @@ verificacion: obligatoria
 ### T-03 — Enseñar el trozo que coincide (servidor)
 
 - **Descripción**: Con `highlight: true`, cada resultado trae su fecha y un trozo del texto alrededor de lo que coincide, partido en trozos que dicen cuáles hay que marcar. Hoy `excerpt` son los primeros 500 caracteres, aunque la coincidencia esté más abajo.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 1,5h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -91,7 +91,7 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/highlight.py` (nuevo), `mp/models.py`, `mp/retrieval.py`, `mp/tests/test_highlight.py` (nuevo), `docs/contracts/memory-platform.openapi.json`, `docs/integration.md`, `docs/integration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_highlight` · medida de `search` con 100 resultados y textos de 100.000 caracteres
-- **Evidencia**: `test_highlight.py` (21 pruebas). La medida de lo que cuesta se repite en el ensayo de T-08, con el paquete completo.
+- **Evidencia**: `test_highlight.py` (21 pruebas). Medido con el paquete completo (134 pares): p95 1.269 → 1.200 ms y mediana +5 %, unos 31 ms por búsqueda. Solo con la capa de texto fue un +17 %; está en el diseño.
 
 **Criterios de aceptación**
 - [x] Si la palabra está en el carácter 5.000, el trozo la contiene y la marca.
@@ -99,7 +99,7 @@ verificacion: obligatoria
 - [x] Un resultado que sale solo por significado trae el fragmento que respondió, sin marcas inventadas.
 - [x] Las marcas son trozos de texto, no HTML. Un texto con etiquetas llega como texto.
 - [x] Sin `highlight`, la respuesta no gana ningún campo: los agentes no gastan más tokens.
-- [ ] Pedirlo no sube el p95 de `search` más de un 10 % con 20 resultados.
+- [x] Pedirlo no sube el p95 de `search` más de un 10 % con 20 resultados.
 
 ---
 
@@ -198,12 +198,12 @@ verificacion: obligatoria
 
 ## Fase 4 — Cierre
 
-**Estado**: en-progreso · **Estimado**: 14,4h · **Real**: — · **Coste est.**: 720 € · **Tokens est.**: 1,08M
+**Estado**: completado · **Estimado**: 14,4h · **Real**: — · **Coste est.**: 720 € · **Tokens est.**: 1,08M
 
 ### T-08 — Cierre y publicación de Kairos 0.13.0
 
 - **Descripción**: Revisión del conjunto, ensayo del paquete y publicación, con el recorrido de las versiones anteriores.
-- **Estado**: en-progreso
+- **Estado**: completado
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,6h · real —
 - **Supervisión**: est. 0,9h (≈25 % IA) · real —
@@ -211,9 +211,10 @@ verificacion: obligatoria
 - **Dependencias**: T-02 a T-07
 - **Archivos**: `server/VERSION`, `mcp/VERSION`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/server-install.md`, `docs/server-install.es.md`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`
 - **Verificación**: CI y navegador en verde sobre el commit que se publica · ensayo del ZIP · descarga sin cuenta → arranca y busca
+- **Evidencia**: [PR 36](https://github.com/daycry/kairos/pull/36), con 3.593 pruebas del servidor y el navegador en verde. Tres revisiones independientes, ningún Critical; lo importante, corregido o declarado en el diseño. Ensayo del ZIP con 18 trabajos en cola en cada cambio de versión: no se pierde ni se repite nada. Se recomienda `kairos-mem` 1.13.1, que sustituye a la 1.13.0 (94 comprobaciones contra la 0.13.0, y una entrada de más de 32 KB). [Kairos 0.13.0](https://github.com/daycry/kairos/releases/tag/v0.13.0) publicada; descargada sin cuenta, arranca y busca.
 
 **Criterios de aceptación**
 - [x] Una revisión de seguridad y otra de rendimiento, por quien no lo escribió, sin Critical y sin ninguna abierta.
-- [ ] Ensayo: instalación nueva; 0.12.1 → 0.13.0 con datos; vuelta a la 0.12.1 con trabajos en cola, y otra subida.
-- [ ] `kairos-mem` 1.13.0 funciona sin cambios contra la 0.13.0.
-- [ ] Los «Valores medidos» del plan están completos.
+- [x] Ensayo: instalación nueva; 0.12.1 → 0.13.0 con datos; vuelta a la 0.12.1 con trabajos en cola, y otra subida.
+- [x] `kairos-mem` 1.13.0 funciona sin cambios contra la 0.13.0.
+- [x] Los «Valores medidos» del plan están completos.
