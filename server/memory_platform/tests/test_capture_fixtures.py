@@ -11,6 +11,7 @@ from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create
 from memory_platform.errors import MemoryError
 from memory_platform.models import Event
 from memory_platform.store import Store
+from memory_platform.store_ingest import JOURNAL_LISTS, JOURNAL_RECORDS, JOURNAL_TEXTS
 from memory_platform.tests.capture_fixtures import FOLDER, call, golden_events, rpc, session_fingerprint
 from memory_platform.tests.chain_harness import ChainClient
 
@@ -38,16 +39,23 @@ class CaptureFixtureTests(unittest.TestCase):
     def test_pinned_corpus(self):
         index = json.loads((FOLDER / 'index.json').read_bytes())
         self.assertEqual(index['repo'], 'daycry/kairos-mem')
-        self.assertEqual(index['commit'], '7db5d86f7272dd74b311a919da872ccce53dec9c')
+        self.assertEqual(index['commit'], 'afaed13460a7112eaa218f1cfc1536e0ee4bdd55')
         self.assertEqual(index['path'], 'contracts/events/v1/')
         self.assertEqual(set(index['sha256']), {p.name for p in FOLDER.iterdir()} - {'index.json'})
-        self.assertEqual(len(index['sha256']), 5)
+        self.assertEqual(len(index['sha256']), 7)
         for name, expected in index['sha256'].items():
             self.assertEqual(hashlib.sha256((FOLDER / name).read_bytes()).hexdigest(), expected)
         for event in golden_events():
             payload = event['payload']
             if 'source' in payload:
                 self.assertEqual(hashlib.sha256(payload['content'].encode()).hexdigest(), payload['source']['sha256'])
+
+    def test_the_full_session_carries_every_field_that_the_server_takes(self):
+        # What the client sends today against the closed list of the server: a field that only one of the two knows shows here.
+        bodies = [json.loads(event['payload']['content']) for event in golden_events() if event['session_id'] == 'ses-golden-2']
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual(bodies[0].keys(), {'turnos'} | JOURNAL_TEXTS | JOURNAL_LISTS | JOURNAL_RECORDS.keys())
+        self.assertEqual({name: set(bodies[0][name][0]) for name in JOURNAL_RECORDS}, JOURNAL_RECORDS)
 
     def test_remember_forwards_original_events_unchanged(self):
         received = []
@@ -97,8 +105,8 @@ class CaptureFixtureTests(unittest.TestCase):
                 self.assertEqual(call(client, token, 'remember', event=event), receipt)
         with store.transaction() as c:
             rows = c.execute('SELECT version,deleted FROM memory.memory_items WHERE project_id=%s ORDER BY version', (project,)).fetchall()
-            self.assertEqual([(r['version'], r['deleted']) for r in rows], [(1, False), (3, True)])
-            self.assertEqual(c.execute('SELECT count(*) AS n FROM memory.events WHERE project_id=%s', (project,)).fetchone()['n'], 4)
+            self.assertEqual([(r['version'], r['deleted']) for r in rows], [(1, False), (1, False), (3, True)])
+            self.assertEqual(c.execute('SELECT count(*) AS n FROM memory.events WHERE project_id=%s', (project,)).fetchone()['n'], 5)
 
     def test_lifecycle_replays_the_same_id_and_detects_duplicate_or_private_storage(self):
         from memory_platform.tests import lifecycle_probe as probe

@@ -23,7 +23,7 @@ def session_fingerprint(event):
 def golden_events(project=None):
     """Check original bytes before optionally isolating IDs in a shared database."""
     index = json.loads((FOLDER / 'index.json').read_bytes())
-    for name in ('session-summary', 'session-changed', 'milestone', 'forget'):
+    for name in ('session-summary', 'session-full', 'session-changed', 'milestone', 'forget'):
         filename = name + '.remember.json'
         data = (FOLDER / filename).read_bytes()
         if hashlib.sha256(data).hexdigest() != index['sha256'][filename]:

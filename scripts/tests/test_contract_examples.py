@@ -63,6 +63,17 @@ class ContractExamplesTests(unittest.TestCase):
                     over = {**top, key: value + 'x'}
                     self.assertTrue(list(validator.iter_errors(over)), f'{schema}.{key} accepts one character over its limit')
 
+    def test_the_journal_of_a_session(self):
+        # It has no `schema_version`: the server tells it by the event that carries it, so it is not one of SCHEMAS.
+        document = load(CONTRACTS / 'session-journal.v1.schema.json')
+        Draft202012Validator.check_schema(document)
+        validator = Draft202012Validator(document)
+        for kind, count in (('valid', 3), ('invalid', 9)):
+            found = examples('session-journal.v1', kind)
+            self.assertEqual(len(found), count, kind)
+            for path in found:
+                self.assertEqual(validator.is_valid(load(path)), kind == 'valid', path.name)
+
 
 if __name__ == '__main__':
     unittest.main()

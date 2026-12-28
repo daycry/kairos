@@ -464,6 +464,16 @@ python -m unittest discover -s scripts/tests -p test_contract_examples.py
 
 La primera orden termina con error y la ruta del fallo si el documento no es válido; la segunda comprueba todos los ejemplos con `jsonschema`, un validador que no comparte código con el servidor.
 
+## El diario de una sesión terminada
+
+Al terminar una sesión, `kairos-mem` envía su resumen como un objeto JSON, escrito como texto, en `payload.content`. El servidor solo admite los campos de `docs/contracts/session-journal.v1.schema.json`. **Un campo fuera de la lista, o con otro tipo, hace que se rechace la sesión entera** con 422 `invalid_capture_summary`, y no se guarda nada.
+
+- **Obligatorios:** `fecha`, `runtime`, `turnos` y `decisiones`.
+- **Textos y listas:** un texto del primer nivel puede ser null. Una lista no, y tampoco un valor dentro de `ficheros_tocados` o `tareas_cambiadas`.
+- **Cambios:** `v1` puede ganar campos opcionales y nunca pierde ninguno. Un servidor rechaza los campos más nuevos que él, así que envía solo los de la versión con la que hablas.
+
+Hasta la versión 1.11.1, `kairos-mem` envía campos que no están en la lista, y esas sesiones no llegan a Kairos. Las memorias guardadas a mano sí llegan. Desde la 1.12.0 envía solo lo que la lista admite, y las sesiones rechazadas por esto suben solas en la siguiente sincronización. Los ejemplos válidos e inválidos están en `docs/contracts/examples/session-journal.v1/`.
+
 ## Predicados estructurales, versión 1
 
 Los hechos que envía un cliente en `payload.facts` (`subject`, `predicate`, `object`, `evidence_quote`) pueden usar cualquier predicado, pero los que describen la estructura del trabajo usan una lista cerrada y versionada, acordada con custom-agents. Esta es la **versión 1**:
