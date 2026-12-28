@@ -99,4 +99,7 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 - Un documento muy largo sigue reteniendo su carril.
 - Con un solo Ollama para las dos cosas, trabajar a la vez puede alargar cada una.
 - En un mismo texto se miran 500 palabras parecidas por cada una de la consulta, y 2.000 en total. Una coincidencia posterior no se marca.
+- Quien pide `highlight` sin parar puede ocupar los dos turnos del marcado: las búsquedas de los demás salen entonces sin marcas, hasta 1 segundo más tarde.
+- Con `highlight`, los textos de los candidatos se guardan hasta el final de la búsqueda. En el peor caso, unos 120 MB (calculado).
+- Un plazo sin ninguna memoria recorre los vectores de los proyectos pedidos para saberlo. Lo corta el plazo de la base, 15 segundos.
 - «Ver más» puede enseñar, entre los nuevos, alguno que en una búsqueda de 100 habría salido más arriba.

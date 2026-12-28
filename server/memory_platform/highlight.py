@@ -142,10 +142,10 @@ def highlights(store, q, hits, until=None):
     words = {word for pair in found for some in pair for _, _, word in some}
     unknown = [word for word in words if word not in query.roots][:MAX_WORDS]
     given = {**(roots(store, unknown) if unknown else {}), **query.roots}
-    meant = {word: query.meant(word, given) for word in words}
+    meant = {word: query.meant(word, given) for word in words if word in given}  # one that nobody gave the roots of is none of the query: `query.roots` has those
     out = []
     for (hit, title, content), (in_title, in_content) in zip(read, found):
-        titled, marked = ([(first, last, meant[word]) for first, last, word in some if meant[word]] for some in (in_title, in_content))
+        titled, marked = ([(first, last, meant[word]) for first, last, word in some if meant.get(word)] for some in (in_title, in_content))
         answer = {'title': pieces(title, [mark[:2] for mark in titled])}
         if marked:
             start, end = window(content, marked)

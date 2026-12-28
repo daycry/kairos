@@ -99,11 +99,12 @@ def keep(texts, values):
         return
     for value in values:
         key, chunk = (value['layer'], value['project_id'], value['item_id']), value.get('matched_chunk')
-        if key in texts and not chunk:
+        # The first one that arrives, unless this one has the fragment that answered or is of another version: the hit is the one of the last layer, and its text has to be of that version.
+        if key in texts and not chunk and texts[key]['version'] == value.get('version'):
             continue
         content, excerpt = value.get('content') or '', value.get('excerpt') or ''
         end = chunk['char_end'] < len(value.get('title') or '')+1+len(content) if chunk else len(excerpt) < len(content)
-        texts[key] = {'title': value.get('title') or '', 'content': content, 'excerpt': excerpt, 'occurred_at': value.get('occurred_at'),
+        texts[key] = {'title': value.get('title') or '', 'content': content, 'excerpt': excerpt, 'occurred_at': value.get('occurred_at'), 'version': value.get('version'),
                       'more': (bool(chunk and chunk['char_start']), end)}
 
 

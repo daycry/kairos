@@ -72,6 +72,25 @@ class PiecesTests(unittest.TestCase):
         self.assertEqual(highlight.shares([10, 1000, 5, 1000], 115), [10, 50, 5, 50])
         self.assertEqual((highlight.shares([3, 4], 100), highlight.shares([], 9)), ([3, 4], []))
 
+    def test_with_more_different_words_than_are_asked_nothing_else_is_looked_at(self):
+        text = 'factura ' + ' '.join(f'factur{number}' for number in range(600))
+        asked = []
+        def roots(_store, words):
+            asked.append(len(words))
+            return {word: {word} for word in words}
+        with patch.object(highlight, 'roots', roots), patch.object(highlight, 'MAX_WORDS', 50), patch.object(highlight.Query, 'meant', autospec=True, side_effect=highlight.Query.meant) as meant:
+            found = highlight.highlights(None, 'factura', [{'title': '', 'content': text, 'excerpt': 'x', 'more': (False, True)}])
+        self.assertEqual((asked, meant.call_count), ([1, 50], 51))
+        self.assertEqual([piece['text'] for piece in found[0]['text'] if piece.get('match')], ['factura'])
+
+    def test_the_text_is_of_the_version_of_the_hit(self):
+        texts, hit = {}, {'layer': 'episodic', 'project_id': 'p', 'item_id': 'i', 'title': 't', 'excerpt': 'x'}
+        retrieval.keep(texts, [{**hit, 'version': 1, 'content': 'antes'}])
+        retrieval.keep(texts, [{**hit, 'version': 1, 'content': 'la misma'}])
+        self.assertEqual(texts['episodic', 'p', 'i']['content'], 'antes')
+        retrieval.keep(texts, [{**hit, 'version': 2, 'content': 'corregida mientras se buscaba'}])
+        self.assertEqual(texts['episodic', 'p', 'i']['content'], 'corregida mientras se buscaba')
+
     def test_words_with_signs_and_the_ones_of_a_pattern(self):
         self.assertEqual(marked('store.mjs T-30', 'lib/store.mjs cierra T-30 y T-301')[1], 'lib/[store].[mjs] cierra [T]-[30] y [T]-301')
         self.assertEqual(marked('a+b (c|d', 'a+b (c|d')[1], '[a]+[b] ([c]|[d]')
