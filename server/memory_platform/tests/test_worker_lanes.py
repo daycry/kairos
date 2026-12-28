@@ -355,8 +355,8 @@ class LaneWorkerTests(OwnDatabase, unittest.IsolatedAsyncioTestCase):
             async def waiter(seconds):
                 lane = asyncio.current_task().get_name()
                 waits.setdefault(lane, []).append(seconds)
-                if all(len(waits.get(one, ())) >= 4 for one in LANES):
-                    proxy.restore()
+                if not back.is_set() and all(len(waits.get(one, ())) >= 4 for one in LANES):
+                    proxy.restore()  # once: it also closes the connections that are open
                     back.set()
                 await (asyncio.sleep(0.01) if back.is_set() or len(waits[lane]) < 4 else back.wait())
             proxy.cut()
