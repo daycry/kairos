@@ -6,6 +6,10 @@ The server and kairos-mcp are at version 0.12.1. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+### Changed — kairos-mem 1.13.0 is the recommended version
+
+- **The portal and the guides install `kairos-mem` 1.13.0.** Before it connects, it checks that the address can be a Kairos: it refuses the link-local ones and those that clouds use to give the credentials of a machine. 1.12.0 still works with this server.
+
 ## [0.12.1] - 2026-12-28
 
 **The portal gives the command of `kairos-mem` 1.12.0, the first version whose captured sessions reach Kairos.**

@@ -6,6 +6,10 @@ El servidor y kairos-mcp están en la versión 0.12.1. El cliente anterior, el C
 
 ## [Sin publicar]
 
+### Cambiado — La versión recomendada de kairos-mem es la 1.13.0
+
+- **El portal y las guías instalan `kairos-mem` 1.13.0.** Antes de conectarse, comprueba que la dirección pueda ser un Kairos: rechaza las de enlace local y las que usan las nubes para dar las credenciales de una máquina. La 1.12.0 sigue funcionando con este servidor.
+
 ## [0.12.1] - 2026-12-28
 
 **El portal da la orden de `kairos-mem` 1.12.0, la primera versión cuyas sesiones capturadas llegan a Kairos.**
