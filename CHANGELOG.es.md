@@ -2,9 +2,15 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.12.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.12.0.
+El servidor y kairos-mcp están en la versión 0.12.1. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.12.1.
 
 ## [Sin publicar]
+
+## [0.12.1] - 2026-12-28
+
+**El portal da la orden de `kairos-mem` 1.12.0, la primera versión cuyas sesiones capturadas llegan a Kairos.**
+
+**Actualiza `kairos-mem` a la 1.12.0 en todos los equipos.** El portal de la 0.12.0 todavía daba la orden de la 1.11.1. La base de datos sigue en la versión 24 del esquema. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0120) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar).
 
 ### Añadido — La lista de campos del diario de una sesión forma parte del contrato (memory-learning, T-17)
 
