@@ -2,9 +2,15 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.12.1. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.12.1.
+The server and kairos-mcp are at version 0.13.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.13.0.
 
 ## [Unreleased]
+
+## [0.13.0] - 2026-12-28
+
+**You find in the portal what you look for, and a new memory is found sooner.**
+
+The database stays at version 24 of the schema. How to update [the quick install](packaging/standalone/README.md#update-from-0121) and [the advanced deployment](docs/operations-upgrade.md#update).
 
 ### Added — A better search in the portal (search-and-worker, T-02 to T-05)
 
@@ -19,9 +25,9 @@ The server and kairos-mcp are at version 0.12.1. The earlier client, the `@daycr
 - **The worker does two things at a time:** one lane for the extractions and another for everything else. A new memory no longer waits for the extractions before it to be found by its meaning.
 - **`MEMORY_WORKER_LANES=1`** goes back to one. [When it suits you](docs/operations-tuning.md#one-lane-or-two).
 
-### Changed — kairos-mem 1.13.0 is the recommended version
+### Changed — kairos-mem 1.13.1 is the recommended version
 
-- **The portal and the guides install `kairos-mem` 1.13.0.** Before it connects, it checks that the address can be a Kairos: it refuses the link-local ones and those that clouds use to give the credentials of a machine. 1.12.0 still works with this server.
+- **The portal and the guides install `kairos-mem` 1.13.1.** It no longer loses a session with more than 32 KB of data. Before it connects, it checks that the address can be a Kairos: it refuses the link-local ones and those that clouds use to give the credentials of a machine. 1.12.0 still works with this server.
 
 ## [0.12.1] - 2026-12-28
 

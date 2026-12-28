@@ -77,7 +77,7 @@ Tras una caída de la base, la API y el trabajador se recuperan solos. No hace f
 - **Una caída más larga que el turno** puede costar un intento. Si esperas cortes largos, sube `MEMORY_LEASE_SECONDS`.
 - **Fallo del proveedor.** Un error pasajero se reintenta hasta `MEMORY_MAX_ATTEMPTS`; uno definitivo queda fallido. Los códigos están en [trabajos fallidos](operations-troubleshooting.es.md#trabajos-fallidos).
 - **Un solo trabajo a la vez en cada carril.** Lo que escribe una persona o un agente va antes que el relleno, pero no interrumpe el trabajo en curso.
-- **Al parar.** Cada carril termina el trabajo que tiene entre manos si puede en 35 s. Si no, lo suelta: el trabajo vuelve a la cola cuando acaba su turno, y el intento se gasta.
+- **Al parar, con dos carriles.** Cada carril termina el trabajo que tiene entre manos si puede en 35 s. Si no, lo suelta: el trabajo vuelve a la cola cuando acaba su turno, y el intento se gasta.
 - **Si un carril falla con un error no previsto**, el trabajador entero para con `worker_lane_failed` y Docker lo vuelve a arrancar.
 
 ### Uno o dos carriles
@@ -85,9 +85,9 @@ Tras una caída de la base, la API y el trabajador se recuperan solos. No hace f
 El trabajador hace dos trabajos a la vez: las extracciones en un carril y todo lo demás en el otro. Una memoria nueva se encuentra por significado sin esperar a las extracciones que tiene delante.
 
 - **Deja `2`** en el paquete rápido, donde los embeddings tienen su propio servicio, y siempre que la extracción use otro equipo o un servicio en la nube.
-- **Pon `MEMORY_WORKER_LANES=1`** si un mismo Ollama o una misma tarjeta gráfica hace las dos cosas y no puede tener cargados los dos modelos. Cargaría uno y luego el otro en cada trabajo, y los dos tardarían más. Se nota porque aparece `provider_timeout` o porque sube `duration_ms` en `job_completed` en los dos carriles.
+- **Pon `MEMORY_WORKER_LANES=1`** si un mismo Ollama o una misma tarjeta gráfica hace las dos cosas y no puede tener cargados los dos modelos. Cargaría uno y luego el otro en cada trabajo, y los dos tardarían más. Un embedding puede incluso agotar sus intentos y quedar fallido: [reinténtalo](operations-troubleshooting.es.md#trabajos-fallidos) después de poner `1`. Se nota porque aparece `provider_timeout` o porque sube `duration_ms` en `job_completed` en los dos carriles.
 
-Con `1`, el trabajador hace un solo trabajo cada vez, del tipo que sea, como hasta la 0.12.1. Sin extracción, los dos valores dan el mismo resultado.
+Con `1`, el trabajador hace un solo trabajo cada vez, del tipo que sea, como hasta la 0.12.1. Sin extracción, los dos valores indexan igual.
 
 ### Documentos largos
 

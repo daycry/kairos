@@ -105,8 +105,8 @@ Los rellenan T-01 y T-08.
 |---|---|---|
 | Tiempo hasta indexar una memoria nueva, con 0, 1 y 4 extracciones de 3 s delante (simuladas; crece en línea recta con lo que dura cada una) | 0,7 s · 3,0 s · 12,7 s | 0,9 s · 1,0 s · 1,0 s. Con 10 extracciones de 60 s y el proceso real, 3,2 s |
 | Coger un trabajo con 10.000 extracciones en cola, en la base de datos | 3,5 ms, sin índice nuevo | La misma consulta: entre 3,4 ms con el equipo libre y 33 ms de p95 con el equipo saturado |
-| p95 de `search` con 20 resultados, sin y con `highlight` | — | — |
-| p95 de `search` con 100 resultados | — | — |
+| Mediana de `search` con 20 resultados de 2 KB, sin y con `highlight` (equipo cargado, sin capa semántica) | 158 ms | 184 ms (+17 %). **No cumple el 10 % previsto**; declarado en el diseño |
+| Mediana de `search` con 100 resultados de 2 KB, sin y con `highlight` | 196 ms | 343 ms |
 | Memoria máxima del worker con los dos carriles ocupados | — | 84 MB el proceso, de 1 GB de límite |
 
 ## Qué queda fuera

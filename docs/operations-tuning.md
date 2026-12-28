@@ -77,7 +77,7 @@ After the database has been down, the API and the worker recover by themselves. 
 - **An outage longer than the turn** can cost an attempt. If you expect long outages, raise `MEMORY_LEASE_SECONDS`.
 - **Failure of the provider.** A passing error is retried up to `MEMORY_MAX_ATTEMPTS`; a final one leaves the job failed. The codes are in [failed jobs](operations-troubleshooting.md#failed-jobs).
 - **One job at a time in each lane.** What a person or an agent writes goes before the backfill, but it does not interrupt the job in progress.
-- **When it stops.** Each lane ends the job in hand if it can within 35 s. If not, it lets it go: the job returns to the queue when its turn ends, and the attempt is spent.
+- **When it stops, with two lanes.** Each lane ends the job in hand if it can within 35 s. If not, it lets it go: the job returns to the queue when its turn ends, and the attempt is spent.
 - **If a lane fails with an unexpected error**, the whole worker stops with `worker_lane_failed` and Docker starts it again.
 
 ### One lane or two
@@ -85,9 +85,9 @@ After the database has been down, the API and the worker recover by themselves. 
 The worker does two jobs at once: the extractions in one lane, and everything else in the other. A new memory is found by meaning without waiting for the extractions ahead of it.
 
 - **Leave `2`** in the quick package, where the embeddings have a service of their own, and whenever the extraction uses another machine or a cloud service.
-- **Set `MEMORY_WORKER_LANES=1`** if the same Ollama or the same graphics card does both things and cannot keep the two models loaded. It would load one and then the other for every job, and each would take longer. You can tell because `provider_timeout` appears, or because `duration_ms` in `job_completed` goes up in both lanes.
+- **Set `MEMORY_WORKER_LANES=1`** if the same Ollama or the same graphics card does both things and cannot keep the two models loaded. It would load one and then the other for every job, and each would take longer. An embedding can even use up its attempts and end as failed: [try it again](operations-troubleshooting.md#failed-jobs) after you set `1`. You can tell because `provider_timeout` appears, or because `duration_ms` in `job_completed` goes up in both lanes.
 
-With `1`, the worker does one job at a time, of any kind, as up to 0.12.1. Without extraction, the two values give the same result.
+With `1`, the worker does one job at a time, of any kind, as up to 0.12.1. Without extraction, the two values index the same.
 
 ### Long documents
 

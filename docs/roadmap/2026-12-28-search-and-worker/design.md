@@ -97,6 +97,9 @@ Una función, `within(alias, between)`, junto a `unarchived` en `mp/store_common
 ## Qué queda como límite
 
 - Un documento muy largo sigue reteniendo su carril.
+- **`highlight` cuesta más de lo previsto.** El plan pedía que no subiera el p95 de una búsqueda más de un 10 %. Medido con el equipo muy cargado y sin la capa semántica: 158 → 184 ms de mediana con 20 resultados normales (+17 %). Son unos 26 ms, y solo los paga quien lo pide: el portal.
+- El carril sin trabajo recorre cada segundo la cola del otro. Con 100.000 trabajos esperando son 59 ms, un 6 % de un núcleo. No retrasa a nadie.
+- La actividad de 90 días cuesta en el servidor alrededor de 1 segundo con 60 proyectos muy activos. Se pide una vez por página, y solo con más de 20 proyectos. Si no llega a tiempo, van los 20 primeros.
 - Con un solo Ollama para las dos cosas, trabajar a la vez puede alargar cada una.
 - En un mismo texto se miran 500 palabras parecidas por cada una de la consulta, y 2.000 en total. Una coincidencia posterior no se marca.
 - Quien pide `highlight` sin parar puede ocupar los dos turnos del marcado: las búsquedas de los demás salen entonces sin marcas, hasta 1 segundo más tarde.

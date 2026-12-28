@@ -210,7 +210,7 @@ class ClaimTests(OwnDatabase, unittest.TestCase):
                 self.assertIsNone(self.claim(lane))
                 self.assertEqual({(row['state'], row['error_code']) for row in map(self.job, jobs)}, {('failed', 'attempts_exhausted')})
         self.query("UPDATE memory.jobs SET state='running',attempts=3,lease_until=timestamptz '2000-01-01',error_code=NULL")
-        with self.store.transaction() as c, ThreadPoolExecutor(1) as pool:
+        with ThreadPoolExecutor(1) as pool, self.store.transaction() as c:  # in this order: if it waits, the end of the transaction lets it go, and the test fails instead of hanging
             c.execute(store_jobs.FAIL_EXHAUSTED, (3,))  # the other lane, in the middle of the same
             self.assertIsNone(pool.submit(self.claim, 'extract').result(timeout=10))
 
