@@ -520,7 +520,7 @@ function searchView(contextMode: boolean): void {
       if (signal.aborted || requestId !== request) return;
       if (!Array.isArray(response.items)) throw new MemoryApiError(502, 'invalid_response');
       const shared = contextMode ? (response as ContextResult).budget : undefined;
-      result.replaceChildren(); const summary = el('div', 'results-heading'); summary.append(el('h2', '', contextMode ? 'Contexto para tu tarea' : 'Fuentes recuperadas')); if (!shared) summary.append(el('span', 'result-count', `${response.items.length} resultados recibidos`)); result.append(summary);
+      result.replaceChildren(); const summary = el('div', 'results-heading'); summary.append(el('h2', '', contextMode ? 'Contexto para tu tarea' : 'Fuentes recuperadas')); if (!shared) summary.append(el('span', 'result-count', `${hits(response.items.length)} recibido${response.items.length === 1 ? '' : 's'}`)); result.append(summary);
       backendStatus(result, response.backends, response.partial);
       if (contextMode) {
         const responseContext = response as ContextResult;
@@ -533,7 +533,7 @@ function searchView(contextMode: boolean): void {
       }
       if (shared ? !(response as ContextResult).context : !response.items.length) empty(result, 'No hay coincidencias', 'Prueba otra descripción, amplía las capas o revisa el proyecto seleccionado.');
       else { for (const hit of response.items) result.append(hitCard(hit)); if (!contextMode) offerMore(input, response.items, signal); }
-      announce(`${shared ? `Contexto preparado: unos ${shared.estimated_tokens.toLocaleString('es')} tokens` : `${response.items.length} resultados`}${response.partial ? '. Hay capas no disponibles.' : '.'}`);
+      announce(`${shared ? `Contexto preparado: unos ${shared.estimated_tokens.toLocaleString('es')} tokens` : hits(response.items.length)}${response.partial ? '. Hay capas no disponibles.' : '.'}`);
     } catch (e) { if (!signal.aborted) failure(result, e, () => run(input)); }
     finally { if (requestId === request) { go.disabled = false; result.setAttribute('aria-busy', 'false'); } }
   };
@@ -547,8 +547,8 @@ function searchView(contextMode: boolean): void {
         const answer = await api.request<SearchResult>('/v1/search', 'POST', { ...input, limit: MOST_HITS }, signal); if (signal.aborted) return;
         if (!Array.isArray(answer.items)) throw new MemoryApiError(502, 'invalid_response');
         const known = new Set(seen.map(placeOf)); const added = answer.items.filter(hit => !known.has(placeOf(hit))).slice(0, MOST_HITS - seen.length); const cards = added.map(hitCard);
-        for (const card of cards) result.insertBefore(card, foot); more.remove(); const total = seen.length + added.length; const count = result.querySelector('.result-count'); if (count) count.textContent = `${total} resultados recibidos`;
-        status.textContent = `${added.length ? `${added.length} resultados más.` : 'No hay más resultados.'}${total >= MOST_HITS ? ` ${MOST_HITS} es el máximo: concreta la búsqueda para ver otros.` : ''}`;
+        for (const card of cards) result.insertBefore(card, foot); more.remove(); const total = seen.length + added.length; const count = result.querySelector('.result-count'); if (count) count.textContent = `${hits(total)} recibidos`;
+        status.textContent = `${added.length ? `${hits(added.length)} más.` : 'No hay más resultados.'}${total >= MOST_HITS ? ` ${MOST_HITS} es el máximo: concreta la búsqueda para ver otros.` : ''}`;
         const next = cards[0]?.querySelector<HTMLElement>('.title-button'); if (!next) status.tabIndex = -1; (next ?? status).focus();  // the button that had it is gone
       } catch (error) { if (!signal.aborted) { more.disabled = false; status.textContent = formatError(error); } }
     }, 'button secondary'); foot.append(more, status); result.append(foot);
@@ -557,6 +557,7 @@ function searchView(contextMode: boolean): void {
   refreshView = async () => { if (request) await run(); return true; };
 }
 const FIRST_HITS = 20; const MOST_HITS = 100;
+const hits = (count: number) => `${count} resultado${count === 1 ? '' : 's'}`;
 /** A hit is the same one in two answers by its place, not by its version: it may have been corrected between them. */
 const placeOf = (hit: Hit) => `${hit.layer}\n${hit.project_id}\n${hit.item_id}`;
 /** A day of the calendar of who searches, whole: from its first moment to its last. */
