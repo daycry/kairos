@@ -651,7 +651,15 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **CI y navegador** en verde sobre `6a967e1f` ([52258804165](https://github.com/daycry/kairos/actions/runs/52258804165) y [52258803048](https://github.com/daycry/kairos/actions/runs/52258803048)); lo fusionado es idéntico a lo probado.
 - **Ensayo del ZIP `7db458e4…`:** instalación nueva; 0.12.0 → 0.12.1 con datos y con los pasos de la guía, sin que cambie ninguna fila; vuelta a la 0.12.0 y otra subida, bien.
 - **Desde lo publicado, sin cuenta:** las cinco imágenes y los ficheros; arranca de cero y busca por significado. El portal del paquete da la orden de la 1.12.0.
-- `kairos-mem` 1.13.0 salió durante el ensayo. No se recomienda todavía: cambia cómo se conecta y no se ha probado con Kairos.
+- `kairos-mem` 1.13.0 (`40b5414`) salió durante el ensayo, así que la 0.12.1 recomienda la 1.12.0.
+
+**`kairos-mem` 1.13.0 contra Kairos 0.12.1** (2026-12-28), los dos descargados de lo publicado: pasa, y el portal y las guías de `main` la recomiendan. Solo cambia cómo se conecta.
+
+- **El cruce de la 1.12.0, repetido:** sesiones, revisión, archivo, papelera, olvidos y conflictos.
+- **Inicio de sesión real:** con navegador y con código, que cierra la sesión anterior, y salida que la revoca.
+- **Direcciones:** rechaza las de enlace local y las de metadatos, también detrás de un nombre; con dos direcciones usa la buena; no sigue redirecciones; `localhost` y una red privada no se rechazan.
+- **HTTPS** con un certificado de una CA propia: sin confiar en ella no conecta y lo pendiente espera; con ella, sube y busca.
+- **Sin probar:** el inicio de sesión por HTTPS con un dominio real, y detrás de un proxy del sistema.
 
 **Queda abierto**
 
