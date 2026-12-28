@@ -26,7 +26,7 @@ LOGGER = logging.getLogger('kairos')
 LOGGER.addHandler(logging.NullHandler())  # silent until `configure_logging` runs (tests, imports)
 REQUEST_ID = contextvars.ContextVar('kairos_request_id', default=None)
 FIELDS = ('request_id', 'layer', 'duration_ms', 'exc_type', 'code', 'status', 'method', 'route', 'destination', 'provider', 'reason', 'outcome', 'caller', 'count', 'stage', 'key_id', 'user_id',
-          'kind')
+          'kind', 'lane')
 MAX_FIELD = 200
 FOREIGN_LOGGERS = ('uvicorn.error',)
 QUIET_LOGGERS = ('httpx', 'httpcore')

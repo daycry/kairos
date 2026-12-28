@@ -68,6 +68,7 @@ After the database has been down, the API and the worker recover by themselves. 
 | `MEMORY_LEASE_SECONDS` | `240` s | Turn of a job. The worker renews it every third |
 | `MEMORY_WORKER_WRITE_RETRY_SECONDS` | Same as the turn | How long it insists on storing a result already computed |
 | `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` s | Longest wait between attempts while the database is down |
+| `MEMORY_WORKER_LANES` | `2` | Jobs at once: [one lane or two](#one-lane-or-two) |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` s | Time limit of a text that fits in one fragment |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` s | Time limit of each batch of fragments |
 | `MEMORY_EMBED_JOB_MAX_TIMEOUT` | `900` s | Cap of all the batches of a job |
@@ -75,9 +76,22 @@ After the database has been down, the API and the worker recover by themselves. 
 - **Database down.** The worker stays alive, waits 1, 2, 4… seconds up to the maximum and logs `store_unavailable`. It keeps in memory the result that it could not store.
 - **An outage longer than the turn** can cost an attempt. If you expect long outages, raise `MEMORY_LEASE_SECONDS`.
 - **Failure of the provider.** A passing error is retried up to `MEMORY_MAX_ATTEMPTS`; a final one leaves the job failed. The codes are in [failed jobs](operations-troubleshooting.md#failed-jobs).
-- **One job at a time.** What a person or an agent writes goes before the backfill, but it does not interrupt the job in progress.
+- **One job at a time in each lane.** What a person or an agent writes goes before the backfill, but it does not interrupt the job in progress.
+- **When it stops, with two lanes.** Each lane ends the job in hand if it can within 35 s. If not, it lets it go: the job returns to the queue when its turn ends, and the attempt is spent.
+- **If a lane fails with an unexpected error**, the whole worker stops with `worker_lane_failed` and Docker starts it again.
 
-A very long document can keep the worker busy for about 1,030 s with the default values. On a machine without a GPU, 200 fragments took between 5 and 7 minutes. If you see `provider_timeout` on long documents, raise `MEMORY_EMBED_BATCH_TIMEOUT` or lower `MEMORY_EMBED_BATCH` before you touch the overall cap.
+### One lane or two
+
+The worker does two jobs at once: the extractions in one lane, and everything else in the other. A new memory is found by meaning without waiting for the extractions ahead of it.
+
+- **Leave `2`** in the quick package, where the embeddings have a service of their own, and whenever the extraction uses another machine or a cloud service.
+- **Set `MEMORY_WORKER_LANES=1`** if the same Ollama or the same graphics card does both things and cannot keep the two models loaded. It would load one and then the other for every job, and each would take longer. An embedding can even use up its attempts and end as failed: [try it again](operations-troubleshooting.md#failed-jobs) after you set `1`. You can tell because `provider_timeout` appears, or because `duration_ms` in `job_completed` goes up in both lanes.
+
+With `1`, the worker does one job at a time, of any kind, as up to 0.12.1. Without extraction, the two values index the same.
+
+### Long documents
+
+A very long document can keep its lane busy for about 1,030 s with the default values. On a machine without a GPU, 200 fragments took between 5 and 7 minutes. If you see `provider_timeout` on long documents, raise `MEMORY_EMBED_BATCH_TIMEOUT` or lower `MEMORY_EMBED_BATCH` before you touch the overall cap.
 
 ## Search and fragments
 

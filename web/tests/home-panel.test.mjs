@@ -238,10 +238,10 @@ test('when the tasks are of the team and mine, there is a way to each', async ()
   app = await home(summary([doing(6, 6, Array.from({ length: 6 }, (_, i) => item('own', i)))])); await app.click('Ver las 6'); assert.equal(app.document.title, 'Mías · Trabajo · Kairos');
 });
 
-test('with more projects than a search admits, it says to choose one and sends nothing', async () => {
+test('with more projects than a search admits, it looks in 20 of them and says so', async () => {
   const ids = ['alpha', ...Array.from({ length: 20 }, (_, i) => 'p' + i)]; const app = await home(summary([]), { projects: ids, capabilities: permits(Object.fromEntries(ids.map(id => [id, everything]))) });
   app.named('home-query').value = 'cola'; await app.submit('home-query');
-  assert.equal(app.calls.some(c => c.path === '/v1/search'), false); assert.match(app.mount.querySelector('.results').textContent, /Elige un proyecto.*20/); assert.equal(app.named('q').value, 'cola', 'the question is not lost');
+  assert.equal(app.calls.find(c => c.path === '/v1/search').body.project_ids.length, 20); assert.match(app.mount.querySelector('.project-scope').textContent, /Buscas en 20 de 21/); assert.equal(app.named('q').value, 'cola', 'the question is not lost');
 });
 
 test('a project that keeps the facts without drawing them is said once', async () => {

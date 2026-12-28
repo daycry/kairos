@@ -3,7 +3,7 @@ import hashlib
 import json
 import uuid
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .errors import MemoryError
 
@@ -126,6 +126,19 @@ def with_subjects(c, project_id, rows):
 def unarchived(alias='',include_archived=False):
     """The condition that hides the archived memories, unless they were asked for."""
     return '' if include_archived else f' AND {alias}archived_at IS NULL'
+
+
+def within(alias='',between=None):
+    """The condition that keeps the memories dated between two moments, both included and either of them None. The values go in the text of the query and not as parameters: they
+    come from `isoformat()` of a `datetime` in UTC, which only gives digits and `-:T+.`, and eight queries with an order of parameters of their own do not have to change it."""
+    if not between:
+        return ''
+    return ''.join(f" AND {alias}occurred_at{sign}'{moment.astimezone(timezone.utc).isoformat()}'::timestamptz" for sign,moment in zip(('>=','<='),between) if moment)
+
+
+def dated(between):
+    """The filter by dates as an argument that is only there when it was asked for."""
+    return {'between':between} if between else {}
 
 
 def clean(value):

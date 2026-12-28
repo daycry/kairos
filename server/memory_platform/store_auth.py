@@ -320,7 +320,7 @@ class AuthMixin:
         found = {'actions': sorted(actions), 'delegate': delegate, 'delegate_keys': delegate, 'projects': shown,
                  # T-86 (CA-71): whether the facts a client sends are drawn, in the projects where this credential may do something, and whether the server extracts them itself
                  'features': {'version': 1, 'server_extraction': bool(getattr(self, 'extraction_enabled', False)), 'fact_predicates': STRUCTURAL_PREDICATES_VERSION, 'projects': projection,
-                              'usage': True, 'review': True, 'trash': True}}
+                              'usage': True, 'review': True, 'trash': True, 'search_dates': True, 'search_highlight': True}}
         if quota:
             found['project_quota'] = quota
         return found

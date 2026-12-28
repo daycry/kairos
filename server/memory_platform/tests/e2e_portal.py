@@ -2789,7 +2789,88 @@ def trash_flow(page, other, store, admin):
     snapshot(other, 'E2E-05-no-permission')
 
 
-PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-05-trash', trash_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow))
+def search_flow(page, _other, store, admin):
+    """T-04 of search-and-worker: the text that matched, two dates and more results, with the keyboard and on a phone."""
+    from memory_platform.tests.test_store import event
+    pid = 'search-e2e'
+    review_project(store, admin, pid, 'Con mucho que buscar')
+    for number in range(1, 31):
+        store.ingest_event(admin, event(pid, generate=False, session_id='qa-search', occurred_at=f'2026-02-{number:02d}T23:30:00Z' if number <= 28 else f'2026-01-{number:02d}T23:30:00Z', payload={
+            'title': f'Cierre {number} <b>sin marcado</b>', 'content': 'Relleno largo. ' * 60 + f'La factura «{number}» 🎉 se paga el viernes. ' + 'Resto. ' * 60}))
+    login(page, 'reviewer-one', keyboard=True)
+    page.goto(BASE + f'/portal.html?project={pid}&view=search')
+    ask, results = lambda: activate(page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True)), page.locator('.result-card')
+    type_field(page.get_by_label('¿Qué necesitas resolver?', exact=True), 'facturas')
+    ask()
+    expect(results).to_have_count(20)
+    first = results.first
+    expect(first.locator('mark')).to_have_text(['factura'])
+    expect(first.locator('.excerpt')).to_contain_text('🎉 se paga el viernes')
+    expect(first).to_contain_text('2026')
+    assert results.locator('b').count() == 0, 'a title with tags is text'
+    seen = results.locator('h3').all_inner_texts()
+    capture(page, 'search-marked')
+    activate(button(page, 'Ver más'))
+    expect(results).to_have_count(30)
+    assert results.locator('h3').all_inner_texts()[:20] == seen, 'what was seen does not move'
+    expect(page.locator('.results-more')).to_contain_text('10 resultados más')
+    expect(results.nth(20).locator('.title-button')).to_be_focused()
+
+    # 23:30 in UTC on the 8th is already the 9th in Madrid: with days of UTC it would bring the 9th and the 10th.
+    page.get_by_label('Desde', exact=True).fill('2026-02-09')
+    page.get_by_label('Hasta', exact=True).fill('2026-02-10')
+    expect(page.locator('.search-dates')).to_contain_text('Los documentos no tienen fecha')
+    ask()
+    expect(results).to_have_count(2)
+    assert sorted(re.search(r'Cierre (\d+)', text)[1] for text in results.locator('h3').all_inner_texts()) == ['8', '9']
+    capture(page, 'search-dates')
+    card = page.get_by_role('dialog')
+    activate(results.first.locator('.title-button'))
+    expect(card.locator('.memory-actions')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(results).to_have_count(2)
+    expect(page.get_by_label('Desde', exact=True)).to_have_value('2026-02-09')
+    activate(button(page, 'Limpiar filtros'))
+    expect(page.get_by_label('Desde', exact=True)).to_have_value('')
+
+
+def crowded_flow(page, _other, store, admin):
+    """T-05 of search-and-worker: with more projects than a search takes, it looks in 20 and lets choose. The last one: it gives a person many projects, and takes them back."""
+    from memory_platform.tests.test_store import event
+    names = [f'crowd-{number:02d}' for number in range(25)]
+    for name in names:
+        review_project(store, admin, name, f'Del montón {name[-2:]}')
+    store.ingest_event(admin, event(names[24], generate=False, session_id='qa-crowd', payload={'title': 'En el último proyecto', 'content': 'Una cisterna sintética'}))
+    try:
+        login(page, 'reviewer-one', keyboard=True)
+        page.goto(BASE + '/portal.html?view=search')
+        chooser = page.locator('.project-scope')
+        expect(chooser.locator('summary')).to_have_text(re.compile(r'^Buscas en 20 de \d+ proyectos$'))
+        type_field(page.get_by_label('¿Qué necesitas resolver?', exact=True), 'cisterna')
+        activate(page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True))
+        expect(page.get_by_role('button', name='En el último proyecto', exact=True)).to_be_visible()  # the one with the newest activity is among the 20
+        activate(chooser.locator('summary'))
+        expect(chooser.locator('input:disabled')).not_to_have_count(0)
+        capture(page, 'search-projects')
+        activate(button(chooser, 'Quitar todos'))
+        expect(chooser.get_by_role('checkbox').first).to_be_focused()
+        go = page.locator('.search-panel').get_by_role('button', name='Buscar', exact=True)
+        go.click()  # from here it is more than the 100 steps of `tab_to` away: one for each project
+        expect(page.locator('.results')).to_contain_text('Elige al menos un proyecto')
+        chooser.get_by_label('Del montón 03', exact=True).check()
+        expect(chooser.locator('summary')).to_contain_text('Buscas en 1 de')
+        go.click()
+        expect(page.get_by_role('heading', name='No hay coincidencias', exact=True)).to_be_visible()
+        with page.expect_response(lambda answer: answer.url.endswith('/v1/graph')) as drawn:  # before the projects are taken back
+            page.locator('[data-tab=map]').click()
+        assert drawn.value.request.post_data_json['project_ids'] == [names[3]]
+        expect(page.locator('.project-scope summary')).to_contain_text('Buscas en 1 de')
+    finally:
+        with store.transaction() as c:
+            c.execute('DELETE FROM memory.project_grants WHERE project_id=ANY(%s)', (names,))
+
+
+PEOPLE = (('E2E-03-review-decide', proposals_flow), ('E2E-04-archive-and-back', archive_flow), ('E2E-05-trash', trash_flow), ('E2E-08-back-and-forward', back_flow), ('E2E-08-held-steps', held_history_flow), ('E2E-11-lost-answers', lost_answers_flow), ('E2E-11-own-change-is-not-news', own_change_flow), ('E2E-08-new-project-capture', new_project_flow), ('E2E-09-validate-keeps-extracted', extracted_flow), ('E2E-09-correct-at-once', conflict_flow), ('E2E-07-review-one-by-one', chained_review_flow), ('E2E-10-map-relations', map_flow), ('E2E-01-two-pages', two_pages_flow), ('E2E-01-context-budget', budget_flow), ('E2E-02-usage', usage_flow), ('search-marks-dates-more', search_flow), ('search-in-many-projects', crowded_flow))
 
 
 # What each case makes the server or the network refuse on purpose: the browser writes a line for each one.

@@ -77,6 +77,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (solo `context`) | sin valor | Tokens que puede ocupar la respuesta entera, un entero de 800 a 8000. Cambia la forma de la respuesta: mira [contexto con presupuesto de tokens](#contexto-con-presupuesto-de-tokens) |
 | `include_archived` (solo `/v1`) | `false` | `true` trae también las memorias [archivadas](#archivar-lo-que-nadie-usa), cada una con `archived: true`. Las herramientas MCP no lo tienen |
+| `occurred_from`, `occurred_to` (solo `POST /v1/search`) | sin valor | Solo las memorias con fecha (`occurred_at`) entre esos dos momentos, los dos incluidos. Llevan zona horaria, o es un 422. Los documentos no tienen fecha: no se consultan, y `backends.documental` dice `off` con el motivo `no_dates` |
+| `highlight` (solo `POST /v1/search`) | `false` | `true` añade a cada resultado su fecha y [el trozo que coincide](#el-trozo-que-coincide) |
 | `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
 
 `semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
@@ -146,6 +148,30 @@ La búsqueda semántica no recorre siempre todo el proyecto. `backends.semantic.
 
 La capa `temporal` toma las 10.000 memorias más recientes y lee sus hechos, primero los de las validadas, hasta 2 millones de caracteres. Una memoria más antigua queda fuera aunque esté validada. Si había más, lo dice `backends.temporal.providers.native.scan_limited: true`, y la búsqueda no se abstiene. El mapa lo dice en `stats.truncated.links`.
 
+### El trozo que coincide
+
+Con `highlight: true`, cada resultado de `POST /v1/search` trae además:
+
+| Campo | Qué es |
+|---|---|
+| `occurred_at` | La fecha de la memoria. Un documento no la tiene |
+| `highlight.title` y `highlight.text` | El título, y unos 300 caracteres alrededor de lo que coincide, en trozos |
+| `highlight.before` y `highlight.after` | Si hay más texto por delante o por detrás |
+
+```json
+"highlight": {
+  "title": [{"text": "Cierre de "}, {"text": "facturas", "match": true}],
+  "text": [{"text": "Las "}, {"text": "facturas", "match": true}, {"text": " pendientes se cierran el viernes"}],
+  "before": true, "after": false
+}
+```
+
+- Los trozos, unidos, son el texto tal como está guardado. Es texto, nunca HTML: ponlo en la página como texto.
+- Se marcan las palabras de la consulta sin distinguir mayúsculas ni acentos, y las formas que la búsqueda da por iguales, como `factura` y `facturas`.
+- Si nada va marcado, lo que coincide no está en el título ni en el texto: el resultado ha salido por su significado, por un título parecido o por otro campo, como la corrección. En un texto muy largo, también puede estar más allá de lo que se mira.
+- Si el servidor no puede marcar a tiempo, el resultado llega sin `highlight`. Usa entonces `excerpt`.
+- `features.search_highlight` y `features.search_dates` de `/v1/auth/me` dicen si el servidor los admite.
+
 ### Orden, confianza y abstención
 
 **Orden.** La búsqueda combina las capas por fusión de rangos recíprocos: cada acierto suma `peso / (k + posición)` por cada capa en la que aparece (`k = 60`, peso 1). Los aciertos validados y vigentes suman además `0,0001`: a igualdad razonable gana lo validado, pero un acierto sin validar mucho mejor colocado puede superarlo. Los valores se ajustan en [configuración](configuration.es.md#fusión-de-capas-de-la-búsqueda).
@@ -189,7 +215,7 @@ Cada respuesta HTTP de la API lleva `X-Request-ID`. Ese identificador aparece en
 
 ## Conectar con kairos-mcp
 
-kairos-mcp (servicio `memory-mcp`, versión 0.12.1) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
+kairos-mcp (servicio `memory-mcp`, versión 0.13.0) publica las 34 herramientas por *streamable HTTP*. Los clientes usan la ruta `/mcp/` del portal, por ejemplo `https://kairos.example.com/mcp/`. Lo que debe saber un cliente:
 
 - **Credencial.** Solo `Authorization: Bearer <clave>`. Sin cabecera, con otro esquema o con una clave que el servidor rechaza, recibes HTTP 401 con `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errores.** Un fallo de herramienta es un resultado con `isError` y el texto `Error executing tool <nombre>: <mensaje>`. Una caída, un plazo agotado (30 s por petición) o un 5xx dan `Memory service temporarily unavailable`. Un cuerpo de más de 262144 bytes es un 413 `body_too_large`.
@@ -341,7 +367,7 @@ En MCP llega el mensaje, por ejemplo `Error executing tool remember: Serialized 
 
 ### El MCP interno: en desuso, se retira en la 1.0.0
 
-`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.12.1 sigue ahí y se retirará en la 1.0.0.
+`memory-api` conserva su propia entrada MCP para los clientes antiguos. Está en desuso desde la 0.4.0: usa `/mcp/` del portal, que sirve kairos-mcp. En la 0.13.0 sigue ahí y se retirará en la 1.0.0.
 
 - **Dónde está.** En el despliegue avanzado, en `127.0.0.1:8790/mcp/` y en `/memory-api/mcp/` del portal, que además acepta la sesión con cookie. El paquete rápido no la monta.
 - **Cómo saber si alguien la usa.** Cada respuesta deja un evento `mcp_legacy_used` en el log JSON del servidor, con `method`, `status` y `request_id`. También lleva las cabeceras `Deprecation: true` y `Sunset`, con la versión que la retira. Los servidores hasta la 0.5.0 envían `Sunset: 0.5.0`, que es un error: la versión correcta es la 1.0.0.

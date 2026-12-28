@@ -53,17 +53,17 @@ docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory
 
 ## Instalación sin conexión con el ZIP
 
-[**Descargar Kairos 0.12.1 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.12.1/kairos-0.12.1-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.12.1/kairos-0.12.1-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
+[**Descargar Kairos 0.13.0 · Linux x86-64 · ZIP de 420 MB**](https://github.com/daycry/kairos/releases/download/v0.13.0/kairos-0.13.0-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.13.0/kairos-0.13.0-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
 En [GitHub Releases](https://github.com/daycry/kairos/releases/latest), abre **Assets** y elige el ZIP que termina en `-linux-amd64.zip`. Los archivos **Source code** solo contienen el código fuente. Descarga también el archivo `.sha256` de la misma versión para verificar el ZIP antes de extraerlo.
 
 En Linux, guarda ambos archivos juntos y ejecuta este comando desde la carpeta de descarga.
 
 ```sh
-sha256sum -c kairos-0.12.1-linux-amd64.zip.sha256
+sha256sum -c kairos-0.13.0-linux-amd64.zip.sha256
 ```
 
-En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.12.1-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
+En PowerShell, compara el resultado de `Get-FileHash .\kairos-0.13.0-linux-amd64.zip -Algorithm SHA256` con el valor del archivo `.sha256`. Si no coinciden, vuelve a descargar ambos archivos.
 
 Descomprime el ZIP en una carpeta nueva y elige una de las dos rutas siguientes. Para uso local no necesitas configurar variables ni instalar Python, Ollama o un modelo adicional. La búsqueda y los agentes funcionan sin conexión; para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
@@ -85,6 +85,22 @@ Espera al arranque de la API antes de consultar el código y sigue los pasos del
 2. Abre **Stacks → Add stack → Upload**, usa el nombre `kairos` y sube `compose.yaml`. Utiliza las imágenes locales sin forzar nuevas descargas. Puedes cargar `variables.env` o indicar solo los valores que quieras cambiar.
 3. Pulsa **Deploy the stack**. Los trabajos `prepare` y `memory-migrate` finalizan con código 0. Es normal que el resto de los servicios espere al asistente. El trabajo `seal` también lo espera y finaliza con código 0 al terminar el alta.
 4. En **Containers**, abre la consola de `memory-api`, elige `/bin/sh` y ejecuta `cat /tmp/kairos-setup-code`. Sigue los pasos del [primer acceso](#primer-acceso).
+
+## Actualizar desde la 0.12.1
+
+> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
+
+Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.12.1.yaml`. La base de datos sigue en la versión 24 del esquema. No hay nada que cambiar en tu `.env` y nadie tiene que volver a entrar. El worker hace ahora [dos trabajos a la vez](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#uno-o-dos-carriles): si un mismo Ollama hace la extracción y los embeddings, lee antes cuándo te conviene uno.
+
+### Volver a la 0.12.1
+
+Arranca el fichero de Compose de la 0.12.1, con el mismo `.env`. Usa el que renombraste o guarda [el publicado](https://github.com/daycry/kairos/releases/download/v0.12.1/kairos-compose.yaml) con ese nombre:
+
+```sh
+docker compose -p kairos -f kairos-compose-0.12.1.yaml up -d
+```
+
+Con el ZIP, ejecútalo en la carpeta de la 0.12.1 sin `-f kairos-compose-0.12.1.yaml`. Con Portainer, vuelve a poner en el stack el fichero de la 0.12.1. No pierdes nada: las dos versiones guardan los datos igual.
 
 ## Actualizar desde la 0.12.0
 
@@ -339,11 +355,12 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` | Segundos para indexar un texto corto |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` | Segundos de un texto generado. El motor del paquete espera 165 como mucho |
 | `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, la de `MEMORY_LEASE_SECONDS` | Intentos y esperas de los trabajos |
+| `MEMORY_WORKER_LANES` | `2` | Trabajos a la vez: una extracción y una indexación. Con `1`, de uno en uno |
 | `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` en la API y `30000` en el trabajador | Conexiones con la base y sus plazos |
 | `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | Cuándo se descarta una conexión que dejó de responder |
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Días sin uso tras los que una memoria se propone para el archivo, de 90 a 365; `0` no propone nada |
 
-Los valores de las nueve últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, y `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
+Los valores de las diez últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0 y `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
 
 Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
 

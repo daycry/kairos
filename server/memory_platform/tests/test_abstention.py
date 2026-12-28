@@ -67,6 +67,20 @@ class AbstentionTests(unittest.TestCase):
         answer = ask(make({MODEL: 0.5}, scores=(0.1, 0.7, 0.3)), abstain=True)
         self.assertIs(answer['abstained'], False)
 
+    def test_with_dates_the_documents_that_were_not_searched_do_not_stop_it(self):
+        def search(retrieval, **extra):
+            return asyncio.run(retrieval.search({}, m.Search(project_ids=['a'], q='question', layers=['episodic', 'documental'], occurred_from='2026-01-01T00:00:00Z', **extra)))
+        answer = search(make({MODEL: 0.5}), abstain=True)
+        self.assertEqual((answer['abstained'], answer['items'], answer['backends']['documental']['reason']), (True, [], 'no_dates'))
+        self.assertIs(search(make({MODEL: 0.5}, lexical=True), abstain=True)['abstained'], False)
+
+    def test_no_vector_of_those_days_is_not_a_project_without_vectors(self):
+        retrieval = make()
+        for of_the_days, of_any_day, expected in ((False, True, {'status': 'off', 'count': 0}), (False, False, {'status': 'off', 'count': 0, 'reason': 'no_vectors'})):
+            retrieval.store.has_vectors.side_effect = lambda *_args, between=None, **_more: of_the_days if between else of_any_day
+            answer = asyncio.run(retrieval.search({}, m.Search(project_ids=['a'], q='question', occurred_to='2026-01-01T00:00:00Z')))
+            self.assertEqual((answer['backends']['semantic'], 'degraded' in answer), (expected, 'reason' in expected))
+
     def test_a_lexical_hit_never_abstains(self):
         answer = ask(make({MODEL: 0.99}, lexical=True), abstain=True)
         self.assertIs(answer['abstained'], False)

@@ -63,7 +63,7 @@ Open a project to see its categories, for example `backend` or `deployment`. The
 | Category of the side bar | Searches, map, lists, work and new selections of memories. Inicio sums up the whole project |
 | Text filter of a list | Only the items already loaded. **Cargar más** (Load more) brings the next ones |
 
-The lists, the search, the map and the work accept up to 20 projects at once. If you have more, choose one.
+The lists and the work accept up to 20 projects at once. If you have more, choose one. **Buscar** (Search), **Contexto** (Context) and the map also look in 20 at most, and let you [choose which ones](#buscar-search-1).
 
 With one project chosen, a bar follows its activity. **Hay actividad nueva** (There is new activity) comes with **Actualizar vista** (Refresh the view). What you do yourself on that page is not shown as new. **Puede haber actividad nueva** (There may be new activity) means that the bar took a while to connect. If the connection drops, press **Reconectar actividad** (Reconnect the activity). A tab you stop looking at gives its activity back after 10 seconds, so that the ones you use have it, and when you come back it goes on from where it was.
 
@@ -111,13 +111,17 @@ You need `read`. What you write in **Buscar** goes with you to **Contexto**.
 1. Write a specific question in **¿Qué necesitas resolver?** (What do you need to solve?). For example: "What must we check before we deploy the backend?".
 2. Choose the layers: **Memoria** (Memory), **Documentos** (Documents) and **Hechos y relaciones** (Facts and relations).
 3. If you want, narrow it in **Categoría y etiquetas** (Category and tags). You choose the category from the ones your projects have. **Limpiar filtros** (Clear the filters) removes them.
-4. Press **Buscar**. You get up to 20 results. Open a title to see the whole record.
+4. If you look for something of a certain time, set **Desde** (From) and **Hasta** (To). Both days are included whole, in your time. The documents have no date, so they do not come out with this filter.
+5. Press **Buscar**. You get up to 20 results, each with the part where what you look for appears, marked, and its date. Open a title to see the whole record.
+6. **Ver más** (See more) adds others below, up to 100 in all. The ones you already saw do not move.
+
+**If you have more than 20 projects** and none chosen in the side bar, it looks in 20: the ones with the newest activity. Open **Buscas en 20 de…** (You search in 20 of…) to choose others. Your choice is also used by **Contexto** and the map, until you reload the page.
 
 What you can expect from the search:
 
 - **Spanish and English, with or without accents.** `configuración` and `configuracion`, or a plural, find the same. You do not have to write in the language of the document.
 - **Typing errors.** If there are few exact results, the server adds similar titles after them: `ERR4471` finds `ERR-4471`. Check those before you trust them.
-- **Long texts.** The whole text is indexed in fragments, and the extract shows the one that matches. A document just published is found by its first part until its job ends.
+- **Long texts.** The whole text is indexed in fragments, and the result shows the one that matches. If no word is marked, it came out by its meaning, because its title looks like what you wrote, or because it matches in another field, such as the correction. A document just published is found by its first part until its job ends.
 - **Partial results.** «Resultados parciales» (Partial results) means that one layer did not answer. The rest is valid; try again later if you need that layer.
 - **Order is not truth.** Validated content is slightly preferred, but a better match that is not validated can come first.
 

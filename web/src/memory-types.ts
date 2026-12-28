@@ -12,6 +12,8 @@ export interface Features {
   /** It proposes what to archive, and archives. */
   review?: boolean | null;
   trash?: boolean | null;
+  /** The search takes dates, and gives the part of the text that matched. */
+  search_dates?: boolean | null; search_highlight?: boolean | null;
 }
 export interface ProjectQuota { used: number; limit: number }
 /** A project offered to somebody (`to`, `by`: ids of users; `by_username`: who offers it, for whoever receives it). Until it is accepted nothing changes. */
@@ -110,8 +112,19 @@ export interface Hit {
   excerpt: string; version: number; validation_status: string; source?: Source;
   category?: string; tags?: string[]; superseded?: boolean; content?: string;
   evidence?: string[]; problem?: string; correction?: string;
+  /** Only when `highlight` was asked for. A document has no date. */
+  occurred_at?: string; highlight?: Highlight;
 }
-export interface SearchInput { project_ids: string[]; q: string; layers: Layer[]; categories: string[]; tags: string[]; limit: number; /** Only of the context. */ max_tokens?: number }
+/** A text in pieces: the ones to mark have `match`. Together they are the text as it is stored. */
+export interface Piece { text: string; match?: boolean }
+export interface Highlight { title: Piece[]; text: Piece[]; before: boolean; after: boolean }
+export interface SearchInput {
+  project_ids: string[]; q: string; layers: Layer[]; categories: string[]; tags: string[]; limit: number;
+  /** Only of the context. */
+  max_tokens?: number;
+  /** Only of the search: the memories dated between these two moments, both included, and the part of the text that matched. */
+  occurred_from?: string; occurred_to?: string; highlight?: boolean;
+}
 export interface SearchResult { items: Hit[]; backends: Record<string, { status?: string; [key: string]: unknown }>; partial: boolean }
 export type ContextGroup = 'recent' | 'validated' | 'relevant';
 /** What the whole answer takes, as its longest form is counted, and how the text is shared out. Only when `max_tokens` was asked for; then `items` is empty. */

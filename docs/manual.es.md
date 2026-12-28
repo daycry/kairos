@@ -63,7 +63,7 @@ Abre un proyecto para ver sus categorías, por ejemplo `backend` o `despliegue`.
 | Categoría de la barra | Búsquedas, mapa, listas, trabajo y selecciones nuevas de memorias. Inicio resume el proyecto entero |
 | Filtro de texto de una lista | Solo los elementos ya cargados. **Cargar más** trae los siguientes |
 
-Las listas, la búsqueda, el mapa y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno.
+Las listas y el trabajo admiten hasta 20 proyectos a la vez. Si tienes más, elige uno. **Buscar**, **Contexto** y el mapa también miran en 20 como mucho, y te dejan [elegir en cuáles](#buscar-1).
 
 Con un proyecto elegido, una barra sigue su actividad. **Hay actividad nueva** viene con **Actualizar vista**. Lo que haces tú en esa página no sale como nuevo. **Puede haber actividad nueva** quiere decir que la barra ha tardado en conectar. Si se corta la conexión, pulsa **Reconectar actividad**. Una pestaña que dejas de ver suelta la actividad a los 10 segundos, para que la tengan las que usas, y al volver sigue donde estaba.
 
@@ -111,13 +111,17 @@ Necesitas `read`. Lo que escribes en **Buscar** te acompaña a **Contexto**.
 1. Escribe una pregunta concreta en **¿Qué necesitas resolver?** Por ejemplo: «¿Qué comprobaciones debemos hacer antes de desplegar el backend?».
 2. Elige las capas: **Memoria**, **Documentos** y **Hechos y relaciones**.
 3. Si quieres, acota en **Categoría y etiquetas**. La categoría se elige entre las que tienen tus proyectos. **Limpiar filtros** los quita.
-4. Pulsa **Buscar**. Recibes hasta 20 resultados. Abre un título para ver la ficha entera.
+4. Si buscas algo de una época, pon **Desde** y **Hasta**. Los dos días entran enteros, en tu hora. Los documentos no tienen fecha, así que no salen con este filtro.
+5. Pulsa **Buscar**. Recibes hasta 20 resultados, cada uno con el trozo donde aparece lo que buscas, marcado, y su fecha. Abre un título para ver la ficha entera.
+6. **Ver más** añade otros debajo, hasta 100 en total. Los que ya veías no se mueven.
+
+**Si tienes más de 20 proyectos** y ninguno elegido en la barra, se busca en 20: los de actividad más reciente. Abre **Buscas en 20 de…** para elegir otros. Tu elección vale también para **Contexto** y el mapa, hasta que recargues la página.
 
 Qué puedes esperar de la búsqueda:
 
 - **Español e inglés, con o sin tildes.** `configuración` y `configuracion`, o un plural, encuentran lo mismo. No hace falta escribir en el idioma del documento.
 - **Errores al teclear.** Si hay pocos resultados exactos, el servidor añade detrás títulos parecidos: `ERR4471` encuentra `ERR-4471`. Compruébalos antes de fiarte.
-- **Textos largos.** Se indexa el texto entero por fragmentos, y el extracto enseña el que coincide. Un documento recién publicado se encuentra por su primera parte hasta que termina su trabajo.
+- **Textos largos.** Se indexa el texto entero por fragmentos, y el resultado enseña el que coincide. Si no hay ninguna palabra marcada, ha salido por su significado, porque su título se parece o porque coincide en otro campo, como la corrección. Un documento recién publicado se encuentra por su primera parte hasta que termina su trabajo.
 - **Resultados parciales.** «Resultados parciales» quiere decir que una capa no ha respondido. El resto vale; repite más tarde si necesitas esa capa.
 - **El orden no es la verdad.** Lo validado se prefiere ligeramente, pero un resultado que encaja mejor y está sin validar puede ir antes.
 

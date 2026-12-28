@@ -77,6 +77,8 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 800 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
 | `include_archived` (`/v1` only) | `false` | `true` also brings the [archived](#archive-what-nobody-uses) memories, each with `archived: true`. The MCP tools do not have it |
+| `occurred_from`, `occurred_to` (`POST /v1/search` only) | no value | Only the memories dated (`occurred_at`) between those two moments, both included. They carry a time zone, or it is a 422. The documents have no date: they are not searched, and `backends.documental` says `off` with the reason `no_dates` |
+| `highlight` (`POST /v1/search` only) | `false` | `true` adds to each hit its date and [the part that matched](#the-part-that-matched) |
 | `abstain` (`search` only) | that of the server | Asks for [abstention](#order-confidence-and-abstention), or turns it off |
 
 `semantic_budget_ms` is validated by its JSON type: `true`, `"1100"`, `1.5` and also `500.0` are an error (422 in REST). Send `500`, without a decimal point or scientific notation. When the budget runs out, the answer keeps the lexical hits and brings `degraded` with `reason: timeout`. The server cancels its request to the provider; Ollama may finish the calculation it had started.
@@ -148,6 +150,30 @@ The semantic search does not always go through the whole project. `backends.sema
 
 The `temporal` layer takes the 10,000 newest memories and reads their facts, those of the validated ones first, up to 2 million characters. An older memory is left out even if it is validated. If there were more, `backends.temporal.providers.native.scan_limited: true` says so, and the search does not abstain. The map says it in `stats.truncated.links`.
 
+### The part that matched
+
+With `highlight: true`, each hit of `POST /v1/search` also brings:
+
+| Field | What it is |
+|---|---|
+| `occurred_at` | The date of the memory. A document has none |
+| `highlight.title` and `highlight.text` | The title, and about 300 characters around what matched, in pieces |
+| `highlight.before` and `highlight.after` | Whether there is more text before or after |
+
+```json
+"highlight": {
+  "title": [{"text": "Closing of "}, {"text": "invoices", "match": true}],
+  "text": [{"text": "The pending "}, {"text": "invoices", "match": true}, {"text": " are closed on Friday"}],
+  "before": true, "after": false
+}
+```
+
+- Put together, the pieces are the text as it is stored. It is text, never HTML: put it in your page as text.
+- The words of the query are marked whatever their capitals and accents, and so are the forms that the search takes as the same, such as `invoice` and `invoices`.
+- If nothing is marked, what matched is not in the title nor in the text: the hit came out by its meaning, by a title that looks like the query, or by another field, such as the correction. In a very long text, it may also be beyond what is looked at.
+- If the server cannot mark in time, the hit comes without `highlight`. Use `excerpt` then.
+- `features.search_highlight` and `features.search_dates` of `/v1/auth/me` say whether the server takes them.
+
 ### Order, confidence and abstention
 
 **Order.** The search combines the layers by reciprocal rank fusion: each hit adds `weight / (k + position)` for every layer where it appears (`k = 60`, weight 1). Validated, current hits also add `0.0001`: when positions are close the validated one wins, but an unvalidated hit in a much better position can pass it. You adjust the values in [configuration](configuration.md#how-search-layers-are-combined).
@@ -193,7 +219,7 @@ Every HTTP answer of the API carries `X-Request-ID`. That identifier appears in 
 
 ## Connect with kairos-mcp
 
-kairos-mcp (service `memory-mcp`, version 0.12.1) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
+kairos-mcp (service `memory-mcp`, version 0.13.0) publishes the 34 tools over *streamable HTTP*. Clients use the `/mcp/` path of the portal, for example `https://kairos.example.com/mcp/`. What a client must know:
 
 - **Credential.** Only `Authorization: Bearer <key>`. Without the header, with another scheme or with a key that the server refuses, you get HTTP 401 with `{"error": {"code": "unauthorized", "message": "Authentication required"}, "request_id": ""}`.
 - **Errors.** A tool failure is a result with `isError` and the text `Error executing tool <name>: <message>`. An outage, a timeout (30 s per request) or a 5xx give `Memory service temporarily unavailable`. A body over 262144 bytes is a 413 `body_too_large`.
@@ -351,7 +377,7 @@ In MCP you get the message, for example `Error executing tool remember: Serializ
 
 ### The internal MCP: deprecated, removed in 1.0.0
 
-`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.12.1 and will be removed in 1.0.0.
+`memory-api` keeps its own MCP entry for old clients. It has been deprecated since 0.4.0: use `/mcp/` of the portal, which kairos-mcp serves. It is still there in 0.13.0 and will be removed in 1.0.0.
 
 - **Where it is.** In the advanced deployment, at `127.0.0.1:8790/mcp/` and at `/memory-api/mcp/` of the portal, which also accepts the cookie session. The quick package does not mount it.
 - **How to know whether someone uses it.** Each answer leaves an `mcp_legacy_used` event in the JSON log of the server, with `method`, `status` and `request_id`. It also carries the headers `Deprecation: true` and `Sunset`, with the version that removes it. Servers up to 0.5.0 send `Sunset: 0.5.0`, which is wrong: the right version is 1.0.0.

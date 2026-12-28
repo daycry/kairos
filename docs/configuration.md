@@ -222,6 +222,7 @@ What happens when the database goes down is in [operations](operations-tuning.md
 | `MEMORY_MAX_ATTEMPTS` | `3` (1 or more) | Attempts of a job. If its lease expires and it has spent them all, it becomes `failed` with `attempts_exhausted`. It does not retry generated corpus answers |
 | `MEMORY_WORKER_WRITE_RETRY_SECONDS` | That of `MEMORY_LEASE_SECONDS` (1 to 86400) | How long the worker repeats the write of a result after a database failure, with at most 5 failures in a row. Then it lets the job go (`job_write_abandoned`), and the job returns to the queue. If you expect long outages, raise `MEMORY_LEASE_SECONDS` |
 | `MEMORY_WORKER_DB_BACKOFF_MAX` | `60` seconds (1 to 3600) | Longest wait between two attempts while the database does not answer: it grows 1, 2, 4… seconds up to this limit |
+| `MEMORY_WORKER_LANES` | `2` (1 or 2) | Jobs that the worker does at once. With `2`, one lane does the extractions and the other everything else, so a new memory does not wait for them. With `1`, a single job of any kind. [When to choose `1`](operations-tuning.md#one-lane-or-two) |
 
 ### Connections and deadlines of the database
 
