@@ -470,6 +470,7 @@ Al terminar una sesión, `kairos-mem` envía su resumen como un objeto JSON, esc
 
 - **Obligatorios:** `fecha`, `runtime`, `turnos` y `decisiones`.
 - **Textos y listas:** un texto del primer nivel puede ser null. Una lista no, y tampoco un valor dentro de `ficheros_tocados` o `tareas_cambiadas`.
+- **Tamaño:** el texto del objeto tiene 100.000 caracteres como máximo, como cualquier `content`. Uno más largo se rechaza con 422 antes de mirar los campos.
 - **Cambios:** `v1` puede ganar campos opcionales y nunca pierde ninguno. Un servidor rechaza los campos más nuevos que él, así que envía solo los de la versión con la que hablas.
 
 Hasta la versión 1.11.1, `kairos-mem` envía campos que no están en la lista, y esas sesiones no llegan a Kairos. Las memorias guardadas a mano sí llegan. Desde la 1.12.0 envía solo lo que la lista admite, y las sesiones rechazadas por esto suben solas en la siguiente sincronización. Los ejemplos válidos e inválidos están en `docs/contracts/examples/session-journal.v1/`.

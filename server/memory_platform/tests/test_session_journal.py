@@ -1,7 +1,8 @@
 """The published schema of the journal of a session (`session-journal.v1`) and the check of the ingestion say the same.
 
 A client depends on this closed list field by field: a session with one field outside it is refused whole. The schema is what
-clients read and `_session_journal` is what decides, so any difference between the two has to fail here.
+clients read and `_session_journal` is what decides, so a field, a type or a limit that only one of the two has must fail here.
+Declared and not compared: `3.0` in `turnos`, that only the schema takes, and the size of the whole text, that `models.Payload` limits.
 """
 import json
 import unittest
@@ -51,10 +52,10 @@ class SessionJournalContractTests(unittest.TestCase):
 
     def test_the_same_answer_for_every_field_and_kind_of_value(self):
         keys = set().union(*store_ingest.JOURNAL_RECORDS.values()) | {'titulo'}
-        values = [None, '', 'text', 0, 3, -1, 1.5, True, {}, {'path': 'a'}, [], ['text'], [''], [None], [1], ['text', None], [['text']], [{}]]
+        values = [None, '', 'text', 0, 3, -1, 1.5, True, {}, {'path': 'a'}, [], ['text'], [''], [None], [1], ['text', None], [['text']], [{}], 'x' * 20_000, ['x' * 20_000], ['text'] * 500, [{'path': 'x' * 20_000}] * 500, [{'id': 'x' * 20_000}] * 500]
         values += [[{key: value}] for key in sorted(keys) for value in ('text', None, 1, ['text'])]
         accepted = set()
-        for name in sorted(self.schema['properties']) + list(NEVER_ACCEPTED):
+        for name in sorted(self.schema['properties']) + [*NEVER_ACCEPTED, 'titulo', 'tool', 'summary', 'schema_version', 'inventado', '']:
             for value in values:
                 if self.agree({**MINIMAL, name: value}):
                     accepted.add(name)

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kairos.invalid/contracts/session-journal.v1.schema.json",
   "title": "Kairos session journal v1",
-  "description": "The JSON object that kairos-mem sends as text in `payload.content` when a session ends (`capture.mode` `summary`, `capture.hook_event` `SessionEnd`, `event_type` `summary`, `category` `agent-session`, `structured` with `session-summary.v1`). The server refuses the whole event with 422 `invalid_capture_summary` if it carries any other field or type. `v1` may gain optional fields; it never loses one.",
+  "description": "The JSON object that kairos-mem sends as text in `payload.content` when a session ends (`capture.mode` `summary`, `capture.hook_event` `SessionEnd`, `event_type` `summary`, `category` `agent-session`, `structured` with `session-summary.v1`). If a session has any other field or type, the server refuses the whole event with 422 `invalid_capture_summary`. The text of the object has a limit that a schema cannot say: 100,000 characters, as any `payload.content`; a longer one is a 422 of validation. `v1` may gain optional fields; it never loses one.",
   "type": "object",
   "additionalProperties": false,
   "required": [
