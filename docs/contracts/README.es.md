@@ -17,6 +17,7 @@ El stack de Docker del paquete rápido expone los mismos contratos MCP y REST a 
 | `privacy-budget-cases.json` | Textos anidados en capas de JSON, y si la redacción los acepta o los rechaza porque leerlos cuesta demasiado |
 | `observation.v1.schema.json` | JSON Schema 2020-12 de una observación estructurada |
 | `session-summary.v1.schema.json` | JSON Schema 2020-12 de un resumen de sesión estructurado |
+| `session-journal.v1.schema.json` | JSON Schema 2020-12 del diario que `kairos-mem` envía en `payload.content` al terminar una sesión: la lista cerrada de campos que el servidor admite |
 | `examples/<schema>/valid/`, `examples/<schema>/invalid/` | Ejemplos que el esquema correspondiente debe aceptar / rechazar |
 | `kairos-oauth-clients.md`, `kairos-oauth-clients.examples.json` | Cómo obtiene y usa un token OAuth `kairos-mem`, el único cliente propio, con ejemplos comprobados contra el servidor |
 
@@ -50,16 +51,17 @@ En un stack que vayas a conservar, detén la sonda y ejecuta `python -m memory_p
 
 ### Eventos de referencia y cobertura del servidor
 
-Los cuatro eventos son sintéticos y salen de entradas fijas. Sus identificadores son deterministas.
+Los cinco eventos son sintéticos y salen de entradas fijas. Sus identificadores son deterministas.
 
 | Fichero | Qué es |
 |---|---|
 | `session-summary.remember.json` | Una sesión terminada: `event_type: summary`, `category: agent-session`, `structured` con `session-summary.v1` |
+| `session-full.remember.json` | Una sesión con todos los campos que el servidor admite en su diario |
 | `session-changed.remember.json` | La misma sesión tras un cambio local: el mismo `item_id`, `version: 2` y un `event_id` nuevo |
 | `milestone.remember.json` | Un hito de custom-agents guardado con `memory save`: `category`, una etiqueta de la iniciativa y un `fact` que cita literalmente el `content` |
 | `forget.remember.json` | El olvido de la sesión ya enviada: `event_type: delete`, el mismo `item_id`, la versión siguiente y sin texto |
 
-`daycry/kairos-mem` es dueño de `contracts/events/v1/`. El servidor copia su README y los cuatro ficheros originales `{tool, arguments: {event}}` en `fixtures/kairos-mem/`. El índice que los acompaña guarda el commit de origen y el SHA-256 de cada fichero en bruto, así que ese README se conserva tal como vino, solo en español. Al actualizar, extrae los blobs de ese commit sin convertir los fines de línea. Desde `docs/contracts/` comprueba las copias con este código.
+`daycry/kairos-mem` es dueño de `contracts/events/v1/`. El servidor copia sus dos README y los cinco ficheros originales `{tool, arguments: {event}}` en `fixtures/kairos-mem/`. El índice que los acompaña guarda el commit de origen y el SHA-256 de cada fichero en bruto, así que se conservan tal como vinieron. Al actualizar, extrae los blobs de ese commit sin convertir los fines de línea. Desde `docs/contracts/` comprueba las copias con este código.
 
 ```python
 import hashlib, json

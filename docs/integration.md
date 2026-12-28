@@ -476,6 +476,17 @@ python -m unittest discover -s scripts/tests -p test_contract_examples.py
 
 The first command ends with an error and the path of the failure if the document is not valid. The second checks every example with `jsonschema`, a validator that shares no code with the server.
 
+## The journal of a finished session
+
+When a session ends, `kairos-mem` sends its summary as a JSON object, written as text, in `payload.content`. The server only accepts the fields of `docs/contracts/session-journal.v1.schema.json`. **One field outside the list, or one with another type, refuses the whole session** with 422 `invalid_capture_summary`, and nothing is stored.
+
+- **Required:** `fecha`, `runtime`, `turnos` and `decisiones`.
+- **Texts and lists:** a text of the first level can be null. A list cannot, and neither can a value inside `ficheros_tocados` or `tareas_cambiadas`.
+- **Size:** the text of the object has 100,000 characters at most, as any `content`. A longer one is refused with 422 before the fields are looked at.
+- **Changes:** `v1` can gain optional fields and never loses one. A server refuses the fields that are newer than it, so send only those of the version you talk to.
+
+Up to `kairos-mem` 1.11.1 the client sends fields that are not in the list, and those sessions do not reach Kairos. Memories saved by hand do. From 1.12.0 it sends only what the list accepts, and the sessions refused for this go up by themselves on the next sync. The valid and invalid examples are in `docs/contracts/examples/session-journal.v1/`.
+
 <a id="predicados-estructurales-versión-1"></a>
 
 ## Structural predicates, version 1

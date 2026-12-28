@@ -6,6 +6,14 @@ The server and kairos-mcp are at version 0.12.0. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+### Added — The list of fields of a session journal is part of the contract (memory-learning, T-17)
+
+- **For clients.** [`session-journal.v1.schema.json`](docs/integration.md#the-journal-of-a-finished-session) says which fields the server accepts in the summary that `kairos-mem` sends when a session ends, with examples. The server accepts the same as before: until now the list was only in the code.
+
+### Changed — kairos-mem 1.12.0 is the recommended version
+
+- **Update `kairos-mem` to 1.12.0.** With 1.11.1 and earlier, the server refuses the sessions that the plugin captures by itself; the memories saved by hand do arrive. 1.12.0 corrects it and sends again, on its own, the sessions that were refused. The server does not need to change.
+
 ## [0.12.0] - 2026-12-27
 
 **You decide what is no longer useful, and you can recover what was withdrawn by mistake.**

@@ -38,8 +38,8 @@ verificacion: obligatoria
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
 | Fase 1 — Entrega 1: contexto útil y medido | 9 | 10 | 90.0% | 0 / 427,2h | 0 / 51,7h | 0 / 12,9h | 0 / 15,51M |
-| Fase 2 — Entrega 2: papelera y revisión | 4 | 7 | 57.1% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
-| **TOTAL** | **13** | **17** | **76.5%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
+| Fase 2 — Entrega 2: papelera y revisión | 7 | 7 | 100.0% | 0 / 284,4h | 0 / 31,3h | 0 / 7,8h | 0 / 9,39M |
+| **TOTAL** | **16** | **17** | **94.1%** | **0 / 711,6h** | **0 / 83,0h** | **0 / 20,8h** | **0 / 24,90M** |
 
 Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 y T-16** (decisión 1). Si dice que no, se marcan `cancelado` y ninguna otra tarea cambia. **El usuario dijo que sí a las cuatro el 2026-12-26**, y también a que T-01 lea sus sesiones guardadas, solo en su equipo y anotando solo cifras.
 
@@ -386,7 +386,7 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 
 ## Fase 2 — Entrega 2: papelera y revisión
 
-**Estado**: en-progreso · **Estimado**: 284,4h · **Real**: — · **Coste est.**: 14.220 € · **Tokens est.**: 9,39M
+**Estado**: completado · **Estimado**: 284,4h · **Real**: — · **Coste est.**: 14.220 € · **Tokens est.**: 9,39M
 
 ### T-11 — Cola de revisión y archivado, en el servidor (Kairos)
 
@@ -560,7 +560,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 ### T-15 — Revisar desde la terminal (kairos-mem)
 
 - **Descripción**: `kairos-mem memory review` lista la cola de Kairos y la resuelve. Una memoria archivada en Kairos deja de salir en el contexto y la búsqueda del equipo, y vuelve al desarchivarla.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-28
 - **Tiempo humano**: est. 43,2h · real —
 - **Tiempo IA (ejec.)**: est. 4,4h · real —
 - **Supervisión**: est. 1,1h (≈25 % IA) · real —
@@ -570,15 +571,23 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos, con `review.test.mjs` · prueba contra un Kairos aislado con T-11 → aceptar, posponer y rechazar se ven en el portal
 
 **Criterios de aceptación**
-- [ ] `memory review` lista; `memory review accept|snooze|reject <id>` resuelve; con `--json`, un objeto. No resuelve nada sin un id.
-- [ ] La skill dice que el agente propone y la persona decide; no ejecuta `accept` por su cuenta.
-- [ ] Sin la capacidad `review`, sin sesión o sin permiso, dice cuál de las tres cosas pasa y sale con el código que ya usa ese error.
-- [ ] Archivada en Kairos: oculta en local en la siguiente pasada y visible con `--include-superseded`. Desarchivada: vuelve igual.
+- [x] `memory review` lista; `memory review accept|snooze|reject <id>` resuelve; con `--json`, un objeto. No resuelve nada sin un id.
+- [x] La skill dice que el agente propone y la persona decide; no ejecuta `accept` por su cuenta.
+- [x] Sin la capacidad `review`, sin sesión o sin permiso, dice cuál de las tres cosas pasa y sale con el código que ya usa ese error.
+- [x] Archivada en Kairos: oculta en local en la siguiente pasada y visible con `--include-superseded`. Desarchivada: vuelve igual.
+
+**Evidencia** (2026-12-28): `kairos-mem` 1.12.0 (`afaed13`, su CI en verde), probada con el paquete publicado contra un Kairos 0.12.0 aislado.
+
+- **En los dos sentidos:** con datos envejecidos 182 días por SQL, la terminal listó las 4 propuestas esperadas. Lo aceptado, pospuesto y rechazado allí se vio en el portal, y lo aceptado en el portal dejó de salir en la terminal.
+- **En el equipo:** tras sincronizar quedaron ocultas las dos archivadas y solo esas; se ven con `include_superseded`, y vuelven al desarchivarlas.
+- **Errores:** sin id, código 64 y no cambia nada; sin sesión, 2; sin permiso, 6. Contra un Kairos sin la capacidad `review` solo lo cubren las pruebas de `kairos-mem`.
+- **La skill** dice que propone el agente y decide la persona, y que «revisa la cola» no es permiso para resolverla.
 
 ### T-16 — Lo recuperado vuelve también al equipo (kairos-mem) · condicionada a la decisión del usuario
 
 - **Descripción**: **Decisión 1.** Hoy `kairos-mem` da por definitivo que una memoria se borró en Kairos. Con la papelera, si Kairos vuelve a decir que está viva, la copia local reaparece.
-- **Estado**: borrador
+- **Estado**: completado
+- **Cerrada**: 2026-12-28
 - **Tiempo humano**: est. 9,6h · real —
 - **Tiempo IA (ejec.)**: est. 1,0h · real —
 - **Supervisión**: est. 0,2h (≈25 % IA) · real —
@@ -588,14 +597,22 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **Verificación**: `node scripts/test.mjs` → 0 fallos · prueba contra un Kairos aislado con T-13 → retirar, recuperar y sincronizar deja la memoria visible en los dos
 
 **Criterios de aceptación**
-- [ ] Solo vuelve si Kairos dice `live`; `unknown`, un error o un corte no cambian nada.
-- [ ] Lo que la persona olvidó en su equipo con `memory forget` no vuelve, aunque alguien lo recupere en Kairos.
-- [ ] Si cambió en los dos sitios, es un conflicto, como los de hoy.
+- [x] Solo vuelve si Kairos dice `live`; `unknown`, un error o un corte no cambian nada.
+- [x] Lo que la persona olvidó en su equipo con `memory forget` no vuelve, aunque alguien lo recupere en Kairos.
+- [x] Si cambió en los dos sitios, es un conflicto, como los de hoy.
+
+**Evidencia** (2026-12-28): mismo cruce que en T-15.
+
+- Retirada en Kairos, se oculta en el equipo; recuperada allí, vuelve en la siguiente sincronización.
+- Lo olvidado con `memory forget` no vuelve aunque alguien lo recupere en Kairos, y allí sigue viva.
+- Cambiada en los dos sitios: conflicto, y ninguna versión pisa a la otra. Una corrección del equipo sobre una memoria recién archivada sube en la segunda pasada y sigue archivada.
+- Que `unknown`, un error o un corte no cambien nada lo cubren las pruebas de `kairos-mem`, no este cruce.
 
 ### T-17 — Cierre y publicación de la entrega 2 (Kairos y kairos-mem)
 
 - **Descripción**: Revisión independiente de todo lo cambiado desde la entrega 1, ensayo del paquete y publicación de Kairos 0.12.0 y `kairos-mem` 1.12.0 (números propuestos).
-- **Estado**: en-progreso
+- **Estado**: completado
+- **Cerrada**: 2026-12-28
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,6h · real —
 - **Supervisión**: est. 0,9h (≈25 % IA) · real —
@@ -608,8 +625,8 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - [x] Una revisión de seguridad y otra de rendimiento sobre el conjunto, por quien no lo escribió, sin Critical y sin ninguna revisión abierta.
 - [x] Ensayo del paquete: instalación nueva; actualización desde la 0.10.0 y desde la 0.11.0; y vuelta atrás a la 0.11.0. La guía avisa de que una versión anterior vuelve a enseñar lo archivado.
 - [x] Los cruces de versiones del contrato, probados con los programas reales, incluida la 1.9.0 frente a memorias archivadas.
-- [ ] Con un reloj adelantado 181 días, el paquete propone, y aceptar en el portal se ve en la terminal.
-- [ ] Se publica en orden: Kairos, contrato adoptado y `kairos-mem`.
+- [x] Con un reloj adelantado 181 días, el paquete propone, y aceptar en el portal se ve en la terminal.
+- [x] Se publica en orden: Kairos, contrato adoptado y `kairos-mem`.
 
 **Evidencia** (2026-12-27): **Kairos 0.12.0 publicada** (PR 29, `36f2f0fa`, etiqueta `v0.12.0`, esquema 24).
 
@@ -619,9 +636,18 @@ Condicionadas a la decisión del usuario: **T-08** (decisión 2) y **T-13, T-14 
 - **181 días:** el worker del paquete propuso las 6 memorias esperadas y ninguna más. Simulado restando 182 días por SQL, no adelantando el reloj.
 - **Desde lo publicado, sin cuenta:** las cinco imágenes, el ZIP y los ficheros de instalación; arranca de cero y busca por significado.
 
+**`kairos-mem` 1.12.0** (2026-12-28): publicada después de Kairos, con el `kairos-mcp.json` de la 0.12.0 (`2098f5d0…`). El portal y las guías ya la recomiendan. Aceptar en el portal se ve en la terminal (T-15).
+
+**Las sesiones capturadas no llegaban a Kairos.** Lo encontró la sesión de `kairos-mem`. El servidor solo admite una lista cerrada de campos en el resumen de una sesión, y la 1.11.1 y anteriores enviaban otros. El ensayo del ZIP no lo vio porque solo probó memorias guardadas a mano, y los eventos de ejemplo eran de un commit anterior a esos campos.
+
+- **Comprobado con los hooks reales:** Kairos rechazó con `invalid_capture_summary` las dos sesiones de la 1.11.1; la 1.12.0 subió sola esas dos y una nueva, sin duplicar.
+- **Para que no se repita:** la lista se publica en `session-journal.v1.schema.json`, una prueba la mantiene igual que el servidor, y los eventos de ejemplo son los de la 1.12.0, con una sesión que lleva todos los campos.
+- **Revisión independiente:** READY, 4 Minor; tres corregidos y uno declarado aquí: con claves JSON repetidas gana la última, y un entero de más de 4.300 cifras se rechaza aunque cumpla el esquema.
+- **Límite que ya existía:** el texto de una sesión tiene 100.000 caracteres como máximo. `kairos-mem` no llega: su almacén rechaza antes una sesión de más de 32.768 bytes (la mayor que midió su sesión genera 32.547 caracteres).
+- **Sin probar:** muchas sesiones atrasadas a la vez contra un Kairos real; `kairos-mem` lo probó con 70 contra uno simulado.
+
 **Queda abierto**
 
-- Que aceptar en Kairos se vea en la terminal, y publicar `kairos-mem` 1.12.0 con el contrato adoptado: dependen de su sesión y del permiso del usuario.
-- **Latencia sin certificar**, abierta desde T-10: el equipo estuvo al 100 % todo el día.
+- **Latencia sin certificar**; sigue en T-10, que no se cierra por eso: el equipo estuvo al 100 % todo el día.
 - Sin probar: Portainer, `kairos-backup.sh` en Linux y una cuenta real de Google.
 - **Límite:** la búsqueda diaria tiene 60 s por proyecto; con varios cientos de miles de memorias podría no acabar (estimado).

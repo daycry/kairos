@@ -10,27 +10,31 @@ from .privacy import has_sensitive, sanitize_payload
 from .store_common import as_dict, canonical, digest, new_id, clean
 
 
+# The closed list of the journal of a session. It is published as `docs/contracts/session-journal.v1.schema.json`, and a test keeps both equal: a client depends on it field by field, so a name may be added and never removed.
+JOURNAL_REQUIRED = {'fecha', 'runtime', 'turnos', 'decisiones'}
+JOURNAL_TEXTS = {'fecha', 'reason', 'iniciativa', 'fuente', 'cierre', 'resumen_por', 'runtime', 'filtro',
+                 'regla_iniciativa', 'materializado_en', 'derivados_en', 'log_hasta'}
+JOURNAL_LISTS = {'decisiones', 'pendientes', 'marcadores_cerrados', 'avisos'}
+JOURNAL_RECORDS = {'ficheros_tocados': {'path', 'change'}, 'tareas_cambiadas': {'texto', 'iniciativa', 'id', 'antes', 'ahora'}}
+
+
 def _session_journal(body):
     """Closed summary shape from kairos-mem. Never allow arbitrary nested hook input."""
-    if not isinstance(body, dict) or not {'fecha', 'runtime', 'turnos', 'decisiones'} <= body.keys():
+    if not isinstance(body, dict) or not JOURNAL_REQUIRED <= body.keys():
         return False
-    scalars = {'fecha', 'reason', 'iniciativa', 'fuente', 'cierre', 'resumen_por', 'runtime', 'filtro',
-               'regla_iniciativa', 'materializado_en', 'derivados_en', 'log_hasta'}
-    lists = {'decisiones', 'pendientes', 'marcadores_cerrados', 'avisos'}
-    records = {'ficheros_tocados': {'path', 'change'}, 'tareas_cambiadas': {'texto', 'iniciativa', 'id', 'antes', 'ahora'}}
     for field, value in body.items():
         if field == 'turnos':
             if type(value) is not int or value < 0:
                 return False
-        elif field in scalars:
+        elif field in JOURNAL_TEXTS:
             if value is not None and not isinstance(value, str):
                 return False
-        elif field in lists:
+        elif field in JOURNAL_LISTS:
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 return False
-        elif field in records:
+        elif field in JOURNAL_RECORDS:
             if not isinstance(value, list) or not all(
-                    isinstance(item, dict) and item and item.keys() <= records[field]
+                    isinstance(item, dict) and item and item.keys() <= JOURNAL_RECORDS[field]
                     and all(isinstance(v, str) for v in item.values()) for item in value):
                 return False
         else:

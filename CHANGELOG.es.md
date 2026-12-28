@@ -6,6 +6,14 @@ El servidor y kairos-mcp están en la versión 0.12.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
+### Añadido — La lista de campos del diario de una sesión forma parte del contrato (memory-learning, T-17)
+
+- **Para clientes.** [`session-journal.v1.schema.json`](docs/integration.es.md#el-diario-de-una-sesión-terminada) dice qué campos admite el servidor en el resumen que `kairos-mem` envía al terminar una sesión, con ejemplos. El servidor admite lo mismo que antes: hasta ahora la lista solo estaba en el código.
+
+### Cambiado — La versión recomendada de kairos-mem es la 1.12.0
+
+- **Actualiza `kairos-mem` a la 1.12.0.** Con la 1.11.1 y anteriores, el servidor rechaza las sesiones que el plugin captura solo; las memorias guardadas a mano sí llegan. La 1.12.0 lo corrige y vuelve a enviar, sin que hagas nada, las sesiones rechazadas. El servidor no tiene que cambiar.
+
 ## [0.12.0] - 2026-12-27
 
 **Tú decides qué ya no sirve, y puedes recuperar lo que se retiró por error.**
