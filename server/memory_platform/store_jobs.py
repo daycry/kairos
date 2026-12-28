@@ -14,9 +14,27 @@ LEGACY_EMBED_CHARS = 8000  # what a receipt without `chunks` (a previous worker)
 # statements, not one with an `OR`: with the `OR` the planner cannot return the rows in index order, so every claim read and sorted the whole backlog (measured with
 # 10,000 finished jobs and 50,000 waiting ones: 111 ms and a sequential scan against 0.08 ms for the first statement here and 0.2 ms for the second).
 CLAIM_ORDER = 'ORDER BY priority,available_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1'
-CLAIM_WAITING = "SELECT * FROM memory.jobs WHERE state IN ('pending','unknown') AND available_at<=clock_timestamp() "+CLAIM_ORDER  # index memory_jobs_claim
-CLAIM_EXPIRED = "SELECT * FROM memory.jobs WHERE state='running' AND lease_until<clock_timestamp() "+CLAIM_ORDER  # index memory_jobs_running_lease
+# The lanes of the worker: each job belongs to exactly one, because `destination` is never null. `index` is everything that is not an extraction, so a retired destination has who closes it.
+LANES = {'extract': "destination='extract'", 'index': "destination<>'extract'"}
+
+
+def _of_lane(lane):
+    return '' if lane is None else 'AND '+LANES[lane]+' '
+
+
+def claim_waiting(lane=None):
+    """The first of the jobs that wait, of one lane or of all. Index memory_jobs_claim: a lane walks past the jobs of the other in that same order (3.5 ms with 10,000 of them ahead)."""
+    return "SELECT * FROM memory.jobs WHERE state IN ('pending','unknown') AND available_at<=clock_timestamp() "+_of_lane(lane)+CLAIM_ORDER
+
+
+def claim_expired(lane=None):
+    """The first of the jobs whose lease expired, of one lane or of all. Index memory_jobs_running_lease."""
+    return "SELECT * FROM memory.jobs WHERE state='running' AND lease_until<clock_timestamp() "+_of_lane(lane)+CLAIM_ORDER
+
+
+CLAIM_WAITING, CLAIM_EXPIRED = claim_waiting(), claim_expired()
 # Every poisoned job (its lease expired, every attempt it was allowed has been charged), failed by ONE statement for the whole set; parameter: the attempts allowed.
+# It is the same for every lane: it only closes them, and what another lane is closing at that moment is skipped, not waited for.
 FAIL_EXHAUSTED = "UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id IN (SELECT id FROM memory.jobs WHERE state='running' AND lease_until<clock_timestamp() AND attempts>=%s AND destination IN ('extract','embed') FOR UPDATE SKIP LOCKED) AND state='running'"
 
 
@@ -84,14 +102,14 @@ def stored_item_vector(store,project_id,item_id,resource_type,version,canonical_
         return list(row['vector']) if row and any(row['vector']) else None
 
 
-def next_claimable(c):
+def next_claimable(c,lane=None):
     """The job a claim would take now, locked by this transaction (None when there is none): the first of the waiting jobs and the first of the expired leases in
-    claim order (priority, available_at, created_at, id), the earlier of the two when both exist; exactly what one ordered query over both sets returns.
+    claim order (priority, available_at, created_at, id), the earlier of the two when both exist; exactly what one ordered query over both sets returns. With `lane`, only its jobs.
 
     Both probes lock their row (SKIP LOCKED: one that another transaction holds is left to it), so when both find one the loser stays locked until this transaction
     ends (milliseconds): another worker takes the next job instead of it, and nothing is lost or taken twice. A module function, not a Store method: `store_surface.json` does not change."""
-    waiting=c.execute(CLAIM_WAITING).fetchone()
-    expired=c.execute(CLAIM_EXPIRED).fetchone()
+    waiting=c.execute(claim_waiting(lane)).fetchone()
+    expired=c.execute(claim_expired(lane)).fetchone()
     if not (waiting and expired):
         return waiting or expired
     for field in ('priority','available_at','created_at'):
@@ -144,6 +162,45 @@ def carried_extraction(c,row,current):
         not after['generate'] and keeps_extracted(before['payload'],after['payload']) for before,after in zip(versions,versions[1:]))
 
 
+def claim(store,worker_id,lease_seconds,lane=None):
+    """The next job for `worker_id`, already `running` under its lease, or None. `lane` (a key of LANES): only the jobs of that lane; without it, any job (`Store.claim_job`).
+    A module function, not an argument of the Store method: `store_surface.json` does not change."""
+    # `store.max_attempts` is set by the worker (MEMORY_MAX_ATTEMPTS) and is not a parameter: the signature of the store is frozen (store_surface.json).
+    max_attempts=getattr(store,'max_attempts',None)
+    if max_attempts is None:  # only "nobody said": a 0 is not turned into the default (MEMORY_MAX_ATTEMPTS is validated to be 1 or more in config.py)
+        max_attempts=DEFAULT_MAX_ATTEMPTS
+    with store.transaction() as c:
+        # Every poisoned job (its lease expired, every attempt it was allowed has been charged) is failed by ONE statement for the whole set, before the choice
+        # of the job to claim: the rows are locked by this transaction (SKIP LOCKED: one that another transaction holds is left to it), so nothing sits between the
+        # judgement and the write, and the cost does not grow with how many are ahead in the queue. Retired destinations keep their own code below.
+        c.execute(FAIL_EXHAUSTED,(max_attempts,))
+        while True:
+            row=next_claimable(c,lane)
+            if not row:
+                return None
+            if row['destination'] not in {'extract','embed'}:
+                c.execute("UPDATE memory.jobs SET state='failed',error_code='destination_retired',lease_until=NULL WHERE id=%s",(row['id'],))
+                continue
+            if row['state']=='running' and row['attempts']>=max_attempts:
+                # Safety net for a lease that expired BETWEEN the statement above and this choice (microseconds): the same judgement, on the row this transaction
+                # holds locked, instead of claiming it one more time. `retry_job` brings it back. `unknown` and `pending` jobs are not touched: reconciliation and
+                # the retry of a failed job keep their semantics.
+                c.execute("UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id=%s AND state='running' AND attempts>=%s",(row['id'],max_attempts))
+                continue
+            table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
+            extra=',NULL::text AS superseded_by,NULL::timestamptz AS archived_at' if row['resource_type']=='document' else ',superseded_by,archived_at'
+            current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
+            if current and not current['superseded_by'] and not (row['destination']=='extract' and current['archived_at']) and (not current['deleted'] or row['operation']=='delete') and (
+                    (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
+                break
+            c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))
+        needs_reconciliation=row['state']=='unknown' or row['state']=='running' or row['attempts']>0
+        updated=c.execute("UPDATE memory.jobs SET state='running',attempts=attempts+1,fence=fence+1,worker_id=%s,lease_until=clock_timestamp()+(%s * interval '1 second') WHERE id=%s RETURNING *",(worker_id,lease_seconds,row['id'])).fetchone()
+        result=store._job_payload(c,updated)
+        result['needs_reconciliation']=needs_reconciliation
+        return result
+
+
 class JobsMixin:
     def retry_job(self,actor,job_id):
         with self.transaction() as c:
@@ -168,40 +225,7 @@ class JobsMixin:
         return result
 
     def claim_job(self,worker_id,lease_seconds=120):
-        # `store.max_attempts` is set by the worker (MEMORY_MAX_ATTEMPTS) and is not a parameter: the signature of the store is frozen (store_surface.json).
-        max_attempts=getattr(self,'max_attempts',None)
-        if max_attempts is None:  # only "nobody said": a 0 is not turned into the default (MEMORY_MAX_ATTEMPTS is validated to be 1 or more in config.py)
-            max_attempts=DEFAULT_MAX_ATTEMPTS
-        with self.transaction() as c:
-            # Every poisoned job (its lease expired, every attempt it was allowed has been charged) is failed by ONE statement for the whole set, before the choice
-            # of the job to claim: the rows are locked by this transaction (SKIP LOCKED: one that another transaction holds is left to it), so nothing sits between the
-            # judgement and the write, and the cost does not grow with how many are ahead in the queue. Retired destinations keep their own code below.
-            c.execute(FAIL_EXHAUSTED,(max_attempts,))
-            while True:
-                row=next_claimable(c)
-                if not row:
-                    return None
-                if row['destination'] not in {'extract','embed'}:
-                    c.execute("UPDATE memory.jobs SET state='failed',error_code='destination_retired',lease_until=NULL WHERE id=%s",(row['id'],))
-                    continue
-                if row['state']=='running' and row['attempts']>=max_attempts:
-                    # Safety net for a lease that expired BETWEEN the statement above and this choice (microseconds): the same judgement, on the row this transaction
-                    # holds locked, instead of claiming it one more time. `retry_job` brings it back. `unknown` and `pending` jobs are not touched: reconciliation and
-                    # the retry of a failed job keep their semantics.
-                    c.execute("UPDATE memory.jobs SET state='failed',error_code='attempts_exhausted',lease_until=NULL WHERE id=%s AND state='running' AND attempts>=%s",(row['id'],max_attempts))
-                    continue
-                table='memory.documents' if row['resource_type']=='document' else 'memory.memory_items'
-                extra=',NULL::text AS superseded_by,NULL::timestamptz AS archived_at' if row['resource_type']=='document' else ',superseded_by,archived_at'
-                current=c.execute('SELECT version,canonical_hash,deleted'+extra+' FROM '+table+' WHERE project_id=%s AND id=%s',(row['project_id'],row['item_id'])).fetchone()
-                if current and not current['superseded_by'] and not (row['destination']=='extract' and current['archived_at']) and (not current['deleted'] or row['operation']=='delete') and (
-                        (current['version']==row['version'] and current['canonical_hash']==row['canonical_hash']) or carried_extraction(c,row,current)):
-                    break
-                c.execute("UPDATE memory.jobs SET state='failed',error_code='superseded',lease_until=NULL WHERE id=%s",(row['id'],))
-            needs_reconciliation=row['state']=='unknown' or row['state']=='running' or row['attempts']>0
-            updated=c.execute("UPDATE memory.jobs SET state='running',attempts=attempts+1,fence=fence+1,worker_id=%s,lease_until=clock_timestamp()+(%s * interval '1 second') WHERE id=%s RETURNING *",(worker_id,lease_seconds,row['id'])).fetchone()
-            result=self._job_payload(c,updated)
-            result['needs_reconciliation']=needs_reconciliation
-            return result
+        return claim(self,worker_id,lease_seconds)
 
     def renew_lease(self,job_id,fence,lease_seconds=120):
         with self.transaction() as c:
