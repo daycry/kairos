@@ -66,7 +66,7 @@ PLACES = {
     ('trash.py', '_restore'): (1, 0, 'by identifier: the link of an extracted memory'),
     ('trash.py', '_bring_back'): (1, 0, 'by identifier: what was extracted comes back archived if it was'),
     ('store_jobs.py', 'JobsMixin._job_payload'): (1, 0, 'the archived is embedded; `claim_job` refuses its extraction'),
-    ('store_jobs.py', 'JobsMixin.claim_job'): (1, 0, 'it reads `archived_at` and refuses an extraction'),
+    ('store_jobs.py', 'claim'): (1, 0, 'it reads `archived_at` and refuses an extraction'),
     ('store_jobs.py', 'JobsMixin._current_job'): (2, 0, 'the archived is embedded; `_materialize_extract` refuses its extraction'),
     ('store_jobs.py', 'JobsMixin.complete_job'): (1, 0, 'the text that was embedded'),
     ('usage.py', 'WRITE'): (1, 0, 'the use of a memory counts whether it is archived or not'),

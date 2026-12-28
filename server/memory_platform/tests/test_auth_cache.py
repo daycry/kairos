@@ -590,7 +590,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
         **{('store_access.py', name): 'operator command (memory-admin): no request actor (T-48)' for name in
            ('operator_link_identity', 'operator_unlink_identities', 'operator_set_admin', 'operator_revoke_keys', 'operator_revoke_legacy_keys', 'operator_list_identities')},
-        ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim_job'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
+        ('store_jobs.py', 'job_outcome'): 'worker, keyed by fence', ('store_jobs.py', 'claim'): 'worker', ('store_jobs.py', 'renew_lease'): 'worker', ('store_jobs.py', 'complete_job'): 'worker, keyed by fence',
         ('store_jobs.py', 'fail_job'): 'worker, keyed by fence', ('store_pool.py', 'ready_probe'): 'health probe, no actor',
         ('probe.py', 'admin_actor'): 'operator command (admin probe-provision): the administrator the command acts as', ('probe.py', 'provision'): 'operator command: the advisory lock that serialises two provisionings',
         ('probe.py', 'provision_locked'): 'operator command: makes the probe project, its service actor and key', ('probe.py', 'purge_retired'): 'operator command (admin probe): deletes the rows of the retired notes of kairos-probe, that project only',
@@ -717,7 +717,7 @@ DYNAMIC_SQL = {
     ('backup.py', 'table_digest'): (None, set(), 'operator backup: one SELECT per table of the schema, hashed row by row into a fingerprint; nothing is returned or written', None),
     ('admin.py', 'derive_single_fragment'): (lambda sources: spelled_tables(sources, 'admin.py', 'derive_single_fragment'), set(), 'operator command: reads the body of one document or item; the two tables are constants of the function', None),
     ('store_jobs.py', 'JobsMixin._job_payload'): (lambda sources: spelled_tables(sources, 'store_jobs.py', 'JobsMixin._job_payload'), set(), 'worker: reads the resource of a job; the two tables are constants of the function', None),
-    ('store_jobs.py', 'JobsMixin.claim_job'): (lambda sources: spelled_tables(sources, 'store_jobs.py', 'JobsMixin.claim_job'), set(), 'worker: reads the resource of a job; the two tables are constants of the function', None),
+    ('store_jobs.py', 'claim'): (lambda sources: spelled_tables(sources, 'store_jobs.py', 'claim'), set(), 'worker: reads the resource of a job; the two tables are constants of the function', None),
     ('store_jobs.py', 'JobsMixin._current_job'): (lambda sources: spelled_tables(sources, 'store_jobs.py', 'JobsMixin._current_job'), set(), 'worker: locks and reads the resource of a job; the two tables are constants of the function', None),
     ('store_jobs.py', 'JobsMixin.complete_job'): (lambda sources: spelled_tables(sources, 'store_jobs.py', 'JobsMixin.complete_job'), set(), 'worker: reads the resource of a job; the two tables are constants of the function', None),
     ('store_vectors.py', 'migrate_vector_indexes'): (lambda sources: {'embeddings', 'embedding_chunks'}, set(), 'migration: `CREATE INDEX` on the two embedding tables', None),
@@ -1609,16 +1609,16 @@ class ResolverBoundaryTests(unittest.TestCase):
         for second in ('\n\nclass AuthMixin:\n    def _active(self, c):\n        return c.execute("SELECT * FROM memory.project_grants")\n',):  # RESOLVER
             outside, _ = reads_outside_the_resolver({**base, 'store_auth.py': base['store_auth.py'] + second})
             self.assertTrue(any('duplicate definition' in kind for kinds in outside.values() for kind in kinds), second)
-        outside, _ = reads_outside_the_resolver({**base, 'store_jobs.py': base['store_jobs.py'] + '\n\nclass JobsMixin:\n    def claim_job(self, c, t):\n        return c.execute("SELECT 1 FROM memory." + t)\n'})  # DYNAMIC_SQL
+        outside, _ = reads_outside_the_resolver({**base, 'store_jobs.py': base['store_jobs.py'] + '\n\ndef claim(c, t):\n    return c.execute("SELECT 1 FROM memory." + t)\n'})  # DYNAMIC_SQL
         self.assertTrue(any('duplicate definition' in kind for kinds in outside.values() for kind in kinds))
-        before = 'class Other:\n    def claim_job(self):\n        return "memory.api_keys"\n\n' + base['store_jobs.py']  # a homonym BEFORE the real class does not change what the real one can reach
-        self.assertEqual(spelled_tables({**base, 'store_jobs.py': before}, 'store_jobs.py', 'JobsMixin.claim_job'), spelled_tables(base, 'store_jobs.py', 'JobsMixin.claim_job'))
-        self.assertTrue(spelled_tables(base, 'store_jobs.py', 'JobsMixin.claim_job'))
+        before = 'class Other:\n    def claim(self):\n        return "memory.api_keys"\n\n' + base['store_jobs.py']  # a homonym BEFORE the real function does not change what the real one can reach
+        self.assertEqual(spelled_tables({**base, 'store_jobs.py': before}, 'store_jobs.py', 'claim'), spelled_tables(base, 'store_jobs.py', 'claim'))
+        self.assertTrue(spelled_tables(base, 'store_jobs.py', 'claim'))
         # the resolver and the dynamic entries are qualified too: a homonym of `_active` or of a job function does not inherit
         outside, _ = reads_outside_the_resolver({**base, 'store_auth.py': base['store_auth.py'] + '\n\nclass Other:\n    def _active(self, c):\n        return c.execute(\'SELECT * FROM memory.project_grants\')\n'})
         self.assertIn('store_auth.py:Other._active', outside)
-        outside, _ = reads_outside_the_resolver({**base, 'store_jobs.py': base['store_jobs.py'] + '\n\nclass Other:\n    def claim_job(self, c, t):\n        return c.execute("SELECT 1 FROM memory." + t)\n'})
-        self.assertIn('store_jobs.py:Other.claim_job', outside)
+        outside, _ = reads_outside_the_resolver({**base, 'store_jobs.py': base['store_jobs.py'] + '\n\nclass Other:\n    def claim(self, c, t):\n        return c.execute("SELECT 1 FROM memory." + t)\n'})
+        self.assertIn('store_jobs.py:Other.claim', outside)
 
     def test_a_whole_row_of_actors_is_is_admin_row_however_it_is_asked_for_and_nothing_swallows_what_follows(self):
         # fix6 gaps 1 and 5: no `RETURNING` is cut before the search; `*`, `a.*`, `(a).*`, the whole table and the alias itself are a whole row
