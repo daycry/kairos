@@ -2,13 +2,24 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.14.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.14.0.
+The server and kairos-mcp are at version 0.14.1. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.14.1.
 
 ## [Unreleased]
+
+## [0.14.1] - 2026-12-29
+
+**Restoring a copy stops Kairos for less, and the portal gives the command of `kairos-mem` 1.14.1.**
+
+The database stays at version 24 of the schema. How to update [the quick install](packaging/standalone/README.md#update-from-0140) and [the advanced deployment](docs/operations-upgrade.md#update).
 
 ### Fixed — Erasing a memory for good no longer takes longer and longer
 
 - With 40,000 memories, each `erase-text` took about 9 seconds and now takes less than 2. A restore repeats the erasures with the service stopped, so it is stopped for less.
+
+### Changed — kairos-mem 1.14.1 is the recommended version
+
+- **With OpenCode, only version 2.** If you still use OpenCode 1, stay in `kairos-mem` 1.13.1, which still works with this server. Nothing changes in the other clients.
+- On a slow computer, OpenCode has the last session ready when the next one starts.
 
 ## [0.14.0] - 2026-12-29
 

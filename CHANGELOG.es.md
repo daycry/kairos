@@ -2,13 +2,24 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.14.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.14.0.
+El servidor y kairos-mcp están en la versión 0.14.1. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.14.1.
 
 ## [Sin publicar]
+
+## [0.14.1] - 2026-12-29
+
+**Restaurar una copia deja Kairos parado menos tiempo, y el portal da la orden de `kairos-mem` 1.14.1.**
+
+La base de datos sigue en la versión 24 del esquema. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0140) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar).
 
 ### Corregido — Borrar una memoria para siempre ya no tarda cada vez más
 
 - Con 40.000 memorias, cada `erase-text` tardaba unos 9 segundos, y ahora menos de 2. Una restauración repite los borrados con el servicio parado, así que la parada es más corta.
+
+### Cambiado — kairos-mem 1.14.1 es la versión recomendada
+
+- **Con OpenCode, solo la versión 2.** Si aún usas OpenCode 1, quédate en `kairos-mem` 1.13.1, que sigue funcionando con este servidor. En los demás clientes no cambia nada.
+- En un equipo lento, OpenCode tiene lista la última sesión cuando empieza la siguiente.
 
 ## [0.14.0] - 2026-12-29
 
