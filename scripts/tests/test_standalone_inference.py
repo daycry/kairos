@@ -2,9 +2,12 @@
 import asyncio
 import importlib.util
 from pathlib import Path
+import re
 import sys
 import threading
+import types
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'server'))
@@ -132,6 +135,20 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         await self.ask('a|b|c', 'd|e|f')
         self.assertEqual(self.encoder.done, [['a', 'b', 'c', 'd'], ['e', 'f']], 'of four in four over all the texts: with others the vectors would change')
         self.assertEqual((await self.ask(*'abcde')).status_code, 400)
+
+
+class TheImage(unittest.TestCase):
+    def test_what_the_image_checks_of_itself_uses_the_encoder_as_the_service_does(self):
+        """The build of the image asks the encoder for one vector. No other test builds it, and it once kept calling the encoder as before."""
+        check = re.search(r'^RUN python -c "(.+)"$', (ROOT / 'packaging/standalone/Dockerfile.inference').read_text(encoding='utf-8'), re.M)[1]
+        split, compute, _ = Encoder().parts()
+        for size in (384, 3):
+            fake = types.SimpleNamespace(load_encoder=lambda: (split, compute, lambda windows, vectors: [[0.0] * size for _ in windows]))
+            with self.subTest(size=size), patch.dict(sys.modules, inference=fake):
+                if size == 384:
+                    exec(check, {})
+                else:
+                    self.assertRaises(AssertionError, exec, check, {})
 
 
 if __name__ == '__main__':
