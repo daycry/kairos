@@ -71,8 +71,8 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 
 | Field | Default | Effect |
 |---|---|---|
-| `match_mode` | `all` | `all` requires every word; `any`, some of them. With `any`, a query with no words (only signs, emoji or spaces) finds nothing by text; only an empty query lists |
-| `exclude_categories` | empty | Categories you do not want back, for example `agent-activity` (the technical noise of automatic capture) |
+| `match_mode` (in MCP, only `context`) | `all` | `all` requires every word; `any`, some of them. With `any`, a query with no words (only signs, emoji or spaces) finds nothing by text; only an empty query lists |
+| `exclude_categories` (in MCP, only `context`) | empty | Categories you do not want back, for example `agent-activity` (the technical noise of automatic capture) |
 | `semantic` | `true` | `false` makes no call to the embeddings provider |
 | `semantic_budget_ms` | no value | Milliseconds the semantic layer may take, from 1 to 600000. It never extends `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (`context` only) | no value | Tokens the whole answer may take, an integer from 800 to 8000. It changes the shape of the answer: see [context with a token budget](#context-with-a-token-budget) |
@@ -80,6 +80,8 @@ The 22 tools for work, observations, corpora and team answer with a text block. 
 | `occurred_from`, `occurred_to` (`POST /v1/search` only) | no value | Only the memories dated (`occurred_at`) between those two moments, both included. They carry a time zone, or it is a 422. The documents have no date: they are not searched, and `backends.documental` says `off` with the reason `no_dates` |
 | `highlight` (`POST /v1/search` only) | `false` | `true` adds to each hit its date and [the part that matched](#the-part-that-matched) |
 | `abstain` (`search` only) | that of the server | Asks for [abstention](#order-confidence-and-abstention), or turns it off |
+
+**The MCP tools ignore, without an error, an option they do not have.** For the ones that the table leaves out of `search` in MCP, use `/v1`. A request takes from 1 to 20 projects in `project_ids`.
 
 `semantic_budget_ms` is validated by its JSON type: `true`, `"1100"`, `1.5` and also `500.0` are an error (422 in REST). Send `500`, without a decimal point or scientific notation. When the budget runs out, the answer keeps the lexical hits and brings `degraded` with `reason: timeout`. The server cancels its request to the provider; Ollama may finish the calculation it had started.
 
@@ -107,7 +109,7 @@ A document says `documento` and has no date or state. A fact of the `temporal` l
 | `relevant` | The results of the search, up to `limit` | 50 % |
 
 - **Every group with something to say has at least one line**, unless what it brings is already in another group or `max_chars` is too small. What a group does not use goes to the others, and what is left at the end goes to excerpts of up to 300 characters, on an indented line under the memory. The lines go in the order of the table, and a memory appears once.
-- **The filters hold in the three groups:** permissions, `categories`, `tags` and `exclude_categories`. The technical captures (`agent-activity`) stay out unless you ask for them in `categories`. Without the `episodic` layer in `layers`, there is no `recent` or `validated`.
+- **The filters hold in the three groups:** permissions, `categories`, `tags` and `exclude_categories`. The technical captures (`agent-activity`) stay out unless you ask for them in `categories`. `categories` and `tags` only exist in `/v1`, not in the MCP tool. Without the `episodic` layer in `layers`, there is no `recent` or `validated`.
 - **`budget`** gives `max_tokens`, `estimated_tokens`, `chars_per_token` and `split`, with the `items` and `tokens` of each group. `items` is empty, `backends` only gives the `status` and the `reason` of each layer, and `truncated: true` says that something of the three groups did not fit. It does not tell of what the groups never brought: more than 20 memories per project, the recent ones beyond their window or the results beyond `limit`.
 - **The estimate** is the characters of the answer divided by `chars_per_token`, today 2. It is not the count of a model: measured against the real count of one, lines like these took between 1.85 characters per token (Spanish) and 1.97 (English), so on average the real figure is some 8 % and 2 % higher; prose takes fewer tokens than estimated. The references of Kairos itself are still to be measured. It measures the text of the MCP tool, the longest form; `/v1` sends the same without indentation. The MCP repeats the answer in `structuredContent`, which is not counted: use one of the two.
 - **`max_chars` still bounds `context`** if you lower it. Its default, 16,000 characters, holds any `max_tokens`.
@@ -609,15 +611,34 @@ In `GET /v1/auth/me`, look at `capabilities.projects.<id>`. If `owner` is true, 
 - You send accept, decline and cancel without a body. Accepting or declining needs a user session with CSRF protection. A key or the bootstrap access gets 403. If there is no valid offer for the receiver any more, the acceptance returns 409 `invalid_owner_offer`. Refresh the capabilities after each change.
 - With `leave: true`, the session may take its own access away: `DELETE /v1/projects/{id}/members/{actor_id}` with its own id. The owner never has it, nor does a key. An offer to a person who loses the access is withdrawn at the same time.
 
+## Tell Kairos what was used
+
+`POST /v1/projects/{project_id}/usage` says how many times each memory was put in the context of an agent, and how many it was used. With it Kairos shows how much each memory is used, and proposes the ones that nobody uses. Check `capabilities.features.usage` in `GET /v1/auth/me` first. `kairos-mem` already sends it.
+
+```json
+{"event_id": "7b1f0a52-6c1e-4d0f-9a35-0c5f1f3c2b10", "items": [{"item_id": "6f1d2c3b-0a4e-4b7d-8c9f-1a2b3c4d5e6f", "day": "2026-12-28", "injected": 3, "cited": 1}]}
+```
+
+| Field | What it is |
+|---|---|
+| `event_id` | A UUID of the batch. Send the same one again to repeat it: it counts once |
+| `items` | From 1 to 200. Each memory and day, only once in a batch |
+| `day` | A UTC day, from 30 days ago to tomorrow |
+| `injected`, `cited`, `opened` | From 0 to 100 each, and at least one above 0. What is opened through Kairos is already counted: `opened` is only for what was opened in the client |
+
+The answer is `{"event_id", "accepted", "ignored", "duplicate"}`. `ignored` counts the memories that do not exist, are withdrawn or belong to another project, and the days out of range; it does not say which. It needs `read` in the project and a key or a token: a session of the portal gets 403. It spends one write of the quota. With a 503 `store_busy`, send the same batch again.
+
+`GET /v1/projects/{project_id}/usage?days=30` gives the totals of a project, and `GET /v1/notes/{item_id}/usage?project_id=…` those of a memory.
+
 ## Archive what nobody uses
 
 An archived memory stays out of the searches, the context, the lists, the map, the sessions, the counts and the new corpora. It is not deleted: its text, version, hash and relations do not change, and you can take it out at any time. Check `capabilities.features.review` in `GET /v1/auth/me` first.
 
 - **Read it.** By its ID it still arrives, with `archived: true`: in `details`, in `get_observations` and in its versions. `GET /v1/notes?archived=only` lists the archived ones. `GET /v1/history` still shows the text that arrived, without the mark: it is the record of the events, not a list of memories.
-- **Archive and take out.** `POST /v1/notes/{item_id}/archive?project_id=…` and `…/unarchive` answer `{"item_id", "archived", "archived_at"}`. To repeat them changes nothing.
+- **Archive and take out.** `POST /v1/notes/{item_id}/archive?project_id=…` and `…/unarchive` answer `{"item_id", "archived", "archived_at"}`. To repeat them changes nothing. A memory that you take out is not proposed again for twice the term of the review queue.
 - **What changes for the rest.** A new version of an archived memory stays archived, and its receipt says `archived: true`. Nothing is extracted from it: an extraction that was waiting is cancelled, and it does not start again when you take the memory out. A corpus that contains it asks to be rebuilt.
 
-**The review queue.** Once a day the server looks for memories that nobody cited or opened in [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.md#archive-of-unused-memories) days (180), and proposes them. It never archives by itself. It proposes nothing in a project until its clients have sent [what they inject and cite](#available-tools) for longer than that term, on 30 different days of it and in the last 30 days. To be injected does not count as a use. It leaves out what another live memory cites, what has live extractions and what replaced another memory. A validated memory is not proposed for the archive: it comes with `kind: "review"`, so that somebody reads it again.
+**The review queue.** Once a day the server looks for memories that nobody cited or opened in [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.md#archive-of-unused-memories) days (180), and proposes them. It never archives by itself. It proposes nothing in a project until its clients have sent [what they inject and cite](#tell-kairos-what-was-used) for longer than that term, on 30 different days of it and in the last 30 days. To be injected does not count as a use. It leaves out what another live memory cites, what has live extractions and what replaced another memory. A validated memory is not proposed for the archive: it comes with `kind: "review"`, so that somebody reads it again.
 
 `GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` gives the proposals, the oldest first; `status` can also be `snoozed`, `accepted` or `rejected`. The ones that were archived are not here, not even with `accepted`: ask `GET /v1/notes?archived=only`. `measured_since` is the first day with something injected or cited, or `null`. `archive_after_days` is the term of this server, and `0` says that it proposes nothing: what was already proposed stays to be decided, and memories can still be archived by hand. Nothing brings back a snoozed proposal then: a client should not offer `snooze` with `0`, and what was snoozed before the proposals were turned off stays out of the `open` list until they are turned on again (it is still listed with `status=snoozed`). A project has 500 open proposals at most.
 

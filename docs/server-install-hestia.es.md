@@ -13,7 +13,7 @@ Esta guía es una variante de [Instalar el servidor desde cero](server-install.e
 - **Sistema y panel.** HestiaCP sobre Debian o Ubuntu, con nginx como servidor web (solo nginx con PHP-FPM, o nginx delante de Apache). Necesitas acceso de administrador por SSH.
 - **Docker.** Docker Engine 28 o posterior y el plugin Compose 2.33.1 o posterior, instalados desde el repositorio oficial de Docker. El paquete `docker.io` de la distribución suele quedarse atrás. Si el VPS tiene Portainer, la versión que cuenta es la del sistema, no la de Portainer.
 - **Python.** Python 3.11 o posterior, para los scripts del operador.
-- **Memoria.** Unos 8 GB de RAM. Hestia completo ya consume una parte importante: correo, ClamAV, SpamAssassin, base de datos y PHP-FPM; solo ClamAV ronda 1 GB. Kairos suma PostgreSQL, la API y el servidor Ollama. Si el VPS no necesita correo, instala Hestia sin él, sin ClamAV y sin SpamAssassin.
+- **Memoria.** Unos 8 GB de RAM. Hestia completo ya consume una parte importante: correo, ClamAV, SpamAssassin, base de datos y PHP-FPM; solo ClamAV ronda 1 GB. Kairos suma PostgreSQL, la API y el servidor Ollama. Si el VPS no necesita correo, instala Hestia sin él, sin ClamAV y sin SpamAssassin. Con 4 GB, pon además [los límites de un VPS pequeño](configuration.es.md#límites-de-memoria-y-cpu-de-los-servicios).
 - **Ollama.** Un servidor Ollama con los modelos configurados. En este VPS o en otra máquina; consulta [Ollama en el anfitrión](#2-ollama-en-el-anfitrión).
 - **DNS.** Un nombre DNS que apunte al VPS, por ejemplo `kairos.example.com`.
 
@@ -38,9 +38,16 @@ docker ps -q | xargs -r docker inspect \
 
 El servicio `ollama` de Kairos es un proxy que reenvía a `OLLAMA_UPSTREAM`. Por defecto es `host.docker.internal:11434`, que en Linux apunta al anfitrión. En Linux, Ollama escucha por defecto solo en `127.0.0.1`, y desde los contenedores no se le alcanza en esa dirección.
 
-- Haz que Ollama escuche en la pasarela de Docker o en todas las interfaces, por ejemplo con `OLLAMA_HOST=0.0.0.0` en su servicio de systemd.
-- Comprueba que el cortafuegos de Hestia **no** abre el puerto 11434 al exterior. Por defecto Hestia solo abre los puertos que tiene en su lista.
-- Si Ollama está en otra máquina, apunta `OLLAMA_UPSTREAM` a ella, con acceso privado.
+1. Haz que Ollama escuche solo en la pasarela de Docker: `OLLAMA_HOST=172.17.0.1:11434` en su servicio de systemd (`systemctl edit ollama`), arrancado después de Docker. Comprueba la dirección con `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'`. No escuches en todas las interfaces: [por qué](operations-tuning.es.md#ollama-en-un-equipo-linux).
+2. Descarga el modelo de embeddings. Kairos no lo hace, y la comprobación del despliegue no nota que falta:
+
+   ```sh
+   OLLAMA_HOST=172.17.0.1:11434 ollama pull nomic-embed-text
+   ```
+
+El cortafuegos de Hestia rechaza todo lo que no está en su lista, **también lo que viene de los contenedores**. El paso 3 abre el camino a Kairos, y a nadie más.
+
+Si Ollama está en otra máquina, sáltate esto y apunta `OLLAMA_UPSTREAM` a ella, con acceso privado.
 
 ## 3. Instalar Kairos
 
@@ -70,6 +77,16 @@ install -d -m 700 /srv/kairos/secrets
 ```
 
 Con un editor, guarda el secreto del cliente, en una línea, en `/srv/kairos/secrets/google_client_secret`. Los detalles están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
+
+**Abre el camino a Ollama**, si está en este VPS. Estas órdenes, desde `/opt/kairos`, crean la red por la que sale Kairos y la dejan pasar por el cortafuegos de Hestia. Sin ellas `ollama` se queda `unhealthy` y el despliegue se detiene en `start`:
+
+```sh
+docker compose create ollama
+SUBNET=$(docker network inspect knowledge-graphs_egress --format '{{(index .IPAM.Config 0).Subnet}}')
+v-add-firewall-rule ACCEPT "$SUBNET" 11434 TCP
+```
+
+Hestia conserva esta regla cuando regenera las demás. Si algún día borras la red (`docker compose down`), puede volver con otra subred: cambia la regla en el panel.
 
 Despliega igual que en la guía general:
 
@@ -103,6 +120,7 @@ Pasos:
    # Solo nginx (PHP-FPM): son plantillas web.
    cp server/memory_platform/hestia/kairos.tpl  /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.tpl
    cp server/memory_platform/hestia/kairos.stpl /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.stpl
+   sed -i 's/%proxy_port%/%web_port%/; s/%proxy_ssl_port%/%web_ssl_port%/' /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.*tpl
    v-change-web-domain-tpl <usuario> kairos.example.com kairos yes
 
    # nginx delante de Apache: son plantillas de proxy.
@@ -111,7 +129,7 @@ Pasos:
    v-change-web-domain-proxy-tpl <usuario> kairos.example.com kairos '' yes
    ```
 
-   También puedes elegir la plantilla `kairos` en el panel, al editar el dominio. Usa copias con nombre propio: Hestia sobrescribe sus plantillas por defecto al actualizarse.
+   La línea de `sed` hace falta sin Apache: allí Hestia no tiene puertos de proxy, y nginx rechazaría la configuración. También puedes elegir la plantilla `kairos` en el panel, al editar el dominio. Usa copias con nombre propio: Hestia sobrescribe sus plantillas por defecto al actualizarse.
 3. Activa en el dominio SSL con Let's Encrypt, «Force SSL» y HSTS.
 4. Si cambias una plantilla ya aplicada, regenera la configuración con `v-rebuild-web-domain <usuario> kairos.example.com`.
 
@@ -165,4 +183,4 @@ Puedes usar Portainer para consultar Kairos: contenedores, logs y estado. Kairos
 ## Copias de seguridad y actualizaciones
 
 - Las copias de seguridad de Hestia no incluyen los volúmenes de Docker. Usa las copias cifradas de Kairos y prueba la restauración aislada, como se describe en [operación y recuperación](operations-backup.es.md).
-- Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Para actualizar Kairos, sigue [Actualizar Kairos](operations-upgrade.es.md#actualizar) y vuelve a verificar. Desde la 0.5.0, [configura antes la entrada con Google](operations-upgrade.es.md#desde-la-050-entrar-con-google): sin ella nadie puede entrar en el portal. Para pasar de 0.4.x a 0.14.1 añade `--stop-services-before-migrate`.
+- Al actualizar Hestia no cambia nada en Kairos, porque las plantillas con nombre propio se conservan. Para actualizar Kairos, sigue [Actualizar Kairos](operations-upgrade.es.md#actualizar) y vuelve a verificar. Desde la 0.5.0, [configura antes la entrada con Google](operations-upgrade.es.md#desde-la-050-entrar-con-google): sin ella nadie puede entrar en el portal.

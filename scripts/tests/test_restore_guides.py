@@ -106,7 +106,7 @@ class RestoreGuideTests(unittest.TestCase):
     def test_who_updates_or_stops_looks_at_the_name_of_the_project_first(self):
         """After a restore Kairos is called kairos2, and the commands of the guides say `-p kairos`."""
         for name in ('docs/server-install', 'packaging/standalone/README', 'docs/operations', 'docs/operations-backup'):
-            for end, headings in (('.md', r'## Update from .*|## Operate the quick package|### By hand, without the script'), ('.es.md', r'## Actualizar desde .*|## Operar el paquete rápido|### A mano, sin el guion')):
+            for end, headings in (('.md', r'## Update(?: from .*)?|## Operate the quick package|### By hand, without the script'), ('.es.md', r'## Actualizar(?: desde .*)?|## Operar el paquete rápido|### A mano, sin el guion')):
                 text = (ROOT / (name + end)).read_text(encoding='utf-8')
                 found = re.findall(rf'(?m)^(?:{headings})$', text)
                 self.assertTrue(found, name + end)
@@ -125,7 +125,7 @@ class RestoreGuideTests(unittest.TestCase):
     def test_an_update_stops_kairos_before_the_copy(self):
         for name in ('docs/server-install.md', 'docs/server-install.es.md', 'packaging/standalone/README.md', 'packaging/standalone/README.es.md'):
             with self.subTest(guide=name):
-                self.assertIn('   docker compose -p kairos stop\n   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml\n', (ROOT / name).read_text(encoding='utf-8'))
+                self.assertIn('   docker compose -p kairos stop\n   sh kairos-backup.sh copy --compose kairos-compose-previous.yaml\n', (ROOT / name).read_text(encoding='utf-8'))
 
     def test_the_copy_of_the_quick_package_is_compared_with_its_volume(self):
         for _, copy in self.each():

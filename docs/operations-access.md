@@ -229,6 +229,9 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `member.set`, `member.removed` | The member of the project and their permissions before and after |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Who receives the project; in a transfer, the old owner and the new one |
 | `access.credential` | With which key or session something was issued, and what |
+| `access.closed_after_restore` | How many keys, users and permissions a [restore](operations-backup.md#restore-and-put-into-service-with-one-order) closed again |
+| `oauth.approved`, `oauth.denied`, `oauth.revoked`, `oauth.code_reused` | The sign-in of an application, or its token |
+| `user.created`, `project.created`, `policy.updated` | The new user, or the project |
 | `text.erased` | What [`erase-text`](operations-erase.md) erased: identifiers, rows and reason, never the text |
 
-It never contains keys, links or sessions.
+The same table also holds what was done with the content, such as `memory.archived`, `memory.restored`, `document.published` or `review.accepted`, always with identifiers and never with the text. It never contains keys, links or sessions.

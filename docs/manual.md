@@ -100,7 +100,7 @@ The portal opens here. It sums up the chosen project, or all of yours. You need 
 
 If the project is empty, **Primeros pasos** (First steps) tells you where to start. If somebody offers you a project, **Ver la oferta** (See the offer) takes you to it.
 
-**Failed jobs.** With `write` you can press **Ver la causa** (See the cause), correct it and press **Reintentar** (Retry). The global administrator reviews them in Diagnóstico. If a job has no result, press **Conciliar resultado** (Reconcile the result): it checks the destination before it sends anything again.
+**Failed jobs.** With `write` you can press **Ver la causa** (See the cause), correct it and press **Reintentar** (Retry). The global administrator reviews them in Diagnóstico. If a job has no result, press **Conciliar resultado** (Reconcile the result): it checks the destination before it sends anything again. Each press handles up to 50 jobs; if it says **Quedan más: vuelve a pulsar para seguir** (There are more: press again to go on), press again.
 
 ## Buscar (Search)
 
@@ -143,11 +143,11 @@ A language model answers with citations, only from the memories you select. The 
 4. Write the question and press **Enviar al modelo** (Send to the model). This does call it, and it may have a cost.
 5. Review the answer and its citations. It is always **Sin validar** (Not validated): that a citation exists does not mean that it was well understood.
 
-If the answer is lost, press **Comprobar consulta pendiente** (Check the pending question) instead of sending it again. **Nueva conversación** (New conversation) starts from zero. If a source changes or is retired, press **Actualizar selección de fuentes** (Refresh the selection of sources) and prepare the corpus again. If there is not enough evidence, the answer says so. The limits are in [answers over a corpus](corpus-generated-answers.md).
+If the answer is lost, press **Comprobar consulta pendiente** (Check the pending question) instead of sending it again. **Nueva conversación** (New conversation) starts from zero. If a source changes or is retired, press **Actualizar selección de fuentes** (Refresh the selection of sources) and prepare the corpus again. If more than half of the sources would go, the portal refuses it: create another corpus, or ask an agent to use `rebuild_corpus` with `force`. If there is not enough evidence, the answer says so. The limits are in [answers over a corpus](corpus-generated-answers.md).
 
 ### Ver como mapa (See as a map)
 
-The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. Drag the background to turn it, use the wheel to zoom and the right button to move it. Point at an item to highlight its relations. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
+The map draws memories, documents and entities with their relations, starting from up to 100 items. Write in **Buscar en el mapa** (Search in the map) and press **Aplicar al mapa** (Apply to the map) for another selection. In the same form, **Contenido del mapa** (Content of the map) chooses the kinds of data and **Etiquetas del mapa** (Tags of the map) keeps only some tags. **Actualizar mapa** (Refresh the map) loads it again and **Centrar mapa** (Centre the map) adjusts the frame. Drag the background to turn it, use the wheel to zoom and the right button to move it. Point at an item to highlight its relations. **Usar vista de lista** (Use the list view) shows the same without 3D: it is better with the keyboard, on small screens or on slow computers.
 
 The lines come from the data saved with each memory, without a language model:
 
@@ -380,7 +380,7 @@ An agent does not need a key: use [Conectar agente](#conectar-agente-connect-an-
 2. Choose only the projects and the level it needs, and 90, 180 or 365 days.
 3. Press **Crear token** (Create the token). It is shown **only once**: copy it with **Copiar token** (Copy the token) and keep it in the secret store of the program.
 
-**Change it before it expires.** Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and press **Cambiar por un token nuevo** (Change it for a new token). By default the old one works for 24 more hours; the maximum is 7 days, and with 0 it stops at once. The `mp_` keys of earlier versions are changed in the same way. An application is not: connect it again.
+**Change it before it expires.** Set **Segundos que sigue valiendo la actual** (Seconds the current one still works) and press **Cambiar por un token nuevo** (Change it for a new token). By default the old one works for 24 more hours; the maximum is 7 days, and with 0 it stops at once. **Caducidad del token nuevo** (Expiry of the new token) says how long the new one lasts. The `mp_` keys of earlier versions are changed in the same way, except the ones that can administer projects: create a new token and revoke the key. An application is not: connect it again.
 
 **Cut the access** with **Revocar** (Revoke). It works from the next request on, and does not delete what was saved.
 
@@ -388,11 +388,22 @@ An agent does not need a key: use [Conectar agente](#conectar-agente-connect-an-
 
 The commands to copy, with the address of your Kairos and without a key.
 
-1. Choose the program: Claude Code, Codex, OpenCode or Cursor.
+1. Choose the program: Claude Code, Codex, OpenCode 2, OpenCode 1 or Cursor.
 2. If that computer has no browser, such as a server, mark **Ese equipo no tiene navegador** (That computer has no browser). The program shows a code of 8 letters, and you write it in **Escribir el código** (Write the code) from another computer. Approve only a code that you have just asked for.
 3. Choose what you want:
    - **Que el agente consulte Kairos** (Let the agent look up Kairos): the agent uses its tools when you ask it to.
    - **Memoria automática con kairos-mem** (Automatic memory with kairos-mem): it also saves the decisions of each session, and gives them to the agent in the next one. It needs git and Node.js 20.12 or later.
+
+   Not every program has both:
+
+   | Program | Look up Kairos | Automatic memory |
+   |---|---|---|
+   | Claude Code, Codex | Yes | Yes |
+   | OpenCode 2 | Yes, as a step of the automatic memory | Yes |
+   | OpenCode 1 | Yes | Not on this page: [`kairos-mem` 1.13.1](install.md#automatic-memory-with-kairos-mem) |
+   | Cursor | Not on this page; the administrator of the server must [allow it](configuration.md#oauth-applications) first | Yes |
+
+   Without a browser there is only automatic memory, and nothing for OpenCode 1.
 4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access). If you use several projects with kairos-mem, mark them all: each `kairos-mem login` replaces the one before.
 
 If capture is off, the page warns you: Kairos will not save what the agent sends. The commands for Cursor follow its documentation and are not tested in a real one. For another program, copy the address in **Otro programa, o una automatización** (Another program, or an automation). More cases in [connect a client](install.md#connect-by-signing-in-without-a-key).
@@ -443,7 +454,7 @@ The projects of a person who leaves are still theirs: [hand them on](identity.md
 
 ### Salud (Health)
 
-**Cola de trabajos** (Queue of jobs) says what waits, since when, what has failed and who is working. **Comprobar ahora** (Check now) asks again. A process without work is not in the list; that does not mean it is stopped.
+**Cola de trabajos** (Queue of jobs) says what waits, since when, what has failed and who is working. **Comprobar ahora** (Check now) asks again. A process without work is not in the list; that does not mean it is stopped. Below, **Copias y sonda** (Copies and probe) says how the last scheduled copy and the last [probe](operations-monitoring.md#round-trip-probe-and-queue) ended, if one is late, or that this installation does not have them.
 
 **Generación de texto** (Text generation) shows in **En uso** (In use) the language model that extracts learnings and writes answers. Search and memory work without one. To change it:
 

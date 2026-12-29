@@ -14,7 +14,7 @@ This is the entry to the operations guide: what to look at, what to do and where
 | <a id="ensayar-un-despliegue-en-una-instancia-aislada"></a>Try a change without touching my installation | [Rehearse a deployment](operations-upgrade.md#rehearse-a-deployment) |
 | <a id="retirada-del-mcp-interno"></a>Stop using the internal MCP | [Retire the internal MCP](operations-upgrade.md#retire-the-internal-mcp) |
 | <a id="inspección-y-copia-de-base"></a><a id="copia-externa-programada-backup-cycle"></a>Make a backup | [Manual copy](operations-backup.md#make-a-copy-now) or [daily external copy](operations-backup.md#scheduled-external-copy) |
-| <a id="restaurar-desde-la-copia-externa"></a><a id="probar-una-restauración-sin-sobrescribir-producción"></a>Recover a copy | [Restore](operations-backup.md#restore-from-the-external-copy) |
+| <a id="restaurar-desde-la-copia-externa"></a><a id="probar-una-restauración-sin-sobrescribir-producción"></a>Recover a copy | [With one order](operations-backup.md#restore-and-put-into-service-with-one-order), or [by hand](operations-backup.md#restore-from-the-external-copy) |
 | <a id="observabilidad-logs-y-métricas"></a><a id="observabilidad-logs-y-metricas"></a><a id="healthchecks-de-los-servicios"></a><a id="monitorización-y-rendimiento"></a>Know whether Kairos is well and get alerts | [Monitoring and alerts](operations-monitoring.md#what-to-watch) |
 | <a id="sonda-de-ida-y-vuelta-admin-probe"></a>Check that it really remembers | [Round-trip probe](operations-monitoring.md#round-trip-probe-and-queue) |
 | <a id="claves-y-acceso"></a><a id="salida-oidc-de-memory-egress"></a>Create, rotate or cut off keys | [Keys and access](operations-access.md) |
@@ -103,13 +103,13 @@ The audit keeps who asked for each change and when it was applied (`generation.r
 | `memory-worker` | Indexes what is stored |
 | `memory-mcp` | Serves the agents at `/mcp/` |
 | `memory-web` | Portal and single entry, at `127.0.0.1:5173` |
-| `memory-egress` | The only way out of the API to Google |
+| `memory-egress` | The only way out to the Internet: Google, the hosts of `MEMORY_OAUTH_CIMD_HOSTS` and the webhook of the alerts |
 | `ollama` | Proxy to your Ollama server |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Prepare the schema, the first user and the folder of the copies, and end |
 | `memory-admin` | Console of the operator. It runs command by command |
 | `memory-backup`, `memory-probe`, `memory-alerts` | Optional: external copy, probe and alerts |
 
-The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173` set `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1`, and register the new return address in your Google client ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
+The ports only listen on the host itself. To enter from outside, put an HTTPS proxy in front of `5173`, set `MEMORY_PUBLIC_URL`, `MEMORY_ALLOWED_ORIGINS` and `MEMORY_COOKIE_SECURE=1`, and register the new return address in your Google client ([remote server](server-install.md#install-on-a-remote-server)). Do not publish `8790`.
 
 ## Regular review
 

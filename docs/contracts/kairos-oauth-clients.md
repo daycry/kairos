@@ -284,6 +284,7 @@ The clients of this contract only hold `oauth` tokens. They may still meet the o
 | `capabilities.features.server_extraction` | Whether the server extracts facts itself (`MEMORY_EXTRACT_ENABLED`) |
 | `capabilities.features.fact_predicates` | Version of the closed list of structural predicates (§11): `1` |
 | `capabilities.features.projects.<id>.temporal_projection` | Whether the project projects facts. With `false`, the facts a client sends are stored but not drawn on the Map (CA-71) |
+| `capabilities.features.usage`, `.review`, `.trash`, `.search_dates`, `.search_highlight`, `.observation_state`, `.tool_profiles` | What this server offers besides: absent in an older one. What each one means is in [`docs/integration.md`](../integration.md) |
 
 - A session (cookie) gets no `key` (CA-09).
 - **A client ignores the keys and values it does not know** (G4, G5): every object of this answer may grow.
@@ -345,12 +346,12 @@ The facts that clients send use a closed, versioned list of structural predicate
 The vendoring chain is **Kairos → `kairos-mem` → custom-agents**. `kairos-mem` copies these files from this repository into `vendor/kairos/`. Its `SOURCE.json` records the source commit, the sha256 of each file and the digest of the GHCR images its tests run against:
 
 - `docs/contracts/kairos-mcp.json`;
-- `docs/contracts/mcp-write-tools.json`;
+- `docs/contracts/mcp-write-tools.json` and `docs/contracts/mcp-tool-permissions.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents does not receive it through `kairos-mem`: see below);
-- `docs/contracts/privacy-budget-cases.json` (published here so that it can be copied; `kairos-mem` 1.9.0 does not copy it yet);
-- `mcp/tests/limit-messages.json` (it can be copied from there; `kairos-mem` 1.9.0 does not copy it);
+- `docs/contracts/privacy-budget-cases.json`;
+- `mcp/tests/limit-messages.json` (it can be copied from there; `kairos-mem` 1.14.1 does not copy it);
 - this contract, `docs/contracts/kairos-oauth-clients.md`, and its `docs/contracts/kairos-oauth-clients.examples.json`;
-- the schemas `docs/contracts/observation.v1.schema.json` and `docs/contracts/session-summary.v1.schema.json`;
+- the schemas `docs/contracts/observation.v1.schema.json`, `docs/contracts/session-summary.v1.schema.json` and `docs/contracts/session-journal.v1.schema.json`;
 - the golden events of `docs/contracts/fixtures/` (their first version comes from this repository; from K8-b on, the `kairos-mem` CI regenerates them and this repository vendors them back, D-P5);
 - `scripts/kairos-it.py`: run with `--base-url`, `--credential-file` and `--project`; prints a JSON with each check and the final line `OK N comprobaciones`; runs against the release stack pinned by digest with `--embed-stub` (DC-17).
 

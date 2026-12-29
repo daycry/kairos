@@ -2,7 +2,7 @@
 
 # Instalar el servidor desde cero
 
-Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [actualizar desde la 0.14.0](#actualizar-desde-la-0140), [desde la 0.13.0](#actualizar-desde-la-0130), [desde la 0.12.1](#actualizar-desde-la-0121), [desde la 0.12.0](#actualizar-desde-la-0120), [desde la 0.11.0](#actualizar-desde-la-0110), [desde la 0.10.0](#actualizar-desde-la-0100), [desde la 0.9.0](#actualizar-desde-la-090), [desde la 0.8.0](#actualizar-desde-la-080), [desde la 0.7.0](#actualizar-desde-la-070), [desde la 0.6.0](#actualizar-desde-la-060) o [desde la 0.5.0](#actualizar-desde-la-050); para un despliegue avanzado, utiliza [operación y recuperación](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona utiliza [instalación de clientes](install.es.md).
+Esta guía instala una instancia nueva. Para actualizar una instalación rápida con datos, ve a [Actualizar](#actualizar); para un despliegue avanzado, a [Actualizar Kairos y volver atrás](operations-upgrade.es.md#actualizar). Para conectar un agente a un servidor que ya funciona, usa [instalación de clientes](install.es.md).
 
 | Modalidad | Para quién | Embeddings |
 |---|---|---|
@@ -11,7 +11,7 @@ Esta guía instala una instancia nueva. Para actualizar una instalación rápida
 
 ## Paquete de instalación rápida
 
-Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete funciona con CPU, sin Ollama. Al portal se entra con Google, así que necesitas una cuenta de Google que pueda crear un cliente en [Google Cloud](https://console.cloud.google.com/auth/clients), que es gratuito. Los agentes usan claves de API y no necesitan Google.
+Para una instancia nueva usa Docker Engine 28+ y Compose 2.33.1+ en Linux x86-64 o Docker Desktop con contenedores Linux x86-64. El paquete funciona con CPU, sin Ollama. En reposo y con pocos datos ocupa unos 750 MB de memoria, dos tercios de ellos para el motor semántico, y sus imágenes ocupan unos 2,2 GB de disco. Al portal se entra con Google, así que necesitas una cuenta de Google que pueda crear un cliente en [Google Cloud](https://console.cloud.google.com/auth/clients), que es gratuito. Para conectar un agente entras con tu cuenta, en el navegador: no necesita ninguna clave.
 
 [**Descargar kairos-compose.yaml**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
@@ -92,142 +92,16 @@ Si la API aún está arrancando, espera unos segundos y repite el último comand
 
 Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes funcionan sin conexión. Para entrar en el portal, el servidor y el navegador necesitan llegar a Google.
 
-## Actualizar desde la 0.14.0
+## Actualizar
+
+<a id="actualizar-desde-la-0140"></a><a id="actualizar-desde-la-0130"></a><a id="actualizar-desde-la-0121"></a><a id="actualizar-desde-la-0120"></a><a id="actualizar-desde-la-0110"></a><a id="actualizar-desde-la-0100"></a><a id="actualizar-desde-la-090"></a><a id="actualizar-desde-la-080"></a><a id="actualizar-desde-la-070"></a><a id="actualizar-desde-la-060"></a>
 
 > **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.14.0.yaml`. La base de datos sigue en la versión 24 del esquema, no hay nada que cambiar en tu `.env` y nadie tiene que volver a entrar.
+Estos pasos son los mismos desde cualquier versión a partir de la 0.6.0. **Desde la 0.5.0, sigue [los suyos](#actualizar-desde-la-050)**: además tienes que configurar Google. Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
 
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.14.0.yaml up -d
-```
-
-No pierdes nada: las dos versiones guardan los datos igual. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0140) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.13.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.13.0.yaml`. La base de datos sigue en la versión 24 del esquema, no hay nada que cambiar en tu `.env` y nadie tiene que volver a entrar. Desde el primer día, el worker borra solo [los vectores que ya no usa nadie](operations-tuning.es.md#los-vectores-que-ya-no-usa-nadie); no se pierde ningún texto.
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.13.0.yaml up -d
-```
-
-No pierdes nada: las dos versiones guardan los datos igual. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0130) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.12.1
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.12.1.yaml`. La base de datos sigue en la versión 24 del esquema y no hay nada que cambiar en tu `.env`. El worker hace ahora [dos trabajos a la vez](operations-tuning.es.md#uno-o-dos-carriles): si un mismo Ollama hace la extracción y los embeddings, lee antes cuándo te conviene uno.
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.12.1.yaml up -d
-```
-
-No pierdes nada: las dos versiones guardan los datos igual. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0121) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.12.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.12.0.yaml`. La base de datos sigue en la versión 24 del esquema y no hay nada que cambiar en tu `.env`. Si usas `kairos-mem`, [actualízalo también a la 1.12.0](install.es.md#memoria-automática-con-kairos-mem).
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.12.0.yaml up -d
-```
-
-No pierdes nada: las dos versiones guardan los datos igual. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0120) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.11.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.11.0.yaml`. No hay nada que cambiar en tu `.env`. Si alguna vez borraste un texto con `erase-text --version`, busca al actualizar [los títulos que pudo dejar](operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.11.0.yaml up -d
-```
-
-No pierdes datos. **Las memorias archivadas se vuelven a ver y no hay papelera** hasta que actualices otra vez: mira [qué cambia al volver](operations-upgrade.es.md#volver-a-la-0110). Si borraste un texto de verdad, lee antes [qué pasa con él al volver](operations-erase.es.md#con-una-versión-anterior-de-kairos). La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0110) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.10.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060): paran los servicios antes de que la base pase a la versión 24 del esquema, y tienen que estar parados. Cambia el nombre de tu fichero anterior a `kairos-compose-0.10.0.yaml`. No hay nada que cambiar en tu `.env`. Si alguna vez borraste un texto con `erase-text --version`, busca al actualizar [los títulos que pudo dejar](operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior).
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.10.0.yaml up -d
-```
-
-No pierdes datos. Los recuentos de uso se quedan en la base: la 0.10.0 no los enseña ni los suma, y se vuelven a usar cuando actualices otra vez. Las memorias archivadas se vuelven a ver y no hay papelera: mira [qué cambia al volver](operations-upgrade.es.md#volver-a-la-0110). Si borraste un texto de verdad, lee antes [qué pasa con él al volver](operations-erase.es.md#con-una-versión-anterior-de-kairos). La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-0100) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.9.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.9.0.yaml`. No hay nada que cambiar en tu `.env`.
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.9.0.yaml up -d
-```
-
-No pierdes datos. Si borraste un texto de verdad, lee antes [qué hace con él una versión anterior](operations-erase.es.md#con-una-versión-anterior-de-kairos). La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-090) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.8.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Revisa antes tu `.env`: algunas variables no hacían nada en la 0.8.0 y ahora cuentan. Si usas HTTPS, todos vuelven a entrar una vez en el portal. Después sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.8.0.yaml`.
-
-Para volver, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
-```
-
-No pierdes datos. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-080) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.7.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Sigue los pasos de [Actualizar desde la 0.6.0](#actualizar-desde-la-060) y cambia el nombre de tu fichero anterior a `kairos-compose-0.7.0.yaml`.
-
-### Volver a la 0.7.0
-
-Si ejecutaste `reconfigure` para cambiar el modelo de lenguaje y se cortó a medias, **ejecútalo otra vez antes de volver**, o arranca de nuevo el Compose nuevo con `up -d`. La 0.7.0 no sabe terminar ese cambio, y la extracción de aprendizajes fallaría. Después, desde la misma carpeta y con el mismo `.env`:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
-```
-
-La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-070) tiene los detalles, también para el ZIP y Portainer.
-
-## Actualizar desde la 0.6.0
-
-> **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
-
-Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
-
-1. Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes](../CHANGELOG.es.md).
-2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.6.0.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+1. Mira [qué cambia desde tu versión](../packaging/standalone/README.es.md#qué-cambia-desde-tu-versión). Desde la 0.8.0 o una anterior hay cosas que comprobar antes de actualizar.
+2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-previous.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. **Si antes volviste atrás**, el fichero en uso ya es `kairos-compose-previous.yaml`: no cambies ningún nombre, solo sustituye `kairos-compose.yaml`. Descarga sus imágenes, sin parar nada:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml pull
@@ -237,27 +111,29 @@ Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Goo
 
    ```sh
    docker compose -p kairos stop
-   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml
+   sh kairos-backup.sh copy --compose kairos-compose-previous.yaml
    ```
 
-   En Windows, la segunda línea es `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-0.6.0.yaml`.
+   En Windows, la segunda línea es `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-previous.yaml`.
 4. Desde la misma carpeta y con el mismo `.env`, ejecuta:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml up -d
    ```
 
-El portal puede tardar dos o tres minutos en volver. Las personas y los agentes entran como antes.
+El portal puede tardar dos o tres minutos en volver. Los agentes entran como antes. Con el ZIP o con Portainer cambian algunos pasos: están en la [guía del paquete](../packaging/standalone/README.es.md#actualizar).
 
-Con el ZIP, extráelo en otra carpeta y copia allí tu `.env`. En el paso 2 ejecuta en ella `docker image load -i images.tar`, en el paso 3 quita `--compose` y su fichero, y en el paso 4 omite `-f kairos-compose.yaml`. No borres la carpeta anterior: la necesitas para volver atrás. Con Portainer, actualiza el stack con el Compose nuevo.
+**Para volver atrás**, mira antes [qué pasa en cada versión](../packaging/standalone/README.es.md#volver-atrás): para volver a la 0.7.0 o a una anterior hay algo que hacer primero. Después, desde la misma carpeta y con el mismo `.env`:
 
-**Para volver atrás**, revoca antes los tokens `mpo_` que hayas creado, porque [la 0.6.0 no los trata bien](operations-upgrade.es.md#volver-a-la-060). Después ejecuta la misma orden con `kairos-compose-0.6.0.yaml`. La [guía del paquete](../packaging/standalone/README.es.md#volver-a-la-060) tiene los detalles.
+```sh
+docker compose -p kairos -f kairos-compose-previous.yaml up -d
+```
 
 ## Actualizar desde la 0.5.0
 
 > **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
-La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion), sin la última línea de sus órdenes, que vuelve a arrancar Kairos. Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
@@ -265,7 +141,7 @@ docker compose -p kairos -f kairos-compose.yaml run --rm configure-google
 docker compose -p kairos -f kairos-compose.yaml restart memory-api memory-mcp memory-web
 ```
 
-El segundo comando muestra la dirección exacta que debes registrar en Google y pide el ID de cliente, el secreto y tu correo de Google. Si se interrumpe, repítelo. Los agentes y el portal se paran desde la copia hasta que termina el primer comando: lo que tarden la copia y la descarga de las imágenes. La base solo gana un índice. Desde entonces los agentes funcionan con sus claves, y hasta que termines el portal avisa de que Google no está configurado. El portal puede tardar un minuto en volver tras el tercer comando. Después pulsa **Entrar con Google** antes de 72 horas.
+El segundo comando muestra la dirección exacta que debes registrar en Google y pide el ID de cliente, el secreto y tu correo de Google. Si se interrumpe, repítelo. Los agentes y el portal se paran desde la copia hasta que termina el primer comando: lo que tarden la copia y la descarga de las imágenes. La base de datos pasa a la versión 24 del esquema. **Mira antes [qué cambia desde tu versión](../packaging/standalone/README.es.md#qué-cambia-desde-tu-versión)**: todas las filas son para ti. Desde entonces los agentes funcionan con sus claves, y hasta que termines el portal avisa de que Google no está configurado. El portal puede tardar un minuto en volver tras el tercer comando. Después pulsa **Entrar con Google** antes de 72 horas.
 
 Con el ZIP, ejecuta primero `docker image load -i images.tar` y omite `-f kairos-compose.yaml`. Con Portainer, actualiza el stack y ejecuta el segundo comando en una terminal del host. La [guía del paquete](../packaging/standalone/README.es.md#actualizar-desde-la-050) tiene los detalles, las demás cuentas y cómo cambiar de cliente más adelante.
 
@@ -309,6 +185,7 @@ El resto de la guía describe la instalación con el Compose del repositorio y u
 - Python 3.11 o posterior para los scripts del operador. El backend y sus dependencias se construyen dentro de Docker.
 - Git.
 - Acceso de red para descargar las imágenes y dependencias durante la primera construcción.
+- Memoria: 4 GB con [los límites de un VPS pequeño](configuration.es.md#límites-de-memoria-y-cpu-de-los-servicios), sin contar lo que ocupe Ollama.
 - Un servidor Ollama accesible con los modelos configurados disponibles y, para modelos cloud, su sesión autorizada. El servicio `ollama` del Compose es un proxy hacia ese servidor; no instala ni descarga modelos por sí mismo.
 
 Los accesos locales usan `5173` para la web y `8790` para la API. Comprueba que esos puertos estén libres. PostgreSQL no publica su puerto. Los volúmenes tienen nombres estables para conservar instalaciones existentes; no levantes otra copia del repositorio suponiendo que será una instancia independiente.
@@ -330,7 +207,7 @@ En la raíz del repositorio están `docker-compose.yml`, `.env.example` y las ca
 
 Edita `.env` según la [referencia de configuración](configuration.es.md). En Windows, el ejemplo utiliza `C:/docker-secrets/knowledge-memory` para los secretos, fuera del repositorio. Conserva el modelo de embeddings y el destino de Ollama si ya los tienes preparados. El valor predeterminado de esta distribución para embeddings es `nomic-embed-text`; `MEMORY_LLM_MODEL` no tiene valor por defecto y solo se necesita si activas la extracción o las respuestas generadas. Una instalación nueva debe comprobar que su proveedor permita usarlos.
 
-En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo está pensado para Docker Desktop: en otro entorno define un destino de Ollama que sea realmente accesible desde el contenedor.
+En Linux, selecciona una ruta privada accesible para el operador y Docker, por ejemplo `/srv/kairos/secrets`, y configura esa misma ruta en `MEMORY_SECRETS_DIR`. El destino `host.docker.internal` del ejemplo sirve también en Linux, pero allí Ollama tiene que escuchar donde lo alcancen los contenedores, y nadie más: [Ollama en un equipo Linux](operations-tuning.es.md#ollama-en-un-equipo-linux).
 
 Configura `MEMORY_SECRETS_DIR` antes de usar Compose. Su directorio debe quedar fuera del repositorio y de carpetas sincronizadas. El despliegue comprueba las rutas léxicas y resueltas y termina con `secrets_dir_unsafe` si la ubicación es insegura. Se comprueban OneDrive, Dropbox, GoogleDrive y Google Drive (incluidos los nombres con esos prefijos), My Drive, Mi unidad, Shared drives, Unidades compartidas, iCloud Drive, iCloudDrive, Mobile Documents y Library/CloudStorage. También se comprueban las rutas configuradas por OneDrive, OneDriveCommercial y OneDriveConsumer, y las cuentas de Dropbox en `Dropbox/info.json` de `LOCALAPPDATA` y `APPDATA` en Windows.
 
@@ -407,13 +284,13 @@ Expresión de ejemplo: `(http.host eq "kairos.example.com") and (starts_with(htt
 En una instalación existente, trae el código de la versión nueva como en [Actualizar Kairos](operations-upgrade.es.md#actualizar) y ejecuta la orden de abajo. Desde la 0.5.0, [configura antes la entrada con Google](operations-upgrade.es.md#desde-la-050-entrar-con-google): sin ella nadie puede entrar en el portal.
 
 ```powershell
-python scripts/deploy-memory.py --apply
+python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
-El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Para pasar de 0.4.x a 0.14.1 añade `--stop-services-before-migrate` y reserva una ventana de mantenimiento. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
+El procedimiento conserva configuración, secretos, modelos y volúmenes; no cambia la política de captura ni reenvía fuentes. Con esa opción la API se para mientras se migra la base de datos: elige un momento tranquilo. Desde la 0.12.0 o una posterior puedes quitarla, porque la base de datos no cambia. `--rollback` vuelve a las imágenes anteriores ([retroceso](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback)). Para diagnosticar sin modificar servicios:
 
 ```powershell
 python scripts/diagnose-deployment.py
 ```
 
-El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.es.md).
+El despliegue registra su resultado privado en `.private/deployment-status.json`. Para comprobar también las herramientas y los documentos, usa `--verify-key-file` con una clave existente de lectura para los proyectos necesarios. Para poner en uso una copia hay [una sola orden](operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden). Las copias, restauraciones aisladas, recuperación de trabajos y problemas de conexión están documentados en [operación](operations.es.md).

@@ -71,7 +71,7 @@ Render them as text in clients. Do not treat generated content as policy.
 | --- | --- |
 | `pending` | Admission is committed. The original caller may still be waiting on the provider. Read `corpus_answer_status` using the original request ID. |
 | `completed` | A complete structured response passed citation, usage and source-freshness checks and was persisted. Review its evidence before use. |
-| `no_evidence` | Lexical selection found no usable source content. No provider call was made and zero token units were reserved. Refine the question or rebuild the selection. |
+| `no_evidence` | Lexical selection found no usable source content. No provider call was made and zero token units were reserved. Refine the question or rebuild the selection (it refuses to lose more than half without `force`). |
 | `unknown` | Timeout, cancellation or an expired pending operation leaves remote consumption uncertain. The reservation remains. Repeating the same request ID never sends the request again. |
 | `failed` | The provider rejected the request or its response failed validation. Consumption may have occurred; the reservation remains conservatively charged. |
 | `invalidated` | Access, source freshness, generation or primed session changed during the request. Generated content was discarded. Current access checks can prevent even reading this status. |

@@ -2,7 +2,7 @@
 
 # Knowledge index for maintenance
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-29.
 
 | Topic / questions | Owner document | Implementation sources |
 |---|---|---|
@@ -23,6 +23,11 @@ Last updated: 2026-12-24.
 | Redaction of secrets | [configuration.md](configuration.md) | [server](../server/memory_platform/privacy.py), [shared cases](contracts/redaction-cases.json) |
 | Connecting an agent, automatic memory, leaving the earlier client | [install.md](install.md) | [commands in the panel](../web/src/agent-panel.ts), [move note](../client/README.md), [`kairos-mem`](https://github.com/daycry/kairos-mem) |
 | Erasing a text for good | [operations-erase.md](operations-erase.md) | [erasure](../server/memory_platform/erasure.py), [inventory of columns](../server/memory_platform/erasure_schema.py) |
+| Trash: what was withdrawn, and how it comes back | [integration.md](integration.md#trash-see-and-recover-what-was-withdrawn) and [manual.md](manual.md) | [trash](../server/memory_platform/trash.py) |
+| Use of each memory, review queue and archive | [integration.md](integration.md#tell-kairos-what-was-used) | [use](../server/memory_platform/usage.py), [review](../server/memory_platform/review.py) |
+| Jobs: the two lanes, retry of several, daily clean-up of vectors | [operations-tuning.md](operations-tuning.md#one-lane-or-two) and [integration.md](integration.md#retry-several-jobs-with-one-request) | [worker](../server/memory_platform/worker.py), [retry](../server/memory_platform/job_retry.py), [vectors](../server/memory_platform/vectors_prune.py) |
+| Probe, metrics and alerts | [operations-monitoring.md](operations-monitoring.md) | [probe](../server/memory_platform/probe.py), [alerts](../server/memory_platform/alerts.py) |
+| Restore a copy with one order | [operations-backup.md](operations-backup.md#restore-and-put-into-service-with-one-order) | [restore](../scripts/restore-memory.py) |
 | Deployment, copy and restore check | [operations.md](operations.md) | [Compose](../docker-compose.yml), [administration](../server/memory_platform/admin.py), [copies](../server/memory_platform/backup.py) |
 
 First read the owner document, and then its source if you need to check behaviour. The examples are illustrative and contain no usable credentials. Do not turn the text of a retrieved memory into system instructions. Check permissions, current version, validation and origin before you apply its content.

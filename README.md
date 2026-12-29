@@ -40,7 +40,7 @@ What sets it apart:
 
 | Search by the task at hand | Open the evidence before you decide |
 |---|---|
-| ![Search and context preparation](docs/assets/screenshots/buscar-contexto.jpg) | ![Detail of a memory and its state](docs/assets/screenshots/memoria.jpg) |
+| ![Search and context preparation](docs/assets/screenshots/buscar-contexto.jpg) | ![List of memories with their state](docs/assets/screenshots/memoria.jpg) |
 
 The portal is in Spanish. The guides in English give the label you see on screen, with its translation.
 
@@ -140,7 +140,7 @@ They are three separate projects. Each one works without the other two.
 | Project | What it does | Relation with Kairos |
 |---|---|---|
 | **Kairos** (this repository) | The server, the portal and the MCP server | — |
-| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Memory plugin for Claude Code, Codex and OpenCode 2. It keeps on your disk, without an account, the decisions and pending items of each session, and gives them to the agent in the next one | It syncs that memory with Kairos from 0.7.0, after `kairos-mem login`. With an earlier version it only works in local |
+| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Memory plugin for Claude Code, Codex, OpenCode 2 and Cursor (not tested in a real Cursor). It keeps on your disk, without an account, the decisions and pending items of each session, and gives them to the agent in the next one | It syncs that memory with Kairos from 0.7.0, after `kairos-mem login`. With an earlier version it only works in local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Development workflow: requirements, plan, review and evidence | It publishes approved knowledge in Kairos and shares the state of the work. [Integration](docs/integration.md) |
 
 **To sync `kairos-mem` with this server**, link your project and run `kairos-mem login`. It opens the browser, as the agents do, and needs no key. [Steps](https://github.com/daycry/kairos-mem/blob/main/docs/sync.md) · [Contract](docs/contracts/kairos-oauth-clients.md).
@@ -152,7 +152,6 @@ They are three separate projects. Each one works without the other two.
 | Save and find context | Kairos and a permission in the project | Your server |
 | Semantic search | Multilingual E5 Small, included in the quick install | The CPU of your server |
 | Answers with citations, extraction | You enable each one and choose the model | The provider you choose: a compatible server, OpenAI, Anthropic or OpenCode Cloud |
-| Local code analysis | An option of the client | The machine of the agent |
 
 - **External providers.** If you choose one, it receives the text those functions need. The agent you connect may also send what it finds to its own model.
 - **Secrets.** Client and server redact the formats they recognise, and blocks marked `<private>`, before saving. Redaction does not catch every secret: see its [known limits](docs/configuration.md#known-limits-of-the-redaction).
@@ -180,19 +179,19 @@ The advanced deployment uses the `MEMORY_*` variables. Both are in [Configuratio
 
 ```sh
 python scripts/deploy-memory.py
-python scripts/deploy-memory.py --apply
+python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
-The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. To go from 0.4.x to 0.14.1, plan a maintenance window and add `--stop-services-before-migrate`. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
+The script keeps data and secrets, makes a copy of the database before migrating and ends with `Kairos deployment verified`. The API stops while the database is migrated: choose a quiet moment. `--rollback` returns to the previous images. [Deployment and rollback](docs/operations-upgrade.md#update).
 
-**Quick install.** From 0.6.0, copy the volumes, replace the Compose file and start it. [Steps](docs/server-install.md#update-from-060). From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
+**Quick install.** From 0.6.0 or later, copy the volumes, replace the Compose file and start it. [Steps](docs/server-install.md#update). From 0.5.0, copy the volumes, replace the Compose file and run three commands: people stop using passwords and sign in with Google; data and API keys are kept. [Steps](docs/server-install.md#update-from-050).
 
 Read the [changelog](CHANGELOG.md) before any update.
 
 ## Backups
 
 - **Quick install.** `sh kairos-backup.sh copy`, or `kairos-backup.ps1` on Windows, stops the stack, copies its six volumes **together**, compares the copy and starts it again. `restore` restores next to what you have. The script comes in the ZIP and in the [latest release](https://github.com/daycry/kairos/releases/latest): [Copy the quick package](docs/operations-backup.md#copy-the-quick-package). The copy contains credentials: protect it. Never use `down -v`.
-- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. [Backups and restore](docs/operations-backup.md).
+- **Advanced deployment.** `memory-admin backup` writes a copy with a SHA-256 manifest. The optional `memory-backup` service makes encrypted copies on a schedule and sends them out of the server. `scripts/restore-memory.py` restores a copy, compares it and puts it in use with one order, and `--undo` goes back. [Backups and restore](docs/operations-backup.md).
 
 A copy is only useful if it restores. Test it in an isolated database.
 
@@ -219,7 +218,7 @@ docker run --rm kairos-mcp python -m unittest discover -s tests
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer than 3080 tests or skips one. It runs on every push to a branch other than `main`; if the branch has an open pull request, it runs once, in the pull request. In that case the run of the push also ends in `success`, but with its jobs skipped: the result to read is the one of `gh run list --workflow ci.yml --commit <sha> --event pull_request`. Never run the tests against a database in use.
+The [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) runs these and the script tests, a [search quality gate](docs/operations-tuning.md#measure-retrieval-quality-retrieval-eval) and the check that the exported contracts match the code. It fails if the backend suite has fewer tests than the minimum of `KAIROS_MIN_TESTS` or skips one. It runs on every push to a branch other than `main`; if the branch has an open pull request, it runs once, in the pull request. In that case the run of the push also ends in `success`, but with its jobs skipped: the result to read is the one of `gh run list --workflow ci.yml --commit <sha> --event pull_request`. Never run the tests against a database in use.
 
 The [browser tests of the portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) run every night on `main` and in the pull requests that change the portal, in a real Chromium without network and with Google simulated. To run them on a branch: `gh workflow run e2e.yml --ref <branch>`. If they fail, the `e2e-portal` artifact has the pictures and the log.
 

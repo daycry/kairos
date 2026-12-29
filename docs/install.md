@@ -45,7 +45,9 @@ For OpenCode, the entry is:
 
 [`kairos-mem`](https://github.com/daycry/kairos-mem) is the recommended plugin for Claude Code, Codex, OpenCode 2 and Cursor. It saves the decisions and pending items of each session on your computer and gives them to the agent in the next one. It needs no account. From Kairos 0.7.0 it can also sync that memory with your server.
 
-1. [Install it](https://github.com/daycry/kairos-mem#quick-start) in your agent. You need Node.js 20.12 or later, and git.
+**With OpenCode 1, stay in `kairos-mem` 1.13.1**, which still works with this server: the later ones need OpenCode 2.
+
+1. [Install it](https://github.com/daycry/kairos-mem#quick-start) in Claude Code or Codex. You need Node.js 20.12 or later, and git. **In Codex, write `/hooks` and approve the ones of kairos-mem**: until then it saves nothing. In OpenCode 2 and Cursor, begin with step 2.
 2. Install its command too. The plugins of Claude Code and Codex do not put it in your terminal:
 
    ```sh
@@ -59,7 +61,14 @@ For OpenCode, the entry is:
    kairos-mem setup --url https://kairos.example.com --project my-project --yes
    ```
 
-4. Sign in with `kairos-mem login`. In the browser, tick **all** the projects that you use with this Kairos: each sign-in replaces the one before.
+   In OpenCode 2 and Cursor, activate it in the same folder, and restart the program:
+
+   ```sh
+   kairos-mem setup --client opencode --yes
+   ```
+
+   For Cursor, write `cursor` in place of `opencode`.
+4. Sign in with `kairos-mem login`. Without a browser on that computer, use `kairos-mem login --device`: it gives a code that you write from another one. In the browser, tick **all** the projects that you use with this Kairos: each sign-in replaces the one before.
 5. Check it with `kairos-mem doctor --online`. If it says that the capture of the project is off, whoever manages the project turns it on in **Proyecto → Captura** (Project → Capture).
 
 The plugin does not register the tools of Kairos in your agent. If you also want them, [connect the agent](#connect-by-signing-in-without-a-key).

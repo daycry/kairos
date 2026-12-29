@@ -23,7 +23,7 @@ or withdrawal through the same event contract. To revise an item, retain its
 `item_id`, increment its version by exactly one and supply a new event UUID.
 To replace another live item, use a correction and `payload.supersedes`. To
 withdraw an item, record an event with `event_type: "delete"` and the next version.
-An already withdrawn item cannot be revived through another revision.
+An already withdrawn item cannot be revived through another revision: recover it from the [trash](integration.md#trash-see-and-recover-what-was-withdrawn).
 
 Generate event and item identities once, before sending. If delivery is uncertain,
 retry the exact event with the same identities and content. Reusing an event UUID

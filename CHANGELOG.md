@@ -6,6 +6,12 @@ The server and kairos-mcp are at version 0.14.1. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+### Changed — The guides, checked against 0.14.1
+
+- **Update the quick install: one set of steps from any version**, and two tables that say what changes from yours and what happens if you go back. [Update](packaging/standalone/README.md#update).
+- **HestiaCP.** Without Apache the nginx templates need another port, and the firewall of Hestia has to let Kairos reach Ollama: without that the installation did not finish. [Guide](docs/server-install-hestia.md).
+- **For clients.** [How to say what was used](docs/integration.md#tell-kairos-what-was-used), which no page explained, and which options of `search` do not exist in MCP.
+
 ## [0.14.1] - 2026-12-29
 
 **Restoring a copy stops Kairos for less, and the portal gives the command of `kairos-mem` 1.14.1.**

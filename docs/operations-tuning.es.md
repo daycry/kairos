@@ -9,7 +9,7 @@ La lista completa de variables está en [configuración](configuration.es.md). L
 ## Cómo cambiar un valor
 
 1. Pon la variable en `.env`. La [tabla por servicio](configuration.es.md#qué-variables-llegan-a-los-contenedores) dice quién la lee.
-2. Recrea ese servicio:
+2. Recrea los servicios que la leen, que están en [esta tabla](configuration.es.md#qué-variables-llegan-a-los-contenedores). Por ejemplo:
 
    ```sh
    docker compose --profile memory up -d memory-api memory-worker
@@ -118,7 +118,7 @@ Cambiar el tamaño de los fragmentos no rehace los que ya existen.
 Para buscar por significado, cada búsqueda necesita el vector de lo que se escribe. Kairos evita que se estorben:
 
 - **No repite cálculos.** Durante 5 minutos, una búsqueda igual de la misma persona, con la misma aplicación, usa el vector que ya tiene, por ejemplo con **Ver más**. Solo guarda el vector, en memoria y nunca el texto. Los permisos y los resultados se miran cada vez.
-- **En el paquete rápido, quien busca no espera a la indexación.** Medido con 2 procesadores y un documento largo indexándose: el vector de una búsqueda pasó de tardar 2,8 segundos a 0,2, y con ocho a la vez, de 12 a 1. Una búsqueda de más de unos 1.500 caracteres sí espera a la tanda en curso, para no gastar más memoria.
+- **En el paquete rápido, quien busca no espera a la indexación.** Medido con 2 procesadores y un documento largo indexándose: el vector de una búsqueda pasó de tardar 2,8 segundos a 0,1, y con ocho a la vez, de 12 a 0,8. Una búsqueda de más de unos 1.500 caracteres sí espera a la tanda en curso, para no gastar más memoria.
 - **En el despliegue avanzado manda Ollama.** `MEMORY_EMBED_QUERY_SLOTS` dice cuántas búsquedas le piden el vector a la vez. Súbelo solo si Ollama atiende varias peticiones, con [`OLLAMA_NUM_PARALLEL`](https://docs.ollama.com/faq), y si `kairos_embedding_wait_seconds` muestra esperas. En el paquete rápido no existe: allí no serviría de nada.
 
 Detrás hay otro tope, que no se cambia: la base de datos atiende dos búsquedas por significado a la vez.
@@ -141,7 +141,7 @@ La abstención hace que una búsqueda diga que no hay nada relevante en vez de d
 
 ## Borrar datos antiguos (`prune-tables`)
 
-Algunas tablas solo crecen. **Kairos solo poda dos cosas por sí solo:** los [vectores que ya no usa nadie](#los-vectores-que-ya-no-usa-nadie), cada día, y los recuentos de [cuánto se usa cada memoria](operations-erase.es.md#qué-se-conserva), que borra a los 400 días, con los recibos de los lotes que los traen a los 90. Esta orden no toca los recuentos. Lo demás lo borras tú. Mira primero cuánto borraría:
+Algunas tablas solo crecen. **Kairos solo poda unas pocas cosas por sí solo:** los restos de las entradas con OAuth, según llegan otras nuevas; los [vectores que ya no usa nadie](#los-vectores-que-ya-no-usa-nadie), cada día, y los recuentos de [cuánto se usa cada memoria](operations-erase.es.md#qué-se-conserva), que borra a los 400 días, con los recibos de los lotes que los traen a los 90. Esta orden no toca los recuentos. Lo demás lo borras tú. Mira primero cuánto borraría:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
@@ -163,7 +163,7 @@ Después ejecútalo sin `--dry-run`. **El borrado es definitivo**: haz antes una
 | `embeddings` | [Vectores que ya no usa nadie](#los-vectores-que-ya-no-usa-nadie), con sus fragmentos | 7 días desde que se calcularon | `MEMORY_PRUNE_VECTORS_DAYS` |
 | `invitations`, `pending_links` | Nada: **guardan el correo** de la persona, también cuando ya se han usado, revocado o caducado | **No se borran nunca**, tampoco con esta orden | — |
 
-Cada variable acepta de 1 a 36500 días. Ponlas en `.env`, o en una sola orden con `-e`. **Hasta la 0.8.0 las de `.env` no hacían nada. Ahora borran**, también cuando se ejecuta `backup-cycle --prune-tables`, así que después de actualizar mira antes `--dry-run`.
+Cada `MEMORY_RETENTION_*` acepta de 1 a 36500 días; `MEMORY_PRUNE_VECTORS_DAYS` acepta también `0`, que no borra ninguno. Ponlas en `.env`, o en una sola orden con `-e`. **Hasta la 0.8.0 las de `.env` no hacían nada. Ahora borran**, también cuando se ejecuta `backup-cycle --prune-tables`, así que después de actualizar mira antes `--dry-run`.
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables

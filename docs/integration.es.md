@@ -71,8 +71,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 
 | Campo | Por defecto | Efecto |
 |---|---|---|
-| `match_mode` | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos, emoji o espacios) no encuentra nada por texto; solo la consulta vacía lista |
-| `exclude_categories` | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
+| `match_mode` (en MCP, solo `context`) | `all` | `all` exige todas las palabras; `any`, alguna. Con `any`, una consulta sin palabras (solo signos, emoji o espacios) no encuentra nada por texto; solo la consulta vacía lista |
+| `exclude_categories` (en MCP, solo `context`) | vacío | Categorías que no quieres recuperar, por ejemplo `agent-activity` (el ruido técnico de la captura automática) |
 | `semantic` | `true` | `false` no llama al proveedor de embeddings |
 | `semantic_budget_ms` | sin valor | Milisegundos que puede tardar la capa semántica, de 1 a 600000. Nunca amplía `MEMORY_EMBED_QUERY_TIMEOUT` |
 | `max_tokens` (solo `context`) | sin valor | Tokens que puede ocupar la respuesta entera, un entero de 800 a 8000. Cambia la forma de la respuesta: mira [contexto con presupuesto de tokens](#contexto-con-presupuesto-de-tokens) |
@@ -80,6 +80,8 @@ Las 22 herramientas de trabajo, observaciones, corpus y equipo responden con un 
 | `occurred_from`, `occurred_to` (solo `POST /v1/search`) | sin valor | Solo las memorias con fecha (`occurred_at`) entre esos dos momentos, los dos incluidos. Llevan zona horaria, o es un 422. Los documentos no tienen fecha: no se consultan, y `backends.documental` dice `off` con el motivo `no_dates` |
 | `highlight` (solo `POST /v1/search`) | `false` | `true` añade a cada resultado su fecha y [el trozo que coincide](#el-trozo-que-coincide) |
 | `abstain` (solo `search`) | el del servidor | Pide o descarta la [abstención](#orden-confianza-y-abstención) |
+
+**Las herramientas MCP ignoran, sin dar error, una opción que no tienen.** Para las que la tabla deja fuera de `search` en MCP, usa `/v1`. Una petición admite de 1 a 20 proyectos en `project_ids`.
 
 `semantic_budget_ms` se valida por su tipo JSON: `true`, `"1100"`, `1.5` y también `500.0` son un error (422 en REST). Envía `500`, sin punto decimal ni notación científica. Al agotarse, la respuesta conserva los aciertos léxicos y trae `degraded` con `reason: timeout`. El servidor cancela su petición al proveedor; Ollama puede terminar el cálculo que ya empezó.
 
@@ -107,7 +109,7 @@ Un documento pone `documento` y no lleva fecha ni estado. Un hecho de la capa `t
 | `relevant` | Los resultados de la búsqueda, hasta `limit` | 50 % |
 
 - **Todo grupo con algo que decir tiene al menos una línea**, salvo que lo suyo ya salga en otro grupo o que `max_chars` sea demasiado pequeño. Lo que un grupo no usa pasa a los otros, y lo que sobra al final se llena con extractos de hasta 300 caracteres, en una línea sangrada bajo la memoria. Las líneas van en el orden de la tabla y una memoria sale una sola vez.
-- **Los filtros valen en los tres grupos:** permisos, `categories`, `tags` y `exclude_categories`. Las capturas técnicas (`agent-activity`) quedan fuera salvo que las pidas en `categories`. Sin la capa `episodic` en `layers` no hay `recent` ni `validated`.
+- **Los filtros valen en los tres grupos:** permisos, `categories`, `tags` y `exclude_categories`. Las capturas técnicas (`agent-activity`) quedan fuera salvo que las pidas en `categories`. `categories` y `tags` solo existen en `/v1`, no en la herramienta MCP. Sin la capa `episodic` en `layers` no hay `recent` ni `validated`.
 - **`budget`** da `max_tokens`, `estimated_tokens`, `chars_per_token` y `split`, con los `items` y `tokens` de cada grupo. `items` va vacío, `backends` solo da el `status` y el `reason` de cada capa, y `truncated: true` dice que algo de los tres grupos no cupo. No avisa de lo que los grupos no llegaron a traer: más de 20 memorias por proyecto, las recientes de fuera de su ventana o los resultados por encima de `limit`.
 - **La estimación** son los caracteres de la respuesta entre `chars_per_token`, hoy 2. No es la cuenta de un modelo: medidas contra el recuento real de uno, líneas como estas gastan entre 1,85 caracteres por token (español) y 1,97 (inglés), así que de media la cifra real es un 8 % y un 2 % mayor; la prosa gasta menos tokens de los estimados. Las referencias propias de Kairos están sin medir. Mide el texto de la herramienta MCP, la forma más larga; `/v1` envía lo mismo sin sangría. El MCP repite la respuesta en `structuredContent`, que no se cuenta: usa una de las dos.
 - **`max_chars` sigue limitando `context`** si lo bajas. Su valor por defecto, 16.000 caracteres, basta para cualquier `max_tokens`.
@@ -595,15 +597,34 @@ En `GET /v1/auth/me`, consulta `capabilities.projects.<id>`. Si `owner` es verda
 - Aceptar, rechazar y cancelar se envían sin cuerpo. Para aceptar o rechazar se exige una sesión de usuario con protección CSRF. Una clave o bootstrap recibe 403. Si ya no hay una oferta válida para el receptor, la aceptación devuelve 409 `invalid_owner_offer`. Actualiza las capacidades tras cada cambio.
 - Con `leave: true`, la sesión puede quitarse su propio acceso: `DELETE /v1/projects/{id}/members/{actor_id}` con su propio ID. Nunca lo tienen el propietario ni una clave. Si se había ofrecido el proyecto a quien pierde el acceso, la oferta se retira a la vez.
 
+## Decir a Kairos qué se usó
+
+`POST /v1/projects/{project_id}/usage` dice cuántas veces se puso cada memoria en el contexto de un agente y cuántas se usó. Con eso Kairos enseña cuánto se usa cada memoria y propone las que nadie usa. Mira antes `capabilities.features.usage` en `GET /v1/auth/me`. `kairos-mem` ya lo envía.
+
+```json
+{"event_id": "7b1f0a52-6c1e-4d0f-9a35-0c5f1f3c2b10", "items": [{"item_id": "6f1d2c3b-0a4e-4b7d-8c9f-1a2b3c4d5e6f", "day": "2026-12-28", "injected": 3, "cited": 1}]}
+```
+
+| Campo | Qué es |
+|---|---|
+| `event_id` | Un UUID del lote. Envía otra vez el mismo para repetirlo: cuenta una vez |
+| `items` | De 1 a 200. Cada memoria y día, solo una vez en un lote |
+| `day` | Un día UTC, desde hace 30 días hasta mañana |
+| `injected`, `cited`, `opened` | De 0 a 100 cada uno, y al menos uno por encima de 0. Lo que se abre a través de Kairos ya está contado: `opened` es solo para lo que se abrió en el cliente |
+
+La respuesta es `{"event_id", "accepted", "ignored", "duplicate"}`. `ignored` cuenta las memorias que no existen, están retiradas o son de otro proyecto, y los días fuera de plazo; no dice cuáles. Necesita `read` en el proyecto y una clave o un token: una sesión del portal recibe 403. Gasta una escritura de la cuota. Ante un 503 `store_busy`, envía otra vez el mismo lote.
+
+`GET /v1/projects/{project_id}/usage?days=30` da los totales de un proyecto, y `GET /v1/notes/{item_id}/usage?project_id=…` los de una memoria.
+
 ## Archivar lo que nadie usa
 
 Una memoria archivada no sale en las búsquedas, el contexto, las listas, el mapa, las sesiones, los recuentos ni los corpus nuevos. No se borra: su texto, su versión, su hash y sus relaciones no cambian, y puedes sacarla cuando quieras. Mira antes `capabilities.features.review` en `GET /v1/auth/me`.
 
 - **Leerla.** Por su ID sigue llegando, con `archived: true`: en `details`, en `get_observations` y en sus versiones. `GET /v1/notes?archived=only` enumera las archivadas. `GET /v1/history` sigue enseñando el texto que llegó, sin la marca: es el registro de los eventos, no una lista de memorias.
-- **Archivar y sacar.** `POST /v1/notes/{item_id}/archive?project_id=…` y `…/unarchive` responden `{"item_id", "archived", "archived_at"}`. Repetirlas no cambia nada.
+- **Archivar y sacar.** `POST /v1/notes/{item_id}/archive?project_id=…` y `…/unarchive` responden `{"item_id", "archived", "archived_at"}`. Repetirlas no cambia nada. Una memoria que sacas no se vuelve a proponer durante el doble del plazo de la cola de revisión.
 - **Qué cambia en lo demás.** Una versión nueva de una memoria archivada sigue archivada, y su recibo dice `archived: true`. No se extrae nada de ella: una extracción que esperaba se cancela, y no vuelve a empezar cuando sacas la memoria. Un corpus que la contiene pide que lo reconstruyas.
 
-**La cola de revisión.** Una vez al día el servidor busca memorias que nadie citó ni abrió en [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.es.md#archivo-de-memorias-sin-uso) días (180), y las propone. Nunca archiva por su cuenta. No propone nada en un proyecto hasta que sus clientes han enviado [lo que inyectan y citan](#herramientas-disponibles) durante más tiempo que ese plazo, en 30 días distintos de él y en los últimos 30 días. Que se inyecte no cuenta como uso. Deja fuera lo que otra memoria viva cita, lo que tiene extracciones vivas y lo que sustituyó a otra memoria. Una memoria validada no se propone para el archivo: llega con `kind: "review"`, para que alguien la vuelva a leer.
+**La cola de revisión.** Una vez al día el servidor busca memorias que nadie citó ni abrió en [`MEMORY_ARCHIVE_AFTER_DAYS`](configuration.es.md#archivo-de-memorias-sin-uso) días (180), y las propone. Nunca archiva por su cuenta. No propone nada en un proyecto hasta que sus clientes han enviado [lo que inyectan y citan](#decir-a-kairos-qué-se-usó) durante más tiempo que ese plazo, en 30 días distintos de él y en los últimos 30 días. Que se inyecte no cuenta como uso. Deja fuera lo que otra memoria viva cita, lo que tiene extracciones vivas y lo que sustituyó a otra memoria. Una memoria validada no se propone para el archivo: llega con `kind: "review"`, para que alguien la vuelva a leer.
 
 `GET /v1/projects/{project_id}/review?status=open&limit=50&cursor=…` da las propuestas, las más antiguas primero; `status` puede ser también `snoozed`, `accepted` o `rejected`. Las que se archivaron no están aquí, tampoco con `accepted`: pide `GET /v1/notes?archived=only`. `measured_since` es el primer día con algo inyectado o citado, o `null`. `archive_after_days` es el plazo de este servidor, y `0` dice que no propone nada: lo que ya estaba propuesto se sigue pudiendo decidir, y se puede seguir archivando a mano. Entonces nada devuelve una propuesta pospuesta: un cliente no debería ofrecer `snooze` con `0`, y lo que se pospuso antes de apagar las propuestas queda fuera de la lista `open` hasta que se enciendan otra vez (sigue saliendo con `status=snoozed`). Un proyecto tiene como mucho 500 propuestas abiertas.
 

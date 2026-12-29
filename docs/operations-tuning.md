@@ -9,7 +9,7 @@ The full list of variables is in [configuration](configuration.md). The request 
 ## How to change a value
 
 1. Set the variable in `.env`. The [table by service](configuration.md#which-variables-reach-the-containers) says who reads it.
-2. Recreate that service:
+2. Recreate the services that read it, which are in [this table](configuration.md#which-variables-reach-the-containers). For example:
 
    ```sh
    docker compose --profile memory up -d memory-api memory-worker
@@ -118,7 +118,7 @@ Changing the size of the fragments does not redo the existing ones.
 To search by meaning, each search needs the vector of what was written. Kairos keeps them from getting in each other's way:
 
 - **It does not repeat computations.** For 5 minutes, an equal search of the same person, with the same application, uses the vector it already has, for example with **Ver más** (See more). It keeps only the vector, in memory, and never the text. The permissions and the results are read every time.
-- **In the quick package, whoever searches does not wait for the indexing.** Measured with 2 processors and a long document being indexed: the vector of one search went from 2.8 seconds to 0.2, and with eight at once, from 12 to 1. A search of more than some 1,500 characters does wait for the batch in hand, so as not to use more memory.
+- **In the quick package, whoever searches does not wait for the indexing.** Measured with 2 processors and a long document being indexed: the vector of one search went from 2.8 seconds to 0.1, and with eight at once, from 12 to 0.8. A search of more than some 1,500 characters does wait for the batch in hand, so as not to use more memory.
 - **In the advanced deployment it depends on Ollama.** `MEMORY_EMBED_QUERY_SLOTS` says how many searches ask it for their vector at a time. Raise it only if Ollama serves several requests, with [`OLLAMA_NUM_PARALLEL`](https://docs.ollama.com/faq), and if `kairos_embedding_wait_seconds` shows waits. It does not exist in the quick package: there it would be of no use.
 
 Behind it there is another cap, which cannot be changed: the database serves two searches by meaning at a time.
@@ -141,7 +141,7 @@ Abstention makes a search say that nothing is relevant, instead of returning the
 
 ## Delete old data (`prune-tables`)
 
-Some tables only grow. **Kairos prunes only two things by itself:** the [vectors that nobody uses any more](#the-vectors-that-nobody-uses-any-more), every day, and the counts of [how much each memory is used](operations-erase.md#what-stays), which it deletes after 400 days, with the receipts of the batches that bring them after 90. This command does not touch the counts. The rest is for you to delete. First see how much it would delete:
+Some tables only grow. **Kairos prunes only a few things by itself:** the leftovers of the OAuth sign-ins, as new ones arrive; the [vectors that nobody uses any more](#the-vectors-that-nobody-uses-any-more), every day, and the counts of [how much each memory is used](operations-erase.md#what-stays), which it deletes after 400 days, with the receipts of the batches that bring them after 90. This command does not touch the counts. The rest is for you to delete. First see how much it would delete:
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps memory-admin prune-tables --dry-run
@@ -163,7 +163,7 @@ Then run it without `--dry-run`. **The deletion is final**: make a [copy](operat
 | `embeddings` | [Vectors that nobody uses any more](#the-vectors-that-nobody-uses-any-more), with their fragments | 7 days since they were computed | `MEMORY_PRUNE_VECTORS_DAYS` |
 | `invitations`, `pending_links` | Nothing: **they keep the e-mail** of the person, also once used, revoked or expired | **Never deleted**, not even by this command | — |
 
-Each variable accepts from 1 to 36500 days. Set them in `.env`, or in one command with `-e`. **Up to 0.8.0 the ones in `.env` did nothing. Now they delete**, also when `backup-cycle --prune-tables` runs, so after an update look at `--dry-run` first.
+Each `MEMORY_RETENTION_*` accepts from 1 to 36500 days; `MEMORY_PRUNE_VECTORS_DAYS` also accepts `0`, which deletes none. Set them in `.env`, or in one command with `-e`. **Up to 0.8.0 the ones in `.env` did nothing. Now they delete**, also when `backup-cycle --prune-tables` runs, so after an update look at `--dry-run` first.
 
 ```sh
 docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-admin prune-tables

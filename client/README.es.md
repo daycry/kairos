@@ -21,7 +21,7 @@ Necesitas Node.js 20.12 o posterior. Para sincronizar con el servidor necesitas 
 
    Repítelos hasta que `admission_pending`, `pending`, `unknown` y `failed`, dentro de `phases`, estén a 0, y también el `admission_pending` de fuera de `phases`. Esas capturas solo están en la memoria de un proceso: si apagas antes el equipo, se pierden. [Si no llegan a 0](#si-algo-no-sale).
 2. **Desconecta el cliente anterior.** Guarda una copia de los ficheros de tu agente y quita de ellos su entrada `kairos` y sus hooks. No borres aún la clave ni `.kairos/runtime/`: con ellos puedes volver atrás. **Haz los pasos 1 y 2 en todos tus proyectos antes de seguir.** El plugin del paso 3 funciona en todos, así que en uno que conserve el cliente anterior cada sesión llegaría dos veces a Kairos. Además, con la entrada nueva del paso 6 en `~/.codex/config.toml` y la anterior todavía en un proyecto, Codex no arranca en él (`url is not supported for stdio`). Para volver atrás después del paso 6, quita también la entrada nueva.
-3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también:
+3. **Instala `kairos-mem`** en [tu agente](https://github.com/daycry/kairos-mem/blob/main/README.es.md). Los plugins de Claude Code y Codex no ponen su orden en tu terminal, y los pasos siguientes la usan. Instálala también. **Con OpenCode 1, usa la 1.13.1** (cambia la versión en las dos partes de la dirección): las siguientes necesitan OpenCode 2.
 
    ```sh
    npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.14.1/daycry-kairos-mem-1.14.1.tgz

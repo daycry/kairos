@@ -59,8 +59,8 @@ def headings(text):
 
 
 def anchors(text):
-    """The anchors GitHub gives to the headings of a page."""
-    found, seen = set(), {}
+    """The anchors GitHub gives to the headings of a page, and the ones written by hand to keep an old link alive."""
+    found, seen = set(re.findall(r'<a id="([^"]+)"></a>', '\n'.join(prose(text)))), {}
     for _, title in headings(text):
         title = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', title)
         slug = re.sub(r'[^\w\- ]', '', title.lower()).replace(' ', '-')
