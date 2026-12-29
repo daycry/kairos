@@ -18,7 +18,7 @@ from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
 from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, prune_vectors_days, retention_windows)
-from .errors import MemoryError
+from .errors import MemoryError, StoreUnavailable
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
 from .models import ProjectInput
@@ -388,25 +388,67 @@ GENERATION_COMMANDS = {
 RESTORED_NAME = re.compile(r'memory_restore_[a-z0-9_]{1,40}|agent_memory_before_[a-z0-9_]{1,40}')
 
 
+UNTOLD_SHOWN = 20  # of the versions that cannot be told, the ones that the report names
+
+
+def _readable(read):
+    """What a reading of the database in use says, or None when it cannot be read."""
+    import psycopg
+    try:
+        return read()
+    except (psycopg.Error, StoreUnavailable):
+        return None
+
+
+def _needed(restored, read):
+    """A reading without which nobody knows what was withdrawn. `restore_in_use_unreadable` is said only of a database that is damaged: neither of one that is slow, nor when PostgreSQL itself does not
+    answer (one that a damaged page brings down starts again: the other database says when)."""
+    import psycopg
+    try:
+        return read()
+    except psycopg.errors.QueryCanceled:
+        raise
+    except psycopg.Error:
+        pass
+    except StoreUnavailable:
+        for attempt in range(10):
+            if _readable(lambda: restoring.clock(restored)):
+                break
+            time.sleep(3)
+        else:
+            raise
+    raise MemoryError('restore_in_use_unreadable', 'The database in use cannot be read', 409)
+
+
 def withdraw_again(store, restored, args):
     """`restore-withdrawn`: `store` is the database in use and `restored` the one that takes its place. The erasures go first: they need an active administrator."""
     report = {'status': 'dry_run' if args.dry_run else 'closed', 'undecided': []}
     if args.unknown:
-        closing, targets = restoring.nothing_known(restoring.open_state(restored), args.keep_keys), []
+        there = restoring.open_state(restored)
+        closing, targets = restoring.nothing_known(there, args.keep_keys), []
+        now, found = _readable(lambda: restoring.open_state(store)), _readable(lambda: restoring.erasures(store))
+        report['read'] = {'access': bool(now and now['users']), 'texts': found is not None}
+        if report['read']['access']:
+            closing = restoring.and_known(closing, there, now)
+            report['users_only_in_use'] = restoring.missing_users(restored, now)
+        if found:
+            targets, _, untold = restoring.erased_since(found, restored)
+            report['untold'] = untold[:UNTOLD_SHOWN]
     else:
-        now = restoring.open_state(store)
+        now = _needed(restored, lambda: restoring.open_state(store))
         report['users_only_in_use'] = restoring.missing_users(restored, now)
         if args.since:
             saved = json.loads(args.since.read_text(encoding='utf-8'))
             closing = restoring.closed_since(store, restored, saved['at'], restoring.to_close(saved['open'], now))
             report['still_open'] = restoring.still_open(restored, now, closing)
-            targets, report['undecided'] = restoring.erased_since(store, restored, saved['at'], args.project_erased, args.project_kept)
+            targets, report['undecided'], untold = restoring.erased_since(restoring.erasures(store, saved['at']), restored, args.project_erased, args.project_kept)
+            report['untold'] = untold[:UNTOLD_SHOWN]
         else:
             closing = restoring.to_close(restoring.open_state(restored), now)
             was = json.loads(args.copy_erased.read_text(encoding='utf-8')) if args.copy_erased else restoring.erased_state(restored)
             if args.dry_run:
                 report['copy_erased'] = was
-            targets, report['undecided'] = restoring.to_erase(was, restoring.erased_state(store), args.project_erased, args.project_kept)
+            targets, report['undecided'] = restoring.to_erase(was, _needed(restored, lambda: restoring.erased_state(store)), args.project_erased, args.project_kept)
     if args.dry_run or report['undecided']:
         report['status'] = 'undecided' if report['undecided'] else 'dry_run'
         return {**report, 'erase': len(targets), 'close': {name: len(found) for name, found in closing.items()}}

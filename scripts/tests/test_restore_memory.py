@@ -1,5 +1,6 @@
 """T-08 and T-09 of ready-for-vps: `scripts/restore-memory.py`, its order of steps and what it leaves when something fails or is cut. Docker is simulated here; `rehearse-restore.py` does it for real."""
 import contextlib
+from datetime import datetime, timezone
 import importlib.util
 import io
 import json
@@ -28,7 +29,7 @@ class Machine:
     def __init__(self):
         self.databases, self.running = {'postgres', 'agent_memory'}, ['memory-postgres', 'memory-api', 'memory-worker', 'memory-web', 'memory-mcp', 'memory-backup', 'memory-probe']
         self.log, self.commands, self.users, self.fault, self.undecided, self.closed, self.orphans = [], [], 3, None, [], [], []
-        self.identity, self.damaged = {'agent_memory': 'before'}, False
+        self.identity, self.damaged, self.restarting, self.untold, self.read = {'agent_memory': 'before'}, False, [], [], {'access': True, 'texts': False}
 
     def happened(self, what):
         self.log.append(what)
@@ -46,6 +47,8 @@ class Machine:
             return ''  # the Compose files of a container
         if 'psql' in command:
             return self.sql([command[i + 1] for i, part in enumerate(command) if part == '-c'], command[command.index('-d') + 1], '--single-transaction' in command)
+        if 'restarting' in command:
+            return '\n'.join(self.restarting)
         if 'ps' in command:
             return '\n'.join(self.running)
         if 'df' in command:
@@ -105,11 +108,11 @@ class Machine:
                 decided = [arguments[i + 1] for i, part in enumerate(arguments) if part in ('--project-erased', '--project-kept')]
                 self.happened('look')
                 if self.damaged and '--unknown' not in arguments:
-                    raise deploy.DeploymentError('Command failed')
-                return json.dumps({'copy_erased': {'versions': {}}, 'undecided': [one for one in self.undecided if one not in decided], 'erase': 1, 'close': {'keys': 2}, 'users_only_in_use': 1})
+                    raise deploy.DeploymentError('restore_in_use_unreadable: The database in use cannot be read')
+                return json.dumps({**({'read': self.read} if '--unknown' in arguments else {}), 'untold': self.untold, 'copy_erased': {'versions': {}}, 'undecided': [one for one in self.undecided if one not in decided], 'erase': 1, 'close': {'keys': 2}, 'users_only_in_use': 1})
             self.happened('withdraw')
             self.closed.append(arguments)
-            return json.dumps({'erased': 1, 'closed': {'keys': 2}, 'saved': {'at': 'now', 'open': {'of': self.identity['agent_memory']}}})
+            return json.dumps({**({'read': self.read} if '--unknown' in arguments else {}), 'erased': 1, 'closed': {'keys': 2}, 'saved': {'at': 'now', 'open': {'of': self.identity['agent_memory']}}})
         self.happened(verb)
         return json.dumps({'status': 'restored_and_content_verified', 'tables': {'a': 1}})
 
@@ -135,11 +138,18 @@ class RestoreCase(unittest.TestCase):
         def build(deployment):
             machine.happened('build')
 
+        def run(deployment, *args, **more):
+            try:
+                return machine.run(*args, **more)
+            except deploy.DeploymentError as error:
+                deployment.report['command_failure'] = {'details': str(error)}
+                raise
+
         def start(deployment, copy=True):
             assert copy is False
             machine.happened('services')
             machine.running += [one for one in ('memory-api', 'memory-worker', 'memory-mcp', 'memory-web') if one not in machine.running]
-        for name, value in (('build_phase', build), ('start_phase', start), ('run', lambda deployment, *args, **more: machine.run(*args, **more)), ('save_report', lambda deployment: None),
+        for name, value in (('build_phase', build), ('start_phase', start), ('run', run), ('save_report', lambda deployment: None),
                             ('reap', lambda deployment, name: machine.log.append('reap ' + name)), ('recorded_compose_files', lambda deployment, service: (['docker-compose.yml', service + '.yml'], ''))):
             patched = patch.object(deploy.Deployment, name, value)
             patched.start()
@@ -216,7 +226,8 @@ class ACopyIsPutInUse(RestoreCase):
 
     def test_a_service_that_restarts_again_and_again_is_stopped_too_and_is_not_one_of_those_that_come_back(self):
         self.machine.running.remove('memory-worker')
-        self.restore()
+        self.machine.restarting = ['memory-worker']
+        self.assertIn('restarting again and again; they are stopped, and if nothing is exchanged they stay stopped: memory-worker', self.restore())
         stop = next(command for command in self.machine.commands if 'stop' in command)
         self.assertIn('memory-worker', stop)
         self.assertNotIn('memory-worker', self.status()['running'])
@@ -260,6 +271,33 @@ class WhatCannotBeKnown(RestoreCase):
         self.assertIn('NOBODY KNOWS', self.restore('--accept-unknown', '--keep-keys'))
         self.assertEqual([part for part in self.machine.closed[0] if part in ('--unknown', '--keep-keys')], ['--unknown', '--keep-keys'])
 
+    def test_a_failure_of_docker_is_not_a_damaged_database(self):
+        """N4 of the security review: one failed look, and every key was revoked and no text erased again."""
+        self.machine.fault = ('look', deploy.DeploymentError('Command timed out'))
+        self.assertNotIn('NOBODY KNOWS', self.restore('--accept-unknown', code=1))
+        self.assertNotIn('stop', self.machine.log)
+        self.as_it_was()
+
+    def test_what_nobody_knows_is_said_before_the_service_stops(self):
+        self.machine.damaged = True
+        self.machine.fault = ('stop', deploy.DeploymentError('it failed'))
+        said = self.restore('--accept-unknown', code=1)
+        self.assertIn('NOBODY KNOWS', said)
+        self.assertIn('the database in use does say: access', said)
+
+    def test_a_database_that_stops_answering_between_the_two_looks_exchanges_nothing(self):
+        self.machine.damaged = True
+        read, happened = self.machine.read, self.machine.happened
+
+        def changes(what):
+            if what == 'withdraw':
+                self.machine.read = {'access': False, 'texts': False}
+            happened(what)
+        self.machine.happened = changes
+        self.restore('--accept-unknown', code=1)
+        self.machine.happened, self.machine.read = happened, read
+        self.as_it_was()
+
     def test_with_a_database_that_can_be_read_that_yes_changes_nothing(self):
         self.restore('--accept-unknown', '--keep-keys')
         self.assertNotIn('--unknown', self.machine.closed[0], 'what is known is used')
@@ -272,7 +310,7 @@ class WhatCannotBeKnown(RestoreCase):
         self.assertEqual(self.machine.identity['agent_memory'], 'copy')
 
     def test_options_that_do_not_go_together(self):
-        for arguments in (['--undo', '--fresh'], ['--copy', 'x.dump', '--keep-keys'], ['--copy', 'x.dump', '--fresh'], ['--undo', '--copy', 'x'], [], ['--copy', str(self.copies / 'not-there.dump')], ['--copy', '../x; rm']):
+        for arguments in (['--undo', '--fresh'], ['--undo', '--accept-unknown', '--keep-keys'], ['--copy', 'x.dump', '--keep-keys'], ['--copy', 'x.dump', '--fresh'], ['--undo', '--copy', 'x'], [], ['--copy', str(self.copies / 'not-there.dump')], ['--copy', '../x; rm']):
             with self.subTest(arguments=arguments):
                 self.order(*arguments, code=2)
 
@@ -395,9 +433,69 @@ class GoingBack(RestoreCase):
         self.order('--undo', '--apply')
         self.restore()
         self.machine.databases = {name for name in self.machine.databases if 'before' not in name}  # somebody deleted it
+        self.made('2021-01-01T00:00:00Z')
         self.assertIn('--accept-unknown', self.restore(code=1))
         self.restore('--accept-unknown')
         self.assertIn('--unknown', self.machine.closed[-1], 'nobody knows any more')
+
+    def made(self, moment):
+        (self.copies / 'kairos-cycle-1.dump.json').write_text(json.dumps({'schema_version': 24, 'created_at': moment}), encoding='utf-8')
+
+    @staticmethod
+    def now():
+        return datetime.now(timezone.utc).isoformat()
+
+    def test_a_copy_of_the_restored_database_after_going_back_is_not_known(self):
+        """N1 of the security review: the database in use never had what was written, and erased, in the one that was undone."""
+        self.made('2020-01-01T00:00:00Z')
+        self.restore()
+        nightly = self.now()
+        self.order('--undo', '--apply')
+        self.made(nightly)
+        self.assertIn('another one was in use when this copy was made', self.restore(code=1))
+        self.assertNotIn('Go back first', self.said)
+        self.restore('--accept-unknown')
+        self.assertIn('--unknown', self.machine.closed[-1])
+
+    def test_a_copy_from_before_two_restores_and_a_way_back_is_not_known_either(self):
+        """The other case of N1: back in the first restored database, the status no longer said where it came from."""
+        self.made('2020-01-01T00:00:00Z')
+        between = self.now()
+        self.restore()
+        later = self.now()
+        self.made(later)
+        self.restore()
+        self.order('--undo', '--apply')
+        self.made(between)
+        self.assertIn('--accept-unknown', self.restore(code=1))
+        self.assertNotIn('Go back first', self.said)
+
+    def test_the_same_copy_or_an_earlier_one_is_known_after_a_restore(self):
+        self.made('2020-01-01T00:00:00Z')
+        self.restore()
+        for moment in ('2020-01-01T00:00:00Z', '2019-01-01T00:00:00Z'):
+            self.made(moment)
+            self.restore()
+            self.assertNotIn('--unknown', self.machine.closed[-1], 'all that the copy has was in the one that was restored, with what was withdrawn')
+
+    def test_after_a_restore_with_doubts_every_earlier_copy_has_them(self):
+        self.made('2020-01-01T00:00:00Z')
+        self.machine.damaged = True
+        self.restore('--accept-unknown')
+        self.machine.damaged = False
+        self.made('2019-01-01T00:00:00Z')
+        self.assertIn('--accept-unknown', self.restore(code=1))
+        self.assertNotIn('Go back first', self.said)
+
+    def test_a_version_that_nobody_can_tell_stops_the_way_back_before_the_service(self):
+        """N2 of the security review: its event was pruned."""
+        self.restore()
+        self.machine.log.clear()
+        self.machine.untold = [['alpha', 'the-memory', 2]]
+        self.assertIn('the-memory version 2 of alpha', self.order('--undo', '--apply', code=1))
+        self.assertNotIn('stop', self.machine.log)
+        self.assertIn('NOT erased again', self.order('--undo', '--apply', '--accept-unknown'))
+        self.assertEqual(self.machine.identity['agent_memory'], 'before')
 
     def test_a_way_back_that_was_cut_goes_on(self):
         for step, again in (('withdraw', True), ('exchanged', False)):

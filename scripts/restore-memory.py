@@ -49,8 +49,8 @@ MARK = re.compile(r'\d{8}t\d{6}_[a-z]{6}')
 COPY_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.dump(\.age)?')
 AGE_MAGIC, DUMP_MAGIC = b'age-encryption.org/', b'PGDMP'
 STATUS, OPEN, WORK = 'status.json', 'open-{}.json', 'work'  # in the folder of this project, `restore-<project>`, inside the private directory of the secrets
-UNKNOWN = ('So nobody can know which keys, users and texts were withdrawn after the copy. With --accept-unknown it goes on: it closes every session and revokes every key (--keep-keys leaves them), and the '
-           'texts erased since have to be erased again by hand. Nothing was changed')
+UNKNOWN = ('So nobody can know all the keys, users and texts that were withdrawn after the copy. With --accept-unknown it goes on: it closes every session, revokes every key (--keep-keys leaves them) and '
+           'withdraws what the database in use does say; the rest has to be withdrawn by hand. Nothing was changed')
 OPTIONAL = {service: profile for service, profile, _ in deploy.OPERATOR_SERVICES}
 USERS_OF_THE_DATABASE = ('memory-web', 'memory-mcp', 'memory-api', 'memory-worker', *OPTIONAL)
 STEPS = {'copy': ('check', 'build', 'restore', 'compare', 'migrate', 'stop', 'withdraw', 'exchange', 'start'),
@@ -82,7 +82,7 @@ class Restore:
         self.deployment = deploy.Deployment(args, self.root)
         self.order = 'undo' if args.undo else 'copy'
         self.mark, self.swapped, self.state, self.resumed, self.cleaned, self.resumed_now = None, False, None, None, None, False
-        self.kept_running, self.nobody_knows = {}, False
+        self.kept_running, self.nobody_knows, self.last, self.made = {}, False, None, None
 
     # -- small pieces -----------------------------------------------------------------------------------------------------------
 
@@ -219,26 +219,36 @@ class Restore:
             manifest = json.loads(self.manifest_of(path).read_text(encoding='utf-8'))
             version = manifest['schema_version']
             assert isinstance(version, int)
-        except (OSError, ValueError, KeyError, TypeError, AssertionError):
-            raise Stop('The manifest of the copy cannot be read or does not say its version') from None
+            self.made = datetime.fromisoformat(manifest['created_at'].replace('Z', '+00:00'))
+            assert self.made.tzinfo
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, AssertionError):
+            raise Stop('The manifest of the copy cannot be read, or does not say its version or when it was made') from None
         if version > newest_schema():
             raise Stop(f'The copy is of a later version of Kairos (schema {version}, and this one knows {newest_schema()}). Update the repository first')
         return manifest
 
-    def lineage(self, last, manifest):
-        """Whether the database in use knows what was withdrawn after this copy. A copy made before the last restore is of the database that the restore put aside, and only that one knows it."""
-        if not last or last.get('order') != 'copy' or not last.get('exchanged_at'):
+    def lineage(self):
+        """Whether the database in use knows what was withdrawn after this copy. It does not when the copy was made in a time that it did not live (`missing`), because another database was in use."""
+        def within(gap):
+            start, end = (moment and datetime.fromisoformat(moment) for moment in gap)
+            return (start is None or start < self.made) and self.made <= end
+        missing = (self.last or {}).get('missing') or []
+        if not any(map(within, missing)):
             return True
-        try:
-            made = datetime.fromisoformat(str(manifest.get('created_at')).replace('Z', '+00:00'))
-        except ValueError:
-            raise Stop('The manifest of the copy does not say when it was made') from None
-        if made > datetime.fromisoformat(last['exchanged_at']):
-            return True
-        aside = self.aside('copy', last['mark'])
-        if self.exists(aside):
+        aside = self.aside('copy', self.last['mark'])
+        # After a restore, the database that it put aside knows. After an --undo there is no order that puts the undone one in use again.
+        if self.last['order'] == 'copy' and self.last.get('known') and within(missing[-1]) and self.exists(aside):
             raise Stop(f'This copy is older than your last restore, and what was erased or withdrawn after it is only written in {aside}. Go back first, and restore it then: ' + self.command('--undo', '--apply'))
         return False
+
+    def lived(self, now):
+        """The times that the database that begins to be used did not live, handed over from one order to the next: `missing`, and `missing_before` of the one that is put aside."""
+        last = self.last or {}
+        mine = last.get('missing') or []
+        if self.order == 'undo':
+            return {'missing': [*(last.get('missing_before') or []), [last['exchanged_at'], now]]}
+        start = None if self.nobody_knows or self.made > datetime.fromisoformat(now) else self.made.isoformat()  # what was lost before the copy is not known either
+        return {'missing': [*mine, [start, now]], 'missing_before': mine, 'known': not self.nobody_knows}
 
     def stream(self, command, source, target):
         """A command that reads one file and writes another, in binary: `Deployment.run` would read it as text."""
@@ -383,9 +393,11 @@ class Restore:
         users = self.users(IN_USE)
         if self.args.fresh and users:
             raise Stop('--fresh is for a server without data, and this one has users. Nothing was changed')
-        known = bool(users) and self.lineage(last, self.early_manifest())
+        self.last = last
+        self.early_manifest()
+        known = bool(users) and self.lineage()
         if not known and not self.args.accept_unknown:
-            raise Stop('The database in use cannot be read or is empty, or it does not come from this copy. ' + UNKNOWN)
+            raise Stop('The database in use cannot be read or is empty, or another one was in use when this copy was made. ' + UNKNOWN)
         self.mark = new_mark()
         self.remember('restore', before=self.without_before(last))  # if this one fails, the last one that ended can still be undone
         manifest, size = self.gather()
@@ -403,7 +415,7 @@ class Restore:
         self.nobody_knows = not known
         self.exchange(incoming, () if known else self.unknown())
         if self.nobody_knows:
-            self.say('NOBODY KNOWS what was withdrawn after the copy. Look at the users, their grants and their Google accounts, and repeat every erase-text that you have noted down')
+            self.warn_unknown()
         self.finish()
 
     def undo(self):
@@ -416,7 +428,7 @@ class Restore:
             return None
         if not before or before.get('order') != 'copy':
             raise Stop('There is no restore to go back from')
-        self.mark = before['mark']
+        self.mark, self.last = before['mark'], before
         incoming = self.incoming('undo', self.mark)
         if not self.exists(incoming):
             raise Stop(f'{incoming} is not there any more: there is nothing to go back to')
@@ -446,14 +458,17 @@ class Restore:
             return arguments, self.withdrawn(incoming, *arguments, '--dry-run', mounts=mounts)
         except Stop:
             said = (self.deployment.report.get('command_failure') or {}).get('details', '')
-            if self.order != 'copy' or '--unknown' in arguments or 'restore_' in said:
-                raise
+            if self.order != 'copy' or 'restore_in_use_unreadable' not in said:
+                raise  # Docker, a time that ran out, a doubt: it says nothing of the database, and to repeat the order is enough
             if not self.args.accept_unknown:
                 raise Stop('The database in use could not be compared with the copy: it may be damaged. ' + UNKNOWN) from None
         self.deployment.report.pop('command_failure', None)
         self.nobody_knows = True
         arguments = self.unknown()
         return arguments, self.withdrawn(incoming, *arguments, '--dry-run', mounts=mounts)
+
+    def warn_unknown(self):
+        self.say('NOBODY KNOWS all that was withdrawn after the copy. Look at the users, their grants and their Google accounts, and repeat every erase-text that you have noted down')
 
     def unknown(self):
         return ('--unknown', *(('--keep-keys',) if self.args.keep_keys else ()), *(('--accept-no-admin',) if self.args.accept_no_admin else ()))
@@ -469,22 +484,38 @@ class Restore:
         if look.get('undecided'):
             raise Stop('The audit no longer goes back to the copy, and in these projects something was erased for good: ' + ', '.join(look['undecided']) + '. If the whole project was erased, add '
                        '--project-erased <id>; if only some memories or documents were, --project-kept <id>. The service did not stop and nothing was changed')
+        if look.get('untold'):
+            named = ', '.join(f'{item} version {version} of {project}' for project, item, version in look['untold'])
+            if self.order == 'undo' and not self.args.accept_unknown:
+                raise Stop(f'Of these versions the text was erased since the restore, and their events were pruned: nobody can tell whether the same number is the same text in the other database: {named}. '
+                           'Nothing was changed. With --accept-unknown it goes on and they stay: look at them there, and erase them again with erase-text')
+            self.say(f'NOT erased again, because nobody can tell whether it is the same text: {named}. Look at them when it ends')
+        if self.nobody_knows:
+            self.warn_unknown()
+            read = look.get('read') or {}
+            self.say('the database in use does say: ' + (' and '.join(name for name in ('access', 'texts') if read.get(name)) or 'nothing'))
         self.say('to withdraw again: ' + json.dumps({'texts': look.get('erase', 0), **{name: count for name, count in look['close'].items() if count}}))
         if look.get('users_only_in_use'):
             self.say(f'{look["users_only_in_use"]} users of the database in use are not in the other one and will not be there: invite them again')
         left = {name: count for name, count in (look.get('still_open') or {}).items() if count}
         if left:
             self.say('open in the database that comes back and not in the one in use, and they stay open: ' + json.dumps(left) + '. Look at them when it ends')
+        restarting = [service for service in self.deployment.run(self.deployment.compose + self.profiles() + ['ps', '--status', 'restarting', '--services']).split() if service in USERS_OF_THE_DATABASE]
+        if restarting:
+            self.say('these services were restarting again and again; they are stopped, and if nothing is exchanged they stay stopped: ' + ', '.join(restarting))
         self.remember('stop', running={**self.kept_running, **self.running()}, stopped_at=datetime.now(timezone.utc).isoformat())
         self.stop()
         self.remember('withdraw')
         if look.get('copy_erased'):  # nobody has used that database since: it is not read again with the service stopped
             arguments, mounts = (*arguments, '--copy-erased', '/restore/erased.json'), (*mounts, (self.mounted('erased.json', json.dumps(look['copy_erased'])), '/restore/erased.json'))
         done = self.withdrawn(incoming, *arguments, mounts=mounts)
+        if done.get('read') != look.get('read'):
+            raise Stop('The database in use could be read before and not now, or the other way round. Nothing was exchanged: repeat the order')
         if self.order == 'copy':  # never on the way back: it is what the way back compares with, and it may have to be tried again
             self.write(OPEN.format(self.mark), done['saved'])
         self.say('withdrawn again: ' + json.dumps({'texts': done.get('erased', 0), **{name: count for name, count in done['closed'].items() if count}}))
-        self.remember('exchange', exchanged_at=datetime.now(timezone.utc).isoformat())
+        now = datetime.now(timezone.utc).isoformat()
+        self.remember('exchange', exchanged_at=now, **self.lived(now))
         # Both or none: PostgreSQL renames a database inside a transaction.
         self.psql(f'ALTER DATABASE {IN_USE} RENAME TO {self.aside(self.order, self.mark)}', f'ALTER DATABASE {incoming} RENAME TO {IN_USE}', single=True)
         self.swapped = True
@@ -607,7 +638,7 @@ def parse(argv):
     parser.add_argument('--apply', action='store_true', help='Do it. Without it, it only says what it would do')
     parser.add_argument('--manifest', metavar='FILE', help='The manifest, when it is not next to the copy: the one of the encrypted copy, for a file that you decrypted yourself')
     parser.add_argument('--identity', metavar='FILE', help='The private `age` key of an encrypted copy. It is read in a container without a network, and never copied')
-    parser.add_argument('--accept-unknown', action='store_true', help='Go on when the database in use cannot be read: every session is closed and every key revoked')
+    parser.add_argument('--accept-unknown', action='store_true', help='Go on when the database in use does not know all that was withdrawn after the copy: every session is closed and every key revoked. With --undo: leave the versions that nobody can tell')
     parser.add_argument('--keep-keys', action='store_true', help='With --accept-unknown: leave the keys as in the copy, also one that was revoked after it')
     parser.add_argument('--accept-no-admin', action='store_true', help='Go on when no administrator that can sign in would be left')
     parser.add_argument('--project-erased', action='append', default=[], metavar='ID', help='This project was erased whole after the copy')
@@ -623,8 +654,8 @@ def parse(argv):
     args = parser.parse_args(argv)
     if args.keep_keys and not args.accept_unknown:
         parser.error('--keep-keys needs --accept-unknown')
-    if args.undo and (args.identity or args.manifest or args.fresh or args.accept_unknown):
-        parser.error('--undo takes no copy: --identity, --manifest, --fresh and --accept-unknown do not go with it')
+    if args.undo and (args.identity or args.manifest or args.fresh or args.keep_keys):
+        parser.error('--undo takes no copy: --identity, --manifest, --fresh and --keep-keys do not go with it')
     if args.fresh and not args.accept_unknown:
         parser.error('--fresh needs --accept-unknown: in a new server there is nothing to compare the copy with')
     # What `Deployment` also reads.

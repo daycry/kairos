@@ -171,6 +171,29 @@ class Access(TwoDatabases):
         self.assertEqual((report['closed']['keys'], report['closed']['disabled']), (1, 0))
         self.assertEqual(self.command(other, '--unknown', '--keep-keys', store=nowhere)['closed']['keys'], 0)
         self.assertEqual(list(restoring.open_state(other)['keys']), [key])
+        self.command(self.copy(), store=nowhere, code='restore_in_use_unreadable')
+
+    def test_a_damaged_database_is_told_apart_from_one_that_does_not_answer(self):
+        restored = self.copy()
+        self.sql('ALTER TABLE memory.api_keys RENAME TO broken')  # fixtures of this test only
+        self.command(restored, code='restore_in_use_unreadable')
+
+    def test_what_a_database_that_does_not_know_everything_does_say_is_withdrawn(self):
+        """N4 of the security review: its users, grants, keys and texts were not looked at."""
+        never = self.user('never', identity='g-never')
+        key, other = self.key(self.ana), self.key(self.boss)
+        restored = self.copy()
+        self.sql('DELETE FROM memory.actor_identities WHERE actor_id=%s', never['id'])
+        self.sql('DELETE FROM memory.actors WHERE id=%s', never['id'])  # as if the database in use had never had this user
+        self.sql('UPDATE memory.actors SET disabled=true WHERE id=%s', self.luis['id'])
+        self.sql("DELETE FROM memory.project_grants WHERE actor_id=%s AND project_id='q'", self.ana['id'])
+        self.sql('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=%s', key)
+        report = self.command(restored, '--unknown', '--keep-keys')
+        here = restoring.open_state(restored)
+        self.assertEqual(report['read'], {'access': True, 'texts': True})
+        self.assertEqual([here['users'][user['id']]['active'] for user in (self.boss, self.ana, self.luis, never)], [True, True, False, True])
+        self.assertEqual({row[1] for row in here['grants'] if row[0] == self.ana['id']}, {'p'})
+        self.assertEqual(list(here['keys']), [other])
 
     def test_only_a_database_put_aside_is_changed(self):
         self.command(self.store, code='2')
@@ -286,6 +309,45 @@ class Texts(TwoDatabases):
         self.assertEqual(self.command(aside, '--since', saved, store=restored)['erased'], 1)
         self.assertEqual(self.texts(item, aside)[1], False)
 
+    def test_going_back_does_not_erase_what_was_extracted_from_another_text(self):
+        """N3: the event of an extraction takes its identifier from the number of the version, so both databases have the same one, written at another instant."""
+        item = self.note()
+        restored = self.copy()
+        saved = self.saved(self.command(restored))
+        self.note(item=item, version=2, text='la segunda de una')
+        aside = self.copy('agent_memory_before_')
+        self.note(item=item, version=2, text='la segunda de otra', store=restored)
+        mine, theirs = (self.one("SELECT id FROM memory.events WHERE body->>'item_id'=%s AND body->>'version'='2'", item, store=store) for store in (aside, restored))
+        self.sql('UPDATE memory.events SET id=%s WHERE id=%s', mine, theirs, store=restored)
+        self.erase(restored, kind='memory', project_id='p', id=item, version=2)
+        report = self.command(aside, '--since', saved, store=restored)
+        self.assertEqual((report['erased'], report['untold']), (0, []))
+        self.assertEqual(self.texts(item, aside), {1: True, 2: True})
+
+    def test_a_version_whose_event_was_pruned_is_named(self):
+        """N2: nobody can tell whether the version 1 of the other database is the same text."""
+        item = self.note()
+        restored = self.copy()
+        saved = self.saved(self.command(restored))
+        aside = self.copy('agent_memory_before_')
+        self.note(item=item, version=2, text='otra', store=restored)
+        self.sql("DELETE FROM memory.events WHERE body->>'item_id'=%s AND body->>'version'='1'", item, store=restored)
+        self.erase(restored, kind='memory', project_id='p', id=item, version=1)
+        report = self.command(aside, '--since', saved, '--dry-run', store=restored)
+        self.assertEqual((report['erase'], report['untold']), (0, [['p', item, 1]]))
+
+    def test_the_texts_that_a_database_that_does_not_know_everything_erased(self):
+        """N4: by the event and by the project; what was erased before the two went apart, and written again since, stays."""
+        self.note()
+        self.erase(kind='project', project_id='p')
+        old = self.note(text='escrito despues de borrar el proyecto')
+        item, whole = self.note(), self.note(project='q')
+        restored = self.copy()
+        self.erase(kind='memory', project_id='p', id=item, version=1)
+        self.erase(kind='project', project_id='q')
+        self.command(restored, '--unknown')
+        self.assertEqual((self.texts(old, restored)[1], self.texts(item, restored), self.texts(whole, restored)), (True, {1: False}, {1: False}))
+
     def test_what_was_opened_and_closed_again_since_is_closed_too(self):
         """I1 of the security review: neither of the two pictures has it, only the audit."""
         restored = self.copy()
@@ -301,10 +363,12 @@ class Texts(TwoDatabases):
             c.execute('UPDATE memory.actors SET disabled=true WHERE id=%s', (again,))
             c.execute("INSERT INTO memory.audit_events(action,resource_id) VALUES('user.disabled',%s)", (again,))
             c.execute("INSERT INTO memory.audit_events(action,project_id,resource_id) VALUES('member.removed','p',%s)", (json.dumps({'user': self.luis['id'], 'before': ['read']}),))
+            c.execute("INSERT INTO memory.audit_events(action,project_id,resource_id) VALUES('member.removed','p',%s)", (json.dumps({'user': again, 'before': ['read']}),))
         report = self.command(aside, '--since', saved, store=restored)
         here = restoring.open_state(aside)
         self.assertEqual((here['users'][eva['id']]['active'], here['users'][kept['id']]['active']), (False, True))
         self.assertNotIn([self.luis['id'], 'p', 'read'], here['grants'])
+        self.assertNotIn([eva['id'], 'p', 'read'], here['grants'], 'N5: taken from the identifier that this person has now')
         self.assertEqual(report['still_open']['disabled'], 1, 'the one that was never in the copy: whoever goes back is told')
 
     def test_only_a_project_in_doubt_can_be_said_to_be_erased(self):

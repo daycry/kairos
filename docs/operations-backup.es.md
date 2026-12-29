@@ -250,9 +250,10 @@ python scripts/restore-memory.py --undo --apply
 
 | Si dice | Qué hacer |
 |---|---|
-| `The database in use cannot be read or is empty`, o `could not be compared with the copy` | Nadie puede saber qué se retiró. Con `--accept-unknown` sigue: cierra las sesiones y **revoca todas las claves**; `--keep-keys` las deja como en la copia. Después revisa usuarios, permisos y cuentas de Google, y repite los `erase-text` que tengas apuntados |
+| `The database in use cannot be read or is empty`, `another one was in use when this copy was made` o `could not be compared with the copy` | Nadie puede saber todo lo que se retiró. Con `--accept-unknown` sigue: cierra las sesiones, **revoca todas las claves** (`--keep-keys` las deja como en la copia) y retira lo que la base en uso sí sabe. Después revisa usuarios, permisos y cuentas de Google, y repite los `erase-text` que tengas apuntados |
 | `The audit no longer goes back to the copy` | La copia es más antigua que la auditoría y hay proyectos con borrados. Si borraste el proyecto entero, añade `--project-erased <id>`; si fueron solo algunas memorias o documentos, `--project-kept <id>` |
 | `This copy is older than your last restore` | Lo que se borró o se cerró después de esa copia solo está en la base que apartó tu última restauración. Vuelve a ella con `--undo --apply` y restaura entonces la copia |
+| `nobody can tell whether the same number is the same text` | Solo con `--undo` y una [retención de eventos](operations-tuning.es.md) puesta. Borraste esas versiones después de restaurar y ya no se puede saber si en la base anterior son el mismo texto. Sigue con `--accept-unknown`, míralas y borra con `erase-text` las que sobren |
 | `The copy is of a later version of Kairos` | Actualiza el repositorio a la versión que hizo la copia, o a una posterior |
 | `restore_no_admin` | No quedaría ningún administrador que pueda entrar. Sigue con `--accept-no-admin` y, al acabar, da una cuenta de Google a uno con [`link-identity`](identity.es.md) |
 | `There may be no room` | Libera sitio: hace falta el de otra base más. Es una estimación prudente |

@@ -594,6 +594,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('restoring.py', 'erase_again'): 'operator command (`admin restore-withdrawn`), on a direct connection: finds the administrator that the erasure is written under; `erasure.erase` checks it',
         ('restoring.py', 'withdraw'): 'operator command (`admin restore-withdrawn`), on a direct connection: only takes access away, in a database that nobody uses yet',
         ('restoring.py', 'closed_since'): 'operator command (`admin restore-withdrawn`), on a direct connection: what the audit of the database in use says that was closed since, to close it in the other one',
+        ('restoring.py', 'erasures'): 'operator command (`admin restore-withdrawn`), on a direct connection: what the database in use says that it erased',
         ('restoring.py', 'erased_since'): 'operator command (`admin restore-withdrawn`), on a direct connection: the same for what was erased for good',
         ('restoring.py', 'clock'): 'operator command (`admin restore-withdrawn`), on a direct connection: reads the clock of the database',
         ('restoring.py', 'missing_users'): 'operator command (`admin restore-withdrawn`), on a direct connection: counts the users that the restored database does not have',

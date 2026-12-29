@@ -6,7 +6,10 @@ open for less, is closed; and what was erased is erased again. Only taken away, 
 To restore, the copy is an earlier moment of the database in use, and the two are compared: `to_close`, `to_erase`.
 
 To go back (`--undo`) they are not: each one went its own way after the exchange, the database that comes back is newer than the copy, and the same number of version may be two different texts. So
-only what the database in use wrote down SINCE the exchange counts: what it closed (`closed_since`) and what it erased (`erased_since`), by the identifiers of the events, which are never repeated.
+only what the database in use wrote down SINCE the exchange counts: what it closed (`closed_since`) and what it erased (`erased_since`), by the identifier of each event AND its instant: the
+identifier of an extraction comes from the number of the version, and two databases may repeat it.
+
+When the database in use does not know all that was withdrawn (`--unknown`), whatever may be made again is closed (`nothing_known`), and what it does say is withdrawn as well (`and_known`).
 
 Everything here is identifiers, states and dates: no text, no e-mail and no digest of a key."""
 import json
@@ -31,7 +34,7 @@ def open_state(store):
         c.execute("SET LOCAL TimeZone='UTC'")
         users = c.execute('SELECT to_jsonb(t) AS row FROM memory.actors t').fetchall()
         grants = c.execute('SELECT actor_id,project_id,permission FROM memory.project_grants').fetchall()
-        keys = c.execute('SELECT to_jsonb(t) AS row FROM memory.api_keys t WHERE t.revoked_at IS NULL').fetchall()
+        keys = c.execute('SELECT to_jsonb(t) AS row FROM memory.api_keys t').fetchall()
         projects = _rows(c, 'SELECT to_jsonb(t) AS row FROM memory.projects t')
         identities = _rows(c, 'SELECT to_jsonb(t) AS row FROM memory.actor_identities t', 'memory.actor_identities')
         invitations = _rows(c, 'SELECT to_jsonb(t) AS row FROM memory.invitations t WHERE t.used_at IS NULL AND t.revoked_at IS NULL', 'memory.invitations')
@@ -40,7 +43,8 @@ def open_state(store):
         'users': {row['row']['id']: {'active': not row['row']['disabled'], 'admin': row['row']['is_admin']} for row in users},
         'grants': sorted([row['actor_id'], row['project_id'], row['permission']] for row in grants),
         'identities': sorted([row['issuer'], row['subject'], row['actor_id']] for row in identities),
-        'keys': {row['row']['id']: {'of': row['row']['actor_id'], 'until': row['row'].get('expires_at'), 'replaced_by': row['row'].get('replaced_by')} for row in keys},
+        'keys': {row['row']['id']: {'of': row['row']['actor_id'], 'until': row['row'].get('expires_at'), 'replaced_by': row['row'].get('replaced_by')} for row in keys if not row['row'].get('revoked_at')},
+        'revoked': sorted(row['row']['id'] for row in keys if row['row'].get('revoked_at')), 'projects': sorted(row['id'] for row in projects),
         'invitations': sorted(row['id'] for row in invitations), 'links': sorted(row['id'] for row in links),
         'offers': {row['id']: [row['offer_to'], row['offer_by'], row['offer_at']] for row in projects if row.get('offer_to')},
         'owners': {row['id']: row['owner_actor_id'] for row in projects if row.get('owner_actor_id')}}
@@ -81,16 +85,19 @@ def closed_since(store, restored, at, closing):
         else:
             {'user.disabled': disabled, 'user.admin_withdrawn': demoted, 'identity.unlinked': unlinked, 'keys.revoked': keys_of, 'key.revoked': keys}[what].add(named)
     disabled = {user for user in disabled if not now['users'].get(user, {}).get('active')}
-    accounts = {(issuer, subject) for issuer, subject, user in now['identities'] if user in disabled}
-    disabled |= {user for issuer, subject, user in there['identities'] if (issuer, subject) in accounts}  # invited again after the restore: another identifier, the same person
     demoted = {user for user in demoted if not now['users'].get(user, {}).get('admin')}
     kept_accounts = {tuple(row) for row in now['identities']}
-    open_grants = {tuple(row) for row in now['grants']}
+    grants -= {tuple(row) for row in now['grants']}
+    # Invited again after the restore: another identifier, the same person.
+    owner = {(issuer, subject): user for issuer, subject, user in there['identities']}
+    same = {user: owner[issuer, subject] for issuer, subject, user in now['identities'] if (issuer, subject) in owner}
+    disabled, demoted, keys_of = ({*users, *(same[user] for user in users if user in same)} for users in (disabled, demoted, keys_of))
+    grants |= {(same[user], project, permission) for user, project, permission in grants if user in same}
     theirs = {key for key, state in there['keys'].items() if state['of'] in keys_of}
     more = {'disabled': disabled, 'demoted': demoted, 'keys': keys | theirs - set(now['keys'])}
     return {**closing, **{name: sorted(set(closing[name]) | found) for name, found in more.items()},
             'identities': sorted({tuple(row) for row in closing['identities']} | {tuple(row) for row in there['identities'] if row[2] in unlinked and tuple(row) not in kept_accounts}),
-            'grants': sorted({tuple(row) for row in closing['grants']} | (grants - open_grants))}
+            'grants': sorted({tuple(row) for row in closing['grants']} | grants)}
 
 
 def still_open(restored, now, closing):
@@ -104,6 +111,15 @@ def nothing_known(before, keep_keys=False):
     """The current database cannot be read: whatever may have been withdrawn and can be made again is closed. Users, grants and identities stay as in the copy, and whoever restores is told so."""
     return {'disabled': [], 'demoted': [], 'grants': [], 'identities': [], 'keys': [] if keep_keys else sorted(before['keys']), 'shortened': {},
             'invitations': before['invitations'], 'links': before['links'], 'offers': sorted(before['offers']), 'owners': {}}
+
+
+def and_known(closing, there, now):
+    """Add to `nothing_known` what the database in use does say. Only of the users and projects that both have: one that it never had was not withdrawn from it."""
+    known, both = to_close(there, now), set(there['users']) & set(now['users'])
+    return {**closing, 'disabled': [user for user in known['disabled'] if user in both], 'demoted': [user for user in known['demoted'] if user in both],
+            'grants': [row for row in known['grants'] if row[0] in both and row[1] in now['projects']], 'identities': [row for row in known['identities'] if row[2] in both],
+            'keys': sorted(set(closing['keys']) | set(there['keys']) & set(now['revoked'])), 'shortened': known['shortened'],
+            'owners': {project: owner for project, owner in known['owners'].items() if owner in both}}
 
 
 def erased_state(store):
@@ -164,21 +180,43 @@ def _with_projects(whole, targets, pruned, erased, kept):
     return [{'kind': 'project', 'project_id': project} for project in sorted(whole)] + [target for target in targets if target['project_id'] not in whole], undecided
 
 
-def erased_since(store, restored, at, erased=(), kept=()):
-    """The same for `--undo`: what the database in use erased after `at`, found in the one that comes back. A version is found by its event: its number may be another text there."""
+def erasures(store, at=None):
+    """What the database in use erased after `at` (always, without it): what the audit says and the events that it erased."""
     with store.transaction() as c:
-        rows = c.execute("""SELECT resource_id::jsonb->'target' AS target FROM memory.audit_events WHERE action=%s AND happened_at>%s::timestamptz ORDER BY id""", (erasure.AUDIT_ACTION, at)).fetchall()
-        events = [row['id'] for row in c.execute('SELECT id FROM memory.events WHERE erased_at>%s::timestamptz', (at,)).fetchall()]
-        documents = [(row['project_id'], row['id']) for row in c.execute('SELECT project_id,id FROM memory.documents WHERE erased_at>%s::timestamptz', (at,)).fetchall()]
-        pruned = c.execute("SELECT 1 FROM memory.audit_events WHERE action='retention_prune' AND happened_at>%s::timestamptz AND NOT EXISTS (SELECT 1 FROM memory.audit_events o WHERE o.happened_at<=%s::timestamptz) LIMIT 1",
-                           (at, at)).fetchone() is not None
-    whole = {row['target']['project_id'] for row in rows if row['target']['kind'] == 'project'}
-    targets = [{'kind': 'memory', 'project_id': row['target']['project_id'], 'id': row['target']['id'], 'version': None} for row in rows if row['target']['kind'] == 'memory' and row['target'].get('version') is None]
+        since = {'at': at or '-infinity'}
+        rows = c.execute("""SELECT happened_at AS at,resource_id::jsonb->'target' AS target FROM memory.audit_events WHERE action=%(what)s AND happened_at>%(at)s::timestamptz ORDER BY id""",
+                         {**since, 'what': erasure.AUDIT_ACTION}).fetchall()
+        events = c.execute("SELECT id,created_at AS at,project_id,body->>'item_id' AS item,(body->>'version')::integer AS version FROM memory.events WHERE erased_at>%(at)s::timestamptz", since).fetchall()
+        documents = [(row['project_id'], row['id']) for row in c.execute('SELECT project_id,id FROM memory.documents WHERE erased_at>%(at)s::timestamptz', since).fetchall()]
+        pruned = at is not None and c.execute("SELECT 1 FROM memory.audit_events WHERE action='retention_prune' AND happened_at>%(at)s::timestamptz AND NOT EXISTS (SELECT 1 FROM memory.audit_events o WHERE o.happened_at<=%(at)s::timestamptz) LIMIT 1",
+                                              since).fetchone() is not None
+    return {'rows': [dict(row) for row in rows], 'events': [dict(row) for row in events], 'documents': documents, 'pruned': pruned}
+
+
+def erased_since(found, restored, erased=(), kept=()):
+    """The targets that erase in `restored` what `erasures` found, the projects in doubt, and the versions that cannot be told: their event was pruned, and the same number may be another text here.
+    A version is found by its event and the instant it was written."""
     with restored.transaction() as c:
-        targets += [{'kind': 'memory', 'project_id': row['project_id'], 'id': row['item'], 'version': row['version']} for row in c.execute("""SELECT project_id,body->>'item_id' AS item,(body->>'version')::integer AS version
-            FROM memory.events WHERE id=ANY(%s) AND erased_at IS NULL ORDER BY id""", (events,)).fetchall()]
-    targets += [{'kind': 'document', 'project_id': project, 'id': document} for project, document in documents]
-    return _with_projects(whole, targets, pruned, erased, kept)
+        oldest = c.execute("SELECT min(happened_at) AS at FROM memory.audit_events WHERE action<>'retention_prune'").fetchone()['at']
+        written = {(row['at'], row['target']) for row in c.execute("SELECT happened_at AS at,(resource_id::jsonb->'target')::text AS target FROM memory.audit_events WHERE action=%s", (erasure.AUDIT_ACTION,)).fetchall()}
+        # One that this database has written down as well, or older than all that it remembers, is of before the two went apart: what was written after it stays.
+        rows = [row['target'] for row in found['rows'] if (oldest is None or row['at'] > oldest) and (row['at'], _text(c, row['target'])) not in written]
+        versions = [{'kind': 'memory', 'project_id': row['project_id'], 'id': row['item'], 'version': row['version']} for row in c.execute("""SELECT e.project_id,e.body->>'item_id' AS item,(e.body->>'version')::integer AS version
+            FROM memory.events e JOIN unnest(%s::text[],%s::timestamptz[]) AS f(id,at) ON e.id=f.id AND e.created_at=f.at WHERE e.erased_at IS NULL ORDER BY e.id""",
+            ([row['id'] for row in found['events']], [row['at'] for row in found['events']])).fetchall()]
+        with_event = {(row['project_id'], row['item'], row['version']) for row in found['events']}
+        lost = sorted({(target['project_id'], target['id'], target['version']) for target in rows if target['kind'] == 'memory' and target.get('version') is not None} - with_event)
+        untold = [[row['project_id'], row['item_id'], row['version']] for row in c.execute("""SELECT v.project_id,v.item_id,v.version FROM memory.item_versions v
+            JOIN unnest(%s::text[],%s::text[],%s::integer[]) AS w(project_id,item_id,version) USING (project_id,item_id,version) WHERE v.body->'payload'->'erased' IS DISTINCT FROM 'true'::jsonb ORDER BY 1,2,3""",
+            [list(column) for column in zip(*lost)] or [[], [], []]).fetchall()]
+    whole = {target['project_id'] for target in rows if target['kind'] == 'project'}
+    targets = [{'kind': 'memory', 'project_id': target['project_id'], 'id': target['id'], 'version': None} for target in rows if target['kind'] == 'memory' and target.get('version') is None]
+    targets += versions + [{'kind': 'document', 'project_id': project, 'id': document} for project, document in found['documents']]
+    return (*_with_projects(whole, targets, found['pruned'], erased, kept), [row for row in untold if row[0] not in whole])
+
+
+def _text(c, target):
+    return c.execute('SELECT %s::jsonb::text AS text', (json.dumps(target),)).fetchone()['text']
 
 
 def erase_again(store, targets):
