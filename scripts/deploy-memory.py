@@ -1720,7 +1720,8 @@ class Deployment:
 
     def start_phase(self, copy=True):
         """The database, the migration and the services. A restore calls it without the `copy`, on the database that it has just put in use: the copy that it came from and the database before it are
-        there already. Its content is not compared after the start either: after a long stop the clients send at once what they kept, and it changes with reason."""
+        there already. Its content is not compared either: it was with its manifest, and migrated, before the service stopped; to read it all again would only make the stop longer. After the start the clients
+        send at once what they kept, and it changes with reason."""
         self.step('database')
         self.run(self.compose + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'memory-postgres'])
         name = self.container_name('files')
@@ -1731,7 +1732,7 @@ class Deployment:
         if not existing and not self.args.fresh:
             raise DeploymentError('Expected the existing database; refusing to bootstrap an empty replacement')
         self.report['backup_timeout_seconds'] = self.backup_timeout
-        before = self.long_operator('content-manifest') if existing else None
+        before = self.long_operator('content-manifest') if existing and copy else None
         if copy:
             self.step('backup')
         if existing and copy:
@@ -1758,9 +1759,10 @@ class Deployment:
             if not email:
                 self.warn('the account admin was created without a password and has no Google identity linked yet: nobody can sign in to the portal until '
                           '`memory-admin link-identity --username admin --email E` names its Google account')
-        after = self.long_operator('content-manifest')
-        if before:
-            compare_content(before, after)
+        if copy:
+            after = self.long_operator('content-manifest')
+            if before:
+                compare_content(before, after)
         # Decision P-07: fragments for the existing content are queued at deployment. Only `embed` jobs are inserted (no content table is
         # touched, so the manifest checks above and below still hold); the worker started next embeds them, bounded by its own deadline.
         self.step('backfill')
@@ -1776,7 +1778,7 @@ class Deployment:
         self.refresh_operator_services()
         self.step('verify')
         final = self.long_operator('content-manifest')
-        if before and copy:
+        if before:
             compare_content(before, final)
         self.report['verification'] = self.verify_deployed_runtime(final)
         if self.roundtrip:

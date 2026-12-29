@@ -51,7 +51,7 @@ Por cada lote, en una transacción con `lock_timeout` de 1 segundo:
 ### Quién la ejecuta
 
 - **Sola, cada día:** una clase nueva, `vectors_prune.Daily`, con la forma de `review.Maintenance`: hilo y conexión propios, transacciones cortas que `stop` puede cancelar, y nunca lanza un error. **No comparte su interruptor**: funciona aunque `MEMORY_ARCHIVE_AFTER_DAYS` sea 0. Al parar, las dos se detienen a la vez, no una tras otra, para caber en los 45 segundos.
-- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock`, busca la última fila `vectors_prune` entre las 100.000 más nuevas de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
+- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock` y, **en otra sentencia**, busca la última fila `vectors_prune` entre las 100.000 más nuevas de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
 - **Sin recorrer la auditoría:** la tabla no tiene índice por acción. Por eso solo se miran las 100.000 filas más nuevas, por `id`. Si en un día hubiera más, la limpieza se repetiría, y no encontraría nada que borrar.
 - **A mano:** `prune-tables`, con `--dry-run`.
 
@@ -140,7 +140,7 @@ python scripts/restore-memory.py --undo [--apply]
 `Deployment.apply()` se parte en dos métodos sin cambiar lo que hace un despliegue:
 
 - **`build_phase`**: registrar la versión en marcha, etiquetar las imágenes anteriores, construir y `check_settings`, en ese orden. **Acaba ahí.** Así `--rollback` sigue teniendo a dónde volver, y un ajuste rechazado se descubre con el servicio en marcha.
-- **`start_phase`**: levantar PostgreSQL, preparar los volúmenes, mirar si hay usuarios, calcular la huella de antes, copia, migración, cuenta inicial, relleno, arranque y comprobación. Todo eso tiene que ver la base **ya intercambiada**: antes, la huella sería la de la vieja y la orden fallaría al comparar. La copia y la comparación del contenido después de arrancar son opcionales: un despliegue las hace y la restauración las apaga.
+- **`start_phase`**: levantar PostgreSQL, preparar los volúmenes, mirar si hay usuarios, calcular la huella de antes, copia, migración, cuenta inicial, relleno, arranque y comprobación. Todo eso tiene que ver la base **ya intercambiada**: antes, la huella sería la de la vieja y la orden fallaría al comparar. La copia y las comparaciones del contenido son opcionales: un despliegue las hace y la restauración las apaga.
 
 ### Pasos
 
@@ -160,7 +160,8 @@ python scripts/restore-memory.py --undo [--apply]
 - **Marca:** la fecha y seis letras al azar. La base anterior pasa a llamarse `agent_memory_before_<marca>`. Los nombres se comprueban con una expresión fija antes de usarlos en SQL.
 - **Dirección de la base restaurada:** en un fichero, por `MEMORY_DSN_FILE`. Nunca en los argumentos ni con `-e`.
 - **Sitio en disco:** se pide libre tres veces el tamaño de la base actual más el del volcado; sin base actual, diez veces el volcado, que está comprimido. Es una estimación, y la orden lo dice.
-- **En el paso 9 no hay otra copia** de las que hace un despliegue: la copia de origen y la base anterior ya están, y alargaría la parada. El contenido se compara **antes** de arrancar; después, los clientes envían lo que tenían pendiente y la huella cambia con razón.
+- **En el paso 9 no hay otra copia** de las que hace un despliegue: la copia de origen y la base anterior ya están, y alargaría la parada. El contenido tampoco se vuelve a leer con el servicio parado: ya se comparó con su manifiesto y se migró en los pasos 4 y 5. Después de arrancar no se compara, porque los clientes envían lo que tenían pendiente y la huella cambia con razón.
+- **Una base grande:** los índices de los vectores se construyen con la memoria de la migración (256 MB) y sin paralelo, porque el contenedor tiene 64 MB de memoria compartida. Al acabar se ejecuta `ANALYZE`. Cada orden tiene una hora, y `--backup-timeout` la cambia.
 - **Volver a arrancar lo que había**, cuando algo falla antes del intercambio, es `docker start` de los mismos contenedores, buscados por sus etiquetas: `docker compose start` pide también los servicios de los que dependen, y `memory-migrate` no existe en un despliegue hecho con `deploy-memory.py`. Con `up` se crearían otra vez con las imágenes nuevas sobre una base sin migrar.
 - **Los opcionales** se arrancan con `up` y los ficheros de `recorded_compose_files`, también si la comprobación final falla. Si la sonda estaba en marcha y su clave no vino en la copia, se ejecuta `probe-provision`.
 
@@ -262,12 +263,14 @@ No borra la base anterior, la deshecha ni ninguna copia. **Esas bases conservan 
 - **La misma memoria vuelta a crear con el mismo identificador** en el instante en que se borran los vectores de una que ya no tenía fila: el identificador es un UUID al azar, y no se protege.
 - **Con `--keep-keys` y la base ilegible**, una clave revocada después de la copia vuelve a valer. La orden lo dice antes.
 - **Una memoria extraída y borrada entera después de restaurar**, si las dos bases la extrajeron de textos distintos con el mismo número de versión, se borra también en la anterior al volver atrás. El texto de la persona se conserva.
-- **Repetir muchos borrados** alarga la parada. La orden dice cuántos son antes de parar.
+- **Repetir muchos borrados** alarga la parada: cada uno recorre los textos de su proyecto. La orden dice cuántos son antes de parar. También se vuelve a leer, ya parado, lo borrado en la base en uso. Se podría adelantar parte con Kairos en marcha; no está medido con bases grandes.
+- **Compactar el índice de una base muy grande** puede llevar más de lo medido, que fue con 15.000 vectores: `autovacuum` junta varios días de limpieza. Va a su ritmo y no bloquea las búsquedas.
+- **Una búsqueda de más de 1.500 caracteres** mientras se indexa un documento hace esperar a las demás, como en la 0.13.0.
 - **Un proyecto borrado entero, con la auditoría podada y sin ninguna memoria en la actual ni lista `erased`**, no se reconoce. Hace falta una copia de más de un año, con el plazo por defecto.
 - **En un servidor de un solo procesador** los dos turnos comparten el único que hay: la búsqueda tardará más que en las medidas, hechas con dos.
 
 ## 6. Revisión
 
-Primera vuelta, 2026-12-28, antes de programar: 4 Critical, todos en la sección 4, y 15 Important. Este texto los recoge. Segunda vuelta, el mismo día: secciones 1 y 3 aprobadas; 1 Critical nuevo en `--undo` y 7 Important, recogidos también. Tercera vuelta: **aprobado**, sin ningún Critical; los 2 Important que quedaban están escritos. Revisión del código, 2026-12-29, por dos revisores independientes: 3 Critical en la primera vuelta y ninguno en la segunda, con 4 Important de seguridad. Todos están corregidos, cada uno con su prueba.
+Primera vuelta, 2026-12-28, antes de programar: 4 Critical, todos en la sección 4, y 15 Important. Este texto los recoge. Segunda vuelta, el mismo día: secciones 1 y 3 aprobadas; 1 Critical nuevo en `--undo` y 7 Important, recogidos también. Tercera vuelta: **aprobado**, sin ningún Critical; los 2 Important que quedaban están escritos. Revisión del código, 2026-12-29, por dos revisores independientes: 3 Critical en la primera vuelta y ninguno en la segunda, con 4 Important de seguridad. Todos están corregidos, cada uno con su prueba. Revisión de rendimiento, el mismo día, por otro: ningún Critical y 2 Important, las dos en la restauración de bases grandes (los índices y la lectura con el servicio parado), corregidas; de lo menor, lo que no se arregló está en la sección 5.
 
 Lo que se quitó por innecesario: el bloqueo de sesión, el reintento de conexión, el fichero intermedio de la restauración, la copia extra al restaurar y el borrado de trabajos terminados.

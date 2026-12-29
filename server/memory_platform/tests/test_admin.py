@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -13,7 +14,7 @@ import uuid
 
 from memory_platform.tests import issued_keys  # noqa: F401  (gives Store.create_key)
 from memory_platform import passwords
-from memory_platform.admin import backfill_chunks, main, store_fingerprints, content_manifest
+from memory_platform.admin import backfill_chunks, main, pg_environment, store_fingerprints, content_manifest
 from memory_platform.auth import Auth, token_hash
 from memory_platform.errors import Conflict, MemoryError, Unauthorized
 from memory_platform.store_jobs import stored_item_vector
@@ -184,7 +185,10 @@ class AdminPostgresTests(unittest.TestCase):
                     'source': {'uri': 'fixture://approved', 'sha256': hashlib.sha256(content.encode()).hexdigest()},
                     'validation': {'status': 'validated', 'validated_by': 'fixture', 'evidence': ['Synthetic approval']}}
         self.store.publish_document(self.actor, self.project, document)
-        manifest = content_manifest(self.store)
+        import psycopg
+        with patch.object(psycopg.Connection, 'cursor', autospec=True, side_effect=psycopg.Connection.cursor) as cursors:
+            manifest = content_manifest(self.store)
+        self.assertIn('kairos_manifest', [call.kwargs.get('name') for call in cursors.call_args_list], 'the texts come a few at a time')
         row = next(d for d in manifest['documents'] if d['id'] == document['document_id'])
         self.assertEqual(row['tags'], document['tags'])
         self.assertEqual(row['title'], document['title'])
@@ -227,9 +231,17 @@ class AdminPostgresTests(unittest.TestCase):
                 backup = root/'synthetic.dump'
                 with patch.dict(os.environ, {'MEMORY_DSN': self.store.dsn, 'MEMORY_DSN_FILE': ''}), contextlib.redirect_stdout(io.StringIO()):
                     main(['backup', '--output', str(backup)])
-                    main(['restore-check', '--backup', str(backup), '--target-dsn-file', str(target_file)])
+                    with patch('subprocess.run', side_effect=subprocess.run) as commands:
+                        main(['restore-check', '--backup', str(backup), '--target-dsn-file', str(target_file)])
+                options = next(call.kwargs['env']['PGOPTIONS'] for call in commands.call_args_list if call.args[0][0] == 'pg_restore')
+                self.assertEqual(options, '-c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0', 'the indexes of the vectors, as in the migration')
+                with pg_environment(target) as environment:
+                    shown = subprocess.run(['psql', '-Atc', 'SHOW maintenance_work_mem'], env=dict(environment, PGOPTIONS=options), capture_output=True, text=True, check=True).stdout
+                self.assertEqual(shown.strip(), '256MB', 'with the file of the service as well')
                 from memory_platform.store import Store
                 self.assertEqual(store_fingerprints(self.store), store_fingerprints(Store(target)))
+                with Store(target).transaction() as c:
+                    self.assertGreaterEqual(c.execute("SELECT reltuples FROM pg_class WHERE oid='memory.events'::regclass").fetchone()['reltuples'], 0, 'it has statistics')
         finally:
             if not target_name.startswith('memory_restore_') or len(target_name) != 31:
                 raise RuntimeError('Unsafe restore target')

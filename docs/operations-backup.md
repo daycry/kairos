@@ -256,6 +256,7 @@ python scripts/restore-memory.py --undo --apply
 | `nobody can tell whether the same number is the same text` | Only with `--undo` and a [retention of the events](operations-tuning.md) set. You erased those versions after the restore, and it can no longer be known whether they are the same text in the previous database. Go on with `--accept-unknown`, look at them, and erase with `erase-text` the ones that should go |
 | `The copy is of a later version of Kairos` | Update the repository to the version that made the copy, or to a later one |
 | `restore_no_admin` | No administrator that can sign in would be left. Go on with `--accept-no-admin` and, when it ends, give one a Google account with [`link-identity`](identity.md) |
+| `Command unavailable or timed out` while it restores or compares | A large database needs more than the hour that each command has. Nothing has changed: repeat the order with `--backup-timeout 14400`, which are four hours |
 | `There may be no room` | Make room: it takes as much as another database. It is a cautious estimate |
 | `the databases ARE exchanged and the start did not end` | Repeat the same order, which goes on where it stopped, or use `--undo` |
 

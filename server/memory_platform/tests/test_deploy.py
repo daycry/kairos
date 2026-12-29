@@ -738,6 +738,15 @@ class BackupTimeoutTests(unittest.TestCase):
         self.assertEqual(deploy.BACKUP_TIMEOUT_SECONDS, 3600)
         self.assertEqual(instance.report['backup_timeout_seconds'], 3600)
 
+    def test_a_restore_reads_the_content_once_and_with_the_service_running(self):
+        """Its database was compared and migrated before the service stopped. To read it all twice more would make the stop longer, and a failure there would leave Kairos stopped."""
+        from memory_platform.tests.test_deploy_isolation import deploy as isolated  # the module that `phases` runs
+        real = isolated.Deployment.start_phase
+        with patch.object(isolated.Deployment, 'start_phase', lambda instance: real(instance, copy=False)):
+            instance, verbs = self.phases()
+        self.assertEqual([verb for verb, _, _ in verbs], ['inspect', 'migrate', 'backfill-chunks', 'content-manifest'])
+        self.assertEqual(instance.report['status'], 'complete')
+
     def test_an_explicit_timeout_is_propagated_to_every_long_command(self):
         instance, verbs = self.phases(backup_timeout=7200)
         self.assertEqual({timeout for verb, timeout, _ in verbs if verb in self.LONG}, {7200})

@@ -17,7 +17,7 @@ from . import erasure, generation, observability, operation_status, restoring
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
-from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, prune_vectors_days, retention_windows)
+from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, migration_maintenance_work_mem, prune_vectors_days, retention_windows)
 from .errors import MemoryError, StoreUnavailable
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
@@ -28,6 +28,7 @@ from .store_jobs import BACKFILL_ENQUEUE
 from .store_vectors import current_resource
 from .vectors_prune import DAILY_MAX, prune_vectors
 
+MANIFEST_ITERSIZE = 20  # documents that `content_manifest` brings per round trip: each one may have megabytes
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
 # hanging the cycle. NO statement_timeout: a dump or a prune is a long query on purpose. Whatever the operator put in the DSN wins. 10 s to connect; a dead peer is noticed after 30 + 3 * 10 s idle.
@@ -74,20 +75,22 @@ def content_manifest(store):
     """Read canonical identities and hashes without document bodies or credentials."""
     with store.transaction() as connection:
         connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        documents = connection.execute('SELECT project_id,id,version,canonical_hash,deleted,body FROM memory.documents ORDER BY project_id,id').fetchall()
         items = connection.execute('SELECT project_id,id,version,canonical_hash,deleted,superseded_by FROM memory.memory_items ORDER BY project_id,id').fetchall()
         projects = connection.execute('SELECT id,title,policy FROM memory.projects ORDER BY id').fetchall()
         result = []
-        for document in documents:
-            body = document.pop('body')
-            source_hash = hashlib.sha256(body.get('content', '').encode('utf-8')).hexdigest()
-            expected = body.get('source', {}).get('sha256')
-            if source_hash != expected:
-                raise RuntimeError('A document source hash does not match its exact UTF-8 content')
-            tags = body.get('tags', [])
-            if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
-                raise RuntimeError('Document tags must remain a list of strings')
-            result.append(dict(document, source_sha256=source_hash, title=body.get('title'), tags=tags, source=body.get('source', {})))
+        with connection.cursor(name='kairos_manifest') as documents:  # a few texts in memory at a time: all of them did not fit in the container of a large database
+            documents.itersize = MANIFEST_ITERSIZE
+            documents.execute('SELECT project_id,id,version,canonical_hash,deleted,body FROM memory.documents ORDER BY project_id,id')
+            for document in documents:
+                body = document.pop('body')
+                source_hash = hashlib.sha256(body.get('content', '').encode('utf-8')).hexdigest()
+                expected = body.get('source', {}).get('sha256')
+                if source_hash != expected:
+                    raise RuntimeError('A document source hash does not match its exact UTF-8 content')
+                tags = body.get('tags', [])
+                if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+                    raise RuntimeError('Document tags must remain a list of strings')
+                result.append(dict(document, source_sha256=source_hash, title=body.get('title'), tags=tags, source=body.get('source', {})))
         manifest = {'projects': projects, 'documents': result, 'items': items}
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str)
         return dict(manifest, sha256=hashlib.sha256(encoded.encode('utf-8')).hexdigest())
@@ -917,6 +920,8 @@ def main(argv=None):
         else:
             before = store_fingerprints(store)
         with pg_environment(guarded_dsn(target)) as environment:
+            # As in the migration: with the memory that PostgreSQL gives by default the indexes of the vectors are built on disk, and in parallel they ask for more shared memory than the container has.
+            environment['PGOPTIONS'] = f'-c maintenance_work_mem={migration_maintenance_work_mem()} -c max_parallel_maintenance_workers=0'
             subprocess.run(['pg_restore', '--dbname=service=memory', '--no-owner', '--no-acl', '--exit-on-error', str(Path(args.backup).resolve())], env=environment, check=True, capture_output=True)
         after = store_fingerprints(restored)
         if before != after:
@@ -924,6 +929,8 @@ def main(argv=None):
                 differing = sorted(table for table in set(before) | set(after) if before.get(table) != after.get(table))
                 raise SystemExit('backup_restore_mismatch: the restored tables differ from the manifest of the copy: ' + ', '.join(differing))
             raise RuntimeError('Restore data fingerprints differ; inspect the isolated restored database')
+        with restored.transaction() as connection:
+            connection.execute('ANALYZE')  # a restored database has no statistics, and what is withdrawn in it and the first searches would go without them
         print(json.dumps({'status': 'restored_and_content_verified', 'tables': after}, sort_keys=True))
 
 
