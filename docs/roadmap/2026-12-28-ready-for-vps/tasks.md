@@ -32,9 +32,9 @@ verificacion: obligatoria
 | Fase 1 — Límite al crecimiento | 1 | 3 | 33.3% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
 | Fase 2 — Búsquedas simultáneas | 2 | 2 | 100.0% | 0 / 38,4h | 0 / 3,9h | 0 / 1,0h | 0 / 1,17M |
 | Fase 3 — Reintento en bloque | 2 | 2 | 100.0% | 0 / 21,6h | 0 / 2,2h | 0 / 0,6h | 0 / 0,66M |
-| Fase 4 — Restaurar con una orden (despliegue avanzado) | 0 | 2 | 0.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
+| Fase 4 — Restaurar con una orden (despliegue avanzado) | 1 | 2 | 50.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
 | Fase 5 — Cierre | 0 | 1 | 0.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **5** | **10** | **50.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
+| **TOTAL** | **6** | **10** | **60.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
 
 ---
 
@@ -203,12 +203,12 @@ verificacion: obligatoria
 
 ## Fase 4 — Restaurar con una orden (despliegue avanzado)
 
-**Estado**: borrador · **Estimado**: 100,8h · **Real**: — · **Coste est.**: 5.040 € · **Tokens est.**: 3,09M
+**Estado**: en-progreso · **Estimado**: 100,8h · **Real**: — · **Coste est.**: 5.040 € · **Tokens est.**: 3,09M
 
 ### T-08 — La orden que restaura y pone en servicio
 
 - **Descripción**: `scripts/restore-memory.py` hace los pasos manuales de la guía: comprueba la copia, la restaura en una base nueva junto a la actual, compara tabla a tabla, vuelve a aplicar los borrados y las retiradas de acceso posteriores a la copia, intercambia los nombres y despliega. La base anterior se conserva siempre. El paquete rápido ya tiene su orden, `kairos-backup restore`, y no cambia.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 62,4h · real —
 - **Tiempo IA (ejec.)**: est. 6,4h · real —
 - **Supervisión**: est. 1,6h (≈25 % IA) · real —
@@ -216,22 +216,22 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `scripts/restore-memory.py` (nuevo), `scripts/deploy-memory.py` (solo lo que se comparta), `mp/admin.py`, `mp/restoring.py` (nuevo), `mp/tests/test_restoring.py` (nuevo), `scripts/tests/test_restore_memory.py` (nuevo)
 - **Verificación**: suites de `scripts` y del servidor → 0 fallos · ensayo en un proyecto `kairos-ops-*` aislado, con Docker
-- **Evidencia**: —
+- **Evidencia**: `scripts/restore-memory.py`, `mp/restoring.py`, `test_restore_memory.py` (40 pruebas) y `test_restoring.py` (24, con PostgreSQL). Ensayo del 2026-12-29 en un proyecto aislado, con Docker: 17 pasos en verde, sin dejar contenedores, volúmenes ni redes. Revisado por dos que no lo escribieron, uno de ellos de seguridad en tres vueltas: sin Critical, y todo lo Important corregido. El ensayo encontró además que PostgreSQL se reiniciaba con el equipo muy cargado: corregido con `init: true`.
 
 **Criterios de aceptación**
-- [ ] Sin `--apply` solo enseña lo que haría, como `deploy-memory.py`. Usa su mismo bloqueo: no pueden coincidir un despliegue y una restauración.
-- [ ] Comprueba la copia, el manifiesto, la versión y el sitio en disco, construye las imágenes, restaura y compara **antes** de parar nada. Si algo falla ahí, el servicio no se ha interrumpido.
-- [ ] Solo intercambia los nombres si la restaurada coincide con el manifiesto en todas las tablas. Los dos cambios de nombre van en una transacción: nunca queda a medias.
-- [ ] Con la base actual legible, vuelve a aplicar en la restaurada, antes de que nadie la use, lo que se hizo después de la copia: textos borrados para siempre, claves revocadas, sesiones cerradas, usuarios desactivados y permisos quitados. Dice cuántos son, sin enseñar ningún contenido.
-- [ ] Si la base actual no se puede leer, dice que no puede saberlo y no arranca nada sin una confirmación explícita. Ofrece revocar todas las claves y cerrar todas las sesiones.
-- [ ] Nunca borra la base anterior ni una copia. Cada base anterior lleva un nombre con su fecha, y al final se enseña la orden para borrarla y la orden para volver.
-- [ ] Al terminar, vuelve a arrancar la copia programada, la sonda y los avisos que estaban en marcha.
-- [ ] Ninguna contraseña, clave ni dirección de la base de datos con su contraseña sale en pantalla, en los argumentos de un proceso ni en un registro.
+- [x] Sin `--apply` solo enseña lo que haría, como `deploy-memory.py`. Usa su mismo bloqueo: no pueden coincidir un despliegue y una restauración.
+- [x] Comprueba la copia, el manifiesto, la versión y el sitio en disco, construye las imágenes, restaura y compara **antes** de parar nada. Si algo falla ahí, el servicio no se ha interrumpido.
+- [x] Solo intercambia los nombres si la restaurada coincide con el manifiesto en todas las tablas. Los dos cambios de nombre van en una transacción: nunca queda a medias.
+- [x] Con la base actual legible, vuelve a aplicar en la restaurada, antes de que nadie la use, lo que se hizo después de la copia: textos borrados para siempre, claves revocadas, sesiones cerradas, usuarios desactivados y permisos quitados. Dice cuántos son, sin enseñar ningún contenido.
+- [x] Si la base actual no se puede leer, dice que no puede saberlo y no arranca nada sin una confirmación explícita. Ofrece revocar todas las claves y cerrar todas las sesiones.
+- [x] Nunca borra la base anterior ni una copia. Cada base anterior lleva un nombre con su fecha, y al final se enseña la orden para borrarla y la orden para volver.
+- [x] Al terminar, vuelve a arrancar la copia programada, la sonda y los avisos que estaban en marcha.
+- [x] Ninguna contraseña, clave ni dirección de la base de datos con su contraseña sale en pantalla, en los argumentos de un proceso ni en un registro.
 
 ### T-09 — Volver atrás, servidor nuevo, ensayo y guía
 
 - **Descripción**: `--undo` devuelve la base anterior. El ensayo automático recorre la restauración entera, con cortes a propósito, y también en un servidor vacío. La guía pasa de ocho pasos a una orden y deja los manuales como alternativa.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 38,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,9h · real —
 - **Supervisión**: est. 1,0h (≈25 % IA) · real —
@@ -239,16 +239,16 @@ verificacion: obligatoria
 - **Dependencias**: T-08
 - **Archivos**: `scripts/restore-memory.py`, `scripts/deploy-memory.py`, `scripts/rehearse-restore.py`, `scripts/tests/test_restore_memory.py`, `scripts/tests/test_rehearse_restore.py`, `scripts/tests/test_restore_guides.py`, `docs/operations-backup.md`, `docs/operations-backup.es.md`
 - **Verificación**: `rehearse-restore.py` en un proyecto aislado → termina en verde y no deja nada · suite de `scripts` → 0 fallos
-- **Evidencia**: —
+- **Evidencia**: `rehearse-restore.py` y `test_rehearse_restore.py` (19 pruebas). El ensayo del 2026-12-29 tardó 342 s en restaurar, con 154 s de servicio parado. Cortó la orden en `withdraw`, `exchange` y `start`, y la vuelta atrás en `exchange`: repetirla terminó siempre bien. **Sin marcar todavía:** los cortes en `restore`, `compare` y `stop` con el código final.
 
 **Criterios de aceptación**
-- [ ] El ensayo hace una copia, cambia datos, borra un texto y revoca una clave, restaura con la orden, comprueba que vuelven los datos de la copia y que ni el texto ni la clave vuelven.
-- [ ] `--undo` cuenta antes lo escrito desde la restauración, aplica a la base anterior los borrados y las retiradas de acceso hechos desde entonces, la pone al día si su versión es más antigua y conserva la restaurada. Si la anterior no supera la comprobación, se niega y deja en marcha la que hay.
+- [x] El ensayo hace una copia, cambia datos, borra un texto y revoca una clave, restaura con la orden, comprueba que vuelven los datos de la copia y que ni el texto ni la clave vuelven.
+- [x] `--undo` cuenta antes lo escrito desde la restauración, aplica a la base anterior los borrados y las retiradas de acceso hechos desde entonces, la pone al día si su versión es más antigua y conserva la restaurada. Si la anterior no supera la comprobación, se niega y deja en marcha la que hay.
 - [ ] Con un corte en cada paso (restauración, parada, intercambio, despliegue), repetir la orden o usar `--undo` deja un Kairos que funciona. Lo hecho queda apuntado antes de cada paso, sin secretos. Ningún corte pierde la base anterior.
-- [ ] En un servidor vacío, con el `.env` y los secretos en su sitio, una sola orden instala, restaura y arranca. La guía dice qué hay que tener guardado para eso, porque no va en la copia.
-- [ ] Con la ruta de la clave privada, la copia cifrada se descifra en un contenedor sin red. La clave solo se lee, sin cambiar sus permisos ni copiarla. El volcado en claro se borra al final, también si algo falla, y los restos de un corte se limpian al volver a empezar. Sin esa ruta, la orden pide una copia ya descifrada y no busca la clave.
-- [ ] El ensayo solo funciona en proyectos `kairos-ops-*`. Nunca toca una instalación real.
-- [ ] La guía, en los dos idiomas, dice cuánto tardó en el ensayo.
+- [x] En un servidor vacío, con el `.env` y los secretos en su sitio, una sola orden instala, restaura y arranca. La guía dice qué hay que tener guardado para eso, porque no va en la copia.
+- [x] Con la ruta de la clave privada, la copia cifrada se descifra en un contenedor sin red. La clave solo se lee, sin cambiar sus permisos ni copiarla. El volcado en claro se borra al final, también si algo falla, y los restos de un corte se limpian al volver a empezar. Sin esa ruta, la orden pide una copia ya descifrada y no busca la clave.
+- [x] El ensayo solo funciona en proyectos `kairos-ops-*`. Nunca toca una instalación real.
+- [x] La guía, en los dos idiomas, dice cuánto tardó en el ensayo.
 
 ---
 
