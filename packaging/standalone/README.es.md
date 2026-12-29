@@ -98,7 +98,7 @@ Se conservan los datos, las cuentas, las claves, los permisos, los ajustes y el 
 
 Mira antes [qué cambia desde tu versión](#qué-cambia-desde-tu-versión). Después:
 
-1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-previous.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-previous.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. **Si antes volviste atrás**, el fichero en uso ya es `kairos-compose-previous.yaml`: no cambies ningún nombre, solo sustituye `kairos-compose.yaml`. Descarga sus imágenes, sin parar nada:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml pull
@@ -132,7 +132,7 @@ Desde la 0.14.0 no hay nada que mirar: ni la base de datos ni el `.env` cambian,
 | 0.13.0 o anterior | Desde el primer día, el worker borra solo [los vectores que ya no usa nadie](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#los-vectores-que-ya-no-usa-nadie). No se pierde ningún texto |
 | 0.12.1 o anterior | El worker hace [dos trabajos a la vez](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#uno-o-dos-carriles). Si el mismo Ollama hace la extracción y los embeddings, lee antes cuándo te conviene uno |
 | 0.12.0 o anterior | Si usas `kairos-mem` 1.11.1 o anterior, actualízalo en todos los equipos: los resúmenes de sus sesiones [no llegan](https://github.com/daycry/kairos/blob/main/CHANGELOG.es.md#0121---2026-12-28). **Proyecto → Conectar agente** da la orden. Con OpenCode 1, quédate en la 1.13.1 |
-| 0.11.0 o anterior | La base de datos pasa a la versión 24 del esquema, con los servicios parados: los para el paso 2. Si alguna vez borraste un texto con `erase-text --version`, busca después [los títulos que pudo dejar](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior) |
+| 0.11.0 o anterior | La base de datos pasa a la versión 24 del esquema, con los servicios parados: los pasos los paran antes de la copia. Si alguna vez borraste un texto con `erase-text --version`, busca después [los títulos que pudo dejar](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.es.md#títulos-que-dejó-un-borrado-anterior) |
 | 0.8.0 o anterior | **Revisa tu `.env` antes de actualizar.** Algunas de las [variables opcionales](#variables-opcionales) no hacían nada y ahora cuentan, y un valor fuera de su rango para el servicio. Si nunca escribiste ninguna, no hay nada que hacer. Con HTTPS, todos vuelven a entrar en el portal, una vez |
 | 0.6.0 | Si un programa tuyo crea o rota claves con `POST /v1/keys`, [cámbialo antes de actualizar](https://github.com/daycry/kairos/blob/main/CHANGELOG.es.md#070---2026-12-24) |
 
@@ -148,7 +148,7 @@ docker compose -p kairos -f kairos-compose-previous.yaml up -d
 
 Con el ZIP, ejecútalo en la carpeta de esa versión sin `-f kairos-compose-previous.yaml`. Con Portainer, vuelve a poner en el stack su fichero. Se conserva lo escrito después de actualizar. Para volver a la 0.5.0, sigue [sus propios pasos](#volver-a-la-050).
 
-Hasta la 0.12.0 no pierdes nada: todas guardan los datos igual. Si vuelves más atrás, **lee todas las filas que incluyan esa versión**:
+Si vuelves a la 0.12.0 o a una posterior, no pierdes nada: todas guardan los datos igual. Si vuelves más atrás, **lee todas las filas que incluyan esa versión**:
 
 | Vuelves a | Qué pasa |
 |---|---|
@@ -183,7 +183,7 @@ Después [vuelve atrás](#volver-atrás). Se conservan los datos, las demás cla
 
 La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google, y una instalación existente recibe su cliente con el trabajo `configure-google`. Conserva los datos, las claves, los permisos y los ajustes.
 
-Antes de actualizar, para el stack y copia todos sus volúmenes [a mano](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#a-mano-sin-el-guion): el guion necesita los seis de la 0.6.0. Los agentes y el portal se paran desde ahí hasta que termina el `up -d` del paso 1: lo que tarden la copia y la descarga de las imágenes. La base de datos pasa a la versión 24 del esquema. **Mira antes [qué cambia desde tu versión](#qué-cambia-desde-tu-versión)**: todas las filas son para ti. Después, desde la misma carpeta y con el mismo `.env`:
+Antes de actualizar, para el stack y copia todos sus volúmenes [a mano](https://github.com/daycry/kairos/blob/main/docs/operations-backup.es.md#a-mano-sin-el-guion), sin la última línea de sus órdenes, que vuelve a arrancar Kairos: el guion necesita los seis de la 0.6.0. Los agentes y el portal se paran desde ahí hasta que termina el `up -d` del paso 1: lo que tarden la copia y la descarga de las imágenes. La base de datos pasa a la versión 24 del esquema. **Mira antes [qué cambia desde tu versión](#qué-cambia-desde-tu-versión)**: todas las filas son para ti. Después, desde la misma carpeta y con el mismo `.env`:
 
 1. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y actualiza:
 
@@ -257,7 +257,7 @@ El primer comando también recupera a un administrador que ha perdido su cuenta 
 
 ## Variables opcionales
 
-Ninguna es obligatoria para uso local. Para cambiar una con Docker Compose, escríbela en un fichero `.env` junto al Compose antes de levantar el stack. El ZIP las trae todas en `variables.env`: cópialo a `.env`.
+Ninguna es obligatoria para uso local. Para cambiar una con Docker Compose, escríbela en un fichero `.env` junto al Compose antes de levantar el stack. El ZIP trae las principales en `variables.env`: si aún no tienes `.env`, cópialo a `.env` y añade las demás de esta tabla.
 
 | Variable | Predeterminado | Para qué sirve |
 |---|---|---|

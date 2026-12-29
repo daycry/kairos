@@ -167,7 +167,8 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 | `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` y `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
 | `MEMORY_ALERT_WEBHOOK_HOST` | `memory-alerts` y `memory-egress` |
 | `OLLAMA_UPSTREAM` y `OLLAMA_ALLOW_CHAT` | Solo `ollama` |
-| `MEMORY_PUBLIC_URL` y `MEMORY_ALLOWED_ORIGINS` | Además de los del servidor, `memory-mcp` |
+| `MEMORY_PUBLIC_URL` | `memory-api` y `memory-mcp` |
+| `MEMORY_ALLOWED_ORIGINS` | Todos los del servidor, y `memory-mcp` |
 | `KAIROS_API_TIMEOUT`, `KAIROS_MAX_BODY_BYTES` y `KAIROS_VALIDATION_THREADS` | `memory-mcp` |
 
 **Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar:

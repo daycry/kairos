@@ -400,10 +400,10 @@ Las órdenes para copiar, con la dirección de tu Kairos y sin clave.
    |---|---|---|
    | Claude Code, Codex | Sí | Sí |
    | OpenCode 2 | Sí, como un paso de la memoria automática | Sí |
-   | OpenCode 1 | Sí | No |
-   | Cursor | Solo si quien administra el servidor [lo permite](configuration.es.md#aplicaciones-oauth) | Sí |
+   | OpenCode 1 | Sí | No en esta página: [`kairos-mem` 1.13.1](install.es.md#memoria-automática-con-kairos-mem) |
+   | Cursor | No en esta página; antes tiene que [permitirlo](configuration.es.md#aplicaciones-oauth) quien administra el servidor | Sí |
 
-   Sin navegador solo hay memoria automática.
+   Sin navegador solo hay memoria automática, y nada para OpenCode 1.
 4. Copia las órdenes en una terminal de ese equipo. Cuando se abra el navegador, comprueba qué programa lo pide, elige los proyectos, el nivel y durante cuánto tiempo, y pulsa **Permitir acceso**. Si usas varios proyectos con kairos-mem, márcalos todos: cada `kairos-mem login` sustituye al anterior.
 
 Si la captura está desactivada, la página te avisa: Kairos no guardará lo que envíe el agente. Las órdenes de Cursor siguen su documentación y no están probadas en uno real. Para otro programa, copia la dirección en **Otro programa, o una automatización**. Hay más casos en [conectar un cliente](install.es.md#conectar-iniciando-sesión-sin-clave).

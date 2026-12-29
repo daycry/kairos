@@ -332,7 +332,6 @@ The capability column gives the action or the map that `GET /v1/auth/me` publish
 | Open the card of a memory, with its history | `GET /v1/notes/{item_id}/versions` | Read | — |
 | See how much a memory is used, in its card | `GET /v1/notes/{item_id}/usage` | Read | — |
 | See how much the memory of a project is used | `GET /v1/projects/{project_id}/usage` | Read | — |
-| Say what was injected and used, with a key or a token | `POST /v1/projects/{project_id}/usage` | Read | — |
 | See the proposals of “Revisión” | `GET /v1/projects/{project_id}/review` | Validate and read | — |
 | Accept, snooze or dismiss a proposal | `POST /v1/projects/{project_id}/review/{review_id}` | Validate | — |
 | Archive a memory | `POST /v1/notes/{item_id}/archive` | Validate | — |

@@ -173,7 +173,8 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 | `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` and `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
 | `MEMORY_ALERT_WEBHOOK_HOST` | `memory-alerts` and `memory-egress` |
 | `OLLAMA_UPSTREAM` and `OLLAMA_ALLOW_CHAT` | Only `ollama` |
-| `MEMORY_PUBLIC_URL` and `MEMORY_ALLOWED_ORIGINS` | Besides those of the server, `memory-mcp` |
+| `MEMORY_PUBLIC_URL` | `memory-api` and `memory-mcp` |
+| `MEMORY_ALLOWED_ORIGINS` | All those of the server, and `memory-mcp` |
 | `KAIROS_API_TIMEOUT`, `KAIROS_MAX_BODY_BYTES` and `KAIROS_VALIDATION_THREADS` | `memory-mcp` |
 
 **Until 0.8.0, many of these did nothing in `.env`.** If you wrote one there and forgot it, it counts from the next version on. Check yours before you update:

@@ -101,7 +101,7 @@ Sigue los pasos del [primer acceso](#primer-acceso). La búsqueda y los agentes 
 Estos pasos son los mismos desde cualquier versión a partir de la 0.6.0. **Desde la 0.5.0, sigue [los suyos](#actualizar-desde-la-050)**: además tienes que configurar Google. Se conservan los datos, las cuentas, las claves, los ajustes y el cliente de Google. **No ejecutes `configure-google`**: solo es para instalaciones sin cliente de Google, o para cambiarlo.
 
 1. Mira [qué cambia desde tu versión](../packaging/standalone/README.es.md#qué-cambia-desde-tu-versión). Desde la 0.8.0 o una anterior hay cosas que comprobar antes de actualizar.
-2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-previous.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. Descarga sus imágenes, sin parar nada:
+2. Cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-previous.yaml`, que necesitas para volver atrás, y guarda en su lugar el de la versión nueva. **Si antes volviste atrás**, el fichero en uso ya es `kairos-compose-previous.yaml`: no cambies ningún nombre, solo sustituye `kairos-compose.yaml`. Descarga sus imágenes, sin parar nada:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml pull
@@ -133,7 +133,7 @@ docker compose -p kairos -f kairos-compose-previous.yaml up -d
 
 > **Mira antes el nombre de tu proyecto** con `docker compose ls`. Si no es `kairos`, como después de una [restauración](operations-backup.es.md#recuperar-el-paquete-rápido), escribe el tuyo detrás de cada `-p`, y dáselo a `kairos-backup` con `--project` (`-Project` en Windows). Con el nombre equivocado, las órdenes actúan sobre otra instalación.
 
-La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion). Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
+La 0.5.0 entraba con contraseña. Desde esta versión solo se entra con Google. Se conservan los datos, las claves, los permisos y los ajustes. Para antes el stack y copia todos sus volúmenes [a mano](operations-backup.es.md#a-mano-sin-el-guion), sin la última línea de sus órdenes, que vuelve a arrancar Kairos. Después cambia el nombre de tu `kairos-compose.yaml` a `kairos-compose-0.5.0.yaml`, que necesitas para volver atrás, guarda en su lugar el de la versión nueva y ejecuta, desde la misma carpeta y con el mismo `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d

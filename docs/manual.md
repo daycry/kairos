@@ -400,10 +400,10 @@ The commands to copy, with the address of your Kairos and without a key.
    |---|---|---|
    | Claude Code, Codex | Yes | Yes |
    | OpenCode 2 | Yes, as a step of the automatic memory | Yes |
-   | OpenCode 1 | Yes | No |
-   | Cursor | Only if the administrator of the server [allows it](configuration.md#oauth-applications) | Yes |
+   | OpenCode 1 | Yes | Not on this page: [`kairos-mem` 1.13.1](install.md#automatic-memory-with-kairos-mem) |
+   | Cursor | Not on this page; the administrator of the server must [allow it](configuration.md#oauth-applications) first | Yes |
 
-   Without a browser there is only automatic memory.
+   Without a browser there is only automatic memory, and nothing for OpenCode 1.
 4. Copy the commands into a terminal of that computer. When the browser opens, check which program asks, choose the projects, the level and for how long, and press **Permitir acceso** (Allow access). If you use several projects with kairos-mem, mark them all: each `kairos-mem login` replaces the one before.
 
 If capture is off, the page warns you: Kairos will not save what the agent sends. The commands for Cursor follow its documentation and are not tested in a real one. For another program, copy the address in **Otro programa, o una automatización** (Another program, or an automation). More cases in [connect a client](install.md#connect-by-signing-in-without-a-key).

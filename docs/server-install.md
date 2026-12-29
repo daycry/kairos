@@ -101,7 +101,7 @@ Follow the steps of the [first access](#first-access). Search and agents work wi
 These steps are the same from any version since 0.6.0. **From 0.5.0, follow [its own](#update-from-050)**: you also have to set up Google. Data, accounts, keys, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to change it.
 
 1. Look at [what changes from your version](../packaging/standalone/README.md#what-changes-from-your-version). From 0.8.0 or earlier there are things to check before you update.
-2. Rename your `kairos-compose.yaml` to `kairos-compose-previous.yaml`, which you need to go back, and save the one of the new version in its place. Download its images, without stopping anything:
+2. Rename your `kairos-compose.yaml` to `kairos-compose-previous.yaml`, which you need to go back, and save the one of the new version in its place. **If you went back before**, the file in use is already `kairos-compose-previous.yaml`: do not rename anything, only replace `kairos-compose.yaml`. Download its images, without stopping anything:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml pull
@@ -133,7 +133,7 @@ docker compose -p kairos -f kairos-compose-previous.yaml up -d
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes [by hand](operations-backup.md#by-hand-without-the-script). Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
+Release 0.5.0 used a password. From this version on, people sign in only with Google. Data, keys, permissions and settings are kept. First stop the stack and copy all its volumes [by hand](operations-backup.md#by-hand-without-the-script), without the last line of its commands, which starts Kairos again. Then rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and run, from the same folder and with the same `.env`:
 
 ```sh
 docker compose -p kairos -f kairos-compose.yaml up -d
