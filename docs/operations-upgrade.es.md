@@ -234,7 +234,7 @@ Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno d
 
 - La versión 9 deja `documents` en unas 2,5 veces su tamaño y `memory_items` en unas 3 veces. Reescribe `documents`, así que necesita además sitio para una segunda copia de la tabla y para el registro de transacciones.
 - Los fragmentos ocupan unos 8,5 KB cada uno, con índices. Un texto de 20.000 caracteres son unos 15; uno de 200.000, unos 150.
-- El índice de vectores se construye rápido mientras cabe en `maintenance_work_mem`: 256 MB por defecto, suficiente para unas 65.000 filas de 768 dimensiones (cálculo, no medida). Si tienes más, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, por ejemplo a `1GB`.
+- El índice de vectores se construye rápido mientras cabe en `maintenance_work_mem`: 256 MB por defecto, suficiente para unas 65.000 filas de 768 dimensiones (calculado). Si tienes más, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, por ejemplo a `1GB`. Medido con 100.000 filas: cada índice tardó entre 7 y 15 minutos con `256MB`, y la mitad con `1GB`.
 - No hace falta aumentar `shm_size`: los índices se construyen sin procesos paralelos.
 
 Añadir un modelo o una dimensión a `MEMORY_VECTOR_INDEXES` construye otro índice en la siguiente migración y bloquea las escrituras de vectores mientras dura. Las búsquedas siguen.

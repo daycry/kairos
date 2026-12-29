@@ -260,7 +260,14 @@ python scripts/restore-memory.py --undo --apply
 | `There may be no room` | Make room: it takes as much as another database. It is a cautious estimate |
 | `the databases ARE exchanged and the start did not end` | Repeat the same order, which goes on where it stopped, or use `--undo` |
 
-**How long it takes.** In the rehearsal, with a very small database and a very loaded computer, the whole order took between 6 and 7 minutes, and Kairos was stopped for about three of them. With more data, restoring and comparing take longer, but Kairos keeps running meanwhile.
+**How long it takes.** In the rehearsal, with a very small database and a very loaded computer, the whole order took between 6 and 7 minutes, and Kairos was stopped for about three of them. With more data, restoring and comparing take longer, but Kairos keeps running meanwhile. Measured with 2 processors, also on a very loaded computer:
+
+| Memories | Restore and compare | With `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM=1GB` in your `.env` |
+|---|---|---|
+| 40,000 | 12 minutes | It is not needed |
+| 100,000 | 43 minutes | 31 minutes |
+
+The order gives those two steps one hour. With a larger database, add `--backup-timeout 14400`, which are four hours. What you erased for good after the copy is repeated with Kairos stopped: with 40,000 memories, less than 2 seconds for each erasure.
 
 **If it is cut** because the machine goes off or you close the terminal, repeat the same order. If the databases had not been exchanged, it starts again what there was, cleans the attempt and begins anew. If they had, it ends.
 
