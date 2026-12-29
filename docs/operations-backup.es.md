@@ -260,7 +260,14 @@ python scripts/restore-memory.py --undo --apply
 | `There may be no room` | Libera sitio: hace falta el de otra base más. Es una estimación prudente |
 | `the databases ARE exchanged and the start did not end` | Repite la misma orden, que sigue donde se quedó, o usa `--undo` |
 
-**Cuánto tarda.** En el ensayo, con una base muy pequeña y un equipo muy cargado, la orden entera tardó entre 6 y 7 minutos, y Kairos estuvo parado unos tres. Con más datos, restaurar y comparar tardan más, pero mientras tanto Kairos sigue en marcha.
+**Cuánto tarda.** En el ensayo, con una base muy pequeña y un equipo muy cargado, la orden entera tardó entre 6 y 7 minutos, y Kairos estuvo parado unos tres. Con más datos, restaurar y comparar tardan más, pero mientras tanto Kairos sigue en marcha. Medido con 2 procesadores, también en un equipo muy cargado:
+
+| Memorias | Restaurar y comparar | Con `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM=1GB` en tu `.env` |
+|---|---|---|
+| 40.000 | 12 minutos | No hace falta |
+| 100.000 | 43 minutos | 31 minutos |
+
+La orden da una hora a esos dos pasos. Con una base más grande, añade `--backup-timeout 14400`, que son cuatro horas. Lo que borraste para siempre después de la copia se repite con Kairos parado: con 40.000 memorias, menos de 2 segundos por cada borrado.
 
 **Si se corta** porque se apaga el equipo o cierras el terminal, repite la misma orden. Si las bases no se habían intercambiado, vuelve a arrancar lo que había, limpia el intento y empieza de nuevo. Si ya se habían intercambiado, termina.
 
@@ -429,7 +436,7 @@ Los mensajes están en inglés. La copia es buena si ves `The copy is valid` (la
 
 > La copia contiene contraseñas, claves de proveedor y el secreto del cliente de Google. El guion deja la carpeta abierta solo a tu usuario, pero no la cifra. Si el disco no tiene permisos, como muchas memorias USB, lo dice con `WARNING`. Guárdala cifrada y en otro equipo, y no la hagas en una carpeta que se sincronice con la nube, como OneDrive o Dropbox.
 
-**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.13.0.yaml`.
+**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.14.0.yaml`.
 
 **Con Portainer**, ejecuta la orden en una terminal del servidor, porque Portainer no puede parar un stack y copiar sus volúmenes en un solo paso. Reúne en una carpeta el fichero Compose que subiste y un `.env` con las variables que cambiaste en el stack. Después da el nombre del stack y ese fichero:
 

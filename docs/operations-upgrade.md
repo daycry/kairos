@@ -2,7 +2,7 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.13.0](server-install.md#update-from-0130), [from 0.12.1](server-install.md#update-from-0121), [from 0.12.0](server-install.md#update-from-0120), [from 0.11.0](server-install.md#update-from-0110), [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.14.0](server-install.md#update-from-0140), [from 0.13.0](server-install.md#update-from-0130), [from 0.12.1](server-install.md#update-from-0121), [from 0.12.0](server-install.md#update-from-0120), [from 0.11.0](server-install.md#update-from-0110), [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
 
 | I want to… | Command |
 |---|---|
@@ -234,7 +234,7 @@ An empty list does not prove that the text is gone, only that no title of these 
 
 - Version 9 leaves `documents` at about 2.5 times its size and `memory_items` at about 3 times. It rewrites `documents`, so it also needs room for a second copy of the table and for the transaction log.
 - Each fragment takes about 8.5 KB, with indexes. A text of 20,000 characters gives about 15; one of 200,000, about 150.
-- The vector index is built quickly while it fits in `maintenance_work_mem`: 256 MB by default, enough for about 65,000 rows of 768 dimensions (computed, not measured). If you have more, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, for example to `1GB`.
+- The vector index is built quickly while it fits in `maintenance_work_mem`: 256 MB by default, enough for about 65,000 rows of 768 dimensions (computed). If you have more, raise `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, for example to `1GB`. Measured with 100,000 rows: each index took between 7 and 15 minutes with `256MB`, and half of that with `1GB`.
 - You do not need to raise `shm_size`: the indexes are built without parallel processes.
 
 If you add a model or a dimension to `MEMORY_VECTOR_INDEXES`, the next migration builds another index and blocks the writes of vectors while it lasts. Searches go on.

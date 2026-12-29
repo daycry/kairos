@@ -185,7 +185,7 @@ A vector is what lets a text be found by its meaning. When you correct a memory,
 - **No text is lost.** A vector is computed again from it.
 - **What you recover from the trash** is found by its words at once, and by its meaning as soon as the worker indexes it again.
 - **What is archived keeps its own**, because it can be searched.
-- Each day it deletes 10,000 at most, so that PostgreSQL does not spend hours compacting the index. `prune-tables --table embeddings` deletes them all at once. There each vector counts as one, with all its fragments.
+- Each day it deletes 10,000 at most, so that PostgreSQL does not spend hours compacting the index. Measured with 40,000 memories: about 9 minutes for each table, and the searches took the same meanwhile. `prune-tables --table embeddings` deletes them all at once. There each vector counts as one, with all its fragments.
 - `MEMORY_PRUNE_VECTORS_DAYS` changes the days, from 0 to 36500. `0` deletes none, neither every day nor with the command.
 - Each run leaves a `vectors_prune` row in the audit, with how many it deleted. If it fails, the logs of `memory-worker` have [`vectors_prune_failed`](operations-monitoring.md), and it is tried again the next day.
 

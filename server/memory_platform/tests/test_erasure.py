@@ -568,6 +568,22 @@ class EraseTests(ErasureFixture):
         self.assertEqual(self.run_command('--project', 'p1', '--whole-project')['status'], 'dry_run')
 
 
+class CostTests(ErasureFixture):
+    def test_no_statement_of_an_erasure_is_compiled(self):
+        """With 40,000 memories, to compile one of them took 7 of the 9 seconds of each erasure, and a restore repeats them with the service stopped."""
+        real, seen = erasure._counts, []
+
+        def counts(c, plan):
+            seen.append(c.execute('SHOW jit').fetchone()['jit'])
+            return real(c, plan)
+        item = self.ingest(SECRET)[0]['item_id']
+        target = erasure.resolve(self.store, project='p1', memory=item)
+        with patch.object(erasure, '_counts', counts):
+            self.assertEqual(erasure.rehearse(self.store, target)['status'], 'dry_run')
+            self.assertEqual(erasure.erase(self.store, target, self.admin, REASON)['status'], 'erased')
+        self.assertEqual((len(seen) >= 3, set(seen)), (True, {'off'}))
+
+
 class RetryTests(ErasureFixture):
     def erased(self, **changes):
         value, receipt = self.ingest(SECRET, **changes)

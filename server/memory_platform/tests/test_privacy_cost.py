@@ -1789,7 +1789,10 @@ class UnitCoherenceTests(unittest.TestCase):
                     except MemoryError:
                         pass  # the text ends in an assignment with a quote that does not close: refused, after the work
                 units = weighted[0] / len(text)  # what the budget counts with every unit weighing that
-                seconds = {name: min(self.seconds(value) for _ in range(4)) / len(value) for name, value in (('set', text), ('prose', self.PROSE))}
+                seconds = {'set': float('inf'), 'prose': float('inf')}
+                for _ in range(2 * self.ROUNDS):  # in turns, as `rates`: one after the other, a loaded host moved only one of them
+                    for name, value in (('set', text), ('prose', self.PROSE)):
+                        seconds[name] = min(seconds[name], self.seconds(value) / len(value))
                 admitted = seconds['set'] / units / seconds['prose'] * privacy._WORK_FACTOR
                 self.assertGreater(admitted, self.TIMES * self.EXPECTED['set after a quote'])
 

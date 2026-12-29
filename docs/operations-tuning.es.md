@@ -185,7 +185,7 @@ Un vector es lo que permite encontrar un texto por su significado. Al corregir u
 - **No se pierde ningún texto.** Un vector se vuelve a calcular a partir de él.
 - **Lo que recuperas de la papelera** se encuentra por sus palabras en el acto, y por su significado en cuanto el worker lo indexa otra vez.
 - **Lo archivado conserva los suyos**, porque se puede buscar.
-- Cada día borra 10.000 como mucho, para que PostgreSQL no pase horas compactando el índice. Con `prune-tables --table embeddings` los borras todos de una vez. Ahí cada vector cuenta uno, con todos sus fragmentos.
+- Cada día borra 10.000 como mucho, para que PostgreSQL no pase horas compactando el índice. Medido con 40.000 memorias: unos 9 minutos por tabla, y las búsquedas tardaron lo mismo mientras tanto. Con `prune-tables --table embeddings` los borras todos de una vez. Ahí cada vector cuenta uno, con todos sus fragmentos.
 - `MEMORY_PRUNE_VECTORS_DAYS` cambia el plazo, de 0 a 36500 días. `0` no borra ninguno, ni cada día ni con la orden.
 - Cada pasada deja una fila `vectors_prune` en la auditoría, con cuántos borró. Si falla, queda [`vectors_prune_failed`](operations-monitoring.es.md) en los registros de `memory-worker` y se repite al día siguiente.
 

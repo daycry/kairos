@@ -2,7 +2,7 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.13.0](server-install.es.md#actualizar-desde-la-0130), [desde la 0.12.1](server-install.es.md#actualizar-desde-la-0121), [desde la 0.12.0](server-install.es.md#actualizar-desde-la-0120), [desde la 0.11.0](server-install.es.md#actualizar-desde-la-0110), [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.14.0](server-install.es.md#actualizar-desde-la-0140), [desde la 0.13.0](server-install.es.md#actualizar-desde-la-0130), [desde la 0.12.1](server-install.es.md#actualizar-desde-la-0121), [desde la 0.12.0](server-install.es.md#actualizar-desde-la-0120), [desde la 0.11.0](server-install.es.md#actualizar-desde-la-0110), [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
 
 | Quiero… | Orden |
 |---|---|
@@ -234,7 +234,7 @@ Una lista vacía no prueba que el texto se haya ido, solo que no queda ninguno d
 
 - La versión 9 deja `documents` en unas 2,5 veces su tamaño y `memory_items` en unas 3 veces. Reescribe `documents`, así que necesita además sitio para una segunda copia de la tabla y para el registro de transacciones.
 - Los fragmentos ocupan unos 8,5 KB cada uno, con índices. Un texto de 20.000 caracteres son unos 15; uno de 200.000, unos 150.
-- El índice de vectores se construye rápido mientras cabe en `maintenance_work_mem`: 256 MB por defecto, suficiente para unas 65.000 filas de 768 dimensiones (cálculo, no medida). Si tienes más, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, por ejemplo a `1GB`.
+- El índice de vectores se construye rápido mientras cabe en `maintenance_work_mem`: 256 MB por defecto, suficiente para unas 65.000 filas de 768 dimensiones (calculado). Si tienes más, sube `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, por ejemplo a `1GB`. Medido con 100.000 filas: cada índice tardó entre 7 y 15 minutos con `256MB`, y la mitad con `1GB`.
 - No hace falta aumentar `shm_size`: los índices se construyen sin procesos paralelos.
 
 Añadir un modelo o una dimensión a `MEMORY_VECTOR_INDEXES` construye otro índice en la siguiente migración y bloquea las escrituras de vectores mientras dura. Las búsquedas siguen.
