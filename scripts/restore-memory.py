@@ -29,6 +29,8 @@ import string
 import subprocess
 import sys
 
+os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

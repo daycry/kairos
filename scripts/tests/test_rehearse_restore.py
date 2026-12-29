@@ -204,7 +204,9 @@ class RehearsalTests(unittest.TestCase):
                 self.assertNotIn('/keys', flat)
                 self.assertNotIn(str(Path(work) / 'keys'), flat)
                 self.assertNotIn('/keys', ' '.join(environment.values()))
-            if '/keys' in flat:
+            if '/keys' in flat.replace('\\', '/') and any(part.endswith('restore-memory.py') for part in command):
+                continue  # the order takes the path of the key and gives it to one container without a network: `test_restore_memory` looks at it
+            if '/keys' in flat.replace('\\', '/'):
                 self.assertEqual(command[:2], ['docker', 'run'], flat)
                 self.assertIn('none', command[command.index('--network') + 1], 'the containers that hold the key have no network')
         self.assertTrue([c for c, e in fake.commands if '/keys' in ' '.join(c)], 'positive control: the tools do mount it')
