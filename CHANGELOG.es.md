@@ -28,6 +28,10 @@ La base de datos sigue en la versión 24 del esquema. Cómo actualizar [la insta
 - **`scripts/restore-memory.py`** restaura una copia, la compara y la pone en servicio. La base anterior se conserva, y `--undo` vuelve a ella. En un servidor nuevo, una orden instala y restaura. [Cómo se usa](docs/operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden).
 - **Lo que retiraste después de la copia no vuelve:** textos borrados para siempre, claves revocadas, usuarios desactivados y permisos quitados. Con el procedimiento manual sí volvían.
 
+### Corregido — PostgreSQL ya no se reinicia con el equipo muy cargado
+
+- Cuando una comprobación de salud agotaba su plazo, PostgreSQL podía tomarla por un fallo propio y reiniciarse, y se cortaban todas las conexiones. Pasaba en todas las versiones anteriores.
+
 ### Cambiado — Hasta 50 trabajos fallidos se reintentan con una petición (ready-for-vps, T-06 y T-07)
 
 - **Inicio** enviaba una petición por trabajo y gastaba el límite de quien pulsaba el botón.

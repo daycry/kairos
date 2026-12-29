@@ -108,6 +108,8 @@ services:
 
   memory-postgres:
     image: kairos-postgres:latest
+    # PostgreSQL must not be PID 1: it would adopt a health check that Docker gave up on, take its exit for the crash of a process of its own, and restart, cutting every connection.
+    init: true
     mem_limit: ${MEMORY_POSTGRES_MEM_LIMIT:-4g}
     cpus: ${MEMORY_POSTGRES_CPUS:-0}
     build: {context: ., dockerfile: server/memory_platform/Dockerfile, target: postgres-pgvector}

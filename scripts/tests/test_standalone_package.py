@@ -60,6 +60,7 @@ class StandaloneTest(unittest.TestCase):
                                ('registry', self.stack.registry_stack('multilingual-e5-small', 384)['services'])):
             with self.subTest(stack=name):
                 self.assertIs(services['memory-egress'].get('init'), True)
+                self.assertIs(services['memory-postgres'].get('init'), True, 'as PID 1 it restarts when a health check that ran out of time ends')
 
     def test_isolated_volume_names_and_one_port(self):
         stack = self.stack.stack('multilingual-e5-small',384)

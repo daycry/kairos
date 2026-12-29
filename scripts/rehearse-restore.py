@@ -457,6 +457,15 @@ class Rehearsal:
         finally:
             put_back()
 
+    def tell_of_postgresql(self):
+        """Before the cleanup takes its log away: whether it started again, and why. No line of a statement, which could hold a text."""
+        try:
+            _, out, err = self.run_command(['docker', 'logs', '--tail', '400', self.project + '-memory-postgres-1'], timeout=60, environment=None)
+        except Exception:
+            return
+        for line in [line for line in (out + err).splitlines() if re.search(r'exited with exit code [2-9]|terminated by signal|PANIC|reinitializing', line)][-6:]:
+            print('PostgreSQL: ' + line[:300], file=sys.stderr, flush=True)
+
     def rehearse(self):
         failure = None
         self.work = Path(tempfile.mkdtemp(prefix='kairos-rehearse-'))
@@ -482,6 +491,7 @@ class Rehearsal:
             self.new_server()
         except BaseException as error:
             failure = error
+            self.tell_of_postgresql()
         try:
             cleanup = self.cleanup()
         except BaseException as error:  # the cleanup never hides the failure that came first

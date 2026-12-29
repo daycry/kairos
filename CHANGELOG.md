@@ -28,6 +28,10 @@ The database stays at version 24 of the schema. How to update [the quick install
 - **`scripts/restore-memory.py`** restores a copy, compares it and puts it in use. The database before it is kept, and `--undo` goes back to it. On a new server, one order installs and restores. [How to use it](docs/operations-backup.md#restore-and-put-into-service-with-one-order).
 - **What you withdrew after the copy does not come back:** texts erased for good, revoked keys, disabled users and removed permissions. With the manual procedure, they did.
 
+### Fixed — PostgreSQL no longer restarts when the computer is very loaded
+
+- When a health check ran out of time, PostgreSQL could take it for a failure of its own and restart, which cut every connection. It happened in all the versions before.
+
 ### Changed — Up to 50 failed jobs are retried with one request (ready-for-vps, T-06 and T-07)
 
 - **Inicio** sent one request for each job, and spent the limit of whoever pressed the button.

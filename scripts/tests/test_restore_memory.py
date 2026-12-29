@@ -224,6 +224,22 @@ class ACopyIsPutInUse(RestoreCase):
                 self.assertEqual('start' in self.machine.log, stopped, 'the same containers, and only if they were stopped')
                 self.assertNotIn('services', self.machine.log)
 
+    def test_a_postgresql_that_starts_again_is_waited_for(self):
+        """Seen in the rehearsal: it answered `the database system is in recovery mode`, and the order gave up with the service stopped."""
+        self.machine.fault = ('exchange', deploy.DeploymentError('the database system is in recovery mode'))
+        sql, silent = self.machine.sql, []
+
+        def answers(statements, database, single):
+            if 'exchange' in self.machine.log and statements[0].startswith('SELECT datname') and len(silent) < 2:
+                silent.append(1)
+                raise deploy.DeploymentError('the database system is in recovery mode')
+            return sql(statements, database, single)
+        self.machine.sql = answers
+        with patch.object(restore_memory.time, 'sleep'):
+            self.restore(code=1)
+        self.assertEqual(len(silent), 2)
+        self.as_it_was()
+
     def test_a_service_that_restarts_again_and_again_is_stopped_too_and_is_not_one_of_those_that_come_back(self):
         self.machine.running.remove('memory-worker')
         self.machine.restarting = ['memory-worker']

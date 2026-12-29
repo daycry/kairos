@@ -28,6 +28,7 @@ import shutil
 import string
 import subprocess
 import sys
+import time
 
 os.environ.setdefault('NoDefaultCurrentDirectoryInExePath', '1')  # the programs this script starts are looked for only in the PATH
 
@@ -53,6 +54,7 @@ AGE_MAGIC, DUMP_MAGIC = b'age-encryption.org/', b'PGDMP'
 STATUS, OPEN, WORK = 'status.json', 'open-{}.json', 'work'  # in the folder of this project, `restore-<project>`, inside the private directory of the secrets
 UNKNOWN = ('So nobody can know all the keys, users and texts that were withdrawn after the copy. With --accept-unknown it goes on: it closes every session, revokes every key (--keep-keys leaves them) and '
            'withdraws what the database in use does say; the rest has to be withdrawn by hand. Nothing was changed')
+RECOVERY_TRIES = 20  # one every three seconds
 OPTIONAL = {service: profile for service, profile, _ in deploy.OPERATOR_SERVICES}
 USERS_OF_THE_DATABASE = ('memory-web', 'memory-mcp', 'memory-api', 'memory-worker', *OPTIONAL)
 STEPS = {'copy': ('check', 'build', 'restore', 'compare', 'migrate', 'stop', 'withdraw', 'exchange', 'start'),
@@ -136,6 +138,16 @@ class Restore:
 
     def exists(self, name):
         return name in self.databases()
+
+    def exists_after_all(self, name):
+        """The same, when something has just failed: PostgreSQL may be starting again, and to give up would leave the service stopped."""
+        for attempt in range(RECOVERY_TRIES):
+            try:
+                return self.exists(name)
+            except Stop:
+                if attempt == RECOVERY_TRIES - 1:
+                    raise
+                time.sleep(3)
 
     def users(self, database):
         """How many users that database has; None when it cannot be read or is not a Kairos."""
@@ -621,7 +633,7 @@ class Restore:
             with deploy.ignoring_signals():
                 if self.mark and not self.swapped and self.state and self.state.get('step') != 'complete':
                     try:
-                        self.swapped = self.exists(self.aside(self.order, self.mark))  # an order that was cut may have ended all the same
+                        self.swapped = self.exists_after_all(self.aside(self.order, self.mark))  # an order that was cut may have ended all the same
                     except Stop:
                         raise Stop('It stopped and the database does not answer, so it cannot be known whether the exchange was made. Run the same order again: it looks and goes on') from None
                     if not self.swapped:
