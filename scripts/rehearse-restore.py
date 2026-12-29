@@ -13,6 +13,13 @@ It follows the runbook step by step with a SIMULATED destination (a directory):
   8. restore     `restore-check --from-manifest` into an empty `memory_restore_*` database of a NEW, ephemeral PostgreSQL (the `kairos-postgres` image of the isolated project, in a
                  container, an internal network and a volume of the rehearsal's own, with exact names): the tables must equal the manifest. Never a database of the source cluster.
 
+  9. refused     the order fails with the service stopped, because somebody is connected to the database: everything runs again as it was
+     in use      `scripts/restore-memory.py`, the order of the guide, on the isolated project itself: after the copy a note is written, another one is erased for good and a key is revoked; the
+                 order restores the encrypted copy with its private key, and the note that was written is not there, and neither the erased text nor the key come back
+ 10. back        `--undo`: the note that was written is there again, and the text and the key are still withdrawn
+ 11. cuts        (only with --cuts) the order is killed in each of its steps and given again: Kairos ends restored, and the database before it is never lost
+ 12. new server  everything of the project is removed except its `.env` and its secrets, and one order (`--fresh`) installs, restores and starts
+
 and ends with `restored_and_content_verified`. The private key exists only in step 2 to 6 inside a temporary directory. It is created there by `age-keygen` with umask 077 in a
 throw-away container, is mounted only in the throw-away containers that generate, read and use it (never in a container of the project: `compose run`/`exec` commands never name
 its directory) and is shredded in such a container at the end, with the isolated project, the ephemeral server, its images, its secrets and its private files, whatever the result
@@ -43,6 +50,41 @@ IMAGES = ('postgres', 'api', 'worker', 'web', 'operator', 'mcp')
 PRIVATE_FILES = ('memory-platform.env', 'compose.override.yml', 'deployment-status.json', 'deployment-status.tmp', 'deployment.lock')
 DEPLOY_TIMEOUT, STEP_TIMEOUT = 3600, 1800
 READY_TRIES, READY_PAUSE = 60, 2
+CUTS = ('restore', 'compare', 'stop', 'withdraw', 'exchange', 'start')
+SEED = '''
+import json, uuid
+from memory_platform import erasure, probe
+from memory_platform.config import Settings
+from memory_platform.store import Store
+settings = Settings.from_env()
+store = Store(settings.dsn, settings.project_maps)
+actor, project = probe.admin_actor(store), "kairos-rehearsal"
+with store.transaction() as c:
+    there = c.execute("SELECT 1 FROM memory.projects WHERE id=%s", (project,)).fetchone()
+if not there:
+    store.create_project(actor, {"id": project, "title": "Rehearsal"})
+    store.set_policy(actor, project, {"capture_mode": "summary", "temporal_projection": False})
+def note(text):
+    item = str(uuid.uuid4())
+    store.ingest_event(actor, {"event_id": str(uuid.uuid4()), "project_id": project, "session_id": "rehearsal", "agent_id": "rehearsal", "event_type": "note", "occurred_at": "2026-01-01T00:00:00Z",
+                               "item_id": item, "version": 1, "payload": {"title": "Rehearsal", "content": "A note that " + text}, "generate": False})
+    return item
+def key():
+    item = str(uuid.uuid4())
+    with store.transaction() as c:
+        c.execute("INSERT INTO memory.api_keys(id,actor_id,name,token_hash,prefix,project_ids,scopes) VALUES(%s,%s,'rehearsal',%s,'mpo_',%s::jsonb,'[\\"read\\"]')", (item, actor["id"], uuid.uuid4().hex * 2, json.dumps([project])))
+    return item
+def erase(item):
+    erasure.erase(store, {"kind": "memory", "project_id": project, "id": item, "version": None}, actor, "text erased")
+def revoke(item):
+    with store.transaction() as c:
+        c.execute("UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=%s", (item,))
+def look(ids):
+    with store.transaction() as c:
+        found = {name: bool(c.execute("SELECT 1 FROM memory.memory_items WHERE id=%s AND NOT deleted", (ids[name],)).fetchone()) for name in ("stays", "erased", "late")}
+        found["key"] = bool(c.execute("SELECT 1 FROM memory.api_keys WHERE id=%s AND revoked_at IS NULL", (ids["key"],)).fetchone())
+    return found
+'''
 COPY_NAME = re.compile(r'kairos-[a-z][a-z0-9]*-\d{8}T\d{6}(?:\d{6})?Z\.dump\.age')
 
 
@@ -214,6 +256,103 @@ class Rehearsal:
             raise RehearsalError('The copy did not restore to the content its manifest records')
         self.report['restore'] = {'status': result['status'], 'tables': len(result.get('tables', {})), 'database': database, 'server': 'ephemeral'}
 
+    # -- the order that puts a copy in use -------------------------------------------------------------------------------------------
+
+    def inside(self, code):
+        """Python in the container of the API of the isolated project, with its store; it prints one JSON."""
+        return self.json(self.run(self.compose() + ['exec', '-T', 'memory-api', 'python', '-c', SEED + code]))
+
+    def seed(self):
+        """Before the copy: a note that stays, one that will be erased and a key that will be revoked."""
+        self.step('seed')
+        self.ids = self.inside('print(json.dumps({"stays": note("stays"), "erased": note("erased"), "key": key()}))')
+
+    def change(self):
+        """After the copy."""
+        self.step('change')
+        self.ids.update(self.inside(f'late = note("written after the copy")\nerase({self.ids["erased"]!r})\nrevoke({self.ids["key"]!r})\nprint(json.dumps({{"late": late}}))'))
+        self.expect(late=True)
+
+    def expect(self, late):
+        """What is in use: the first note always; the erased text and the revoked key never; the one written after the copy, only when that database is the one in use."""
+        found = self.inside(f'print(json.dumps(look({self.ids!r})))')
+        wanted = {'stays': True, 'erased': False, 'key': False, 'late': late}
+        if found != wanted:
+            raise RehearsalError(f'In use there is {found}, and it should be {wanted}')
+
+    def order(self, *arguments, cut=None):
+        """`restore-memory.py` on this project. With `cut`, it is killed as soon as it says that step: nothing of it can clean up."""
+        command = [sys.executable, '-u', str(self.root / 'scripts/restore-memory.py'), '--apply', '--project-name', self.project, '--secret-dir', str(self.work / 'secrets'),
+                   '--api-port', str(self.args.api_port), '--web-port', str(self.args.web_port), '--embed-stub', *arguments]
+        if not cut:
+            return self.run(command, timeout=DEPLOY_TIMEOUT)
+        with subprocess.Popen(command, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace') as process:
+            for line in process.stdout:
+                if line.strip() == f'Kairos: {cut}':
+                    process.kill()
+                    return None
+        raise RehearsalError(f'The order never came to the step {cut}')
+
+    def copy_arguments(self):
+        return ('--copy', str(self.work / 'download' / self.copy), '--identity', str(self.work / 'keys' / 'identity.txt'))
+
+    def refused(self):
+        """Somebody is connected to the database, so PostgreSQL refuses to rename it, with the service already stopped: everything has to run again as it was."""
+        self.step('refused')
+        self.run(self.compose() + ['exec', '-d', 'memory-postgres', 'psql', '-U', 'memory', '-d', 'agent_memory', '-c', 'SELECT pg_sleep(900)'])
+        try:
+            self.order(*self.copy_arguments())
+        except RehearsalError as error:
+            if 'being accessed' not in str(error):
+                raise
+        else:
+            raise RehearsalError('The databases were exchanged with somebody connected')
+        finally:
+            self.run(self.compose() + ['exec', '-T', 'memory-postgres', 'psql', '-U', 'memory', '-d', 'postgres', '-c', "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(900)%'"], check=False)
+        running = self.run(self.compose() + ['ps', '--status', 'running', '--services']).split()
+        missing = {'memory-api', 'memory-worker', 'memory-mcp', 'memory-web'} - set(running)
+        if missing:
+            raise RehearsalError('After a restore that was refused these do not run: ' + ', '.join(sorted(missing)))
+        self.expect(late=True)
+
+    def in_use(self):
+        self.step('in use')
+        started = time.monotonic()
+        said = self.order(*self.copy_arguments())
+        self.report['in_use'] = {'seconds': round(time.monotonic() - started), 'service_stopped_seconds': int(re.search(r'the service was stopped (\d+) seconds', said)[1])}
+        self.expect(late=False)
+        self.step('back')
+        self.order('--undo')
+        self.expect(late=True)
+
+    def cuts(self):
+        """Each cut starts from the database that has the late note, and ends there again."""
+        for step in self.args.cuts or CUTS:
+            self.step(f'cut in {step}')
+            self.order(*self.copy_arguments(), cut=step)
+            self.order(*self.copy_arguments())
+            self.expect(late=False)
+            self.order('--undo')
+            self.expect(late=True)
+        self.step('cut and back')
+        self.order(*self.copy_arguments(), cut='start')
+        self.order('--undo')
+        self.expect(late=True)
+        self.step('cut on the way back')
+        self.order(*self.copy_arguments())
+        self.order('--undo', cut='exchange')
+        self.order('--undo')
+        self.expect(late=True)
+
+    def new_server(self):
+        self.step('new server')
+        self.run(self.compose() + ['down', '--volumes', '--remove-orphans', '--timeout', '30'], environment=self.compose_environment())
+        self.order(*self.copy_arguments(), '--fresh', '--accept-unknown')
+        found = self.inside(f'print(json.dumps(look({self.ids!r})))')
+        # Nobody knows there what was withdrawn: the key goes with all the others, and the text comes back, as the order says.
+        if found != {'stays': True, 'erased': True, 'key': False, 'late': False}:
+            raise RehearsalError(f'In the new server there is {found}')
+
     def shred(self):
         """The private key is shredded in a throw-away container (the file is that container's user's) and checked to be gone. Returns the problems found, a list."""
         identity = self.work / 'keys' / 'identity.txt' if self.work else None
@@ -318,6 +457,15 @@ class Rehearsal:
         finally:
             put_back()
 
+    def tell_of_postgresql(self):
+        """Before the cleanup takes its log away: whether it started again, and why. No line of a statement, which could hold a text."""
+        try:
+            _, out, err = self.run_command(['docker', 'logs', '--tail', '400', self.project + '-memory-postgres-1'], timeout=60, environment=None)
+        except Exception:
+            return
+        for line in [line for line in (out + err).splitlines() if re.search(r'exited with exit code [2-9]|terminated by signal|PANIC|reinitializing', line)][-6:]:
+            print('PostgreSQL: ' + line[:300], file=sys.stderr, flush=True)
+
     def rehearse(self):
         failure = None
         self.work = Path(tempfile.mkdtemp(prefix='kairos-rehearse-'))
@@ -329,13 +477,21 @@ class Rehearsal:
         try:
             self.deploy()
             self.make_keys()
+            self.seed()
             self.cycle()
             self.download()
             self.verify()
             self.decrypt()
             self.restore()
+            self.change()
+            self.refused()
+            self.in_use()
+            if self.args.cuts is not None:
+                self.cuts()
+            self.new_server()
         except BaseException as error:
             failure = error
+            self.tell_of_postgresql()
         try:
             cleanup = self.cleanup()
         except BaseException as error:  # the cleanup never hides the failure that came first
@@ -353,6 +509,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--project-name', required=True, help='kairos-ops-<name>: the isolated project of the rehearsal (created and removed here)')
     parser.add_argument('--embed-stub', action='store_true', help='Required: the simulated embedding provider; the Ollama of the host is never used')
+    parser.add_argument('--cuts', nargs='*', choices=CUTS, default=None, metavar='STEP', help='Also kill the order that restores in these steps, or in each one without any, and give it again. It takes much longer: ' + ', '.join(CUTS))
     parser.add_argument('--api-port', type=int, default=DEFAULT_API_PORT)
     parser.add_argument('--web-port', type=int, default=DEFAULT_WEB_PORT)
     args = parser.parse_args(argv)

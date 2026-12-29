@@ -13,7 +13,7 @@ LINE = "os.environ.setdefault('%s', '1')" % VARIABLE
 HARDENED = {
     'packaging/standalone/bundle.py', 'packaging/standalone/compare.py', 'scripts/deploy-memory.py', 'scripts/diagnose-deployment.py',
     'scripts/measure-request-profile.py', 'scripts/measure-v16-indexes.py', 'scripts/rehearse-access-control.py', 'scripts/rehearse-identity-oauth.py', 'scripts/rehearse-reliable-operations.py',
-    'scripts/rehearse-restore.py'}
+    'scripts/rehearse-restore.py', 'scripts/restore-memory.py'}
 REVIEWED = {'scripts/frozen-source-gate.py': 'runs inside the image of the tests, on Linux, never on the computer of the operator',
             'packaging/standalone/first_run.py': 'runs inside the image of the operator, on Linux'}
 STARTS = {'subprocess', 'pty', 'multiprocessing'}

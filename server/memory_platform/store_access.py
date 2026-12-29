@@ -62,6 +62,35 @@ def live_sessions(c, actor, user_id):
              'current': r['id'] == actor.get('session_id')} for r in rows]
 
 
+def close_access(store, c, closing):
+    """Close in a restored database what was withdrawn after its copy (`restoring.to_close`); how many of each. Every session goes and every sign-in in course as well: to enter again costs a click."""
+    done = {}
+    done['disabled'] = c.execute('UPDATE memory.actors SET disabled=true WHERE id=ANY(%s) AND NOT disabled', (closing['disabled'],)).rowcount
+    done['demoted'] = c.execute('UPDATE memory.actors SET is_admin=false WHERE id=ANY(%s) AND is_admin', (closing['demoted'],)).rowcount
+    columns = [list(column) for column in zip(*closing['grants'])] or [[], [], []]
+    done['grants'] = c.execute("""DELETE FROM memory.project_grants g USING unnest(%s::text[],%s::text[],%s::text[]) AS w(actor_id,project_id,permission)
+        WHERE g.actor_id=w.actor_id AND g.project_id=w.project_id AND g.permission=w.permission""", columns).rowcount
+    columns = [list(column) for column in zip(*closing['identities'])] or [[], [], []]
+    done['identities'] = c.execute("""DELETE FROM memory.actor_identities i USING unnest(%s::text[],%s::text[],%s::text[]) AS w(issuer,subject,actor_id)
+        WHERE i.issuer=w.issuer AND i.subject=w.subject AND i.actor_id=w.actor_id""", columns).rowcount
+    done['keys'] = c.execute('UPDATE memory.api_keys SET revoked_at=clock_timestamp() WHERE id=ANY(%s) AND revoked_at IS NULL', (closing['keys'],)).rowcount
+    shorter = closing['shortened']
+    done['shortened'] = c.execute("""UPDATE memory.api_keys k SET expires_at=w.until,replaced_by=COALESCE(k.replaced_by,w.replaced_by)
+        FROM unnest(%s::text[],%s::timestamptz[],%s::text[]) AS w(id,until,replaced_by) WHERE k.id=w.id AND k.revoked_at IS NULL AND w.until<COALESCE(k.expires_at,'infinity'::timestamptz)""",
+                                  (list(shorter), [state['until'] for state in shorter.values()], [state['replaced_by'] for state in shorter.values()])).rowcount
+    done['invitations'] = c.execute('UPDATE memory.invitations SET revoked_at=clock_timestamp() WHERE id=ANY(%s) AND used_at IS NULL AND revoked_at IS NULL', (closing['invitations'],)).rowcount
+    done['links'] = c.execute('UPDATE memory.pending_links SET revoked_at=clock_timestamp() WHERE id=ANY(%s) AND consumed_at IS NULL AND revoked_at IS NULL', (closing['links'],)).rowcount
+    done['offers'] = c.execute('UPDATE memory.projects SET offer_to=NULL,offer_by=NULL,offer_at=NULL WHERE id=ANY(%s) AND offer_to IS NOT NULL', (closing['offers'],)).rowcount
+    owners = closing['owners']
+    done['owners'] = c.execute("""UPDATE memory.projects p SET owner_actor_id=(SELECT a.id FROM memory.actors a WHERE a.id=w.owner) FROM unnest(%s::text[],%s::text[]) AS w(id,owner)
+        WHERE p.id=w.id""", (list(owners), list(owners.values()))).rowcount
+    done['applications'] = c.execute("UPDATE memory.oauth_grants SET status='denied',decided_at=COALESCE(decided_at,clock_timestamp()) WHERE status IN ('pending','approved')").rowcount
+    c.execute('DELETE FROM memory.oidc_states')
+    done['sessions'] = c.execute('UPDATE memory.web_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL').rowcount
+    store._access_changed(c, {'id': None}, 'access.closed_after_restore', resource_id=canonical({name: count for name, count in done.items() if count}))
+    return done
+
+
 def issue_service_key(store, c, actor, owner, name, project, scopes, expires=None):
     """The key of a service of the server itself (`kind='service'`: the round-trip probe and `kairos-it`), for the operator commands alone: no route calls it. With the rotation and
     `issue_token` it is all that writes a new key (R26), and nothing else makes an `mp_` one. The caller authorized the operator; the event names `actor`. `(id, token)`."""

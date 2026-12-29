@@ -6,18 +6,19 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import hashlib
 
-from . import erasure, generation, observability, operation_status
+from . import erasure, generation, observability, operation_status, restoring
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
-from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, prune_vectors_days, retention_windows)
-from .errors import MemoryError
+from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, migration_maintenance_work_mem, prune_vectors_days, retention_windows)
+from .errors import MemoryError, StoreUnavailable
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
 from .models import ProjectInput
@@ -27,6 +28,7 @@ from .store_jobs import BACKFILL_ENQUEUE
 from .store_vectors import current_resource
 from .vectors_prune import DAILY_MAX, prune_vectors
 
+MANIFEST_ITERSIZE = 20  # documents that `content_manifest` brings per round trip: each one may have megabytes
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
 # hanging the cycle. NO statement_timeout: a dump or a prune is a long query on purpose. Whatever the operator put in the DSN wins. 10 s to connect; a dead peer is noticed after 30 + 3 * 10 s idle.
@@ -73,20 +75,22 @@ def content_manifest(store):
     """Read canonical identities and hashes without document bodies or credentials."""
     with store.transaction() as connection:
         connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        documents = connection.execute('SELECT project_id,id,version,canonical_hash,deleted,body FROM memory.documents ORDER BY project_id,id').fetchall()
         items = connection.execute('SELECT project_id,id,version,canonical_hash,deleted,superseded_by FROM memory.memory_items ORDER BY project_id,id').fetchall()
         projects = connection.execute('SELECT id,title,policy FROM memory.projects ORDER BY id').fetchall()
         result = []
-        for document in documents:
-            body = document.pop('body')
-            source_hash = hashlib.sha256(body.get('content', '').encode('utf-8')).hexdigest()
-            expected = body.get('source', {}).get('sha256')
-            if source_hash != expected:
-                raise RuntimeError('A document source hash does not match its exact UTF-8 content')
-            tags = body.get('tags', [])
-            if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
-                raise RuntimeError('Document tags must remain a list of strings')
-            result.append(dict(document, source_sha256=source_hash, title=body.get('title'), tags=tags, source=body.get('source', {})))
+        with connection.cursor(name='kairos_manifest') as documents:  # a few texts in memory at a time: all of them did not fit in the container of a large database
+            documents.itersize = MANIFEST_ITERSIZE
+            documents.execute('SELECT project_id,id,version,canonical_hash,deleted,body FROM memory.documents ORDER BY project_id,id')
+            for document in documents:
+                body = document.pop('body')
+                source_hash = hashlib.sha256(body.get('content', '').encode('utf-8')).hexdigest()
+                expected = body.get('source', {}).get('sha256')
+                if source_hash != expected:
+                    raise RuntimeError('A document source hash does not match its exact UTF-8 content')
+                tags = body.get('tags', [])
+                if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+                    raise RuntimeError('Document tags must remain a list of strings')
+                result.append(dict(document, source_sha256=source_hash, title=body.get('title'), tags=tags, source=body.get('source', {})))
         manifest = {'projects': projects, 'documents': result, 'items': items}
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str)
         return dict(manifest, sha256=hashlib.sha256(encoded.encode('utf-8')).hexdigest())
@@ -384,6 +388,80 @@ GENERATION_COMMANDS = {
 }
 
 
+RESTORED_NAME = re.compile(r'memory_restore_[a-z0-9_]{1,40}|agent_memory_before_[a-z0-9_]{1,40}')
+
+
+UNTOLD_SHOWN = 20  # of the versions that cannot be told, the ones that the report names
+
+
+def _readable(read):
+    """What a reading of the database in use says, or None when it cannot be read."""
+    import psycopg
+    try:
+        return read()
+    except (psycopg.Error, StoreUnavailable):
+        return None
+
+
+def _needed(restored, read):
+    """A reading without which nobody knows what was withdrawn. `restore_in_use_unreadable` is said only of a database that is damaged: neither of one that is slow, nor when PostgreSQL itself does not
+    answer (one that a damaged page brings down starts again: the other database says when)."""
+    import psycopg
+    try:
+        return read()
+    except psycopg.errors.QueryCanceled:
+        raise
+    except psycopg.Error:
+        pass
+    except StoreUnavailable:
+        for attempt in range(10):
+            if _readable(lambda: restoring.clock(restored)):
+                break
+            time.sleep(3)
+        else:
+            raise
+    raise MemoryError('restore_in_use_unreadable', 'The database in use cannot be read', 409)
+
+
+def withdraw_again(store, restored, args):
+    """`restore-withdrawn`: `store` is the database in use and `restored` the one that takes its place. The erasures go first: they need an active administrator."""
+    report = {'status': 'dry_run' if args.dry_run else 'closed', 'undecided': []}
+    if args.unknown:
+        there = restoring.open_state(restored)
+        closing, targets = restoring.nothing_known(there, args.keep_keys), []
+        now, found = _readable(lambda: restoring.open_state(store)), _readable(lambda: restoring.erasures(store))
+        report['read'] = {'access': bool(now and now['users']), 'texts': found is not None}
+        if report['read']['access']:
+            closing = restoring.and_known(closing, there, now)
+            report['users_only_in_use'] = restoring.missing_users(restored, now)
+        if found:
+            targets, report['undecided'], untold = restoring.erased_since(found, restored, args.project_erased, args.project_kept)
+            report.update(untold=untold[:UNTOLD_SHOWN], untold_total=len(untold))
+    else:
+        now = _needed(restored, lambda: restoring.open_state(store))
+        report['users_only_in_use'] = restoring.missing_users(restored, now)
+        if args.since:
+            saved = json.loads(args.since.read_text(encoding='utf-8'))
+            closing = restoring.closed_since(store, restored, saved['at'], restoring.to_close(saved['open'], now))
+            report['still_open'] = restoring.still_open(restored, now, closing)
+            targets, report['undecided'], untold = restoring.erased_since(restoring.erasures(store, saved['at']), restored, args.project_erased, args.project_kept)
+            report.update(untold=untold[:UNTOLD_SHOWN], untold_total=len(untold))
+        else:
+            closing = restoring.to_close(restoring.open_state(restored), now)
+            was = json.loads(args.copy_erased.read_text(encoding='utf-8')) if args.copy_erased else restoring.erased_state(restored)
+            if args.dry_run:
+                report['copy_erased'] = was
+            targets, report['undecided'] = restoring.to_erase(was, _needed(restored, lambda: restoring.erased_state(store)), args.project_erased, args.project_kept)
+    if args.dry_run or report['undecided']:
+        report['status'] = 'undecided' if report['undecided'] else 'dry_run'
+        return {**report, 'erase': len(targets), 'close': {name: len(found) for name, found in closing.items()}}
+    report['erased'] = restoring.erase_again(restored, targets)
+    report['closed'] = restoring.withdraw(restored, closing, args.accept_no_admin)
+    # What `--undo` compares with, one day: how this database was when it began to be used.
+    report['saved'] = {'at': restoring.clock(restored), 'open': restoring.open_state(restored)}
+    return report
+
+
 def whole_number(highest):
     """An argparse type: a whole number from 0 to `highest` (a limit of `set-key-limits`)."""
     def parse(text):
@@ -488,6 +566,17 @@ def main(argv=None):
     verify = commands.add_parser('verify-backup', help='Recompute the sha256 of a copy and compare it with its manifest (never decrypts)')
     verify.add_argument('--backup', required=True)
     verify.add_argument('--manifest', default=None, help='The manifest of the ENCRYPTED copy (<copy>.age.json) when --backup is its decrypted dump: its sha256 is compared with content_sha256')
+    withdrawn = commands.add_parser('restore-withdrawn', help='For scripts/restore-memory.py: in a restored database that nobody uses yet, close again the access and erase again the texts that '
+                                    'were withdrawn after its copy, as the current database (MEMORY_DSN) says. It never gives access')
+    withdrawn.add_argument('--target-dsn-file', required=True, help='The restored database')
+    withdrawn.add_argument('--since', type=Path, metavar='FILE', help='To go back: what was open when the databases were exchanged; only what was withdrawn since counts')
+    withdrawn.add_argument('--unknown', action='store_true', help='The current database cannot be read: close every session, key, invitation and sign-in in course')
+    withdrawn.add_argument('--keep-keys', action='store_true', help='With --unknown: the keys stay as in the copy, also one that was revoked after it')
+    withdrawn.add_argument('--accept-no-admin', action='store_true', help='Go on when no administrator that can sign in would be left')
+    withdrawn.add_argument('--project-erased', action='append', default=[], metavar='ID', help='This project was erased whole after the copy: erase it again')
+    withdrawn.add_argument('--project-kept', action='append', default=[], metavar='ID', help='This project was not erased whole: only the memories and documents that were')
+    withdrawn.add_argument('--copy-erased', type=Path, metavar='FILE', help='`copy_erased` of a --dry-run on the same database, so as not to read all of its versions again')
+    withdrawn.add_argument('--dry-run', action='store_true', help='Only say how many of each there are')
     restore = commands.add_parser('restore-check')
     restore.add_argument('--backup', required=True)
     restore.add_argument('--target-dsn-file', required=True)
@@ -796,6 +885,18 @@ def main(argv=None):
             raise SystemExit(f'{error.code}: {error}') from None
         except BackupError as error:
             raise SystemExit(f'{error.code}: {error}') from None
+    elif args.command == 'restore-withdrawn':
+        from psycopg.conninfo import conninfo_to_dict
+        target = Path(args.target_dsn_file).read_text(encoding='utf-8').strip()
+        if not RESTORED_NAME.fullmatch(conninfo_to_dict(target).get('dbname', '')):
+            parser.error('The target must be a database that scripts/restore-memory.py made or put aside; the one in use is never changed')
+        if args.keep_keys and not args.unknown or args.unknown and args.since:
+            parser.error('--keep-keys needs --unknown, and --unknown does not go with --since')
+        restored = Store(guarded_dsn(target))
+        try:
+            print(json.dumps(withdraw_again(store, restored, args), sort_keys=True))
+        except MemoryError as error:
+            raise SystemExit(f'{error.code}: {error}. The database in use has not changed') from None
     elif args.command == 'restore-check':
         target = Path(args.target_dsn_file).read_text(encoding='utf-8').strip()
         if target == settings.dsn:
@@ -819,6 +920,8 @@ def main(argv=None):
         else:
             before = store_fingerprints(store)
         with pg_environment(guarded_dsn(target)) as environment:
+            # As in the migration: with the memory that PostgreSQL gives by default the indexes of the vectors are built on disk, and in parallel they ask for more shared memory than the container has.
+            environment['PGOPTIONS'] = f'-c maintenance_work_mem={migration_maintenance_work_mem()} -c max_parallel_maintenance_workers=0'
             subprocess.run(['pg_restore', '--dbname=service=memory', '--no-owner', '--no-acl', '--exit-on-error', str(Path(args.backup).resolve())], env=environment, check=True, capture_output=True)
         after = store_fingerprints(restored)
         if before != after:
@@ -826,6 +929,8 @@ def main(argv=None):
                 differing = sorted(table for table in set(before) | set(after) if before.get(table) != after.get(table))
                 raise SystemExit('backup_restore_mismatch: the restored tables differ from the manifest of the copy: ' + ', '.join(differing))
             raise RuntimeError('Restore data fingerprints differ; inspect the isolated restored database')
+        with restored.transaction() as connection:
+            connection.execute('ANALYZE')  # a restored database has no statistics, and what is withdrawn in it and the first searches would go without them
         print(json.dumps({'status': 'restored_and_content_verified', 'tables': after}, sort_keys=True))
 
 

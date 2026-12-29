@@ -220,13 +220,61 @@ Si tienes `age` instalado, el paso 4 también se puede hacer sin contenedor: `ag
 
 Con una copia **sin cifrar** salta el paso 4 y usa el fichero `.dump` directamente: en el paso 7, `--from-manifest` sin valor lee `<copia>.json`.
 
+### Restaurar y poner en servicio con una orden
+
+Es el camino de vuelta cuando los datos en uso están dañados o se pierde el servidor. Vale para el despliegue avanzado, desde la 0.14.0; el paquete rápido tiene [la suya](#recuperar-el-paquete-rápido). Ejecútala en el servidor, desde la raíz del repositorio, en la versión que hizo la copia o en una posterior:
+
+```sh
+python scripts/restore-memory.py --copy /ruta-privada/<copia>.dump.age --identity /ruta-privada/identity.txt
+```
+
+Así solo dice qué haría. Añade `--apply` para hacerlo. Necesita el fichero de la copia y su manifiesto, `<copia>.json`, en la misma carpeta. Con una copia sin cifrar no hace falta `--identity`. Una que siga en el volumen `memory-backups`, como las `kairos-before-*` de cada despliegue, se da así: `--copy volume:<copia>.dump`.
+
+**Qué hace.** Con Kairos en marcha, construye las imágenes, restaura la copia en una base nueva y la compara con su manifiesto, tabla a tabla. Si algo falla hasta ahí, nada ha cambiado. Después para los servicios, vuelve a aplicar lo que se retiró desde la copia, intercambia las dos bases y arranca. **La base anterior nunca se borra.**
+
+**Qué no vuelve con la copia.** La orden lo mira en la base que está en uso:
+
+- Los textos que borraste con [`erase-text`](operations-erase.es.md) se borran otra vez.
+- Las claves revocadas, los usuarios desactivados, los permisos quitados, las invitaciones usadas y las cuentas de Google desvinculadas siguen cerrados. Las sesiones del portal se cierran todas.
+- Los usuarios creados después de la copia no estarán: te dice cuántos son, para que los invites otra vez. La captura de cada proyecto y los límites de cada clave vuelven a los de la copia.
+
+Todo lo escrito después de la copia deja de verse. Sigue en la base anterior, y la orden te enseña cómo volver a ella:
+
+```sh
+python scripts/restore-memory.py --undo --apply
+```
+
+`--undo` pone en servicio la base anterior, repite en ella solo lo que se borró o se cerró desde la restauración, y conserva la restaurada. Si en la anterior hay usuarios, claves o permisos que no están en la que usas, te dice cuántos son: míralos al acabar.
+
+**La clave privada** se lee en un contenedor sin red. La orden no la copia ni cambia sus permisos, y deja de necesitarla al acabar: quítala del servidor. Si no quieres llevarla allí, descifra la copia en otro equipo con los pasos de arriba y da el fichero descifrado con el manifiesto de la copia: `--copy plain.dump --manifest <copia>.json`. Mientras trabaja, la copia está en claro en `restore-<proyecto>/work`, dentro del directorio de tus secretos; la borra al terminar, también si falla.
+
+| Si dice | Qué hacer |
+|---|---|
+| `The database in use cannot be read or is empty`, `another one was in use when this copy was made` o `could not be compared with the copy` | Nadie puede saber todo lo que se retiró. Con `--accept-unknown` sigue: cierra las sesiones, **revoca todas las claves** (`--keep-keys` las deja como en la copia) y retira lo que la base en uso sí sabe. Después revisa usuarios, permisos y cuentas de Google, y repite los `erase-text` que tengas apuntados |
+| `Nobody can tell whether these projects were erased whole after the copy` | La copia es más antigua que la auditoría, o el proyecto ya se había borrado antes de la copia y se siguió usando. Si borraste el proyecto entero, añade `--project-erased <id>`; si fueron solo algunas memorias o documentos, `--project-kept <id>` |
+| `This copy is older than your last restore` | Lo que se borró o se cerró después de esa copia solo está en la base que apartó tu última restauración. Vuelve a ella con `--undo --apply` y restaura entonces la copia |
+| `nobody can tell whether the same number is the same text` | Solo con `--undo` y una [retención de eventos](operations-tuning.es.md) puesta. Borraste esas versiones después de restaurar y ya no se puede saber si en la base anterior son el mismo texto. Sigue con `--accept-unknown`, míralas y borra con `erase-text` las que sobren |
+| `The copy is of a later version of Kairos` | Actualiza el repositorio a la versión que hizo la copia, o a una posterior |
+| `restore_no_admin` | No quedaría ningún administrador que pueda entrar. Sigue con `--accept-no-admin` y, al acabar, da una cuenta de Google a uno con [`link-identity`](identity.es.md) |
+| `Command unavailable or timed out` mientras restaura o compara | Una base grande necesita más de la hora que tiene cada orden. No ha cambiado nada: repite la orden con `--backup-timeout 14400`, que son cuatro horas |
+| `There may be no room` | Libera sitio: hace falta el de otra base más. Es una estimación prudente |
+| `the databases ARE exchanged and the start did not end` | Repite la misma orden, que sigue donde se quedó, o usa `--undo` |
+
+**Cuánto tarda.** En el ensayo, con una base muy pequeña y un equipo muy cargado, la orden entera tardó casi 6 minutos, y Kairos estuvo parado dos y medio. Con más datos, restaurar y comparar tardan más, pero mientras tanto Kairos sigue en marcha.
+
+**Si se corta** porque se apaga el equipo o cierras el terminal, repite la misma orden. Si las bases no se habían intercambiado, vuelve a arrancar lo que había, limpia el intento y empieza de nuevo. Si ya se habían intercambiado, termina.
+
+**En un servidor nuevo** añade `--fresh --accept-unknown`. Necesitas el repositorio, la copia y tres cosas que **no van en ella**: tu `.env`, el directorio de `MEMORY_SECRETS_DIR` y la clave privada. Guárdalas aparte desde hoy. Al acabar, [prepara la copia programada](#prepararla) y [la sonda](operations-monitoring.es.md#ponerla-en-marcha) otra vez.
+
+> **Un `erase-text` posterior no llega a las bases que se conservan**, `agent_memory_before_*` y `agent_memory_undone_*`: guardan sus textos. Cuando estés seguro, bórralas con la orden que se enseña al final, y con ellas el fichero `open-….json` que nombra, que guarda los identificadores de las cuentas de Google. No se puede deshacer.
+
 ### Poner en servicio la base restaurada
 
-Es el camino de vuelta cuando se pierde el servidor o su volumen de datos, o cuando los datos en uso están dañados. Es un procedimiento manual: la copia entra en una segunda base junto a la activa, se compara con su manifiesto y solo entonces las dos intercambian el nombre. La base anterior se conserva hasta que la borres.
+Es el camino de vuelta cuando se pierde el servidor o su volumen de datos, o cuando los datos en uso están dañados. Es el procedimiento manual, por si [la orden](#restaurar-y-poner-en-servicio-con-una-orden) no te sirve: la copia entra en una segunda base junto a la activa, se compara con su manifiesto y solo entonces las dos intercambian el nombre. La base anterior se conserva hasta que la borres.
 
 Si solo falla la versión nueva y los datos están bien, no restaures: usa [`--rollback`](operations-upgrade.es.md#volver-a-la-versión-anterior---rollback).
 
-**Un texto que borraste después de esta copia vuelve con ella**, y la auditoría restaurada no dice que se borró. Repite [`erase-text`](operations-erase.es.md) antes de que nadie use la base restaurada.
+**Un texto que borraste después de esta copia vuelve con ella**, y la auditoría restaurada no dice que se borró. Repite [`erase-text`](operations-erase.es.md) antes de que nadie use la base restaurada. **También vuelven los accesos que retiraste**: claves revocadas, usuarios desactivados y permisos. A mano tienes que cerrarlos tú; la orden de arriba lo hace sola.
 
 Necesitas:
 
@@ -316,7 +364,7 @@ Todo lo escrito después de la copia se pierde. Ejecuta las órdenes desde la ra
 python scripts/rehearse-restore.py --project-name kairos-ops-ensayo --embed-stub
 ```
 
-El nombre debe empezar por `kairos-ops-`. Termina con `restored_and_content_verified`, o con `incomplete: …` si no pudo borrar algo. No usa tu Ollama ni tu instalación, y por eso tampoco demuestra que *tus* copias se restauren: para eso sigue el procedimiento de arriba, al menos cada vez que cambies de destino o de clave.
+El nombre debe empezar por `kairos-ops-`. Restaura una copia cifrada, la pone en servicio con [la orden](#restaurar-y-poner-en-servicio-con-una-orden), vuelve atrás y la restaura en un servidor vacío. Con `--cuts` además corta la orden en cada paso; tarda mucho más. Termina con `restored_and_content_verified`, o con `incomplete: …` si no pudo borrar algo. No usa tu Ollama ni tu instalación, y por eso tampoco demuestra que *tus* copias se restauren: para eso sigue el procedimiento de arriba, al menos cada vez que cambies de destino o de clave.
 
 ## Códigos de error
 
@@ -381,7 +429,7 @@ Los mensajes están en inglés. La copia es buena si ves `The copy is valid` (la
 
 > La copia contiene contraseñas, claves de proveedor y el secreto del cliente de Google. El guion deja la carpeta abierta solo a tu usuario, pero no la cifra. Si el disco no tiene permisos, como muchas memorias USB, lo dice con `WARNING`. Guárdala cifrada y en otro equipo, y no la hagas en una carpeta que se sincronice con la nube, como OneDrive o Dropbox.
 
-**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.12.1.yaml`.
+**Antes de actualizar Kairos**, páralo primero con `docker compose -p kairos stop`, o con el nombre de tu proyecto: la copia lo deja parado, y no se escribe nada entre la copia y la actualización. Si ya has puesto el `kairos-compose.yaml` nuevo en lugar del anterior, da el anterior con `-Compose` o `--compose`, por ejemplo `--compose kairos-compose-0.13.0.yaml`.
 
 **Con Portainer**, ejecuta la orden en una terminal del servidor, porque Portainer no puede parar un stack y copiar sus volúmenes en un solo paso. Reúne en una carpeta el fichero Compose que subiste y un `.env` con las variables que cambiaste en el stack. Después da el nombre del stack y ese fichero:
 

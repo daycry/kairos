@@ -1684,6 +1684,11 @@ class Deployment:
                                   + '. The database was not migrated and the services were not changed.')
 
     def apply(self):
+        self.build_phase()
+        self.start_phase()
+
+    def build_phase(self):
+        """All that a deployment does before it touches the database: what is wrong with the images or the settings is found with the service as it was. `restore-memory.py` begins with it too."""
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
         self.preflight_portal_networks()
@@ -1712,6 +1717,11 @@ class Deployment:
         self.record_current_images()
         self.step('settings')
         self.check_settings(effective.get('services', {}))
+
+    def start_phase(self, copy=True):
+        """The database, the migration and the services. A restore calls it without the `copy`, on the database that it has just put in use: the copy that it came from and the database before it are
+        there already. Its content is not compared either: it was with its manifest, and migrated, before the service stopped; to read it all again would only make the stop longer. After the start the clients
+        send at once what they kept, and it changes with reason."""
         self.step('database')
         self.run(self.compose + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'memory-postgres'])
         name = self.container_name('files')
@@ -1722,9 +1732,10 @@ class Deployment:
         if not existing and not self.args.fresh:
             raise DeploymentError('Expected the existing database; refusing to bootstrap an empty replacement')
         self.report['backup_timeout_seconds'] = self.backup_timeout
-        before = self.long_operator('content-manifest') if existing else None
-        self.step('backup')
-        if existing:
+        before = self.long_operator('content-manifest') if existing and copy else None
+        if copy:
+            self.step('backup')
+        if existing and copy:
             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
             self.report['backup'] = self.long_operator('backup', '--output', f'/backups/kairos-before-{stamp}.dump')
             if self.verify_backup:
@@ -1748,9 +1759,10 @@ class Deployment:
             if not email:
                 self.warn('the account admin was created without a password and has no Google identity linked yet: nobody can sign in to the portal until '
                           '`memory-admin link-identity --username admin --email E` names its Google account')
-        after = self.long_operator('content-manifest')
-        if before:
-            compare_content(before, after)
+        if copy:
+            after = self.long_operator('content-manifest')
+            if before:
+                compare_content(before, after)
         # Decision P-07: fragments for the existing content are queued at deployment. Only `embed` jobs are inserted (no content table is
         # touched, so the manifest checks above and below still hold); the worker started next embeds them, bounded by its own deadline.
         self.step('backfill')

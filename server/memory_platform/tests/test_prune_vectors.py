@@ -314,19 +314,32 @@ class EachDay(VectorDatabase):
         self.assertEqual(self.runs()[-1], {'days': 7, 'deleted': 0}, 'a run that deletes nothing says so as well')
 
     def test_two_workers_at_once_do_it_once(self):
-        gate, real = threading.Barrier(2), Daily._prune
+        """Many times, with both at the claim together and an audit that takes a while to read: whoever gets the turn when the other one has just ended has to see it (with the turn and the look
+        in one statement it did not)."""
+        real = Daily._prune
+        self.sql("INSERT INTO memory.audit_events(action,resource_id) SELECT 'x','y' FROM generate_series(1,60000)")
+        for turn in range(12):
+            gate = threading.Barrier(2)
 
-        def start():
-            gate.wait(10)
-            Daily(Store(self.dsn), 7).run()
-        with patch.object(Daily, '_prune', autospec=True, side_effect=real) as pruned:
-            threads = [threading.Thread(target=start) for _ in range(2)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(30)
-        self.assertEqual(pruned.call_count, 1)
-        self.assertEqual(self.runs(), [{'days': 7, 'deleted': 3}])
+            class Together(Daily):
+                waited = False
+
+                @contextlib.contextmanager
+                def _transaction(self, *limit):
+                    with super()._transaction(*limit) as c:
+                        if not self.waited:
+                            self.waited = True
+                            gate.wait(10)
+                        yield c
+            with self.subTest(turn=turn), patch.object(Daily, '_prune', autospec=True, side_effect=real) as pruned:
+                threads = [threading.Thread(target=Together(Store(self.dsn), 7).run) for _ in range(2)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(30)
+                self.assertEqual(pruned.call_count, 1)
+                self.assertEqual(self.runs(), [{'days': 7, 'deleted': 0 if turn else 3}])
+            self.sql("DELETE FROM memory.audit_events WHERE action='vectors_prune'")
 
     def test_with_zero_days_it_does_nothing_and_the_review_does_not_turn_it_off(self):
         Daily(self.apart, 0).run()

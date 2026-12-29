@@ -32,7 +32,7 @@ Retirar una corrección no devuelve lo que corregía, y un documento retirado no
 
 ### Cómo se borra
 
-`prune_tables` recorre tablas con una clave de una columna. Estas tienen cinco y seis, y van juntas, así que lleva una función propia, `prune_vectors`, en `mp/vectors_prune.py` (nuevo). El informe de `prune-tables` las enseña como una entrada más, `embeddings`, con las filas de las dos tablas.
+`prune_tables` recorre tablas con una clave de una columna. Estas tienen cinco y seis, y van juntas, así que lleva una función propia, `prune_vectors`, en `mp/vectors_prune.py` (nuevo). El informe de `prune-tables` las enseña como una entrada más, `embeddings`, que cuenta grupos.
 
 **La unidad es el grupo** `(project_id, item_id, resource_type, version, model)`: un vector y todos sus fragmentos. Su antigüedad es la fecha **más reciente** de todos ellos. Se borra entero o no se toca. Hace falta porque, al recalcular, un vector igual conserva su fecha y los fragmentos se escriben de nuevo.
 
@@ -51,8 +51,8 @@ Por cada lote, en una transacción con `lock_timeout` de 1 segundo:
 ### Quién la ejecuta
 
 - **Sola, cada día:** una clase nueva, `vectors_prune.Daily`, con la forma de `review.Maintenance`: hilo y conexión propios, transacciones cortas que `stop` puede cancelar, y nunca lanza un error. **No comparte su interruptor**: funciona aunque `MEMORY_ARCHIVE_AFTER_DAYS` sea 0. Al parar, las dos se detienen a la vez, no una tras otra, para caber en los 45 segundos.
-- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock`, busca la última fila `vectors_prune` de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
-- **Sin recorrer la auditoría:** la tabla no tiene índice por acción. Se lee por `id` descendente con un cursor que para en la primera fila de más de 24 horas, y el proceso recuerda cuándo fue la última y no pregunta antes.
+- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock` y, **en otra sentencia**, busca la última fila `vectors_prune` entre las 100.000 más nuevas de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
+- **Sin recorrer la auditoría:** la tabla no tiene índice por acción. Por eso solo se miran las 100.000 filas más nuevas, por `id`. Si en un día hubiera más, la limpieza se repetiría, y no encontraría nada que borrar.
 - **A mano:** `prune-tables`, con `--dry-run`.
 
 `MEMORY_PRUNE_VECTORS_DAYS`: 7 por defecto; de 0 a 36500; 0 apaga la diaria **y** hace que la orden diga `no_window`, como `events` sin plazo. Va en el bloque del servicio (worker y API, porque en el paquete rápido la orden se ejecuta dentro de la API) y en el de retención (`memory-admin` y copia).
@@ -140,7 +140,7 @@ python scripts/restore-memory.py --undo [--apply]
 `Deployment.apply()` se parte en dos métodos sin cambiar lo que hace un despliegue:
 
 - **`build_phase`**: registrar la versión en marcha, etiquetar las imágenes anteriores, construir y `check_settings`, en ese orden. **Acaba ahí.** Así `--rollback` sigue teniendo a dónde volver, y un ajuste rechazado se descubre con el servicio en marcha.
-- **`start_phase`**: levantar PostgreSQL, preparar los volúmenes, mirar si hay usuarios, calcular la huella de antes, copia, migración, cuenta inicial, relleno, arranque y comprobación. Todo eso tiene que ver la base **ya intercambiada**: antes, la huella sería la de la vieja y la orden fallaría al comparar. La copia y la comparación del contenido después de arrancar son opcionales: un despliegue las hace y la restauración las apaga.
+- **`start_phase`**: levantar PostgreSQL, preparar los volúmenes, mirar si hay usuarios, calcular la huella de antes, copia, migración, cuenta inicial, relleno, arranque y comprobación. Todo eso tiene que ver la base **ya intercambiada**: antes, la huella sería la de la vieja y la orden fallaría al comparar. La copia y las comparaciones del contenido son opcionales: un despliegue las hace y la restauración las apaga.
 
 ### Pasos
 
@@ -160,13 +160,14 @@ python scripts/restore-memory.py --undo [--apply]
 - **Marca:** la fecha y seis letras al azar. La base anterior pasa a llamarse `agent_memory_before_<marca>`. Los nombres se comprueban con una expresión fija antes de usarlos en SQL.
 - **Dirección de la base restaurada:** en un fichero, por `MEMORY_DSN_FILE`. Nunca en los argumentos ni con `-e`.
 - **Sitio en disco:** se pide libre tres veces el tamaño de la base actual más el del volcado; sin base actual, diez veces el volcado, que está comprimido. Es una estimación, y la orden lo dice.
-- **En el paso 9 no hay otra copia** de las que hace un despliegue: la copia de origen y la base anterior ya están, y alargaría la parada. El contenido se compara **antes** de arrancar; después, los clientes envían lo que tenían pendiente y la huella cambia con razón.
-- **Volver a arrancar lo que había**, cuando algo falla antes del intercambio, es `docker compose start` de los mismos contenedores. Con `up` se crearían otra vez con las imágenes nuevas sobre una base sin migrar.
+- **En el paso 9 no hay otra copia** de las que hace un despliegue: la copia de origen y la base anterior ya están, y alargaría la parada. El contenido tampoco se vuelve a leer con el servicio parado: ya se comparó con su manifiesto y se migró en los pasos 4 y 5. Después de arrancar no se compara, porque los clientes envían lo que tenían pendiente y la huella cambia con razón.
+- **Una base grande:** los índices de los vectores se construyen con la memoria de la migración (256 MB) y sin paralelo, porque el contenedor tiene 64 MB de memoria compartida. Al acabar se ejecuta `ANALYZE`. Cada orden tiene una hora, y `--backup-timeout` la cambia.
+- **Volver a arrancar lo que había**, cuando algo falla antes del intercambio, es `docker start` de los mismos contenedores, buscados por sus etiquetas: `docker compose start` pide también los servicios de los que dependen, y `memory-migrate` no existe en un despliegue hecho con `deploy-memory.py`. Con `up` se crearían otra vez con las imágenes nuevas sobre una base sin migrar.
 - **Los opcionales** se arrancan con `up` y los ficheros de `recorded_compose_files`, también si la comprobación final falla. Si la sonda estaba en marcha y su clave no vino en la copia, se ejecuta `probe-provision`.
 
 ### Lo que se retiró después de la copia
 
-**La regla: todo lo que en la copia da acceso y en la actual no está, o está más limitado, se cierra. Solo se quita, nunca se da.** Es una sola orden de `memory-admin`, `restore-withdrawn`, que lee la base actual y escribe en la restaurada, como `restore-check` con sus dos direcciones. Todo va en una transacción de la restaurada, menos los borrados, que tienen las suyas.
+**La regla: todo lo que en la copia da acceso y en la actual no está, o está más limitado, se cierra. Solo se quita, nunca se da.** Es una sola orden de `memory-admin`, `restore-withdrawn`, que lee la base actual y escribe en la restaurada, como `restore-check` con sus dos direcciones. Todo va en una transacción de la restaurada, menos los borrados, que tienen las suyas. Los permisos y proyectos de una clave no se comparan: no cambian nunca después de crearla.
 
 La lógica está en `mp/restoring.py`. Las escrituras de permisos van en `store_access.py`, que es la puerta que admite `test_auth_cache`; las lecturas nuevas se añaden a su lista con el motivo.
 
@@ -174,7 +175,6 @@ La lógica está en `mp/restoring.py`. Las escrituras de permisos van en `store_
 |---|---|---|
 | Claves revocadas, y claves que ya no existen | Por `id` | `revoked_at` |
 | Claves rotadas o con menos plazo | `replaced_by`, `expires_at` | Se copian el plazo **menor** y `replaced_by` |
-| Claves con menos permisos o proyectos | `scopes`, `project_ids` | La intersección; si queda vacía, se revoca |
 | Sesiones del portal | **Todas** | Se cierran. Volver a entrar cuesta un clic |
 | Usuarios desactivados | `disabled` | `disabled` |
 | Administradores que dejaron de serlo | `is_admin` | Se quita |
@@ -200,48 +200,52 @@ Se saben por las marcas que dejan, no por la auditoría, que se poda. Van **ante
 - Llama a las funciones de `erase-text` con el motivo fijo `text erased`, hecho solo de palabras admitidas. El `ANALYZE` de sus tablas, una vez al final.
 - **Los proyectos retirados del todo** (`kairos-it-retire`) no se repiten: son de pruebas de integración. Sus claves sí se cierran.
 
-### Si la base actual no se puede leer
+### Si la base actual no lo sabe todo
 
-No hay nada con que comparar. La orden lo dice y se detiene antes de parar nada. Con `--accept-unknown` sigue: cierra sesiones, invitaciones, enlaces, ofertas y autorizaciones, y **revoca todas las claves** salvo que se añada `--keep-keys`. Avisa de lo que no puede saber: usuarios desactivados, permisos e identidades retirados, y textos borrados. Recuerda repetir los `erase-text` apuntados. Una base ilegible tampoco se renombra si PostgreSQL no lo permite: entonces la restaurada entra en un volumen nuevo solo con la guía manual, y la orden lo dice.
+Pasa cuando no se puede leer, cuando está vacía y cuando **la copia se hizo en un tiempo que la base en uso no vivió**, porque entonces se usaba otra. Para saberlo, el estado guarda esos tiempos (`missing`) y cada orden se los pasa a la siguiente:
+
+- **Al restaurar:** los de la base en uso, más el que va de la fecha de la copia al intercambio. Si no se sabía todo, ese empieza en el principio.
+- **Al volver atrás:** los que tenía la base anterior, más el que va del intercambio de la restauración al del `--undo`.
+
+Una copia de dentro de un tiempo así no se conoce. Si es el de la última restauración y su base apartada existe, esa sí lo sabe: la orden pide volver atrás primero.
+
+Solo una base dañada es ilegible (`restore_in_use_unreadable`). Un fallo de Docker o un plazo agotado no lo es: la orden se detiene sin cambiar nada.
+
+La orden lo dice y se detiene antes de parar nada. Con `--accept-unknown` sigue: cierra sesiones, invitaciones, enlaces, ofertas y autorizaciones, y **revoca todas las claves** salvo que se añada `--keep-keys`. Además retira lo que la base en uso sí dice, solo de los usuarios y proyectos que están en las dos, y repite los borrados que puede reconocer. No cambia ningún dueño. Un proyecto borrado entero que en la copia ya consta como borrado queda en duda, porque pudo seguir usándose: se decide con `--project-erased` o `--project-kept`. Antes de parar avisa de lo que no puede saber: usuarios desactivados, permisos e identidades retirados, y textos borrados. Recuerda repetir los `erase-text` apuntados. Una base ilegible tampoco se renombra si PostgreSQL no lo permite: entonces la restaurada entra en un volumen nuevo solo con la guía manual, y la orden lo dice.
 
 ### Volver atrás
 
 `--undo` pone otra vez en servicio la base anterior, con los pasos 5 a 9 y estas diferencias:
 
 - Comprueba `content-manifest` de la anterior **antes** de migrarla. Si no lo supera, se niega y no para nada.
-- **Solo repite lo que pasó después del intercambio.** La anterior es más nueva que la copia: tiene claves, permisos, identidades y textos que la restaurada nunca tuvo, y no hay que quitarlos. Por eso, justo antes del intercambio, la restauración guarda en `restore-open.json` cómo quedó la restaurada:
-  - lo que estaba **abierto**, con su estado: usuarios activos, administradores, permisos, identidades con su usuario, dueños, claves con su plazo, invitaciones, enlaces y ofertas;
-  - los borrados: el último `id` de `audit_events` y las versiones ya marcadas.
-- `--undo` cierra en la anterior solo lo que **pasó de abierto a cerrado desde entonces**, y repite solo los borrados que no estaban en esa lista. Un cierre que ya venía de la copia no cuenta: alguien pudo reabrirlo antes de restaurar. El plazo menor de una clave que está en las dos sí se copia siempre.
-- **Una memoria borrada entera** desde el intercambio, es decir, con todas sus versiones marcadas, se borra **entera** en la anterior, que puede tener versiones que la copia no traía. Si solo se borraron algunas, se repiten esas.
+- **Solo repite lo que pasó después del intercambio.** La anterior es más nueva que la copia: tiene claves, permisos, identidades y textos que la restaurada nunca tuvo, y no hay que quitarlos. Por eso, justo antes del intercambio, la restauración guarda en `open-<marca>.json` el momento y lo que quedó **abierto** en la restaurada: usuarios activos, administradores, permisos, identidades con su usuario, dueños, claves con su plazo, invitaciones, enlaces y ofertas. Solo la restauración escribe ese fichero; un `--undo` que falla no lo cambia.
+- `--undo` cierra en la anterior lo que **pasó de abierto a cerrado desde entonces**, y también lo que se abrió y se cerró después, que solo dice la auditoría. A una persona invitada otra vez la reconoce por su cuenta de Google. Un cierre que ya venía de la copia no cuenta: alguien pudo reabrirlo antes de restaurar. El plazo menor de una clave que está en las dos sí se copia siempre.
+- **Los borrados** salen de lo que la base en uso borró desde ese momento. Una versión se busca por su evento, nunca por su número: cada base pudo escribir su propia versión 2. El evento de una extracción sale de ese número, así que en ella cuenta también **el instante**; el de una persona o un cliente, no, porque pudo enviarse a las dos. Una memoria o un proyecto borrados enteros se borran enteros.
+- **Si el evento se podó**, nadie puede saberlo: la orden nombra las versiones y se detiene antes de parar nada. Con `--accept-unknown` sigue y las deja.
+- Lo que está abierto en la anterior y no en la que se usa se queda, y la orden dice cuánto es.
 - Las sesiones del portal se cierran todas.
-- **Si falta `restore-open.json`, se niega.** Con la regla general podría borrar texto legítimo.
+- **Si falta `open-<marca>.json`, se niega.** Con la regla general podría borrar texto legítimo.
 - El fichero tiene identificadores, estados y fechas; ningún texto, correo ni huella de clave.
 - Antes de seguir dice cuántas memorias y documentos se escribieron desde la restauración, porque dejarán de verse.
 - La restaurada se conserva, con el nombre `agent_memory_undone_<marca>`.
 
 ### Cortes
 
-`restore-status.json`, en la carpeta privada, solo para el usuario: orden (`copy` o `undo`), marca, huella de la copia, paso, y servicios que estaban en marcha con sus ficheros de Compose. Se escribe **antes** de cada paso y acaba en `complete`. No tiene direcciones ni claves.
+`status.json`, en `restore-<proyecto>`, dentro del **directorio de los secretos**, que ya es privado y está fuera del repositorio y de la nube. Guarda la orden (`copy` o `undo`), la marca, el paso, los servicios que estaban en marcha con sus ficheros de Compose, y la última restauración que acabó bien. Se escribe **antes** de cada paso y acaba en `complete`. No tiene direcciones ni claves.
 
-Al repetir la orden con un estado sin completar:
+Al repetir cualquier orden con un estado sin completar, primero para los contenedores que siguieran trabajando para la que se cortó. Después manda lo que hay en PostgreSQL: en `copy`, existe `agent_memory_before_<marca>`; en `undo`, `agent_memory_undone_<marca>`.
 
-- Con otra copia, se niega y enseña cómo seguir o deshacer.
-- **`--undo` después de una restauración a medias:** si el intercambio se hizo, lo deshace. Si no, vuelve a arrancar lo que había, limpia ese intento y termina.
-- La lista de servicios en marcha es la del **primer** intento; no se vuelve a mirar.
-- Manda lo que hay en PostgreSQL: en `copy`, existe `agent_memory_before_<marca>`; en `undo`, `agent_memory_undone_<marca>`. Si existe, el intercambio se hizo y se sigue por el paso 9. Si no, se empieza otra vez.
-- La `memory_restore_<marca>` incompleta **de ese intento** se borra. No es la base anterior ni una copia, y tiene textos en claro. Con su nombre exacto, y nunca otra.
-- El volcado en claro se borra al empezar.
-
-`ISOLATED_PRIVATE_FILES` gana los dos ficheros, sus temporales y la carpeta del volcado.
+- **Si existe, el intercambio se hizo:** acaba esa orden por el paso 9 y dice que se repita la nueva. `--undo` sigue y la deshace.
+- **Si no, no se intercambió nada:** arranca lo que había, con la lista del primer intento, borra la `memory_restore_<marca>` **de ese intento** y su volcado, y empieza de nuevo, con la copia que sea. `--undo` termina ahí: nunca deshace una restauración anterior a la que se cortó.
+- Un intento que falla no quita la vuelta atrás de la última restauración que acabó bien.
 
 ### La clave privada y el volcado
 
-- Todo lo que se monta pasa por una carpeta de la orden con permisos 0700: el volcado, también si llegó sin cifrar, su manifiesto y las direcciones de las bases. Cada fichero va en 0444 y se monta **él solo**, no la carpeta: así lo lee el usuario 10001 de los contenedores, y nadie más del equipo. Es lo que ya se hace con los secretos (`scripts/memory-admin.py`).
+- Todo lo que se monta pasa por esa carpeta, con permisos 0700: el volcado, también si llegó sin cifrar, su manifiesto y las direcciones de las bases. Cada fichero va en 0444 y se monta **él solo**, no la carpeta: así lo lee el usuario 10001 de los contenedores, y nadie más del equipo. Es lo que ya se hace con los secretos (`scripts/memory-admin.py`).
 - La clave se monta de solo lectura en un contenedor sin red, que en Linux y macOS se ejecuta con el usuario del dueño del fichero, sin cambiarle los permisos. Recibe la copia cifrada por la entrada estándar y devuelve el volcado por la salida. Una copia de `volume:` la lee antes el usuario 10001.
 - La salida del descifrado se escribe directamente a un fichero, en binario: `Deployment.run` la leería como texto.
 - La carpeta se borra **al final, también si algo falla**, y al empezar si quedó de un corte.
-- La carpeta no puede estar en una sincronizada con la nube: se usa la misma comprobación que para los secretos. Si `.private` lo está, la orden pide `--work-dir`.
+- La carpeta, `restore-<proyecto>/work`, está dentro del directorio de los secretos, que ya se rechaza si se sincroniza con la nube.
 
 ### Servidor nuevo
 
@@ -258,10 +262,15 @@ No borra la base anterior, la deshecha ni ninguna copia. **Esas bases conservan 
 - **Un documento muy largo** sigue ocupando el carril del worker, aunque ya no hace esperar a quien busca.
 - **La misma memoria vuelta a crear con el mismo identificador** en el instante en que se borran los vectores de una que ya no tenía fila: el identificador es un UUID al azar, y no se protege.
 - **Con `--keep-keys` y la base ilegible**, una clave revocada después de la copia vuelve a valer. La orden lo dice antes.
-- **Repetir muchos borrados** alarga la parada. La orden dice cuántos son antes de parar.
+- **Una memoria extraída y borrada entera después de restaurar**, si las dos bases la extrajeron de textos distintos con el mismo número de versión, se borra también en la anterior al volver atrás. El texto de la persona se conserva.
+- **Repetir muchos borrados** alarga la parada: cada uno recorre los textos de su proyecto. La orden dice cuántos son antes de parar. También se vuelve a leer, ya parado, lo borrado en la base en uso. Se podría adelantar parte con Kairos en marcha; no está medido con bases grandes.
+- **Compactar el índice de una base muy grande** puede llevar más de lo medido, que fue con 15.000 vectores: `autovacuum` junta varios días de limpieza. Va a su ritmo y no bloquea las búsquedas.
+- **Una búsqueda de más de 1.500 caracteres** mientras se indexa un documento hace esperar a las demás, como en la 0.13.0.
 - **Un proyecto borrado entero, con la auditoría podada y sin ninguna memoria en la actual ni lista `erased`**, no se reconoce. Hace falta una copia de más de un año, con el plazo por defecto.
 - **En un servidor de un solo procesador** los dos turnos comparten el único que hay: la búsqueda tardará más que en las medidas, hechas con dos.
 
 ## 6. Revisión
 
-Primera vuelta, 2026-12-28, antes de programar: 4 Critical, todos en la sección 4, y 15 Important. Este texto los recoge. Segunda vuelta, el mismo día: secciones 1 y 3 aprobadas; 1 Critical nuevo en `--undo` y 7 Important, recogidos también. Tercera vuelta: **aprobado**, sin ningún Critical; los 2 Important que quedaban están escritos. Lo que se quitó por innecesario: el bloqueo de sesión, el reintento de conexión, el fichero intermedio de la restauración, la copia extra al restaurar y el borrado de trabajos terminados.
+Primera vuelta, 2026-12-28, antes de programar: 4 Critical, todos en la sección 4, y 15 Important. Este texto los recoge. Segunda vuelta, el mismo día: secciones 1 y 3 aprobadas; 1 Critical nuevo en `--undo` y 7 Important, recogidos también. Tercera vuelta: **aprobado**, sin ningún Critical; los 2 Important que quedaban están escritos. Revisión del código, 2026-12-29, por dos revisores independientes: 3 Critical en la primera vuelta y ninguno en la segunda, con 4 Important de seguridad. Todos están corregidos, cada uno con su prueba. Revisión de rendimiento, el mismo día, por otro: ningún Critical y 2 Important, las dos en la restauración de bases grandes (los índices y la lectura con el servicio parado), corregidas; de lo menor, lo que no se arregló está en la sección 5.
+
+Lo que se quitó por innecesario: el bloqueo de sesión, el reintento de conexión, el fichero intermedio de la restauración, la copia extra al restaurar y el borrado de trabajos terminados.

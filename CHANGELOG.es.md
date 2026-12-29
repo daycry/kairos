@@ -2,9 +2,40 @@
 
 Aquí se recogen los cambios relevantes de Kairos. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada sección sale de un ledger de `docs/roadmap/`, que tiene el detalle y la evidencia completos. La versión en inglés es [CHANGELOG.md](CHANGELOG.md).
 
-El servidor y kairos-mcp están en la versión 0.13.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.13.0.
+El servidor y kairos-mcp están en la versión 0.14.0. El cliente anterior, el CLI `@daycry/kairos`, está retirado: la 0.4.2 es su última versión, nunca se publicó en npm y lo sustituye [`kairos-mem`](https://github.com/daycry/kairos-mem). El MCP interno, en desuso, sigue disponible en la 0.14.0.
 
 ## [Sin publicar]
+
+## [0.14.0] - 2026-12-29
+
+**Kairos está listo para correr siempre en un servidor: buscar no espera, la base de datos no crece sin necesidad y una copia se restaura con una orden.**
+
+La base de datos sigue en la versión 24 del esquema. Cómo actualizar [la instalación rápida](packaging/standalone/README.es.md#actualizar-desde-la-0130) y [el despliegue avanzado](docs/operations-upgrade.es.md#actualizar).
+
+### Cambiado — Quien busca no espera a la indexación (ready-for-vps, T-04 y T-05)
+
+- **En el paquete rápido**, una búsqueda ya no espera mientras se indexa un documento. Medido con 2 procesadores: su vector pasó de 2,8 segundos a 0,1, y con ocho búsquedas a la vez, de 12 a 0,8. No hay que volver a indexar nada.
+- **Una búsqueda igual no vuelve a calcular su vector** durante cinco minutos, por ejemplo con «Ver más». No guarda ningún texto, y los permisos se miran cada vez. [Cómo funciona](docs/operations-tuning.es.md#varias-búsquedas-a-la-vez).
+- **`MEMORY_EMBED_QUERY_SLOTS`**, en el despliegue avanzado, dice cuántas búsquedas preguntan a Ollama a la vez.
+
+### Añadido — La base de datos no guarda lo que nadie usa (ready-for-vps, T-02 y T-03)
+
+- **Una vez al día el worker borra los vectores** de versiones anteriores y de lo retirado o sustituido. **No se pierde ningún texto**, y lo que vuelve de la papelera se indexa otra vez solo. [Cómo funciona](docs/operations-tuning.es.md#los-vectores-que-ya-no-usa-nadie).
+- **`MEMORY_PRUNE_VECTORS_DAYS`** cambia los días (7), y `0` lo apaga.
+
+### Añadido — Restaurar una copia con una orden, en el despliegue avanzado (ready-for-vps, T-08 y T-09)
+
+- **`scripts/restore-memory.py`** restaura una copia, la compara y la pone en servicio. La base anterior se conserva, y `--undo` vuelve a ella. En un servidor nuevo, una orden instala y restaura. [Cómo se usa](docs/operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden).
+- **Lo que retiraste después de la copia no vuelve:** textos borrados para siempre, claves revocadas, usuarios desactivados y permisos quitados. Con el procedimiento manual sí volvían.
+
+### Corregido — PostgreSQL ya no se reinicia con el equipo muy cargado
+
+- Cuando una comprobación de salud agotaba su plazo, PostgreSQL podía tomarla por un fallo propio y reiniciarse, y se cortaban todas las conexiones. Pasaba en todas las versiones anteriores.
+
+### Cambiado — Hasta 50 trabajos fallidos se reintentan con una petición (ready-for-vps, T-06 y T-07)
+
+- **Inicio** enviaba una petición por trabajo y gastaba el límite de quien pulsaba el botón.
+- **Para clientes.** [`POST /v1/jobs/retry`](docs/integration.es.md#reintentar-varios-trabajos-con-una-petición).
 
 ## [0.13.0] - 2026-12-28
 

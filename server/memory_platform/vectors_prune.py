@@ -14,10 +14,10 @@ from .review import RUN_TIMEOUT, Maintenance
 from .store_vectors import current_resource
 
 AUDIT_ACTION = 'vectors_prune'
-DAILY_MAX = 10_000  # groups in one daily run: to delete them takes less than a second, and the vacuum of the index after it a minute (measured, plan of ready-for-vps)
+DAILY_MAX = 10_000  # groups in one daily run: to delete them takes less than a second, and the vacuum of the index after it a minute with 15,000 vectors (measured, plan of ready-for-vps). With more it takes longer, and autovacuum joins several days
 PAGE = 2_000  # rows that one statement reads
 BATCH = 200  # groups of one transaction
-PAUSE = 0.05  # seconds between two of them, for whoever waits
+PAUSE = 0.05  # seconds between two of them, and between two pages, for whoever waits
 LOOKED_AT = 100_000  # the newest rows of the audit in which the last run is looked for: no index has the action. In a day with more, it runs again, and finds nothing to do
 KEYS = ('project_id', 'item_id', 'resource_type', 'version', 'model')
 
@@ -32,15 +32,15 @@ _NOBODY = (None,) * 8  # the filters of `current_resource`: category and tags, f
 
 
 _CHOOSE = f"""g AS MATERIALIZED (SELECT DISTINCT {_columns} FROM read)
-    SELECT {_columns},(SELECT count(*) FROM read) AS rows,{_STALE}"""
+    SELECT {_columns},(SELECT count(*) FROM read) AS rows,"""
 _AFTER = f'WHERE ({_columns})>(%s,%s,%s,%s,%s)'
 # One page of each table in the order of its key, and which of its groups are stale: from the start, and after a group. The groups of the fragments are only those without a vector: the others came
-# with it. The tables are spelled out: `test_auth_cache` reads here which ones this module touches.
+# with it, and that is asked first, because it is the cheap question. The tables are spelled out: `test_auth_cache` reads here which ones this module touches.
 PAGES = (
     [f"""WITH read AS MATERIALIZED (SELECT {_columns} FROM memory.embeddings {seek} ORDER BY {_columns} LIMIT %s),
-        {_CHOOSE} AS stale FROM g ORDER BY {_columns}""" for seek in ('', _AFTER)],
+        {_CHOOSE}{_STALE} AS stale FROM g ORDER BY {_columns}""" for seek in ('', _AFTER)],
     [f"""WITH read AS MATERIALIZED (SELECT {_columns} FROM memory.embedding_chunks {seek} ORDER BY {_columns} LIMIT %s),
-        {_CHOOSE} AND NOT EXISTS (SELECT 1 FROM memory.embeddings v WHERE {_same.format('v')}) AS stale FROM g ORDER BY {_columns}""" for seek in ('', _AFTER)],
+        {_CHOOSE}NOT EXISTS (SELECT 1 FROM memory.embeddings v WHERE {_same.format('v')}) AND {_STALE} AS stale FROM g ORDER BY {_columns}""" for seek in ('', _AFTER)],
 )
 
 
@@ -50,12 +50,14 @@ def _stale_groups(store, cutoff):
         after = None
         while True:
             with store.transaction() as c:
+                c.execute("SELECT set_config('jit','off',true)")  # to compile each page costs more than to read it
                 page = c.execute(following if after else first, (*(after or ()), PAGE, cutoff, *_NOBODY)).fetchall()
             if page:
                 after = tuple(page[-1][key] for key in KEYS)
                 yield [tuple(row[key] for key in KEYS) for row in page if row['stale']]
             if not page or page[0]['rows'] < PAGE:
                 break
+            time.sleep(PAUSE)
 
 
 # Never waits. Not FOR SHARE: the worker holds the memory with it while it writes its vectors, and both would come in.
@@ -142,10 +144,10 @@ def prune_vectors(store, days, *, limit=None, dry_run=False, now=None):
 
 
 # Whoever gets a row back does the run of the day. The lock is of this transaction only; the row, which stays `interrupted` until the end is written, is what keeps the other workers out, and a worker
-# that starts again and again from cleaning again and again.
+# that starts again and again from cleaning again and again. They are two statements: with only one, whoever gets the turn when the other one has just ended would look at the audit as it was before.
+TURN = f"SELECT pg_try_advisory_xact_lock(hashtextextended('{AUDIT_ACTION}',0)) AS mine"
 CLAIM = f"""INSERT INTO memory.audit_events(action,resource_id) SELECT '{AUDIT_ACTION}','{{"error":"interrupted"}}'
-    WHERE pg_try_advisory_xact_lock(hashtextextended('{AUDIT_ACTION}',0))
-      AND NOT EXISTS (SELECT 1 FROM (SELECT action,happened_at FROM memory.audit_events ORDER BY id DESC LIMIT {LOOKED_AT}) recent
+    WHERE NOT EXISTS (SELECT 1 FROM (SELECT action,happened_at FROM memory.audit_events ORDER BY id DESC LIMIT {LOOKED_AT}) recent
                       WHERE recent.action='{AUDIT_ACTION}' AND recent.happened_at>clock_timestamp()-interval '1 day') RETURNING id"""
 
 
@@ -162,7 +164,7 @@ class Daily(Maintenance):
             return
         try:
             with self._transaction() as c:
-                row = c.execute(CLAIM).fetchone()
+                row = c.execute(TURN).fetchone()['mine'] and c.execute(CLAIM).fetchone()
             if row:
                 self._prune(row['id'])
         except Exception as exc:

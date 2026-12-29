@@ -55,6 +55,7 @@ PLACES = {
     ('store_graph.py', 'GraphMixin.get_native_fact'): (1, 0, 'by identifier: shown and marked'),
     ('store_vectors.py', 'CURRENT_RESOURCE'): (2, 1, 'the other one is the memory it was extracted from'),
     ('store_vectors.py', 'VectorsMixin._vector_candidates'): (2, 1, 'the other one is the memory it was extracted from'),
+    ('restoring.py', 'erased_since'): (1, 0, 'whether a memory was extracted from another one, archived or not: what was erased is erased again'),
     ('review.py', 'page'): (1, 1, ''),
     # What writes, extracts and embeds
     ('store_ingest.py', 'IngestMixin._protect_validated'): (1, 0, 'a permission'),

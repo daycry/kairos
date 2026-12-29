@@ -467,7 +467,7 @@ class WritersEmptyTheCacheTests(unittest.TestCase):
     def test_no_function_opens_a_savepoint_without_the_helper_whatever_the_connection_is_called(self):
         # a savepoint is `<connection>.transaction()` inside a transaction. The receivers that are NOT a connection: the store (`self`, `self.store`, `store`) and the three places that open one
         allowed = {'self', 'self.store', 'store'}
-        reviewed = {('store.py', 'connection'), ('admin.py', 'restored'), ('auth_scope.py', 'c')}
+        reviewed = {('store.py', 'connection'), ('admin.py', 'restored'), ('restoring.py', 'restored'), ('auth_scope.py', 'c')}
         for file in sorted(PACKAGE.glob('*.py')):
             source = file.read_text(encoding='utf-8')
             tree = ast.parse(source)
@@ -565,7 +565,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('admin.py', 'store_fingerprints'): 'operator command on a direct connection', ('admin.py', 'inspect_store'): 'operator command', ('admin.py', 'content_manifest'): 'operator command',
         ('backup.py', 'create_backup'): 'operator command: one exported snapshot for the fingerprints and the dump', ('admin.py', 'mark_stale_unchunked'): 'operator command', ('admin.py', 'backfill_chunks'): 'operator command', ('admin.py', 'prune_tables'): 'operator command', ('admin.py', 'main'): 'operator command',
         ('erasure.py', 'resolve'): 'operator command (admin erase-text): finds what the command names (T-15)', ('erasure.py', 'rehearse'): 'operator command (admin erase-text): counts in a READ ONLY transaction (T-15)',
-        ('erasure.py', '_refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables of what it erases, after `_erase` proved who asked (T-15)',
+        ('erasure.py', 'refresh_statistics'): 'operator command (admin erase-text): ANALYZE of the tables of what it erases, after `_erase` proved who asked (T-15)',
         ('erasure.py', '_short_waits'): 'operator command (admin erase-text): looks at who waits for the erasure and cancels that statement (T-15)', ('erasure.py', 'look'): 'the thread of `_short_waits` (T-15)',
         ('auth.py', 'authenticate_bearer'): 'it IS the credential check (reads the key itself, every request, no cache)', ('auth.py', 'authenticate_session'): 'it IS the credential check',
         ('auth.py', 'save_write_quota'): 'writes the count of the daily quota of a key that `authenticate_bearer` already proved; it resolves no permission (T-56)',
@@ -589,6 +589,15 @@ class EveryTransactionTests(unittest.TestCase):
         ('vectors_prune.py', '_stale_groups'): 'the daily clean-up of the worker and `admin prune-tables`: which vectors are of nothing current. No actor, and it answers nobody (T-02 of ready-for-vps)',
         ('vectors_prune.py', '_delete'): 'the same: deletes vectors that are computed again from the text, never a text nor an access',
         ('vectors_prune.py', 'prune_vectors'): 'the same: reads the clock of the database',
+        ('restoring.py', 'open_state'): 'operator command (`admin restore-withdrawn`), on a direct connection: lists what gives access in each of the two databases, to close in one what is not open in the other',
+        ('restoring.py', 'erased_state'): 'operator command (`admin restore-withdrawn`), on a direct connection: lists what was erased for good in each of the two databases',
+        ('restoring.py', 'erase_again'): 'operator command (`admin restore-withdrawn`), on a direct connection: finds the administrator that the erasure is written under; `erasure.erase` checks it',
+        ('restoring.py', 'withdraw'): 'operator command (`admin restore-withdrawn`), on a direct connection: only takes access away, in a database that nobody uses yet',
+        ('restoring.py', 'closed_since'): 'operator command (`admin restore-withdrawn`), on a direct connection: what the audit of the database in use says that was closed since, to close it in the other one',
+        ('restoring.py', 'erasures'): 'operator command (`admin restore-withdrawn`), on a direct connection: what the database in use says that it erased',
+        ('restoring.py', 'erased_since'): 'operator command (`admin restore-withdrawn`), on a direct connection: the same for what was erased for good',
+        ('restoring.py', 'clock'): 'operator command (`admin restore-withdrawn`), on a direct connection: reads the clock of the database',
+        ('restoring.py', 'missing_users'): 'operator command (`admin restore-withdrawn`), on a direct connection: counts the users that the restored database does not have',
         ('review.py', '_transaction'): 'the daily look of the worker (`Maintenance`): which projects are due, their proposals and how it went. No actor, and it archives nothing (T-11 of memory-learning)',
         ('store_auth.py', 'migrate'): 'schema', ('store_auth.py', 'bootstrap_user'): 'creates the first actor',
         ('store_access.py', 'operator_set_disabled'): 'operator command (admin disable-user/enable-user): no request actor; the writer it shares with the route (`_set_disabled`) checks the actor when there is one', ('store_jobs.py', 'stored_item_vector'): 'worker, no actor',
@@ -671,6 +680,10 @@ READ_EXCEPTIONS = {
     ('store_access.py', 'AccessMixin._revoke_token'): ({'api_keys'}, False, 'takes the user of the token it revokes, only to audit it; whoever calls proved the token or the code it came from (T-63, T-64)'),
     ('store_access.py', 'AccessMixin.operator_revoke_legacy_keys'): ({'api_keys'}, False, 'operator command: finds the keys of before that it ends or, with `--dry-run`, lists with their owner; nobody is authorized by it (T-71)'),
     ('store_access.py', 'AccessMixin.rotate_key'): ({'api_keys'}, False, 'reads the key it rotates as the resource (its owner, to lock that row and to tell the owner from anyone else; its name, projects, permissions and state, to copy them and to refuse a revoked, expired or rotated one); the caller is decided by `_active`, by `_global_admin` when it is not the owner and by `_delegate` on the projects and permissions of that key, before the locks and again after them'),
+    ('restoring.py', 'open_state'): ({'is_admin', 'is_admin:row', 'project_grants', 'api_keys'}, False, 'operator command (`admin restore-withdrawn`), on a direct connection: everything that gives access, as the resource compared; nobody is authorized by it'),
+    ('restoring.py', '_administered'): ({'is_admin'}, False, 'operator command (`admin restore-withdrawn`), on a direct connection: whether an administrator that can sign in is left; it only refuses, and authorizes nobody'),
+    ('restoring.py', 'erase_again'): ({'is_admin'}, False, 'operator command (`admin restore-withdrawn`), on a direct connection: finds the administrator that the erasure is written under, as `probe.admin_actor` does'),
+    ('store_access.py', 'close_access'): ({'is_admin'}, False, 'operator command (`admin restore-withdrawn`), on a direct connection: WRITES `is_admin=false`; no request is being decided'),
     ('admin.py', 'family_in_use'): ({'api_keys'}, False, 'operator command (admin prune-tables): the condition that keeps a dead token while another key counts its quota in it; nobody is authorized by it (T-70)'),
     ('probe.py', 'probe_state'): ({'project_grants', 'is_admin'}, False, _PROBE + 'it reads whether the probe project already has grants of another actor and whether the service actor is an administrator, to refuse to adopt them'),
     ('probe.py', 'admin_actor'): ({'is_admin'}, False, _PROBE + 'it finds the administrator the command acts as (named by the operator, or the first one), no request is being decided'),
