@@ -17,7 +17,7 @@ generacion:
 | | |
 |---|---|
 | **Fecha** | 2026-12-28 |
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Tipo** | Mejora |
 | **Prioridad** | Media |
 | **Solicitante** | Daycry |
@@ -121,7 +121,7 @@ Los rellenan T-01 y T-10.
 
 | Medida | Antes | Después |
 |---|---|---|
-| Espacio de los vectores de 5.000 memorias con 3 versiones: dos de cada tres sobran | 120 MB, unos 8 KB cada uno | — |
+| Espacio de los vectores de 5.000 memorias con 3 versiones: dos de cada tres sobran | 120 MB, unos 8 KB cada uno | La limpieza borra los que sobran, 10.000 al día como mucho. PostgreSQL reutiliza el sitio, pero no encoge el fichero |
 | Búsqueda por significado en esa base (40 búsquedas) | mediana 329 ms · p95 411 ms | Tras borrar a mano los que sobran: mediana 262 ms · p95 358 ms, con la misma respuesta en 39 de 40 |
 | Acierto de la búsqueda con el índice frente a la exacta (3.000 memorias con 3 versiones) | 99,88 % | 100 % |
 | Borrar 10.000 vectores y compactar después el índice | — | 0,4 s y 56 s: por eso la limpieza diaria lleva un tope |
@@ -131,7 +131,7 @@ Los rellenan T-01 y T-10.
 | Memoria máxima del servicio de embeddings, con todo a la vez | 665 MB | 671 MB |
 | Vector de una búsqueda, con conexión nueva y con una abierta (medianas de 40, equipo cargado) | 147 ms y 69 ms: la 0.13.0 abre una nueva cada vez | 65 ms: la conexión queda abierta |
 | Peticiones para reintentar 50 trabajos | 51: una para leerlos y 50 para reintentarlos (leído, no medido) | 1 |
-| Tiempo de la restauración completa, con el servicio parado (base muy pequeña, equipo al 100 %) | A mano, sin medir | 342 s en total, 154 s de ellos con el servicio parado |
+| Tiempo de la restauración completa, con el servicio parado (base muy pequeña, equipo al 100 %) | A mano, sin medir | Dos ensayos: 342 s y 424 s en total, con 154 s y 198 s de servicio parado. En el segundo corrían a la vez otros ensayos |
 
 ## Qué queda fuera
 
