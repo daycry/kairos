@@ -260,7 +260,7 @@ python scripts/restore-memory.py --undo --apply
 | `There may be no room` | Make room: it takes as much as another database. It is a cautious estimate |
 | `the databases ARE exchanged and the start did not end` | Repeat the same order, which goes on where it stopped, or use `--undo` |
 
-**How long it takes.** In the rehearsal, with a very small database and a very loaded computer, the whole order took almost 6 minutes, and Kairos was stopped for two and a half of them. With more data, restoring and comparing take longer, but Kairos keeps running meanwhile.
+**How long it takes.** In the rehearsal, with a very small database and a very loaded computer, the whole order took between 6 and 7 minutes, and Kairos was stopped for about three of them. With more data, restoring and comparing take longer, but Kairos keeps running meanwhile.
 
 **If it is cut** because the machine goes off or you close the terminal, repeat the same order. If the databases had not been exchanged, it starts again what there was, cleans the attempt and begins anew. If they had, it ends.
 

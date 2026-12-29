@@ -260,7 +260,7 @@ python scripts/restore-memory.py --undo --apply
 | `There may be no room` | Libera sitio: hace falta el de otra base más. Es una estimación prudente |
 | `the databases ARE exchanged and the start did not end` | Repite la misma orden, que sigue donde se quedó, o usa `--undo` |
 
-**Cuánto tarda.** En el ensayo, con una base muy pequeña y un equipo muy cargado, la orden entera tardó casi 6 minutos, y Kairos estuvo parado dos y medio. Con más datos, restaurar y comparar tardan más, pero mientras tanto Kairos sigue en marcha.
+**Cuánto tarda.** En el ensayo, con una base muy pequeña y un equipo muy cargado, la orden entera tardó entre 6 y 7 minutos, y Kairos estuvo parado unos tres. Con más datos, restaurar y comparar tardan más, pero mientras tanto Kairos sigue en marcha.
 
 **Si se corta** porque se apaga el equipo o cierras el terminal, repite la misma orden. Si las bases no se habían intercambiado, vuelve a arrancar lo que había, limpia el intento y empieza de nuevo. Si ya se habían intercambiado, termina.
 

@@ -15,7 +15,7 @@ verificacion: obligatoria
 
 | | |
 |---|---|
-| **Estado** | en-progreso |
+| **Estado** | completado |
 | **Fecha** | 2026-12-28 |
 | **Plan** | [`improvement-plan.md`](./improvement-plan.md) |
 
@@ -29,18 +29,18 @@ verificacion: obligatoria
 
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
-| Fase 1 — Límite al crecimiento | 1 | 3 | 33.3% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
+| Fase 1 — Límite al crecimiento | 3 | 3 | 100.0% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
 | Fase 2 — Búsquedas simultáneas | 2 | 2 | 100.0% | 0 / 38,4h | 0 / 3,9h | 0 / 1,0h | 0 / 1,17M |
 | Fase 3 — Reintento en bloque | 2 | 2 | 100.0% | 0 / 21,6h | 0 / 2,2h | 0 / 0,6h | 0 / 0,66M |
-| Fase 4 — Restaurar con una orden (despliegue avanzado) | 1 | 2 | 50.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
-| Fase 5 — Cierre | 0 | 1 | 0.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **6** | **10** | **60.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
+| Fase 4 — Restaurar con una orden (despliegue avanzado) | 2 | 2 | 100.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
+| Fase 5 — Cierre | 1 | 1 | 100.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
+| **TOTAL** | **10** | **10** | **100.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
 
 ---
 
 ## Fase 1 — Límite al crecimiento
 
-**Estado**: en-progreso · **Estimado**: 67,2h · **Real**: — · **Coste est.**: 3.360 € · **Tokens est.**: 2,07M
+**Estado**: completado · **Estimado**: 67,2h · **Real**: — · **Coste est.**: 3.360 € · **Tokens est.**: 2,07M
 
 ### T-01 — Diseño y punto de partida
 
@@ -65,7 +65,7 @@ verificacion: obligatoria
 ### T-02 — Borrar los vectores que ya no usa nadie (servidor)
 
 - **Descripción**: `prune-tables` aprende dos tablas: `embeddings` y `embedding_chunks`. Borra los vectores de lo que ya no está vigente (versiones anteriores, lo retirado y lo sustituido) si se calcularon hace más días que el plazo. Todos se pueden volver a calcular desde el texto. Lo archivado conserva los suyos, porque se puede buscar.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 33,6h · real —
 - **Tiempo IA (ejec.)**: est. 3,4h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -73,7 +73,7 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/admin.py`, `mp/config.py`, `mp/store_vectors.py`, `mp/tests/test_prune_vectors.py` (nuevo), `mp/tests/test_compose_environment.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_prune_vectors` · `retrieval-eval` → igual antes y después de limpiar
-- **Evidencia**: `mp/vectors_prune.py` y `test_prune_vectors.py`. Probado con cada estado, con una memoria que vuelve de la papelera entre la mirada y el borrado, y 12 segundos con la papelera, el worker y la limpieza a la vez: ninguna memoria vigente queda sin su vector. Con el índice, la búsqueda acierta el 99,88 % de la exacta antes de limpiar y el 100 % después (`measure_growth.py`, 9.000 vectores). **Sin marcar todavía:** la vuelta a la 0.13.0, que se ensaya en T-10.
+- **Evidencia**: `mp/vectors_prune.py` y `test_prune_vectors.py`. Probado con cada estado, con una memoria que vuelve de la papelera entre la mirada y el borrado, y 12 segundos con la papelera, el worker y la limpieza a la vez: ninguna memoria vigente queda sin su vector. Con el índice, la búsqueda acierta el 99,88 % de la exacta antes de limpiar y el 100 % después (`measure_growth.py`, 9.000 vectores). **Vuelta a la 0.13.0**, ensayada el 2026-12-29 con el paquete, después de borrar 10.000 vectores: funciona sin pasos extra y sin perder nada.
 
 **Criterios de aceptación**
 - [x] Nunca borra el vector de algo vigente ni de algo archivado. Se prueba con cada estado posible, y también mientras otra conexión la recupera de la papelera **y el worker termina de reindexarla**.
@@ -81,12 +81,12 @@ verificacion: obligatoria
 - [x] La búsqueda exacta da los mismos resultados y en el mismo orden antes y después de limpiar. La aproximada, que usa el índice, no acierta menos que antes frente a la exacta.
 - [x] Una memoria recuperada de la papelera después de limpiar vuelve a encontrarse por significado sin que nadie haga nada. Mientras tanto se encuentra por texto.
 - [x] Con `--dry-run` cuenta y no borra. Con el plazo a 0, la orden tampoco borra vectores. Trabaja por lotes; si se corta, repetirlo termina el trabajo.
-- [ ] Volver a la 0.13.0 después de limpiar funciona sin pasos extra. No hay migración, salvo que T-01 mida que hace falta un índice; en ese caso solo añade.
+- [x] Volver a la 0.13.0 después de limpiar funciona sin pasos extra. No hay migración, salvo que T-01 mida que hace falta un índice; en ese caso solo añade.
 
 ### T-03 — Limpieza diaria sola
 
 - **Descripción**: El worker limpia los vectores una vez al día, también en el paquete rápido, donde hoy nadie ejecuta `prune-tables`. Borrar los trabajos terminados se descartó: T-01 midió que liberaría muy poco.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 19,2h · real —
 - **Tiempo IA (ejec.)**: est. 2,0h · real —
 - **Supervisión**: est. 0,5h (≈25 % IA) · real —
@@ -94,12 +94,12 @@ verificacion: obligatoria
 - **Dependencias**: T-02
 - **Archivos**: `mp/vectors_prune.py`, `mp/worker.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_daily_prune.py` (nuevo), `docker-compose.yml`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_daily_prune` · ensayo del paquete con el reloj adelantado
-- **Evidencia**: `vectors_prune.Daily` y `test_prune_vectors.EachDay` (7 pruebas): una vez al día aunque el worker se reinicie, dos a la vez lo hacen una, y se para en menos de 10 segundos. Borrar trabajos terminados se descartó con la medida de T-01. **Sin marcar todavía:** que no retrase la cola, que se mide en el ensayo de T-10.
+- **Evidencia**: `vectors_prune.Daily` y `test_prune_vectors.EachDay` (7 pruebas): una vez al día aunque el worker se reinicie, dos a la vez lo hacen una, y se para en menos de 10 segundos. Borrar trabajos terminados se descartó con la medida de T-01. **La cola**, medida en el ensayo del paquete: con la limpieza en marcha, una memoria nueva queda indexada en 3,4 segundos como mucho. La primera después de reiniciar el worker tarda entre 10 y 16, y sin limpieza entre 10 y 13: es sobre todo el arranque. **Corregido antes de publicar:** dos workers a la vez podían hacer la limpieza dos veces; lo encontró GitHub, y el test provoca ahora la coincidencia.
 
 **Criterios de aceptación**
 - [x] Se ejecuta como mucho una vez al día aunque el worker se reinicie, y dos workers a la vez no hacen el trabajo dos veces. Cada pasada deja una fila en la auditoría, también si no borra nada o falla: así se sabe cuándo fue la última, sin migración.
 - [x] No depende de otra variable: con `MEMORY_ARCHIVE_AFTER_DAYS=0` sigue funcionando. Al parar el servicio se interrumpe dentro de los 45 segundos de hoy.
-- [ ] No retrasa la cola: con la limpieza en marcha, una memoria nueva queda indexada en menos de 5 segundos, como en la 0.13.0.
+- [x] No retrasa la cola: con la limpieza en marcha, una memoria nueva queda indexada en menos de 5 segundos, como en la 0.13.0.
 - [x] Si falla, el worker sigue trabajando, queda en el registro y se vuelve a intentar al día siguiente.
 - [x] `MEMORY_PRUNE_VECTORS_DAYS=0` la apaga. Lo que borra sola son solo vectores: ninguna otra tabla se limpia sin que alguien lo pida, como hoy.
 - [x] Hay un tope de 10.000 grupos por pasada diaria, para que compactar el índice después no ocupe la base durante horas. La orden manual no lo tiene.
@@ -203,7 +203,7 @@ verificacion: obligatoria
 
 ## Fase 4 — Restaurar con una orden (despliegue avanzado)
 
-**Estado**: en-progreso · **Estimado**: 100,8h · **Real**: — · **Coste est.**: 5.040 € · **Tokens est.**: 3,09M
+**Estado**: completado · **Estimado**: 100,8h · **Real**: — · **Coste est.**: 5.040 € · **Tokens est.**: 3,09M
 
 ### T-08 — La orden que restaura y pone en servicio
 
@@ -231,7 +231,7 @@ verificacion: obligatoria
 ### T-09 — Volver atrás, servidor nuevo, ensayo y guía
 
 - **Descripción**: `--undo` devuelve la base anterior. El ensayo automático recorre la restauración entera, con cortes a propósito, y también en un servidor vacío. La guía pasa de ocho pasos a una orden y deja los manuales como alternativa.
-- **Estado**: en-revision
+- **Estado**: completado
 - **Tiempo humano**: est. 38,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,9h · real —
 - **Supervisión**: est. 1,0h (≈25 % IA) · real —
@@ -239,12 +239,12 @@ verificacion: obligatoria
 - **Dependencias**: T-08
 - **Archivos**: `scripts/restore-memory.py`, `scripts/deploy-memory.py`, `scripts/rehearse-restore.py`, `scripts/tests/test_restore_memory.py`, `scripts/tests/test_rehearse_restore.py`, `scripts/tests/test_restore_guides.py`, `docs/operations-backup.md`, `docs/operations-backup.es.md`
 - **Verificación**: `rehearse-restore.py` en un proyecto aislado → termina en verde y no deja nada · suite de `scripts` → 0 fallos
-- **Evidencia**: `rehearse-restore.py` y `test_rehearse_restore.py` (19 pruebas). El ensayo del 2026-12-29 tardó 342 s en restaurar, con 154 s de servicio parado. Cortó la orden en `withdraw`, `exchange` y `start`, y la vuelta atrás en `exchange`: repetirla terminó siempre bien. **Sin marcar todavía:** los cortes en `restore`, `compare` y `stop` con el código final.
+- **Evidencia**: `rehearse-restore.py` y `test_rehearse_restore.py` (19 pruebas). Dos ensayos el 2026-12-29, en 342 y 424 s. Entre los dos cortaron la orden en sus seis pasos (`restore`, `compare`, `stop`, `withdraw`, `exchange` y `start`) y la vuelta atrás en `exchange`: repetirla terminó siempre bien. El segundo, con el código que se publicó; el primero (`withdraw` y `exchange`), con el anterior a la revisión de rendimiento, que no cambió esos dos pasos.
 
 **Criterios de aceptación**
 - [x] El ensayo hace una copia, cambia datos, borra un texto y revoca una clave, restaura con la orden, comprueba que vuelven los datos de la copia y que ni el texto ni la clave vuelven.
 - [x] `--undo` cuenta antes lo escrito desde la restauración, aplica a la base anterior los borrados y las retiradas de acceso hechos desde entonces, la pone al día si su versión es más antigua y conserva la restaurada. Si la anterior no supera la comprobación, se niega y deja en marcha la que hay.
-- [ ] Con un corte en cada paso (restauración, parada, intercambio, despliegue), repetir la orden o usar `--undo` deja un Kairos que funciona. Lo hecho queda apuntado antes de cada paso, sin secretos. Ningún corte pierde la base anterior.
+- [x] Con un corte en cada paso (restauración, parada, intercambio, despliegue), repetir la orden o usar `--undo` deja un Kairos que funciona. Lo hecho queda apuntado antes de cada paso, sin secretos. Ningún corte pierde la base anterior.
 - [x] En un servidor vacío, con el `.env` y los secretos en su sitio, una sola orden instala, restaura y arranca. La guía dice qué hay que tener guardado para eso, porque no va en la copia.
 - [x] Con la ruta de la clave privada, la copia cifrada se descifra en un contenedor sin red. La clave solo se lee, sin cambiar sus permisos ni copiarla. El volcado en claro se borra al final, también si algo falla, y los restos de un corte se limpian al volver a empezar. Sin esa ruta, la orden pide una copia ya descifrada y no busca la clave.
 - [x] El ensayo solo funciona en proyectos `kairos-ops-*`. Nunca toca una instalación real.
@@ -254,12 +254,12 @@ verificacion: obligatoria
 
 ## Fase 5 — Cierre
 
-**Estado**: borrador · **Estimado**: 14,4h · **Real**: — · **Coste est.**: 720 € · **Tokens est.**: 1,08M
+**Estado**: completado · **Estimado**: 14,4h · **Real**: — · **Coste est.**: 720 € · **Tokens est.**: 1,08M
 
 ### T-10 — Cierre y publicación de Kairos 0.14.0
 
 - **Descripción**: Revisión del conjunto, ensayo del paquete y publicación, con el recorrido de las versiones anteriores. El número es una propuesta.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 14,4h · real —
 - **Tiempo IA (ejec.)**: est. 3,6h · real —
 - **Supervisión**: est. 0,9h (≈25 % IA) · real —
@@ -267,10 +267,10 @@ verificacion: obligatoria
 - **Dependencias**: T-02 a T-09
 - **Archivos**: `server/VERSION`, `mcp/VERSION`, `CHANGELOG.md`, `CHANGELOG.es.md`, `docs/server-install.md`, `docs/server-install.es.md`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`
 - **Verificación**: CI y navegador en verde sobre el commit que se publica · ensayo del ZIP · descarga sin cuenta → arranca y busca
-- **Evidencia**: —
+- **Evidencia**: [PR 42](https://github.com/daycry/kairos/pull/42) y [Kairos 0.14.0](https://github.com/daycry/kairos/releases/tag/v0.14.0). GitHub y el navegador, en verde sobre `876099d6`; `main` tiene el mismo contenido. **Revisiones** de seguridad (tres vueltas) y de rendimiento, por quien no lo escribió: sin Critical, los Important corregidos y lo menor corregido o declarado en la sección 5 del diseño. **Paquete:** instalación nueva sana en 91 s; subida desde la 0.13.0 con datos, vuelta después de limpiar y otra subida, sin perder nada. **`kairos-mem`** 1.13.1 y 1.14.1 funcionan sin cambios; la recomendada sigue siendo la 1.13.1, porque la 1.14 deja de admitir OpenCode 1. **Descarga sin cuenta:** los ficheros y las cinco imágenes se descargan, arrancan y buscan.
 
 **Criterios de aceptación**
-- [ ] Una revisión de seguridad y otra de rendimiento, por quien no lo escribió, sin Critical y sin ninguna abierta.
-- [ ] Ensayo: instalación nueva; 0.13.0 → 0.14.0 con datos; vuelta a la 0.13.0 después de una limpieza, y otra subida.
-- [ ] El `kairos-mem` recomendado funciona sin cambios contra la 0.14.0. La 1.14.1 se prueba también, y su resultado queda escrito.
-- [ ] Los «Valores medidos» del plan están completos.
+- [x] Una revisión de seguridad y otra de rendimiento, por quien no lo escribió, sin Critical y sin ninguna abierta.
+- [x] Ensayo: instalación nueva; 0.13.0 → 0.14.0 con datos; vuelta a la 0.13.0 después de una limpieza, y otra subida.
+- [x] El `kairos-mem` recomendado funciona sin cambios contra la 0.14.0. La 1.14.1 se prueba también, y su resultado queda escrito.
+- [x] Los «Valores medidos» del plan están completos.
