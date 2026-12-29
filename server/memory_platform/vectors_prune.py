@@ -142,10 +142,10 @@ def prune_vectors(store, days, *, limit=None, dry_run=False, now=None):
 
 
 # Whoever gets a row back does the run of the day. The lock is of this transaction only; the row, which stays `interrupted` until the end is written, is what keeps the other workers out, and a worker
-# that starts again and again from cleaning again and again.
+# that starts again and again from cleaning again and again. They are two statements: with only one, whoever gets the turn when the other one has just ended would look at the audit as it was before.
+TURN = f"SELECT pg_try_advisory_xact_lock(hashtextextended('{AUDIT_ACTION}',0)) AS mine"
 CLAIM = f"""INSERT INTO memory.audit_events(action,resource_id) SELECT '{AUDIT_ACTION}','{{"error":"interrupted"}}'
-    WHERE pg_try_advisory_xact_lock(hashtextextended('{AUDIT_ACTION}',0))
-      AND NOT EXISTS (SELECT 1 FROM (SELECT action,happened_at FROM memory.audit_events ORDER BY id DESC LIMIT {LOOKED_AT}) recent
+    WHERE NOT EXISTS (SELECT 1 FROM (SELECT action,happened_at FROM memory.audit_events ORDER BY id DESC LIMIT {LOOKED_AT}) recent
                       WHERE recent.action='{AUDIT_ACTION}' AND recent.happened_at>clock_timestamp()-interval '1 day') RETURNING id"""
 
 
@@ -162,7 +162,7 @@ class Daily(Maintenance):
             return
         try:
             with self._transaction() as c:
-                row = c.execute(CLAIM).fetchone()
+                row = c.execute(TURN).fetchone()['mine'] and c.execute(CLAIM).fetchone()
             if row:
                 self._prune(row['id'])
         except Exception as exc:
