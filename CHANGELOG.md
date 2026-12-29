@@ -2,9 +2,36 @@
 
 All notable changes to Kairos are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Each section comes from a ledger in `docs/roadmap/`, which holds the full detail and evidence. The Spanish version is [CHANGELOG.es.md](CHANGELOG.es.md).
 
-The server and kairos-mcp are at version 0.13.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.13.0.
+The server and kairos-mcp are at version 0.14.0. The earlier client, the `@daycry/kairos` CLI, is retired: 0.4.2 is its last version, it was never published on npm, and [`kairos-mem`](https://github.com/daycry/kairos-mem) replaces it. The deprecated internal MCP is still available in 0.14.0.
 
 ## [Unreleased]
+
+## [0.14.0] - 2026-12-29
+
+**Kairos is ready to run always on a server: searches do not wait, the database does not grow without need, and a copy is put back with one order.**
+
+The database stays at version 24 of the schema. How to update [the quick install](packaging/standalone/README.md#update-from-0130) and [the advanced deployment](docs/operations-upgrade.md#update).
+
+### Changed — Whoever searches does not wait for the indexing (ready-for-vps, T-04 and T-05)
+
+- **In the quick package**, a search no longer waits while a document is indexed. Measured with 2 processors: its vector went from 2.8 seconds to 0.1, and with eight searches at once, from 12 to 0.8. Nothing has to be indexed again.
+- **An equal search does not compute its vector again** for five minutes, for example with “Ver más” (See more). It keeps no text, and the permissions are read every time. [How it works](docs/operations-tuning.md#several-searches-at-the-same-time).
+- **`MEMORY_EMBED_QUERY_SLOTS`**, in the advanced deployment, says how many searches ask Ollama at a time.
+
+### Added — The database does not keep what nobody uses (ready-for-vps, T-02 and T-03)
+
+- **Once a day the worker deletes the vectors** of earlier versions and of what was withdrawn or replaced. **No text is lost**, and what comes back from the trash is indexed again by itself. [How it works](docs/operations-tuning.md#the-vectors-that-nobody-uses-any-more).
+- **`MEMORY_PRUNE_VECTORS_DAYS`** changes the days (7), and `0` turns it off.
+
+### Added — Restore a copy with one order, in the advanced deployment (ready-for-vps, T-08 and T-09)
+
+- **`scripts/restore-memory.py`** restores a copy, compares it and puts it in use. The database before it is kept, and `--undo` goes back to it. On a new server, one order installs and restores. [How to use it](docs/operations-backup.md#restore-and-put-into-service-with-one-order).
+- **What you withdrew after the copy does not come back:** texts erased for good, revoked keys, disabled users and removed permissions. With the manual procedure, they did.
+
+### Changed — Up to 50 failed jobs are retried with one request (ready-for-vps, T-06 and T-07)
+
+- **Inicio** sent one request for each job, and spent the limit of whoever pressed the button.
+- **For clients.** [`POST /v1/jobs/retry`](docs/integration.md#retry-several-jobs-with-one-request).
 
 ## [0.13.0] - 2026-12-28
 
