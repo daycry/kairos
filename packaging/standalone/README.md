@@ -459,7 +459,7 @@ Kairos deletes by itself, every day, the [vectors that nobody uses any more](htt
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin prune-tables --dry-run
 ```
 
-Without `--dry-run` it deletes, and it cannot be undone: make a copy first. [What it deletes, and after how long](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#delete-old-data-prune-tables). With the ZIP, write the command without `-f kairos-compose.yaml`. Here the days are not changed in `.env`: add `-e` to `exec`, for example `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
+Without `--dry-run` it deletes, and it cannot be undone: make a copy first. [What it deletes, and after how long](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#delete-old-data-prune-tables). With the ZIP, write the command without `-f kairos-compose.yaml`. Here the days of that command are not changed in `.env`, except `MEMORY_PRUNE_VECTORS_DAYS`: add `-e` to `exec`, for example `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
 
 ### Backups
 

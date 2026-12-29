@@ -117,7 +117,7 @@ Cambiar el tamaño de los fragmentos no rehace los que ya existen.
 
 Para buscar por significado, cada búsqueda necesita el vector de lo que se escribe. Kairos evita que se estorben:
 
-- **No repite cálculos.** Durante 5 minutos, una búsqueda igual de la misma cuenta usa el vector que ya tiene, por ejemplo con **Ver más**. Solo guarda el vector, en memoria y nunca el texto. Los permisos y los resultados se miran cada vez.
+- **No repite cálculos.** Durante 5 minutos, una búsqueda igual de la misma persona, con la misma aplicación, usa el vector que ya tiene, por ejemplo con **Ver más**. Solo guarda el vector, en memoria y nunca el texto. Los permisos y los resultados se miran cada vez.
 - **En el paquete rápido, quien busca no espera a la indexación.** Medido con 2 procesadores y un documento largo indexándose: el vector de una búsqueda pasó de tardar 2,8 segundos a 0,2, y con ocho a la vez, de 12 a 1. Una búsqueda de más de unos 1.500 caracteres sí espera a la tanda en curso, para no gastar más memoria.
 - **En el despliegue avanzado manda Ollama.** `MEMORY_EMBED_QUERY_SLOTS` dice cuántas búsquedas le piden el vector a la vez. Súbelo solo si Ollama atiende varias peticiones, con [`OLLAMA_NUM_PARALLEL`](https://docs.ollama.com/faq), y si `kairos_embedding_wait_seconds` muestra esperas. En el paquete rápido no existe: allí no serviría de nada.
 
@@ -176,7 +176,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 - El fichero de la base no encoge. PostgreSQL reutiliza el espacio. Tras la primera poda grande conviene `VACUUM (ANALYZE) memory.<tabla>`. `VACUUM FULL` sí encoge, pero bloquea la tabla entera.
 - En tablas de millones de filas no está medido: hazlo en una hora tranquila.
 
-Para programarlo, usa cron o el programador de tu equipo. El servicio `memory-backup` no poda tablas.
+Para programarlo, usa cron o el programador de tu equipo. El servicio `memory-backup` no poda tablas, salvo que añadas `--prune-tables` a su orden; entonces también respeta el tope diario de vectores.
 
 ### Los vectores que ya no usa nadie
 

@@ -299,7 +299,7 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 | `MEMORY_EMBED_ENABLED` | `1`, fijo en Compose | Indexación semántica |
 | `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda. Déjalo por debajo de 12 segundos: la búsqueda conserva su turno mientras tanto (`MEMORY_READS_PER_USER`), y eso es lo que espera otra lectura del mismo usuario |
 | `MEMORY_EMBED_QUERY_SLOTS` | `1` búsqueda (1 a 8) | Cuántas búsquedas a la vez piden su vector a Ollama. Más de 1 solo ayuda si Ollama atiende varias, con `OLLAMA_NUM_PARALLEL`: [búsquedas a la vez](operations-tuning.es.md#varias-búsquedas-a-la-vez) |
-| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` segundos (0 a 3600) | Tiempo durante el que una búsqueda igual de la misma cuenta no vuelve a calcular su vector. `0` lo calcula siempre |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` segundos (0 a 3600) | Tiempo durante el que una búsqueda igual de la misma persona, con la misma aplicación, no vuelve a calcular su vector. `0` lo calcula siempre |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos (0,1 a 3600) | Plazo de un embedding de texto único en el worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 a 64) | Fragmentos por petición a `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` segundos (1 a 600) | Plazo de cada lote |

@@ -98,7 +98,7 @@ Medido en el servicio del paquete, con 2 procesadores y el equipo cargado, con `
 
 `QueryVectors`, en `mp/providers.py`, delante de `Embeddings` y solo para búsquedas:
 
-- **Clave:** cuenta (`actor['id']`), modelo y SHA-256 del prefijo y el texto. El texto no se guarda.
+- **Clave:** cuenta (`actor['id']`), credencial (`key_id`), modelo y texto, todo en un SHA-256. La credencial, para que una aplicación no averigüe por el tiempo qué buscó su dueño con otra. El texto no se guarda.
 - **Tope:** 256 entradas y 5 minutos. `MEMORY_EMBED_QUERY_CACHE_SECONDS`, de 0 a 3600; 0 la apaga.
 - **Dos iguales a la vez:** el cálculo va en una tarea propia con el plazo del proveedor. Cada búsqueda la espera con el suyo, protegida con `asyncio.shield`.
 - **Cuando se va la última**, la entrada sale del mapa **antes** de cancelar la tarea: quien llegue en ese instante empieza otra y no recibe una cancelación ajena. La excepción de una tarea sin nadie esperando se recoge.

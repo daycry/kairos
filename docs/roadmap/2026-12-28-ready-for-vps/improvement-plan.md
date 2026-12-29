@@ -123,6 +123,7 @@ Los rellenan T-01 y T-10.
 |---|---|---|
 | Espacio de los vectores de 5.000 memorias con 3 versiones: dos de cada tres sobran | 120 MB, unos 8 KB cada uno | — |
 | Búsqueda por significado en esa base (40 búsquedas) | mediana 329 ms · p95 411 ms | Tras borrar a mano los que sobran: mediana 262 ms · p95 358 ms, con la misma respuesta en 39 de 40 |
+| Acierto de la búsqueda con el índice frente a la exacta (3.000 memorias con 3 versiones) | 99,88 % | 100 % |
 | Borrar 10.000 vectores y compactar después el índice | — | 0,4 s y 56 s: por eso la limpieza diaria lleva un tope |
 | Trabajos terminados que se pueden borrar | 80 de 480, los de versiones viejas de documentos | No se borran: no compensa |
 | Espera por el vector con 1, 4 y 8 búsquedas a la vez, sin indexación (medianas) | 126 · 283 · 551 ms | 64 · 245 · 419 ms |

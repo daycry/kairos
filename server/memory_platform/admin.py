@@ -25,7 +25,7 @@ from .store_access import provision_it_service, retire_it_service
 from .store import Store
 from .store_jobs import BACKFILL_ENQUEUE
 from .store_vectors import current_resource
-from .vectors_prune import prune_vectors
+from .vectors_prune import DAILY_MAX, prune_vectors
 
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
@@ -355,6 +355,13 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     return {'status': 'dry_run' if dry_run else 'pruned', 'dry_run': dry_run, 'batch': batch, 'now': now.isoformat(), 'tables': report}
 
 
+def audit_pruned_vectors(store, days, report):
+    """The trace of the vectors that a command deleted, as `prune_tables` leaves its own."""
+    if report['deleted']:
+        with store.transaction() as connection:
+            connection.execute('INSERT INTO memory.audit_events(action,resource_id) VALUES(%s,%s)', (PRUNE_AUDIT_ACTION, json.dumps({'embeddings': {'days': days, 'deleted': report['deleted']}}, separators=(',', ':'))))
+
+
 PASSWORD_AUTH_REMOVED = 'password_auth_removed: Kairos has no passwords; people sign in with a linked Google identity. Nothing was changed'
 
 
@@ -649,9 +656,7 @@ def main(argv=None):
         report = prune_tables(store, windows, batch=args.batch, dry_run=args.dry_run, tables=wanted)
         if args.table is None or 'embeddings' in args.table:
             vectors = report['tables']['embeddings'] = prune_vectors(store, vectors_days, dry_run=args.dry_run)
-            if vectors['deleted']:
-                with store.transaction() as connection:  # as `prune_tables` does with its own
-                    connection.execute('INSERT INTO memory.audit_events(action,resource_id) VALUES(%s,%s)', (PRUNE_AUDIT_ACTION, json.dumps({'embeddings': {'days': vectors_days, 'deleted': vectors['deleted']}}, separators=(',', ':'))))
+            audit_pruned_vectors(store, vectors_days, vectors)
         print(json.dumps(report, sort_keys=True))
     elif args.command == 'bootstrap':
         store.invite_ttl = settings.invite_ttl
@@ -765,7 +770,9 @@ def main(argv=None):
                 if args.prune_tables:
                     try:
                         tables['prune_tables'] = {'status': prune_tables(store, windows)['status']}
-                        prune_vectors(store, vectors_days)
+                        vectors = prune_vectors(store, vectors_days, limit=DAILY_MAX)  # as the worker each day: the first time there may be years of them
+                        audit_pruned_vectors(store, vectors_days, vectors)
+                        tables['prune_tables']['vectors'] = vectors['deleted']
                     except Exception as error:  # the copy is made: what stopped the retention of the tables is a field of its report
                         tables['prune_tables'] = {'status': 'failed', 'error': type(error).__name__}
             with pg_environment(dsn) as environment:

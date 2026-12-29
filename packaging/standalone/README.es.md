@@ -362,7 +362,7 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Días sin uso tras los que una memoria se propone para el archivo, de 90 a 365; `0` no propone nada |
 | `MEMORY_PRUNE_VECTORS_DAYS` | `7` | Días tras los que se borra el vector de algo que ya no está vigente; no se pierde ningún texto. `0` no borra ninguno |
 
-Los valores de las doce últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0 `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1, y `MEMORY_PRUNE_VECTORS_DAYS` y `MEMORY_EMBED_QUERY_CACHE_SECONDS`, hasta la 0.13.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
+Los valores de las doce últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0, `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1, y `MEMORY_PRUNE_VECTORS_DAYS` y `MEMORY_EMBED_QUERY_CACHE_SECONDS`, hasta la 0.13.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
 
 Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
 
@@ -457,7 +457,7 @@ Kairos borra solo, cada día, los [vectores que ya no usa nadie](https://github.
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin prune-tables --dry-run
 ```
 
-Sin `--dry-run` borra, y no se puede deshacer: haz antes una copia. [Qué borra y a partir de cuándo](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#borrar-datos-antiguos-prune-tables). Con el ZIP, escribe la orden sin `-f kairos-compose.yaml`. Aquí los plazos no se cambian en `.env`: añade `-e` a `exec`, por ejemplo `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
+Sin `--dry-run` borra, y no se puede deshacer: haz antes una copia. [Qué borra y a partir de cuándo](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#borrar-datos-antiguos-prune-tables). Con el ZIP, escribe la orden sin `-f kairos-compose.yaml`. Aquí los plazos de esa orden no se cambian en `.env`, salvo `MEMORY_PRUNE_VECTORS_DAYS`: añade `-e` a `exec`, por ejemplo `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
 
 ### Copias de seguridad
 

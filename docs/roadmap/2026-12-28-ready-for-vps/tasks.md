@@ -73,7 +73,7 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/admin.py`, `mp/config.py`, `mp/store_vectors.py`, `mp/tests/test_prune_vectors.py` (nuevo), `mp/tests/test_compose_environment.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_prune_vectors` · `retrieval-eval` → igual antes y después de limpiar
-- **Evidencia**: `mp/vectors_prune.py` y `test_prune_vectors.py`. Probado con cada estado, con una memoria que vuelve de la papelera entre la mirada y el borrado, y 12 segundos con la papelera, el worker y la limpieza a la vez: ninguna memoria vigente queda sin su vector. **Sin marcar todavía:** la vuelta a la 0.13.0, que se ensaya en T-10.
+- **Evidencia**: `mp/vectors_prune.py` y `test_prune_vectors.py`. Probado con cada estado, con una memoria que vuelve de la papelera entre la mirada y el borrado, y 12 segundos con la papelera, el worker y la limpieza a la vez: ninguna memoria vigente queda sin su vector. Con el índice, la búsqueda acierta el 99,88 % de la exacta antes de limpiar y el 100 % después (`measure_growth.py`, 9.000 vectores). **Sin marcar todavía:** la vuelta a la 0.13.0, que se ensaya en T-10.
 
 **Criterios de aceptación**
 - [x] Nunca borra el vector de algo vigente ni de algo archivado. Se prueba con cada estado posible, y también mientras otra conexión la recupera de la papelera **y el worker termina de reindexarla**.
@@ -122,10 +122,10 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/providers.py`, `mp/retrieval.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_query_cache.py` (nuevo), `docker-compose.yml`, `docs/configuration.md`, `docs/configuration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_query_cache` · `measure_query_embeddings` → una búsqueda repetida no llama al servicio de embeddings
-- **Evidencia**: `providers.QueryVectors` y `test_query_cache.py` (14 pruebas), con un servicio HTTP real que se reinicia a mitad. La conexión abierta baja el vector de una búsqueda de 137 a 65 ms.
+- **Evidencia**: `providers.QueryVectors` y `test_query_cache.py` (15 pruebas), con un servicio HTTP real que se reinicia a mitad. La conexión abierta baja el vector de una búsqueda de 137 a 65 ms.
 
 **Criterios de aceptación**
-- [x] Una búsqueda repetida por la misma cuenta dentro del plazo no llama al servicio de embeddings y da el mismo resultado.
+- [x] Una búsqueda repetida por la misma cuenta, con la misma credencial, dentro del plazo no llama al servicio de embeddings y da el mismo resultado.
 - [x] Lo recordado es solo de esa cuenta: si otra busca el mismo texto, se vuelve a llamar al servicio.
 - [x] Vive solo en memoria, con tope de tamaño y de tiempo, y guarda una huella del texto, no el texto. Nada va al registro.
 - [x] Cada búsqueda conserva su propio plazo: si una de dos iguales se cancela o se queda sin tiempo, la otra termina bien. Si se van todas, el cálculo se cancela. Un fallo no se recuerda.

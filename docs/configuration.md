@@ -305,7 +305,7 @@ How long texts are split is in [operations](operations-tuning.md#search-and-frag
 | `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
 | `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search. Keep it below 12 seconds: the search keeps its turn meanwhile (`MEMORY_READS_PER_USER`), and that is what another read of the same user waits |
 | `MEMORY_EMBED_QUERY_SLOTS` | `1` search (1 to 8) | How many searches at a time ask Ollama for their vector. More than 1 only helps if Ollama serves several, with `OLLAMA_NUM_PARALLEL`: [searches at the same time](operations-tuning.md#several-searches-at-the-same-time) |
-| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` seconds (0 to 3600) | How long an equal search of the same account does not compute its vector again. `0` always computes it |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` seconds (0 to 3600) | How long an equal search of the same person, with the same application, does not compute its vector again. `0` always computes it |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds (0.1 to 3600) | Deadline of a single-text embedding in the worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |

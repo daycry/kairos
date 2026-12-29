@@ -64,6 +64,14 @@ class TheMemory(unittest.IsolatedAsyncioTestCase):
         await vectors.embed(TEXT, 'ana')
         self.assertEqual(len(provider.asked), 4)
 
+    async def test_two_applications_of_the_same_person_are_two(self):
+        provider = Provider()
+        retrieval = Retrieval(Mock(has_vectors=Mock(return_value=True), search_items=Mock(return_value=[]), search_vectors=Mock(return_value=[])), Settings('unused'), provider)
+        self.addCleanup(retrieval.close)
+        for actor in ({'id': 'ana'}, {'id': 'ana', 'key_id': 'k1'}, {'id': 'ana', 'key_id': 'k2'}, {'id': 'ana', 'key_id': 'k1'}):
+            await retrieval.search(actor, {'project_ids': ['a'], 'q': TEXT, 'layers': ['episodic']})
+        self.assertEqual(len(provider.asked), 3)
+
     async def test_it_holds_neither_the_text_nor_more_than_its_room(self):
         provider = Provider()
         vectors = self.vectors(provider)

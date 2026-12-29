@@ -135,7 +135,7 @@ class Embeddings:
     async def _ask(self, texts, query, timeout):
         # The service of the quick package gives the searches a turn of their own (`packaging/standalone/inference.py`). Ollama does not read the header.
         return await request_json('POST', self.settings.ollama_url+'/api/embed', timeout=timeout, client=self._open(), headers={'X-Kairos-Caller': 'query'} if query else None,
-                                  payload={'model': self.settings.embedding_model, 'input': [self._prefix(query)+text[:8000] for text in texts], 'truncate': True})
+                                  payload={'truncate': True, 'model': self.settings.embedding_model, 'input': [self._prefix(query)+text[:8000] for text in texts]})
 
     async def aclose(self):
         client, self._client = self._client, None
@@ -202,8 +202,8 @@ class Embeddings:
 class QueryVectors:
     """The vectors of the last searches of each account (T-04 of ready-for-vps). «Ver más» and the context ask for the same text again, and two equal searches at once are computed once.
 
-    Only in memory, and only the vector: the permissions are read in every search. The key is a digest, never the text, and holds the account: with one memory for all, how long an answer takes would
-    say what somebody else has looked for."""
+    Only in memory, and only the vector: the permissions are read in every search. The key is a digest, never the text, and holds whoever asks (the account and its credential): with one memory for all,
+    how long an answer takes would say what somebody else, or another application of the same person, has looked for."""
     MOST = 256
 
     def __init__(self, provider, model, seconds, clock=time.monotonic):
@@ -214,7 +214,7 @@ class QueryVectors:
     async def embed(self, text, owner):
         if not self.seconds or not owner:
             return await self.provider().embed(text, query=True)
-        key = sha(canonical([str(owner), self.model, text[:8000]]))
+        key = sha(canonical([owner, self.model, text[:8000]]))
         until, answer = self._kept.get(key, (0, None))
         if until > self.clock():
             QUERY_VECTORS.labels('hit').inc()

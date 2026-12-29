@@ -225,7 +225,7 @@ class Retrieval:
                             return 'semantic', [], {'status': 'off', 'count': 0}
                         return 'semantic', [], {'status': 'off', 'count': 0, 'reason': 'no_vectors'}
                     phase = 'provider'
-                    embedded = await self._query_vectors.embed(request.q, actor.get('id'))
+                    embedded = await self._query_vectors.embed(request.q, actor.get('id') and (actor['id'], actor.get('key_id')))
                     phase = 'store'
                     values = await self._thread((connections,self._vector_slots),_VECTOR_EXECUTOR,self.store.search_vectors,actor,request.project_ids,
                         embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline,include_archived=request.include_archived,**dated(request.between))

@@ -585,6 +585,7 @@ class EveryTransactionTests(unittest.TestCase):
         ('usage.py', '_save'): 'the loop of this process: it saves the counts of openings that a reading already authorized (T-03 of memory-learning)',
         ('usage.py', '_sweep'): 'the daily cleaning of old receipts and counts, in the same loop: no actor (T-03 of memory-learning)',
         ('usage.py', 'forget_erased'): 'the end of `admin migrate`: deletes the use of what was erased, no request actor (T-03 of memory-learning)',
+        ('admin.py', 'audit_pruned_vectors'): 'operator command (`admin prune-tables` and the scheduled copy): the trace of what they deleted',
         ('vectors_prune.py', '_stale_groups'): 'the daily clean-up of the worker and `admin prune-tables`: which vectors are of nothing current. No actor, and it answers nobody (T-02 of ready-for-vps)',
         ('vectors_prune.py', '_delete'): 'the same: deletes vectors that are computed again from the text, never a text nor an access',
         ('vectors_prune.py', 'prune_vectors'): 'the same: reads the clock of the database',

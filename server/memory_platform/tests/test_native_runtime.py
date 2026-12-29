@@ -55,7 +55,7 @@ class NativeRuntimeTests(unittest.TestCase):
         self.assertEqual(settings.ollama_url, 'http://ollama:11434')
         classes = {name for name, value in vars(providers).items()
                    if isinstance(value, type) and value.__module__ == providers.__name__}
-        self.assertEqual(classes, {'ProviderError', 'Ollama', 'Embeddings'})
+        self.assertEqual(classes, {'ProviderError', 'Ollama', 'Embeddings', 'QueryVectors'})
 
     def test_retired_job_cannot_be_rescheduled_as_a_new_destination(self):
         store = Store('unused')

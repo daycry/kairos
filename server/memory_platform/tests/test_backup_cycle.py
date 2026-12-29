@@ -509,11 +509,12 @@ class CommandTests(unittest.TestCase):
         with workspace() as root:
             local, remote = root / 'local', root / 'remote'
             remote.mkdir()
-            with patch.object(admin, 'prune_tables', return_value={'status': 'pruned', 'tables': {}}) as pruned:
+            with patch.object(admin, 'prune_tables', return_value={'status': 'pruned', 'tables': {}}) as pruned, patch.object(admin, 'prune_vectors', return_value={'deleted': 5}) as vectors:
                 failure, out, err = self.run_command('--output-dir', str(local), '--prune-tables', MEMORY_BACKUP_DESTINATION='dir:' + str(remote))
             self.assertIsNone(failure, err)
             pruned.assert_called_once()
-            self.assertEqual(json.loads(out)['prune_tables'], {'status': 'pruned'})
+            self.assertEqual(json.loads(out)['prune_tables'], {'status': 'pruned', 'vectors': 5})
+            self.assertEqual(vectors.call_args.kwargs, {'limit': admin.DAILY_MAX}, 'the first time there may be years of them')
             with patch.object(admin, 'prune_tables') as pruned:
                 self.run_command('--output-dir', str(root / 'local2'), MEMORY_BACKUP_DESTINATION='dir:' + str(remote))
             pruned.assert_not_called()
