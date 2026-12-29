@@ -29,20 +29,21 @@ DOCUMENTS = [
     ('pasarela', 'Guía de integración de la pasarela', 'Pagos', 'Guía de la pasarela de ejemplo: el pago se confirma con un webhook firmado y se reintenta tres veces.'),
     ('envios', 'Plantillas de correo', 'Correo', 'Cada correo tiene una plantilla con asunto, texto y versión sin imágenes.'),
 ]
-# name, title, category, session, agent, validation, text, evidence (documents and memories by name), facts
+# name, title, category, session, agent, validation, text, documents it rests on, initiative, facts
 MEMORIES = [
+    ('banco', 'El pago se confirma al volver del banco', 'Pagos', 'pagos-1', 'claude-code', 'unverified', 'La vuelta del navegador confirma el pago.', [], 'pagos', []),
     ('webhook-3', 'El webhook se reintenta tres veces', 'Pagos', 'pagos-1', 'claude-code', 'unverified',
-     'Si la tienda no contesta en diez segundos, la pasarela repite el webhook del pago. El webhook se reintenta tres veces.', ['pasarela'], [('webhook', 'se reintenta', 'tres veces')]),
-    ('tarjetas', 'No se guardan tarjetas', 'Pagos', 'pagos-1', 'claude-code', 'validated', 'Solo la referencia que da la pasarela.', ['pasarela'], []),
-    ('stock', 'El stock se reserva al pagar', 'Catálogo', 'catalogo-1', 'codex', 'validated', 'Se reserva cuando el pago empieza y se libera a los quince minutos si no termina.', ['webhook-3'],
-     [('pedido', 'reserva', 'stock')]),
-    ('fotos', 'Las fotos se sirven en dos tamaños', 'Catálogo', 'catalogo-1', 'codex', 'observed', 'Lista y ficha. El original no se publica.', [], []),
-    ('correo', 'El correo sale por una cola', 'Correo', 'correo-1', 'opencode', 'unverified', 'Un correo que falla no detiene el pedido: se reintenta desde la cola.', ['envios', 'stock'],
-     [('correo', 'sale por', 'cola')]),
-    ('asunto', 'El asunto lleva el número de pedido', 'Correo', 'correo-1', 'opencode', 'validated', 'Así el cliente lo encuentra y soporte también.', ['envios'], []),
+     'Si la tienda no contesta en diez segundos, la pasarela repite el webhook del pago. El webhook se reintenta tres veces.', ['pasarela'], 'pagos', [('pasarela', 'repite', 'webhook')]),
+    ('tarjetas', 'No se guardan tarjetas', 'Pagos', 'pagos-1', 'claude-code', 'validated', 'Solo la referencia que da la pasarela.', ['pasarela'], 'pagos', [('pasarela', 'da', 'referencia')]),
+    ('stock', 'El stock se reserva al pagar', 'Catálogo', 'catalogo-1', 'codex', 'validated', 'Se reserva cuando el pago empieza y se libera a los quince minutos si no termina.', [], 'pagos',
+     [('pago', 'reserva', 'stock')]),
+    ('fotos', 'Las fotos se sirven en dos tamaños', 'Catálogo', 'catalogo-1', 'codex', 'observed', 'Lista y ficha. El original no se publica.', [], '', [('ficha', 'enseña', 'fotos')]),
+    ('correo', 'El correo sale por una cola', 'Correo', 'correo-1', 'opencode', 'unverified', 'Un correo que falla no detiene el pedido: se reintenta desde la cola.', ['envios'], 'correo',
+     [('pedido', 'envía', 'correo')]),
+    ('asunto', 'El asunto lleva el número de pedido', 'Correo', 'correo-1', 'opencode', 'validated', 'Así el cliente lo encuentra y soporte también.', ['envios'], 'correo', [('correo', 'nombra', 'pedido')]),
     ('pago', 'El pago se confirma por webhook, no al volver del banco', 'Pagos', 'pagos-2', 'claude-code', 'validated',
      'El pedido cambia de estado solo cuando llega el webhook firmado. La vuelta del navegador solo enseña «Estamos confirmando tu pago». El webhook confirma el pago.',
-     ['pasarela', 'webhook-3', 'stock'], [('webhook', 'confirma', 'pago')]),
+     ['pasarela'], 'pagos', [('webhook', 'confirma', 'pago'), ('pago', 'cambia', 'pedido')]),
 ]
 
 
@@ -56,11 +57,12 @@ def seed(store, admin):
             'document_id': ident(name), 'version': 1, 'title': title, 'content': text, 'category': category, 'tags': ['guía'],
             'source': {'uri': f'https://example.com/{name}', 'sha256': hashlib.sha256(text.encode()).hexdigest()},
             'validation': {'status': 'validated', 'evidence': [f'https://example.com/{name}'], 'validated_by': USER}})
-    for hour, (name, title, category, session, agent, state, text, evidence, facts) in enumerate(MEMORIES, 8):
+    for hour, (name, title, category, session, agent, state, text, evidence, initiative, facts) in enumerate(MEMORIES, 8):
         store.ingest_event(admin, event(
-            PROJECT, generate=False, item_id=ident(name), session_id=session, agent_id=agent, event_type='learning', occurred_at=f'2026-12-29T{hour:02}:10:00Z',
-            payload={'title': title, 'content': text, 'category': category, 'evidence': [ident(item) for item in evidence] or ['https://example.com/nota'], 'validation_status': state,
-                     'source': {'uri': 'https://example.com/' + session},
+            PROJECT, generate=False, item_id=ident(name), session_id=session, agent_id=agent, event_type='correction' if name == 'pago' else 'learning', occurred_at=f'2026-12-29T{hour:02}:10:00Z',
+            payload={'title': title, 'content': text, 'category': category, 'evidence': [f'documental:{PROJECT}:{ident(item)}:1' for item in evidence] or ['https://example.com/nota'], 'validation_status': state,
+                     'source': {'uri': 'https://example.com/' + session}, 'tags': ['iniciativa:' + initiative] if initiative else [],
+                     **({'supersedes': ident('banco')} if name == 'pago' else {}),
                      'facts': [{'subject': a, 'predicate': b, 'object': c, 'evidence_quote': text.split('.')[0] + '.'} for a, b, c in facts]}))
 
 
@@ -78,6 +80,7 @@ def pictures(page):
     shoot(page, 'memoria')
     page.goto(f'{BASE}/app/?project={PROJECT}&view=search&tab=context')
     page.get_by_label('¿Qué necesitas resolver?', exact=True).fill('pasarela')
+    page.get_by_label('Hechos y relaciones', exact=True).uncheck()
     e2e_portal.button(page, 'Preparar contexto para la tarea').click()
     title = page.get_by_role('heading', name='Contexto para tu tarea', exact=True)
     expect(title).to_be_visible()
