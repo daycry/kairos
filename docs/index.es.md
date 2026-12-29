@@ -2,7 +2,7 @@
 
 # Índice de la documentación de Kairos
 
-Última actualización: 2026-12-24.
+Última actualización: 2026-12-29.
 
 [**Descargar el Compose**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.14.1 · Linux x86-64 · ZIP de 420 MB](https://github.com/daycry/kairos/releases/download/v0.14.1/kairos-0.14.1-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.14.1/kairos-0.14.1-linux-amd64.zip.sha256) · [Última versión](https://github.com/daycry/kairos/releases/latest)
 
@@ -22,7 +22,14 @@
 | Gestionar observaciones y trabajo compartido | [Observaciones y equipo](extended-workflows.es.md) |
 | Generar respuestas citadas sobre memorias | [Consultas de corpus](corpus-generated-answers.es.md) |
 | Validar un cliente contra los esquemas y las herramientas | [Contratos](contracts/README.es.md) · [OAuth para clientes](contracts/kairos-oauth-clients.es.md) |
-| Desplegar, comprobar trabajos o recuperar una copia | [Operación](operations.es.md) |
+| Encontrar cualquier tarea de quien lleva el servidor | [Operación](operations.es.md) |
+| Actualizar, o volver a la versión anterior | [Actualizar Kairos y volver atrás](operations-upgrade.es.md) |
+| Hacer una copia, o ponerla en uso | [Copias de seguridad](operations-backup.es.md) |
+| Vigilar Kairos y recibir avisos | [Supervisión](operations-monitoring.es.md) |
+| Ajustar límites, rendimiento y datos antiguos | [Ajustes](operations-tuning.es.md) |
+| Gestionar claves, sesiones y la auditoría | [Claves y acceso](operations-access.es.md) |
+| Borrar un texto de verdad | [Borrar un texto](operations-erase.es.md) |
+| Resolver un problema | [Problemas](operations-troubleshooting.es.md) |
 | Conocer componentes, permisos y límites implementados | [Arquitectura](architecture.es.md) |
 | Saber por qué E5 Small es el modelo local | [Elección del modelo](../packaging/standalone/EMBEDDINGS.es.md) |
 | Localizar fuentes para mantenimiento o agentes | [Índice de conocimiento](RAG-INDEX.es.md) |

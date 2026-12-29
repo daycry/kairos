@@ -14,7 +14,7 @@ Esta es la entrada de la guía de operaciones: qué mirar, qué hacer y dónde e
 | Probar un cambio sin tocar mi instalación | [Ensayar un despliegue](operations-upgrade.es.md#ensayar-un-despliegue) |
 | Dejar de usar el MCP interno | [Retirar el MCP interno](operations-upgrade.es.md#retirar-el-mcp-interno) |
 | Hacer una copia | [Copia manual](operations-backup.es.md#hacer-una-copia-ahora) o [copia diaria externa](operations-backup.es.md#copia-externa-programada) |
-| Recuperar una copia | [Restaurar](operations-backup.es.md#restaurar-desde-la-copia-externa) |
+| Recuperar una copia | [Con una sola orden](operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden), o [a mano](operations-backup.es.md#restaurar-desde-la-copia-externa) |
 | Saber si Kairos está bien y recibir avisos | [Supervisión y alertas](operations-monitoring.es.md#qué-vigilar) |
 | Comprobar que de verdad recuerda | [Sonda de ida y vuelta](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola) |
 | Crear, rotar o cortar claves | [Claves y acceso](operations-access.es.md) |
@@ -103,7 +103,7 @@ La auditoría guarda quién pidió cada cambio y cuándo se aplicó (`generation
 | `memory-worker` | Indexa lo que se guarda |
 | `memory-mcp` | Atiende a los agentes en `/mcp/` |
 | `memory-web` | Portal y entrada única, en `127.0.0.1:5173` |
-| `memory-egress` | Única salida de la API hacia Google |
+| `memory-egress` | Única salida a Internet: Google, los hosts de `MEMORY_OAUTH_CIMD_HOSTS` y el webhook de los avisos |
 | `ollama` | Proxy hacia tu servidor Ollama |
 | `memory-migrate`, `memory-bootstrap`, `memory-files` | Preparan esquema, primer usuario y carpeta de copias, y terminan |
 | `memory-admin` | Consola del operador. Se ejecuta por órdenes |

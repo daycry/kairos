@@ -41,7 +41,7 @@ Los identificadores del ejemplo son ficticios. El texto de las fuentes, las preg
 | --- | --- |
 | `pending` | La admisión está confirmada. Quien llamó puede seguir esperando al proveedor. Lee `corpus_answer_status` con el `request_id` original. |
 | `completed` | Una respuesta estructurada completa superó las comprobaciones de citas, consumo y vigencia de las fuentes, y quedó guardada. Revisa su evidencia antes de usarla. |
-| `no_evidence` | La selección léxica no encontró contenido utilizable. No se llamó al proveedor y se reservaron cero unidades de tokens. Afina la pregunta o reconstruye la selección. |
+| `no_evidence` | La selección léxica no encontró contenido utilizable. No se llamó al proveedor y se reservaron cero unidades de tokens. Afina la pregunta o reconstruye la selección (rechaza perder más de la mitad sin `force`). |
 | `unknown` | Un plazo agotado, una cancelación o una operación pendiente caducada dejan incierto el consumo remoto. La reserva se mantiene. Repetir el mismo `request_id` nunca vuelve a enviar la petición. |
 | `failed` | El proveedor rechazó la petición o su respuesta no superó la validación. Puede haber habido consumo; por prudencia, la reserva se sigue contando. |
 | `invalidated` | El acceso, la vigencia de las fuentes, la generación o la sesión preparada cambiaron durante la petición. El contenido generado se descartó. Las comprobaciones de acceso vigentes pueden impedir incluso leer este estado. |

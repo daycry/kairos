@@ -63,8 +63,8 @@ El registro anota cada rechazo como `limit_rejected`, con el `key_id` o el `user
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
-| `store_busy` | Todas las conexiones con la base están ocupadas | Repite en unos segundos. Si persiste, busca [consultas lentas](operations-tuning.es.md#conexiones-y-plazos-de-la-base) antes de subir el número de conexiones |
-| `store_timeout` | Una consulta superó su plazo | Mira cuál es antes de subir el plazo |
+| `store_busy` | Todas las conexiones con la base están ocupadas, o alguien está cambiando lo mismo en ese momento | Repite en unos segundos. Si persiste, busca [consultas lentas](operations-tuning.es.md#conexiones-y-plazos-de-la-base) antes de subir el número de conexiones |
+| `store_timeout` | Una consulta superó su plazo, o una escritura esperó 2 segundos a un [`erase-text`](operations-erase.es.md) en curso | Si alguien está borrando, repite la petición. Si no, mira qué consulta es antes de subir el plazo |
 | `service_unavailable` | La base no responde, u otro fallo no previsto | `memory-postgres` y su espacio en disco. Si está sana, busca `unhandled_exception` por `request_id` |
 | `not_ready` | Lo da `/health/ready` cuando no puede usar la base | `memory-postgres` y la fase `migrate` |
 | `google_unavailable`, `oidc_not_configured` | Google no responde, o el servidor no tiene cliente de Google | [Salida hacia Google](operations-access.es.md#salida-hacia-google) o [identidad](identity.es.md) |

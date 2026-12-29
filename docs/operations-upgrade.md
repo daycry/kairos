@@ -2,13 +2,13 @@
 
 # Update Kairos and go back
 
-This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow its own steps: [from 0.14.0](server-install.md#update-from-0140), [from 0.13.0](server-install.md#update-from-0130), [from 0.12.1](server-install.md#update-from-0121), [from 0.12.0](server-install.md#update-from-0120), [from 0.11.0](server-install.md#update-from-0110), [from 0.10.0](server-install.md#update-from-0100), [from 0.9.0](server-install.md#update-from-090), [from 0.8.0](server-install.md#update-from-080), [from 0.7.0](server-install.md#update-from-070), [from 0.6.0](server-install.md#update-from-060) or [from 0.5.0](server-install.md#update-from-050).
+This page covers the **advanced deployment** (the Compose file of the repository and `scripts/deploy-memory.py`). To update the quick package, follow [its own steps](server-install.md#update).
 
 | I want to… | Command |
 |---|---|
 | See what the deployment would do, without changing anything | `python scripts/deploy-memory.py` |
-| Update | `python scripts/deploy-memory.py --apply` |
-| Update with the API and the worker stopped during the migration | `python scripts/deploy-memory.py --apply --stop-services-before-migrate` |
+| Update, with the API and the worker stopped during the migration | `python scripts/deploy-memory.py --apply --stop-services-before-migrate` |
+| Update from 0.12.0 or later, or repeat the deployment | `python scripts/deploy-memory.py --apply` |
 | Go back to the previous version without touching the data | `python scripts/deploy-memory.py --apply --rollback` |
 
 Run the commands from the root of the repository. On Linux the interpreter is usually called `python3`.
@@ -53,14 +53,14 @@ kairos-mcp now needs the variable `KAIROS_PUBLIC_URL`. The Compose file of the r
 
 ### From 0.5.0: sign-in with Google
 
-From 0.4.x the steps are the same, and you go straight to this version. Update with `--stop-services-before-migrate`, because more [migrations](#what-each-migration-blocks) are pending.
+From 0.4.x the steps are the same, and you go straight to this version.
 
 From 0.6.0 people sign in only with Google. Data and keys are kept and agents keep working, but **nobody can enter the portal until you finish these steps**:
 
 1. Create a Google client of type **Web application** with the redirect URI `<address of the portal>/oauth/google/callback`, for example `https://kairos.example.com/oauth/google/callback`. The details are in [Google setup](configuration.md#google-setup-in-memory-api).
 2. In `.env`, set `MEMORY_PUBLIC_URL` to the address of the portal, for example `https://kairos.example.com`, and `MEMORY_OIDC_GOOGLE_CLIENT_ID` to the ID of the client. The same address must be in `MEMORY_ALLOWED_ORIGINS`.
 3. With an editor, save the secret of the client, on one line, in the file `google_client_secret` of `MEMORY_SECRETS_DIR`. On Linux that directory needs the permissions `0700`.
-4. [Update](#update) with `--apply`. If one of these settings is missing, the deployment ends with a warning that names it.
+4. [Update](#update). If one of these settings is missing, the deployment ends with a warning that names it.
 5. Link your Google account to the administrator and sign in within 72 hours. `--google-email` does not work here: it is only for a new installation.
 
    ```sh
@@ -92,7 +92,7 @@ And apply it:
 python scripts/deploy-memory.py --apply --stop-services-before-migrate --verify-key-file /private-path/read-key
 ```
 
-This version asks for `--stop-services-before-migrate`: see [what each migration blocks](#what-each-migration-blocks).
+From 0.11.0 or earlier you need `--stop-services-before-migrate`: see [what each migration blocks](#what-each-migration-blocks). From 0.12.0 or later the database does not change, and you can leave it out.
 
 Kairos has no passwords, so the script cannot open a session to check itself. With `--verify-key-file` it queries `/mcp/`, the tool catalogue, the documents and their hashes. Without that option it only checks that the services answer and writes `mcp_checked: false` in the report.
 
@@ -205,7 +205,7 @@ Times measured on an isolated database. Take them as an order of magnitude, beca
 
 An instant is what the change takes, but to begin it waits for the requests in progress, and the new ones wait behind it. If it does not get its turn in 5 seconds, the migration fails and nothing changes.
 
-**To update to this version, always stop the services before migrating, whatever the size of the installation:**
+**To update from 0.11.0 or earlier, always stop the services before migrating, whatever the size of the installation:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
@@ -213,7 +213,7 @@ python scripts/deploy-memory.py --apply --stop-services-before-migrate
 
 The portal stays open, but it returns API errors until the `start` phase. **If the deployment stops before `start`, the services stay stopped**: the final message says how to start them.
 
-This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update-from-060).
+This option is of the advanced deployment. The quick package stops them in its own steps; in Portainer [you stop them by hand](../packaging/standalone/README.md#update).
 
 ### Titles that an earlier erasure left
 
@@ -280,7 +280,7 @@ It goes through the phases `engine`, `configuration`, `rollback` and `verify`:
 
 The rollback is complete when the containers AND `:latest` point to the previous version. If a deployment failed before `start`, the containers did not change: the rollback only corrects `:latest`, so that a later `docker compose up` does not start the failed version.
 
-**The data does not change.** It does not migrate, does not restore, does not stop the database and does not delete volumes. The previous code works on the new schema because migrations only add, and what was written after the update is kept. To take the *data* back to an earlier moment you must [restore a copy](operations-backup.md#restore-from-the-external-copy).
+**The data does not change.** It does not migrate, does not restore, does not stop the database and does not delete volumes. The previous code works on the new schema because migrations only add, and what was written after the update is kept. To take the *data* back to an earlier moment you must restore a copy, with [one order](operations-backup.md#restore-and-put-into-service-with-one-order) or [by hand](operations-backup.md#restore-from-the-external-copy).
 
 `--rollback` does not accept `--fresh`, `--stop-services-before-migrate` or `--verify-backup`.
 
@@ -408,7 +408,7 @@ Before you repeat a deployment that was interrupted:
 
 If it is another service, read its logs with `docker compose logs --tail 50 <service>`. `python scripts/diagnose-deployment.py` gathers the state and the last lines of each one without changing anything. **Review its output before you share it.**
 
-The deployment can also find that a network range is not free. The message names the variable `MEMORY_PORTAL_*`: choose another subnet that does not overlap your Docker networks ([network of the portal](server-install.md)).
+The deployment can also find that a network range is not free. The message names the variable `MEMORY_PORTAL_*`: choose another subnet that does not overlap your Docker networks ([variables of these networks](configuration.md#proxies-and-portal-networks)).
 
 ## Image tags and the good version
 

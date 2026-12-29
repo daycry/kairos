@@ -286,6 +286,7 @@ Los clientes de este contrato solo tienen tokens `oauth`. Aun así pueden encont
 | `capabilities.features.server_extraction` | Si el servidor extrae hechos por sí mismo (`MEMORY_EXTRACT_ENABLED`) |
 | `capabilities.features.fact_predicates` | Versión de la lista cerrada de predicados estructurales (§11): `1` |
 | `capabilities.features.projects.<id>.temporal_projection` | Si el proyecto proyecta hechos. Con `false`, los hechos que envía un cliente se guardan pero no se dibujan en el Mapa (CA-71) |
+| `capabilities.features.usage`, `.review`, `.trash`, `.search_dates`, `.search_highlight`, `.observation_state`, `.tool_profiles` | Lo que este servidor ofrece además: faltan en uno más antiguo. Qué significa cada una está en [`docs/integration.es.md`](../integration.es.md) |
 
 - Una sesión (cookie) no recibe `key` (CA-09).
 - **Un cliente ignora las claves y los valores que no conoce** (G4, G5): todos los objetos de esta respuesta pueden crecer.
@@ -347,12 +348,12 @@ Los hechos que envían los clientes usan una lista cerrada y versionada de predi
 La cadena de copia es **Kairos → `kairos-mem` → custom-agents**. `kairos-mem` copia estos ficheros de este repositorio en `vendor/kairos/`. Su `SOURCE.json` guarda el commit de origen, el sha256 de cada fichero y el digest de las imágenes de GHCR contra las que corren sus pruebas:
 
 - `docs/contracts/kairos-mcp.json`;
-- `docs/contracts/mcp-write-tools.json`;
+- `docs/contracts/mcp-write-tools.json` y `docs/contracts/mcp-tool-permissions.json`;
 - `docs/contracts/redaction-cases.json` (custom-agents no lo recibe a través de `kairos-mem`: véase más abajo);
-- `docs/contracts/privacy-budget-cases.json` (publicado aquí para que se pueda copiar; `kairos-mem` 1.9.0 todavía no lo copia);
-- `mcp/tests/limit-messages.json` (se puede copiar de ahí; `kairos-mem` 1.9.0 no lo copia);
+- `docs/contracts/privacy-budget-cases.json`;
+- `mcp/tests/limit-messages.json` (se puede copiar de ahí; `kairos-mem` 1.14.1 no lo copia);
 - este contrato, `docs/contracts/kairos-oauth-clients.md`, y su `docs/contracts/kairos-oauth-clients.examples.json`;
-- los esquemas `docs/contracts/observation.v1.schema.json` y `docs/contracts/session-summary.v1.schema.json`;
+- los esquemas `docs/contracts/observation.v1.schema.json`, `docs/contracts/session-summary.v1.schema.json` y `docs/contracts/session-journal.v1.schema.json`;
 - los eventos de referencia de `docs/contracts/fixtures/` (su primera versión sale de este repositorio; desde K8-b, la CI de `kairos-mem` los regenera y este repositorio los copia de vuelta, D-P5);
 - `scripts/kairos-it.py`: se ejecuta con `--base-url`, `--credential-file` y `--project`; imprime un JSON con cada comprobación y la línea final `OK N comprobaciones`; corre contra el stack de la release fijado por digest con `--embed-stub` (DC-17).
 

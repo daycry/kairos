@@ -23,7 +23,7 @@ Puedes arrancar con los valores predeterminados. Si necesitas cambios, crea un a
 
 `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS` y `MEMORY_OAUTH_CIMD_HOSTS` también funcionan aquí, igual que en el despliegue avanzado: consulta [aplicaciones OAuth](#aplicaciones-oauth).
 
-También las de sesiones, plazos, trabajos y conexiones con la base. La [guía del paquete](../packaging/standalone/README.es.md#variables-opcionales) las enumera, y [Opciones avanzadas de los procesos](#opciones-avanzadas-de-los-procesos) las explica.
+También las de sesiones, plazos, trabajos, conexiones con la base, el archivo, la limpieza de vectores y la memoria de búsquedas iguales. La [guía del paquete](../packaging/standalone/README.es.md#variables-opcionales) las enumera, y [Opciones avanzadas de los procesos](#opciones-avanzadas-de-los-procesos) las explica.
 
 Decide la dirección definitiva antes del alta: el asistente guarda el origen con el que abres el navegador, y cambiar después el puerto o el dominio impide iniciar sesión hasta que ejecutes [`configure-google`](../packaging/standalone/README.es.md#cambiar-de-cliente-de-correo-o-de-dirección) con la dirección nueva.
 
@@ -155,7 +155,7 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 
 | Variables | Servicio |
 |---|---|
-| Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL` | Todos los del servidor |
+| Las de [`.env`](#opciones-disponibles-en-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` y `MEMORY_LOG_LEVEL`, salvo las de las filas de abajo | Todos los del servidor; `MEMORY_LOG_LEVEL`, también `memory-alerts` |
 | `MEMORY_ARCHIVE_AFTER_DAYS`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` y `MEMORY_TCP_*` | `memory-api` y `memory-worker` |
 | Las de Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_*`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` y todas las de [límites de peticiones](#límites-de-peticiones-cuota-y-flujos) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` y `memory-egress` |
@@ -166,6 +166,9 @@ Pon el valor en `.env` y [recrea el servicio](operations-tuning.es.md#cómo-camb
 | `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` y `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` y `memory-probe`; la última, también `memory-alerts` |
 | `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` y `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
 | `MEMORY_ALERT_WEBHOOK_HOST` | `memory-alerts` y `memory-egress` |
+| `OLLAMA_UPSTREAM` y `OLLAMA_ALLOW_CHAT` | Solo `ollama` |
+| `MEMORY_PUBLIC_URL` y `MEMORY_ALLOWED_ORIGINS` | Además de los del servidor, `memory-mcp` |
+| `KAIROS_API_TIMEOUT`, `KAIROS_MAX_BODY_BYTES` y `KAIROS_VALIDATION_THREADS` | `memory-mcp` |
 
 **Hasta la 0.8.0, muchas de estas no hacían nada en `.env`.** Si escribiste alguna y la olvidaste, cuenta a partir de la versión siguiente. Revisa las tuyas antes de actualizar:
 
@@ -298,7 +301,7 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fijo en Compose | Indexación semántica |
 | `MEMORY_EMBED_QUERY_TIMEOUT` | `10` segundos (0,1 a 3600) | Plazo de los embeddings de una búsqueda. Déjalo por debajo de 12 segundos: la búsqueda conserva su turno mientras tanto (`MEMORY_READS_PER_USER`), y eso es lo que espera otra lectura del mismo usuario |
-| `MEMORY_EMBED_QUERY_SLOTS` | `1` búsqueda (1 a 8) | Cuántas búsquedas a la vez piden su vector a Ollama. Más de 1 solo ayuda si Ollama atiende varias, con `OLLAMA_NUM_PARALLEL`: [búsquedas a la vez](operations-tuning.es.md#varias-búsquedas-a-la-vez) |
+| `MEMORY_EMBED_QUERY_SLOTS` | `1` búsqueda (1 a 8) | Cuántas búsquedas a la vez piden su vector a Ollama. Más de 1 solo ayuda si Ollama atiende varias, con `OLLAMA_NUM_PARALLEL`: [búsquedas a la vez](operations-tuning.es.md#varias-búsquedas-a-la-vez). En el paquete rápido no existe |
 | `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` segundos (0 a 3600) | Tiempo durante el que una búsqueda igual de la misma persona, con la misma aplicación, no vuelve a calcular su vector. `0` lo calcula siempre |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` segundos (0,1 a 3600) | Plazo de un embedding de texto único en el worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 a 64) | Fragmentos por petición a `/api/embed` |
@@ -307,7 +310,7 @@ Cómo se parten los textos largos está en [operaciones](operations-tuning.es.md
 | `MEMORY_CHUNK_CHARS` | `1500` (200 a 6000) | Tamaño de un fragmento, en caracteres |
 | `MEMORY_CHUNK_OVERLAP` | `200` | Solape entre fragmentos; menos de la mitad de `MEMORY_CHUNK_CHARS` |
 | `MEMORY_CHUNK_MAX` | `200` (1 a 500) | Fragmentos por recurso. Un texto que lo supera lo declara en el recibo (`chunks_truncated`) |
-| `MEMORY_VECTOR_INDEXES` | `nomic-embed-text:768` | Pares `modelo:dimensiones`, separados por comas, con índice HNSW (1 a 2.000 dimensiones). Vacío: ningún índice y todo por la ruta exacta |
+| `MEMORY_VECTOR_INDEXES` | `nomic-embed-text:768` | Pares `modelo:dimensiones`, separados por comas, con índice HNSW (1 a 2.000 dimensiones). Vacío es lo mismo que el valor por defecto. Para no tener ningún índice, y todo por la ruta exacta, escribe una sola coma: `,` |
 | `MEMORY_VECTOR_EXACT_FALLBACK_MS` | `1500` (1 a 600000) | Tope de la comprobación exacta que sigue a una respuesta corta del índice. Ver [Búsqueda vectorial](#búsqueda-vectorial-pgvector) |
 | `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM` | `256MB` | Memoria con la que `admin migrate` construye los índices HNSW, por ejemplo `1GB` |
 
@@ -324,7 +327,7 @@ Ver [observabilidad](operations-monitoring.es.md#registros).
 
 ### Retención de tablas
 
-**Hasta la 0.8.0 no hacían nada en `.env`; ahora borran.** Nada se borra solo: estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) antes de usarlas.
+**Hasta la 0.8.0 no hacían nada en `.env`; ahora borran.** Ninguna de estas tablas se borra sola, a diferencia de [los vectores que ya no usa nadie](operations-tuning.es.md#los-vectores-que-ya-no-usa-nadie). Estas variables valen cuando ejecutas `admin prune-tables` o `backup-cycle --prune-tables`. Admiten de 1 a 36500 días. Un valor inválido detiene la orden con código 2 sin borrar nada; la API y el worker siguen arrancando. Lee [operaciones](operations-tuning.es.md#borrar-datos-antiguos-prune-tables) antes de usarlas.
 
 | Variable | Por defecto | Qué borra |
 |---|---|---|
@@ -460,7 +463,7 @@ Los healthchecks, la rotación de logs (3 ficheros de 10 MB por servicio) y el c
 
 ## kairos-mcp
 
-El servicio `memory-mcp` del Compose no tiene secretos, DSN ni variables `MEMORY_*`. Escucha en el puerto `8791` de una red interna. Esta es toda su configuración:
+El servicio `memory-mcp` del Compose no tiene secretos, DSN ni variables `MEMORY_*`. Escucha en el puerto `8791` de una red interna. Esta es toda su configuración, y todas menos la primera salen de `.env`:
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -468,7 +471,7 @@ El servicio `memory-mcp` del Compose no tiene secretos, DSN ni variables `MEMORY
 | `KAIROS_PUBLIC_URL` | El valor de `MEMORY_PUBLIC_URL` | Dirección del servidor para sus clientes. Con ella cada 401 nombra los [metadatos de OAuth](#metadatos-de-oauth). Obligatoria: sin la variable, kairos-mcp no arranca. Vacía es válida: el 401 no nombra entonces ningún metadato |
 | `KAIROS_API_TIMEOUT` | `30` segundos | Plazo de cada petición a la API (como máximo 600). Una llamada completa dura como mucho 4 veces este plazo |
 | `KAIROS_ALLOWED_ORIGINS` | El valor de `MEMORY_ALLOWED_ORIGINS` | Orígenes cuyos nombres de host se aceptan |
-| `KAIROS_MAX_BODY_BYTES` | `262144` bytes | Tamaño máximo de una petición. Iguálalo a `MEMORY_MAX_BODY_BYTES` |
+| `KAIROS_MAX_BODY_BYTES` | `262144` bytes (16 MiB como máximo) | Tamaño máximo de una petición. Iguálalo a `MEMORY_MAX_BODY_BYTES`, que admite más: por encima de 16 MiB `memory-mcp` no arranca |
 | `KAIROS_VALIDATION_THREADS` | `1` (1 a 64) | Entradas grandes que se validan a la vez |
 
 El detalle está en el [README de kairos-mcp](../mcp/README.es.md) y lo que ve un cliente en [Integración](integration.es.md#conectar-con-kairos-mcp).

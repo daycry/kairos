@@ -6,6 +6,12 @@ El servidor y kairos-mcp están en la versión 0.14.1. El cliente anterior, el C
 
 ## [Sin publicar]
 
+### Cambiado — Las guías, contrastadas con la 0.14.1
+
+- **Actualizar la instalación rápida: los mismos pasos desde cualquier versión**, y dos tablas que dicen qué cambia desde la tuya y qué pasa si vuelves atrás. [Actualizar](packaging/standalone/README.es.md#actualizar).
+- **HestiaCP.** Sin Apache, las plantillas de nginx necesitan otro puerto, y el cortafuegos de Hestia tiene que dejar que Kairos llegue a Ollama: sin eso la instalación no terminaba. [Guía](docs/server-install-hestia.es.md).
+- **Para clientes.** [Cómo decir qué se usó](docs/integration.es.md#decir-a-kairos-qué-se-usó), que no lo explicaba ninguna página, y qué opciones de `search` no existen en MCP.
+
 ## [0.14.1] - 2026-12-29
 
 **Restaurar una copia deja Kairos parado menos tiempo, y el portal da la orden de `kairos-mem` 1.14.1.**

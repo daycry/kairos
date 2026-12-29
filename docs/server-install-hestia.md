@@ -13,7 +13,7 @@ This guide is a variant of [Install the server from scratch](server-install.md) 
 - **System and panel.** HestiaCP on Debian or Ubuntu, with nginx as the web server (only nginx with PHP-FPM, or nginx in front of Apache). You need administrator access over SSH.
 - **Docker.** Docker Engine 28 or later and the Compose plugin 2.33.1 or later, installed from the official Docker repository. The `docker.io` package of the distribution usually lags behind. If the VPS has Portainer, the version that counts is the one of the system, not the one of Portainer.
 - **Python.** Python 3.11 or later, for the operator scripts.
-- **Memory.** About 8 GB of RAM. A full Hestia already takes a good part: mail, ClamAV, SpamAssassin, database and PHP-FPM; ClamAV alone takes about 1 GB. Kairos adds PostgreSQL, the API and the Ollama server. If the VPS does not need mail, install Hestia without it, without ClamAV and without SpamAssassin.
+- **Memory.** About 8 GB of RAM. A full Hestia already takes a good part: mail, ClamAV, SpamAssassin, database and PHP-FPM; ClamAV alone takes about 1 GB. Kairos adds PostgreSQL, the API and the Ollama server. If the VPS does not need mail, install Hestia without it, without ClamAV and without SpamAssassin. With 4 GB, set also [the limits of a small VPS](configuration.md#memory-and-cpu-limits-of-the-services).
 - **Ollama.** An Ollama server with the configured models, on this VPS or on another machine; see [Ollama on the host](#2-ollama-on-the-host).
 - **DNS.** A DNS name that points to the VPS, for example `kairos.example.com`.
 
@@ -38,9 +38,16 @@ docker ps -q | xargs -r docker inspect \
 
 The `ollama` service of Kairos is a proxy that forwards to `OLLAMA_UPSTREAM`. By default it is `host.docker.internal:11434`, which on Linux points to the host. On Linux, Ollama listens by default only on `127.0.0.1`, and containers cannot reach it there.
 
-- Make Ollama listen on the Docker gateway or on every interface, for example with `OLLAMA_HOST=0.0.0.0` in its systemd service.
-- Check that the Hestia firewall does **not** open port 11434 to the outside. By default Hestia opens only the ports in its list.
-- If Ollama is on another machine, point `OLLAMA_UPSTREAM` to it, over private access.
+1. Make Ollama listen only on the Docker gateway: `OLLAMA_HOST=172.17.0.1:11434` in its systemd service (`systemctl edit ollama`), started after Docker. Check the address with `docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'`. Do not listen on every interface: [why](operations-tuning.md#ollama-on-a-linux-host).
+2. Download the embeddings model. Kairos does not do it, and the check of the deployment does not notice that it is missing:
+
+   ```sh
+   OLLAMA_HOST=172.17.0.1:11434 ollama pull nomic-embed-text
+   ```
+
+The Hestia firewall refuses everything that is not in its list, **also what comes from the containers**. Step 3 opens the way to Kairos, and to nobody else.
+
+If Ollama is on another machine, skip this and point `OLLAMA_UPSTREAM` to it, over private access.
 
 ## 3. Install Kairos
 
@@ -70,6 +77,16 @@ install -d -m 700 /srv/kairos/secrets
 ```
 
 With an editor, save the secret of the client, on one line, in `/srv/kairos/secrets/google_client_secret`. The details are in [Google setup](configuration.md#google-setup-in-memory-api).
+
+**Open the way to Ollama**, if it is on this VPS. These commands, from `/opt/kairos`, create the network that Kairos uses to go out and let it through the Hestia firewall. Without them `ollama` stays `unhealthy` and the deployment stops in `start`:
+
+```sh
+docker compose create ollama
+SUBNET=$(docker network inspect knowledge-graphs_egress --format '{{(index .IPAM.Config 0).Subnet}}')
+v-add-firewall-rule ACCEPT "$SUBNET" 11434 TCP
+```
+
+Hestia keeps this rule when it regenerates the others. If you ever delete the network (`docker compose down`), it can come back with another subnet: change the rule in the panel.
 
 Deploy as in the general guide:
 
@@ -103,6 +120,7 @@ Steps:
    # Only nginx (PHP-FPM): they are web templates.
    cp server/memory_platform/hestia/kairos.tpl  /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.tpl
    cp server/memory_platform/hestia/kairos.stpl /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.stpl
+   sed -i 's/%proxy_port%/%web_port%/; s/%proxy_ssl_port%/%web_ssl_port%/' /usr/local/hestia/data/templates/web/nginx/php-fpm/kairos.*tpl
    v-change-web-domain-tpl <user> kairos.example.com kairos yes
 
    # nginx in front of Apache: they are proxy templates.
@@ -111,7 +129,7 @@ Steps:
    v-change-web-domain-proxy-tpl <user> kairos.example.com kairos '' yes
    ```
 
-   You can also choose the `kairos` template in the panel, when you edit the domain. Use copies with a name of their own: Hestia overwrites its default templates when it updates.
+   The `sed` line is needed without Apache: there Hestia has no proxy ports, and nginx would refuse the configuration. You can also choose the `kairos` template in the panel, when you edit the domain. Use copies with a name of their own: Hestia overwrites its default templates when it updates.
 3. In the domain, enable SSL with Let's Encrypt, "Force SSL" and HSTS.
 4. If you change a template that is already applied, regenerate the configuration with `v-rebuild-web-domain <user> kairos.example.com`.
 
@@ -165,4 +183,4 @@ You can use Portainer to look at Kairos: containers, logs and state. Kairos appe
 ## Backups and updates
 
 - Hestia backups do not include Docker volumes. Use the encrypted copies of Kairos and test the isolated restore, as described in [operations and recovery](operations-backup.md).
-- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, follow [Update Kairos](operations-upgrade.md#update) and verify again. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal. To go from 0.4.x to 0.14.1, add `--stop-services-before-migrate`.
+- Updating Hestia changes nothing in Kairos, because templates with a name of their own are kept. To update Kairos, follow [Update Kairos](operations-upgrade.md#update) and verify again. From 0.5.0, first [set up the sign-in with Google](operations-upgrade.md#from-050-sign-in-with-google): without it nobody can enter the portal.

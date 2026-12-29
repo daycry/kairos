@@ -45,7 +45,9 @@ En OpenCode, la entrada es:
 
 [`kairos-mem`](https://github.com/daycry/kairos-mem) es el plugin recomendado para Claude Code, Codex, OpenCode 2 y Cursor. Guarda en tu equipo las decisiones y los pendientes de cada sesión y se los da al agente en la siguiente. No necesita cuenta. Desde Kairos 0.7.0 también puede sincronizar esa memoria con tu servidor.
 
-1. [Instálalo](https://github.com/daycry/kairos-mem/blob/main/README.es.md) en tu agente. Necesitas Node.js 20.12 o posterior, y git.
+**Con OpenCode 1, quédate en `kairos-mem` 1.13.1**, que sigue funcionando con este servidor: las siguientes necesitan OpenCode 2.
+
+1. [Instálalo](https://github.com/daycry/kairos-mem/blob/main/README.es.md) en Claude Code o Codex. Necesitas Node.js 20.12 o posterior, y git. **En Codex, escribe `/hooks` y aprueba los de kairos-mem**: hasta entonces no guarda nada. En OpenCode 2 y Cursor, empieza por el paso 2.
 2. Instala también su orden. Los plugins de Claude Code y Codex no la ponen en tu terminal:
 
    ```sh
@@ -59,7 +61,14 @@ En OpenCode, la entrada es:
    kairos-mem setup --url https://kairos.example.com --project mi-proyecto --yes
    ```
 
-4. Inicia sesión con `kairos-mem login`. En el navegador, marca **todos** los proyectos que uses con este Kairos: cada inicio de sesión sustituye al anterior.
+   En OpenCode 2 y Cursor, actívalo en la misma carpeta y reinicia el programa:
+
+   ```sh
+   kairos-mem setup --client opencode --yes
+   ```
+
+   Para Cursor, escribe `cursor` en lugar de `opencode`.
+4. Inicia sesión con `kairos-mem login`. Si ese equipo no tiene navegador, usa `kairos-mem login --device`: da un código que escribes desde otro. En el navegador, marca **todos** los proyectos que uses con este Kairos: cada inicio de sesión sustituye al anterior.
 5. Compruébalo con `kairos-mem doctor --online`. Si dice que la captura del proyecto está desactivada, quien administra el proyecto la activa en **Proyecto → Captura**.
 
 El plugin no registra las herramientas de Kairos en tu agente. Si también las quieres, [conecta el agente](#conectar-iniciando-sesión-sin-clave).

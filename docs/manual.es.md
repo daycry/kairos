@@ -100,7 +100,7 @@ El portal se abre aquí. Resume el proyecto elegido, o todos los tuyos. Necesita
 
 Si el proyecto está vacío, **Primeros pasos** te dice por dónde empezar. Si alguien te ofrece un proyecto, **Ver la oferta** te lleva a ella.
 
-**Trabajos fallidos.** Con `write` puedes pulsar **Ver la causa**, corregirla y pulsar **Reintentar**. El administrador global los revisa en Diagnóstico. Si un trabajo no tiene resultado, pulsa **Conciliar resultado**: comprueba el destino antes de volver a enviar nada.
+**Trabajos fallidos.** Con `write` puedes pulsar **Ver la causa**, corregirla y pulsar **Reintentar**. El administrador global los revisa en Diagnóstico. Si un trabajo no tiene resultado, pulsa **Conciliar resultado**: comprueba el destino antes de volver a enviar nada. Cada pulsación atiende hasta 50 trabajos; si dice **Quedan más: vuelve a pulsar para seguir**, pulsa otra vez.
 
 ## Buscar
 
@@ -143,11 +143,11 @@ Un modelo de lenguaje responde con citas, solo a partir de las memorias que sele
 4. Escribe la pregunta y pulsa **Enviar al modelo**. Esto sí lo llama, y puede tener coste.
 5. Revisa la respuesta y sus citas. Siempre está **Sin validar**: que una cita exista no quiere decir que se haya entendido bien.
 
-Si la respuesta se pierde, pulsa **Comprobar consulta pendiente** en vez de enviarla otra vez. **Nueva conversación** empieza de cero. Si una fuente cambia o se retira, pulsa **Actualizar selección de fuentes** y prepara el corpus de nuevo. Si no hay evidencia suficiente, la respuesta lo dice. Los límites están en [respuestas sobre corpus](corpus-generated-answers.es.md).
+Si la respuesta se pierde, pulsa **Comprobar consulta pendiente** en vez de enviarla otra vez. **Nueva conversación** empieza de cero. Si una fuente cambia o se retira, pulsa **Actualizar selección de fuentes** y prepara el corpus de nuevo. Si se fuera a perder más de la mitad de las fuentes, el portal lo rechaza: crea otro corpus, o pide a un agente que use `rebuild_corpus` con `force`. Si no hay evidencia suficiente, la respuesta lo dice. Los límites están en [respuestas sobre corpus](corpus-generated-answers.es.md).
 
 ### Ver como mapa
 
-El mapa dibuja memorias, documentos y entidades con sus relaciones, a partir de 100 elementos como mucho. Escribe en **Buscar en el mapa** y pulsa **Aplicar al mapa** para otra selección. **Actualizar mapa** lo carga otra vez y **Centrar mapa** ajusta el encuadre. Arrastra el fondo para girarlo, usa la rueda para acercarte y el botón derecho para moverlo. Señala un elemento para resaltar sus relaciones. **Usar vista de lista** enseña lo mismo sin 3D: va mejor con teclado, en pantallas pequeñas o en equipos lentos.
+El mapa dibuja memorias, documentos y entidades con sus relaciones, a partir de 100 elementos como mucho. Escribe en **Buscar en el mapa** y pulsa **Aplicar al mapa** para otra selección. En el mismo formulario, **Contenido del mapa** elige los tipos de datos y **Etiquetas del mapa** deja solo algunas etiquetas. **Actualizar mapa** lo carga otra vez y **Centrar mapa** ajusta el encuadre. Arrastra el fondo para girarlo, usa la rueda para acercarte y el botón derecho para moverlo. Señala un elemento para resaltar sus relaciones. **Usar vista de lista** enseña lo mismo sin 3D: va mejor con teclado, en pantallas pequeñas o en equipos lentos.
 
 Las líneas salen de los datos con los que se guardó cada memoria, sin modelo de lenguaje:
 
@@ -380,7 +380,7 @@ Un agente no necesita clave: usa [Conectar agente](#conectar-agente). Un **token
 2. Elige solo los proyectos y el nivel que necesita, y 90, 180 o 365 días.
 3. Pulsa **Crear token**. Se muestra **una sola vez**: cópialo con **Copiar token** y guárdalo en el almacén de secretos del programa.
 
-**Cámbialo antes de que caduque.** Ajusta **Segundos que sigue valiendo la actual** y pulsa **Cambiar por un token nuevo**. Por defecto el anterior vale 24 horas más; el máximo son 7 días, y con 0 se corta al instante. Las claves `mp_` de versiones anteriores se cambian igual. Una aplicación no: vuelve a conectarla.
+**Cámbialo antes de que caduque.** Ajusta **Segundos que sigue valiendo la actual** y pulsa **Cambiar por un token nuevo**. Por defecto el anterior vale 24 horas más; el máximo son 7 días, y con 0 se corta al instante. **Caducidad del token nuevo** dice cuánto dura el nuevo. Las claves `mp_` de versiones anteriores se cambian igual, salvo las que pueden administrar proyectos: crea un token nuevo y revoca la clave. Una aplicación no: vuelve a conectarla.
 
 **Corta el acceso** con **Revocar**. Vale desde la petición siguiente y no borra lo guardado.
 
@@ -388,11 +388,22 @@ Un agente no necesita clave: usa [Conectar agente](#conectar-agente). Un **token
 
 Las órdenes para copiar, con la dirección de tu Kairos y sin clave.
 
-1. Elige el programa: Claude Code, Codex, OpenCode o Cursor.
+1. Elige el programa: Claude Code, Codex, OpenCode 2, OpenCode 1 o Cursor.
 2. Si ese equipo no tiene navegador, como un servidor, marca **Ese equipo no tiene navegador**. El programa enseña un código de 8 letras, y tú lo escribes en **Escribir el código** desde otro equipo. Aprueba solo un código que acabes de pedir tú.
 3. Elige qué quieres:
    - **Que el agente consulte Kairos**: el agente usa sus herramientas cuando se lo pides.
    - **Memoria automática con kairos-mem**: además guarda las decisiones de cada sesión y se las da al agente en la siguiente. Necesita git y Node.js 20.12 o posterior.
+
+   No todos los programas tienen las dos:
+
+   | Programa | Consultar Kairos | Memoria automática |
+   |---|---|---|
+   | Claude Code, Codex | Sí | Sí |
+   | OpenCode 2 | Sí, como un paso de la memoria automática | Sí |
+   | OpenCode 1 | Sí | No |
+   | Cursor | Solo si quien administra el servidor [lo permite](configuration.es.md#aplicaciones-oauth) | Sí |
+
+   Sin navegador solo hay memoria automática.
 4. Copia las órdenes en una terminal de ese equipo. Cuando se abra el navegador, comprueba qué programa lo pide, elige los proyectos, el nivel y durante cuánto tiempo, y pulsa **Permitir acceso**. Si usas varios proyectos con kairos-mem, márcalos todos: cada `kairos-mem login` sustituye al anterior.
 
 Si la captura está desactivada, la página te avisa: Kairos no guardará lo que envíe el agente. Las órdenes de Cursor siguen su documentación y no están probadas en uno real. Para otro programa, copia la dirección en **Otro programa, o una automatización**. Hay más casos en [conectar un cliente](install.es.md#conectar-iniciando-sesión-sin-clave).
@@ -443,7 +454,7 @@ Los proyectos de una persona que se va siguen siendo suyos: [pásalos a otra](id
 
 ### Salud
 
-**Cola de trabajos** dice qué espera, desde cuándo, qué ha fallado y quién está trabajando. **Comprobar ahora** vuelve a preguntar. Un proceso sin trabajo no sale en la lista; eso no quiere decir que esté parado.
+**Cola de trabajos** dice qué espera, desde cuándo, qué ha fallado y quién está trabajando. **Comprobar ahora** vuelve a preguntar. Un proceso sin trabajo no sale en la lista; eso no quiere decir que esté parado. Debajo, **Copias y sonda** dice cómo acabaron la última copia programada y la última [sonda](operations-monitoring.es.md#sonda-de-ida-y-vuelta-y-cola), si alguna va con retraso, o que esta instalación no las tiene.
 
 **Generación de texto** enseña en **En uso** el modelo de lenguaje que extrae aprendizajes y redacta respuestas. Buscar y guardar memoria funcionan sin él. Para cambiarlo:
 

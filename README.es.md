@@ -40,7 +40,7 @@ Qué lo distingue:
 
 | Busca por la tarea que tienes entre manos | Abre la evidencia antes de decidir |
 |---|---|
-| ![Búsqueda y preparación de contexto](docs/assets/screenshots/buscar-contexto.jpg) | ![Detalle de una memoria y su estado](docs/assets/screenshots/memoria.jpg) |
+| ![Búsqueda y preparación de contexto](docs/assets/screenshots/buscar-contexto.jpg) | ![Lista de memorias con su estado](docs/assets/screenshots/memoria.jpg) |
 
 El portal está en español. Las guías en inglés citan el texto que se ve en pantalla, con su traducción.
 
@@ -95,7 +95,7 @@ claude mcp login kairos
 
 El navegador abre Kairos. Elige los proyectos, los permisos y durante cuánto tiempo, y pulsa **Permitir acceso**. Puedes terminar ese acceso cuando quieras en **Mi cuenta**. [Codex, OpenCode y otros casos](docs/install.es.md#conectar-iniciando-sesión-sin-clave).
 
-**Con memoria automática.** El plugin [`kairos-mem`](https://github.com/daycry/kairos-mem) guarda solo las decisiones de cada sesión y se las da al agente en la siguiente. [Instálalo y enlázalo con este servidor](docs/install.es.md#memoria-automática-con-kairos-mem).
+**Con memoria automática.** El plugin [`kairos-mem`](https://github.com/daycry/kairos-mem) guarda por sí solo las decisiones de cada sesión y se las da al agente en la siguiente. [Instálalo y enlázalo con este servidor](docs/install.es.md#memoria-automática-con-kairos-mem).
 
 **Con una clave**, para la CI y los programas que no saben iniciar sesión:
 
@@ -140,7 +140,7 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | Proyecto | Qué hace | Relación con Kairos |
 |---|---|---|
 | **Kairos** (este repositorio) | El servidor, el portal y el servidor MCP | — |
-| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Plugin de memoria para Claude Code, Codex y OpenCode 2. Guarda en tu disco, sin cuenta, las decisiones y los pendientes de cada sesión, y se los da al agente en la siguiente | Sincroniza esa memoria con Kairos desde la 0.7.0, tras `kairos-mem login`. Con una versión anterior solo funciona en local |
+| [**kairos-mem**](https://github.com/daycry/kairos-mem) | Plugin de memoria para Claude Code, Codex, OpenCode 2 y Cursor (sin probar en un Cursor real). Guarda en tu disco, sin cuenta, las decisiones y los pendientes de cada sesión, y se los da al agente en la siguiente | Sincroniza esa memoria con Kairos desde la 0.7.0, tras `kairos-mem login`. Con una versión anterior solo funciona en local |
 | [**custom-agents**](https://github.com/daycry/custom-agents) | Flujo de desarrollo: requisitos, plan, revisión y evidencias | Publica en Kairos el conocimiento aprobado y comparte el estado del trabajo. [Integración](docs/integration.es.md) |
 
 **Para sincronizar `kairos-mem` con este servidor**, enlaza tu proyecto y ejecuta `kairos-mem login`. Abre el navegador, igual que los agentes, y no necesita clave. [Pasos](https://github.com/daycry/kairos-mem/blob/main/docs/sync.es.md) · [Contrato](docs/contracts/kairos-oauth-clients.es.md).
@@ -152,7 +152,6 @@ Son tres proyectos separados. Cada uno funciona sin los otros dos.
 | Guardar y encontrar contexto | Kairos y un permiso en el proyecto | Tu servidor |
 | Búsqueda semántica | Multilingual E5 Small, incluido en la instalación rápida | La CPU de tu servidor |
 | Respuestas con citas, extracción | Activar cada una y elegir el modelo | El proveedor que elijas: un servidor compatible, OpenAI, Anthropic u OpenCode Cloud |
-| Análisis local de código | Una opción del cliente | La máquina del agente |
 
 - **Proveedores externos.** Si eliges uno, recibe el texto que necesitan esas funciones. El agente que conectes también puede enviar a su propio modelo lo que encuentre.
 - **Secretos.** El cliente y el servidor redactan los formatos que reconocen, y los bloques marcados con `<private>`, antes de guardar. La redacción no detecta todos los secretos: consulta sus [límites conocidos](docs/configuration.es.md#límites-conocidos-de-la-redacción).
@@ -180,19 +179,19 @@ El despliegue avanzado usa las variables `MEMORY_*`. Las dos modalidades están 
 
 ```sh
 python scripts/deploy-memory.py
-python scripts/deploy-memory.py --apply
+python scripts/deploy-memory.py --apply --stop-services-before-migrate
 ```
 
-El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. Para pasar de 0.4.x a 0.14.1, reserva una ventana de mantenimiento y añade `--stop-services-before-migrate`. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
+El script conserva datos y secretos, copia la base antes de migrar y termina con `Kairos deployment verified`. La API se para mientras se migra la base de datos: elige un momento tranquilo. `--rollback` vuelve a las imágenes anteriores. [Despliegue y retroceso](docs/operations-upgrade.es.md#actualizar).
 
-**Instalación rápida.** Desde la 0.6.0, copia los volúmenes, sustituye el Compose y arráncalo. [Pasos](docs/server-install.es.md#actualizar-desde-la-060). Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
+**Instalación rápida.** Desde la 0.6.0 o una posterior, copia los volúmenes, sustituye el Compose y arráncalo. [Pasos](docs/server-install.es.md#actualizar). Desde la 0.5.0, copia los volúmenes, sustituye el Compose y ejecuta tres comandos: las personas dejan de usar contraseña y entran con Google; los datos y las claves de API se conservan. [Pasos](docs/server-install.es.md#actualizar-desde-la-050).
 
 Lee el [registro de cambios](CHANGELOG.es.md) antes de actualizar.
 
 ## Copias de seguridad
 
 - **Instalación rápida.** `sh kairos-backup.sh copy`, o `kairos-backup.ps1` en Windows, para el stack, copia **juntos** sus seis volúmenes, compara la copia y vuelve a arrancarlo. `restore` restaura al lado de lo que tienes. El guion viene en el ZIP y en la [última versión](https://github.com/daycry/kairos/releases/latest): [Copiar el paquete rápido](docs/operations-backup.es.md#copiar-el-paquete-rápido). La copia contiene credenciales: protégela. No uses nunca `down -v`.
-- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. [Copias y restauración](docs/operations-backup.es.md).
+- **Despliegue avanzado.** `memory-admin backup` escribe una copia con un manifiesto SHA-256. El servicio opcional `memory-backup` hace copias cifradas periódicas y las saca del servidor. `scripts/restore-memory.py` restaura una copia, la compara y la pone en uso con una sola orden, y `--undo` vuelve atrás. [Copias y restauración](docs/operations-backup.es.md).
 
 Una copia solo sirve si se restaura. Pruébala en una base aislada.
 
@@ -219,7 +218,7 @@ docker run --rm kairos-mcp python -m unittest discover -s tests
 cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
-La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos de 3080 pruebas o se salta alguna. Se ejecuta en cada push a una rama que no sea `main`; si la rama tiene un pull request abierto, se ejecuta una sola vez, en el pull request. En ese caso la ejecución del push también acaba en `success`, pero con los trabajos saltados: el resultado que hay que leer es el de `gh run list --workflow ci.yml --commit <sha> --event pull_request`. No ejecutes nunca las pruebas contra una base en uso.
+La [CI](https://github.com/daycry/kairos/actions/workflows/ci.yml) ejecuta esto y las pruebas de los scripts, una [puerta de calidad de la búsqueda](docs/operations-tuning.es.md#medir-la-calidad-de-recuperación-retrieval-eval) y la comprobación de que los contratos exportados coinciden con el código. Falla si la suite del backend tiene menos pruebas que el mínimo de `KAIROS_MIN_TESTS` o se salta alguna. Se ejecuta en cada push a una rama que no sea `main`; si la rama tiene un pull request abierto, se ejecuta una sola vez, en el pull request. En ese caso la ejecución del push también acaba en `success`, pero con los trabajos saltados: el resultado que hay que leer es el de `gh run list --workflow ci.yml --commit <sha> --event pull_request`. No ejecutes nunca las pruebas contra una base en uso.
 
 Las [pruebas de navegador del portal](https://github.com/daycry/kairos/actions/workflows/e2e.yml) se ejecutan cada noche sobre `main` y en los pull requests que cambian el portal, en un Chromium real sin red y con Google simulado. Para lanzarlas en una rama: `gh workflow run e2e.yml --ref <rama>`. Si fallan, el artefacto `e2e-portal` tiene las capturas y el registro.
 

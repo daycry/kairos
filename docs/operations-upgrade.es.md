@@ -2,13 +2,13 @@
 
 # Actualizar Kairos y volver atrás
 
-Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue sus propios pasos: [desde la 0.14.0](server-install.es.md#actualizar-desde-la-0140), [desde la 0.13.0](server-install.es.md#actualizar-desde-la-0130), [desde la 0.12.1](server-install.es.md#actualizar-desde-la-0121), [desde la 0.12.0](server-install.es.md#actualizar-desde-la-0120), [desde la 0.11.0](server-install.es.md#actualizar-desde-la-0110), [desde la 0.10.0](server-install.es.md#actualizar-desde-la-0100), [desde la 0.9.0](server-install.es.md#actualizar-desde-la-090), [desde la 0.8.0](server-install.es.md#actualizar-desde-la-080), [desde la 0.7.0](server-install.es.md#actualizar-desde-la-070), [desde la 0.6.0](server-install.es.md#actualizar-desde-la-060) o [desde la 0.5.0](server-install.es.md#actualizar-desde-la-050).
+Esta página cubre el **despliegue avanzado** (el Compose del repositorio y `scripts/deploy-memory.py`). Para actualizar el paquete rápido, sigue [sus propios pasos](server-install.es.md#actualizar).
 
 | Quiero… | Orden |
 |---|---|
 | Ver qué haría el despliegue, sin cambiar nada | `python scripts/deploy-memory.py` |
-| Actualizar | `python scripts/deploy-memory.py --apply` |
-| Actualizar con parada de la API y del trabajador durante la migración | `python scripts/deploy-memory.py --apply --stop-services-before-migrate` |
+| Actualizar, con parada de la API y del trabajador durante la migración | `python scripts/deploy-memory.py --apply --stop-services-before-migrate` |
+| Actualizar desde la 0.12.0 o una posterior, o repetir el despliegue | `python scripts/deploy-memory.py --apply` |
 | Volver a la versión anterior sin tocar los datos | `python scripts/deploy-memory.py --apply --rollback` |
 
 Ejecuta las órdenes desde la raíz del repositorio. En Linux el intérprete suele llamarse `python3`.
@@ -53,14 +53,14 @@ kairos-mcp necesita ahora la variable `KAIROS_PUBLIC_URL`. El Compose del reposi
 
 ### Desde la 0.5.0: entrar con Google
 
-Desde la 0.4.x los pasos son los mismos, y se pasa directamente a esta versión. Actualiza con `--stop-services-before-migrate`, porque hay más [migraciones](#qué-bloquea-cada-migración) pendientes.
+Desde la 0.4.x los pasos son los mismos, y se pasa directamente a esta versión.
 
 Desde la 0.6.0 las personas entran solo con Google. Los datos y las claves se conservan y los agentes siguen funcionando, pero **nadie puede entrar en el portal hasta que termines estos pasos**:
 
 1. Crea un cliente de Google de tipo **Aplicación web** con la URI de redirección `<dirección del portal>/oauth/google/callback`, por ejemplo `https://kairos.example.com/oauth/google/callback`. Los detalles están en [Configuración de Google](configuration.es.md#configuración-de-google-en-memory-api).
 2. En `.env`, pon en `MEMORY_PUBLIC_URL` la dirección del portal, por ejemplo `https://kairos.example.com`, y en `MEMORY_OIDC_GOOGLE_CLIENT_ID` el ID del cliente. La misma dirección debe estar en `MEMORY_ALLOWED_ORIGINS`.
 3. Con un editor, guarda el secreto del cliente, en una línea, en el fichero `google_client_secret` de `MEMORY_SECRETS_DIR`. En Linux ese directorio debe tener permisos `0700`.
-4. [Actualiza](#actualizar) con `--apply`. Si falta alguno de estos ajustes, el despliegue acaba con un aviso que lo nombra.
+4. [Actualiza](#actualizar). Si falta alguno de estos ajustes, el despliegue acaba con un aviso que lo nombra.
 5. Vincula tu cuenta de Google al administrador y entra antes de 72 horas. `--google-email` no sirve aquí: es solo para una instalación nueva.
 
    ```sh
@@ -92,7 +92,7 @@ Y aplícalo:
 python scripts/deploy-memory.py --apply --stop-services-before-migrate --verify-key-file /ruta-privada/clave-de-lectura
 ```
 
-Esta versión pide `--stop-services-before-migrate`: mira [qué bloquea cada migración](#qué-bloquea-cada-migración).
+Desde la 0.11.0 o una anterior hace falta `--stop-services-before-migrate`: mira [qué bloquea cada migración](#qué-bloquea-cada-migración). Desde la 0.12.0 o una posterior la base de datos no cambia, y puedes quitarlo.
 
 Kairos no tiene contraseñas, así que el script no puede abrir una sesión para comprobarse. Con `--verify-key-file` consulta `/mcp/`, el catálogo de herramientas, los documentos y sus hashes. Sin esa opción solo comprueba que los servicios responden y escribe `mcp_checked: false` en el informe.
 
@@ -205,7 +205,7 @@ Tiempos medidos en una base aislada. Tómalos como orden de magnitud, porque dep
 
 Un instante es lo que tarda el cambio, pero para empezar espera a las peticiones en curso, y las nuevas esperan detrás. Si no le toca en 5 segundos, la migración falla y no cambia nada.
 
-**Para actualizar a esta versión, hay que parar los servicios antes de migrar, sea cual sea el tamaño de la instalación:**
+**Para actualizar desde la 0.11.0 o una anterior, hay que parar los servicios antes de migrar, sea cual sea el tamaño de la instalación:**
 
 ```sh
 python scripts/deploy-memory.py --apply --stop-services-before-migrate
@@ -213,7 +213,7 @@ python scripts/deploy-memory.py --apply --stop-services-before-migrate
 
 El portal seguirá abierto, pero devolverá errores de la API hasta la fase `start`. **Si el despliegue se detiene antes de `start`, los servicios quedan parados**: el mensaje final dice cómo arrancarlos.
 
-Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar-desde-la-060).
+Esta opción es del despliegue avanzado. El paquete rápido los para en sus propios pasos; en Portainer [los paras tú](../packaging/standalone/README.es.md#actualizar).
 
 ### Títulos que dejó un borrado anterior
 
@@ -280,7 +280,7 @@ Pasa por las fases `engine`, `configuration`, `rollback` y `verify`:
 
 El retroceso está completo cuando los contenedores Y `:latest` apuntan a la versión anterior. Si un despliegue falló antes de `start`, los contenedores no cambiaron: el retroceso solo corrige `:latest`, para que un `docker compose up` posterior no arranque la versión fallida.
 
-**Los datos no cambian.** No migra, no restaura, no para la base y no borra volúmenes. El código anterior funciona sobre el esquema nuevo porque las migraciones solo añaden, y lo escrito después de actualizar se conserva. Para devolver los *datos* a un momento anterior hace falta [restaurar una copia](operations-backup.es.md#restaurar-desde-la-copia-externa).
+**Los datos no cambian.** No migra, no restaura, no para la base y no borra volúmenes. El código anterior funciona sobre el esquema nuevo porque las migraciones solo añaden, y lo escrito después de actualizar se conserva. Para devolver los *datos* a un momento anterior hace falta restaurar una copia, con [una sola orden](operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden) o [a mano](operations-backup.es.md#restaurar-desde-la-copia-externa).
 
 `--rollback` no admite `--fresh`, `--stop-services-before-migrate` ni `--verify-backup`.
 
@@ -408,7 +408,7 @@ Antes de repetir un despliegue que se interrumpió:
 
 Si es otro servicio, lee sus registros con `docker compose logs --tail 50 <servicio>`. `python scripts/diagnose-deployment.py` reúne el estado y las últimas líneas de cada uno sin cambiar nada. **Revisa su salida antes de compartirla.**
 
-El despliegue también puede quedarse sin un rango de red libre. El mensaje nombra la variable `MEMORY_PORTAL_*`: elige otra subred que no choque con tus redes de Docker ([red del portal](server-install.es.md)).
+El despliegue también puede quedarse sin un rango de red libre. El mensaje nombra la variable `MEMORY_PORTAL_*`: elige otra subred que no choque con tus redes de Docker ([variables de esas redes](configuration.es.md#proxies-y-redes-del-portal)).
 
 ## Etiquetas de las imágenes y versión buena
 

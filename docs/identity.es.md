@@ -326,6 +326,7 @@ La columna de capacidad indica la acción o el mapa que publica `GET /v1/auth/me
 | Abrir la ficha de una memoria, con su historial | `GET /v1/notes/{item_id}/versions` | Lectura | — |
 | Ver cuánto se usa una memoria, en su ficha | `GET /v1/notes/{item_id}/usage` | Lectura | — |
 | Ver cuánto se usa la memoria de un proyecto | `GET /v1/projects/{project_id}/usage` | Lectura | — |
+| Decir qué se inyectó y se usó, con una clave o un token | `POST /v1/projects/{project_id}/usage` | Lectura | — |
 | Ver las propuestas de «Revisión» | `GET /v1/projects/{project_id}/review` | Validación y lectura | — |
 | Aceptar, posponer o descartar una propuesta | `POST /v1/projects/{project_id}/review/{review_id}` | Validación | — |
 | Archivar una memoria | `POST /v1/notes/{item_id}/archive` | Validación | — |

@@ -229,6 +229,9 @@ docker compose exec memory-postgres psql -U memory -d agent_memory -c "SELECT ha
 | `member.set`, `member.removed` | El miembro del proyecto y sus permisos antes y después |
 | `project.offered`, `project.declined`, `project.offer_withdrawn`, `project.transferred` | Quién recibe el proyecto; al transferir, el dueño anterior y el nuevo |
 | `access.credential` | Con qué clave o sesión se emitió algo, y qué |
+| `access.closed_after_restore` | Cuántas claves, usuarios y permisos volvió a cerrar una [restauración](operations-backup.es.md#restaurar-y-poner-en-servicio-con-una-orden) |
+| `oauth.approved`, `oauth.denied`, `oauth.revoked`, `oauth.code_reused` | La entrada de una aplicación, o su token |
+| `user.created`, `project.created`, `policy.updated` | El usuario nuevo, o el proyecto |
 | `text.erased` | Lo que borró [`erase-text`](operations-erase.es.md): identificadores, filas y motivo, nunca el texto |
 
-Nunca contiene claves, enlaces ni sesiones.
+La misma tabla guarda también lo que se hizo con el contenido, como `memory.archived`, `memory.restored`, `document.published` o `review.accepted`, siempre con identificadores y nunca con el texto. Nunca contiene claves, enlaces ni sesiones.

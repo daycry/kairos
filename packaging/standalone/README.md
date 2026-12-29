@@ -2,9 +2,9 @@
 
 # Kairos · Quick install on Docker or Portainer
 
-A package for one Linux x86-64 host with Docker Engine 28+, or Docker Desktop with Linux containers. It needs Compose 2.33.1+ for the priority of the networks. In Portainer, use Docker Standalone with a compatible Compose engine. It is not prepared for Swarm. The distribution ZIP includes the models and the images.
+A package for one Linux x86-64 host with Docker Engine 28+, or Docker Desktop with Linux containers. It needs Compose 2.33.1+ for the priority of the networks. In Portainer, use Docker Standalone with a compatible Compose engine. It is not prepared for Swarm. The distribution ZIP includes the models and the images. At rest and with little data it takes about 750 MB of memory, two thirds of them for the semantic engine, and its images take about 2.2 GB of disk.
 
-People sign in to Kairos with a Google account. There are no passwords. Agents use API keys and do not need Google.
+People sign in to Kairos with a Google account. There are no passwords. To connect an agent you sign in with your account, in the browser: it needs no key. A program that cannot sign in, such as CI, uses a token.
 
 The portal and the setup assistant are in Spanish. This guide gives the label you see on screen, with its translation.
 
@@ -88,167 +88,19 @@ Wait for the API to start before you ask for the code, and follow the steps of t
 3. Press **Deploy the stack**. The jobs `prepare` and `memory-migrate` end with code 0. It is normal that the other services wait for the assistant. The `seal` job waits for it too, and ends with code 0 when the setup finishes.
 4. In **Containers**, open the console of `memory-api`, choose `/bin/sh` and run `cat /tmp/kairos-setup-code`. Follow the steps of the [first access](#first-access).
 
-## Update from 0.14.0
+## Update
+
+<a id="update-from-0140"></a><a id="update-from-0130"></a><a id="update-from-0121"></a><a id="update-from-0120"></a><a id="update-from-0110"></a><a id="update-from-0100"></a><a id="update-from-090"></a><a id="update-from-080"></a><a id="update-from-070"></a><a id="update-from-060"></a>
 
 > **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
 
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.14.0.yaml`. The database stays at version 24 of the schema, there is nothing to change in your `.env`, and nobody has to sign in again.
-
-### Go back to 0.14.0
-
-Start the Compose file of 0.14.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.14.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.14.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.14.0 without `-f kairos-compose-0.14.0.yaml`. With Portainer, put the 0.14.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
-
-## Update from 0.13.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.13.0.yaml`. The database stays at version 24 of the schema, there is nothing to change in your `.env`, and nobody has to sign in again. From the first day, the worker deletes by itself [the vectors that nobody uses any more](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#the-vectors-that-nobody-uses-any-more); no text is lost.
-
-### Go back to 0.13.0
-
-Start the Compose file of 0.13.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.13.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.13.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.13.0 without `-f kairos-compose-0.13.0.yaml`. With Portainer, put the 0.13.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
-
-## Update from 0.12.1
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.12.1.yaml`. The database stays at version 24 of the schema. There is nothing to change in your `.env`, and nobody has to sign in again. The worker now does [two jobs at a time](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#one-lane-or-two): if the same Ollama does the extraction and the embeddings, read first when one suits you better.
-
-### Go back to 0.12.1
-
-Start the Compose file of 0.12.1, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.12.1/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.12.1.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.12.1 without `-f kairos-compose-0.12.1.yaml`. With Portainer, put the 0.12.1 file back in the stack. You lose nothing: both versions keep the data in the same way.
-
-## Update from 0.12.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.12.0.yaml`. The database stays at version 24 of the schema. There is nothing to change in your `.env`, and nobody has to sign in again. If you use `kairos-mem`, update it to 1.12.0 too: [why](https://github.com/daycry/kairos/blob/main/CHANGELOG.md).
-
-### Go back to 0.12.0
-
-Start the Compose file of 0.12.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.12.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.12.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.12.0 without `-f kairos-compose-0.12.0.yaml`. With Portainer, put the 0.12.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
-
-## Update from 0.11.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.11.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
-
-### Go back to 0.11.0
-
-Start the Compose file of 0.11.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.11.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.11.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.11.0 without `-f kairos-compose-0.11.0.yaml`. With Portainer, put the 0.11.0 file back in the stack. You lose no data. **The archived memories are seen again and the trash is gone** until you update again: see [what changes when you go back](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-0110). **If you erased a text for good**, read first [what happens to it when you go back](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md#with-an-earlier-version-of-kairos).
-
-## Update from 0.10.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060): they stop the services before the database goes to version 24 of the schema, and they have to be stopped. Rename your earlier file to `kairos-compose-0.10.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again. If you ever erased a text with `erase-text --version`, look after the update for [the titles that it may have left](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#titles-that-an-earlier-erasure-left).
-
-### Go back to 0.10.0
-
-Start the Compose file of 0.10.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.10.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.10.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.10.0 without `-f kairos-compose-0.10.0.yaml`. With Portainer, put the 0.10.0 file back in the stack. You lose no data. The usage counts stay in the database: 0.10.0 neither shows them nor adds to them, and they are used again when you update again. The archived memories are seen again and the trash is gone: see [what changes when you go back](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-0110). **If you erased a text for good**, read first [what happens to it when you go back](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md#with-an-earlier-version-of-kairos).
-
-## Update from 0.9.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.9.0.yaml`. There is nothing to change in your `.env`, and nobody has to sign in again.
-
-### Go back to 0.9.0
-
-Start the Compose file of 0.9.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.9.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.9.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.9.0 without `-f kairos-compose-0.9.0.yaml`. With Portainer, put the 0.9.0 file back in the stack. You lose nothing. **If you erased a text for good**, read first [what an earlier version does with it](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md#with-an-earlier-version-of-kairos).
-
-## Update from 0.8.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-1. **Check your `.env` first.** Some of the [optional variables](#optional-variables) did nothing in 0.8.0 and now count. If you never wrote one, there is nothing to do.
-2. Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.8.0.yaml`. The programs that you connected with OAuth stay connected.
-
-### Go back to 0.8.0
-
-Start the Compose file of 0.8.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.8.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.8.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.8.0 without `-f kairos-compose-0.8.0.yaml`. With Portainer, put the 0.8.0 file back in the stack. You lose nothing: both versions keep the data in the same way.
-
-## Update from 0.7.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
-
-Follow the steps of [Update from 0.6.0](#update-from-060) and rename your earlier file to `kairos-compose-0.7.0.yaml`. The programs that you connected with OAuth stay connected.
-
-### Go back to 0.7.0
-
-**If you ran `reconfigure` and it was cut halfway, finish it first.** Version 0.7.0 cannot finish that change: it could use the new model with the earlier provider, and the extraction of learnings would fail. With the new version still in place, do one of these two things:
-
-- Run [`reconfigure`](#change-it-after-the-setup) again.
-- Or start the new Compose file again, which finishes the change by itself: `docker compose -p kairos -f kairos-compose.yaml up -d`.
-
-Then start the Compose file of 0.7.0, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.7.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.7.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.7.0 without `-f kairos-compose-0.7.0.yaml`. With Portainer, put the 0.7.0 file back in the stack.
-
-Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived). If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
-
-## Update from 0.6.0
-
-> **Look first at the name of your project** with `docker compose ls`. If it is not `kairos`, as after a [restore](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#restore-the-quick-package), write yours after every `-p`, and give it to `kairos-backup` with `--project` (`-Project` on Windows). With the wrong name, the commands act on another installation.
+These steps are the same from any version since 0.6.0. **From 0.5.0, follow [its own](#update-from-050)**: you also have to set up Google. There is no tested way to update this package from 0.4.2.
 
 Data, accounts, keys, permissions, settings and the Google client are kept. **Do not run `configure-google`**: it is only for installations without a Google client, or to [change it](#change-the-client-the-e-mail-or-the-address).
 
-If a program of yours creates or rotates keys with `POST /v1/keys`, [change it before you update](https://github.com/daycry/kairos/blob/main/CHANGELOG.md).
+Look first at [what changes from your version](#what-changes-from-your-version). Then:
 
-1. Rename your `kairos-compose.yaml` to `kairos-compose-0.6.0.yaml`, which you need to go back, and save the one of the new version in its place. Download its images, without stopping anything:
+1. Rename your `kairos-compose.yaml` to `kairos-compose-previous.yaml`, which you need to go back, and save the one of the new version in its place. Download its images, without stopping anything:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml pull
@@ -258,20 +110,64 @@ If a program of yours creates or rotates keys with `POST /v1/keys`, [change it b
 
    ```sh
    docker compose -p kairos stop
-   sh kairos-backup.sh copy --compose kairos-compose-0.6.0.yaml
+   sh kairos-backup.sh copy --compose kairos-compose-previous.yaml
    ```
 
-   On Windows, the second line is `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-0.6.0.yaml`.
+   On Windows, the second line is `powershell -ExecutionPolicy Bypass -File kairos-backup.ps1 copy -Compose kairos-compose-previous.yaml`.
 3. From the same folder and with the same `.env`, update:
 
    ```sh
    docker compose -p kairos -f kairos-compose.yaml up -d
    ```
 
-The portal can take two or three minutes to come back. People and agents enter as before.
+The portal can take two or three minutes to come back. Agents enter as before.
 
 - **With the offline ZIP**, extract the new version into another folder and copy your `.env` there. In step 1 run `docker image load -i images.tar` in it, in step 2 leave out `--compose` and its file, and in step 3 use the same command without `-f kairos-compose.yaml`. Do not delete the earlier folder: you need it to go back.
-- **With Portainer**, after the copy and **before you update the stack**, stop `memory-web`, `memory-mcp`, `memory-api` and `memory-worker` in **Containers**, and leave `memory-postgres` running. If they go on, the migration waits for their requests and can fail. Then update the stack with the new Compose file: it starts them again.
+- **With Portainer**, make the copy of step 2 in a terminal of the host. **Before you update the stack**, check in **Containers** that `memory-web`, `memory-mcp`, `memory-api` and `memory-worker` are stopped, and stop them if they are not. If they go on, the migration waits for their requests and can fail. Then update the stack with the new Compose file: it starts them again.
+
+### What changes from your version
+
+From 0.14.0 there is nothing to look at: the database and the `.env` do not change, and nobody signs in again. From an earlier one, **read every row that includes your version**:
+
+| You come from | What changes |
+|---|---|
+| 0.13.0 or earlier | From the first day, the worker deletes by itself [the vectors that nobody uses any more](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#the-vectors-that-nobody-uses-any-more). No text is lost |
+| 0.12.1 or earlier | The worker does [two jobs at a time](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#one-lane-or-two). If the same Ollama does the extraction and the embeddings, read first when one suits you better |
+| 0.12.0 or earlier | If you use `kairos-mem` 1.11.1 or earlier, update it on every machine: the summaries of its sessions [do not arrive](https://github.com/daycry/kairos/blob/main/CHANGELOG.md#0121---2026-12-28). **Proyecto → Conectar agente** (Project → Connect an agent) gives the command. With OpenCode 1, stay in 1.13.1 |
+| 0.11.0 or earlier | The database goes to version 24 of the schema, with the services stopped: step 2 stops them. If you ever erased a text with `erase-text --version`, look afterwards for [the titles that it may have left](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#titles-that-an-earlier-erasure-left) |
+| 0.8.0 or earlier | **Check your `.env` before you update.** Some of the [optional variables](#optional-variables) did nothing and now count, and a value out of its range stops the service. If you never wrote one, there is nothing to do. With HTTPS, everybody signs in to the portal again, once |
+| 0.6.0 | If a program of yours creates or rotates keys with `POST /v1/keys`, [change it before you update](https://github.com/daycry/kairos/blob/main/CHANGELOG.md#070---2026-12-24) |
+
+### Go back
+
+<a id="go-back-to-0140"></a><a id="go-back-to-0130"></a><a id="go-back-to-0121"></a><a id="go-back-to-0120"></a><a id="go-back-to-0110"></a><a id="go-back-to-0100"></a><a id="go-back-to-090"></a><a id="go-back-to-080"></a>
+
+Look first at the table. Then start the earlier Compose file, with the same `.env`. Use the one you renamed, or save the published one of that version with that name (`https://github.com/daycry/kairos/releases/download/v<version>/kairos-compose.yaml`):
+
+```sh
+docker compose -p kairos -f kairos-compose-previous.yaml up -d
+```
+
+With the ZIP, run it in the folder of that version without `-f kairos-compose-previous.yaml`. With Portainer, put its file back in the stack. What was written after the update is kept. To go back to 0.5.0, follow [its own steps](#go-back-to-050).
+
+From 0.12.0 on you lose nothing: they all keep the data in the same way. If you go back further, **read every row that includes that version**:
+
+| You go back to | What happens |
+|---|---|
+| 0.11.0 or earlier | You lose no data, but **the archived memories are seen again and the trash is gone** until you update again: see [what changes](https://github.com/daycry/kairos/blob/main/docs/operations-upgrade.md#go-back-to-0110). **If you erased a text for good**, read first [what an earlier version does with it](https://github.com/daycry/kairos/blob/main/docs/operations-erase.md#with-an-earlier-version-of-kairos) |
+| 0.10.0 or earlier | The usage counts stay in the database, but they are neither seen nor added to. They are used again when you update again |
+| 0.8.0 or earlier | With HTTPS, whoever signed in or out after the update signs in again |
+| 0.7.0 or earlier | **Finish first any `reconfigure` that was cut halfway**: [how](#go-back-to-070) |
+| 0.6.0 or earlier | **Revoke first the `mpo_` tokens**: [how](#go-back-to-060) |
+
+### Go back to 0.7.0
+
+Version 0.7.0 and earlier cannot finish a `reconfigure` that was cut halfway: they could use the new model with the earlier provider, and the extraction of learnings would fail. With the new version still in place, do one of these two things:
+
+- Run [`reconfigure`](#change-it-after-the-setup) again.
+- Or start the new Compose file again, which finishes the change by itself: `docker compose -p kairos -f kairos-compose.yaml up -d`.
+
+Then [go back](#go-back). Data, keys, connected programs and the model in use stay. Version 0.7.0 does not know the archived work lists, so it shows them again with the others. When you update again, they go back to the archived ones, also those you edited in 0.7.0: look for them in **Trabajo** (Work), with the state **Archivadas** (Archived). If extraction already fails there, go back to the new version, run `reconfigure` and repeat.
 
 ### Go back to 0.6.0
 
@@ -281,15 +177,7 @@ First revoke the `mpo_` tokens you have created (connected applications and CI).
 docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin revoke-keys --username lucia@example.com
 ```
 
-Then start the Compose file of 0.6.0 again, with the same `.env`. Use the one you renamed, or save [the published one](https://github.com/daycry/kairos/releases/download/v0.6.0/kairos-compose.yaml) with that name:
-
-```sh
-docker compose -p kairos -f kairos-compose-0.6.0.yaml up -d
-```
-
-With the ZIP, run it in the folder of 0.6.0 without `-f kairos-compose-0.6.0.yaml`. With Portainer, put the 0.6.0 file back in the stack.
-
-The data, the other keys and the sign-in with Google stay. What was written after the update is kept too.
+Then [go back](#go-back). The data, the other keys and the sign-in with Google stay.
 
 ## Update from 0.5.0
 
@@ -297,7 +185,7 @@ The data, the other keys and the sign-in with Google stay. What was written afte
 
 Release 0.5.0 used a password. From this version on, people sign in only with Google, and an existing installation gets its client with the `configure-google` job. Data, keys, permissions and settings are kept.
 
-Before you update, stop the stack and copy all its volumes [by hand](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#by-hand-without-the-script): the script needs the six volumes of 0.6.0. Agents and the portal stop from there until the `up -d` of step 1 ends: what the copy and the download of the images take. The database only gains one index. Then, from the same folder and with the same `.env`:
+Before you update, stop the stack and copy all its volumes [by hand](https://github.com/daycry/kairos/blob/main/docs/operations-backup.md#by-hand-without-the-script): the script needs the six volumes of 0.6.0. Agents and the portal stop from there until the `up -d` of step 1 ends: what the copy and the download of the images take. The database goes to version 24 of the schema. **Look first at [what changes from your version](#what-changes-from-your-version)**: every row is for you. Then, from the same folder and with the same `.env`:
 
 1. Rename your `kairos-compose.yaml` to `kairos-compose-0.5.0.yaml`, which you need to go back, save the one of the new version in its place and update:
 
@@ -371,7 +259,7 @@ The first command also recovers an administrator who lost their Google account. 
 
 ## Optional variables
 
-None is required for local use. With Docker Compose, copy `variables.env` to `.env` before you start the stack if you want to change these values.
+None is required for local use. To change one with Docker Compose, write it in a file `.env` next to the Compose file before you start the stack. The ZIP has them all in `variables.env`: copy it to `.env`.
 
 | Variable | Default | What it is for |
 |---|---|---|

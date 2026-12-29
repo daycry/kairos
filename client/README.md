@@ -21,7 +21,7 @@ You need Node.js 20.12 or later. To sync with the server you need Kairos 0.7.0 o
 
    Repeat them until `admission_pending`, `pending`, `unknown` and `failed`, inside `phases`, are 0, and also the `admission_pending` outside `phases`. Those captures are only in the memory of a process: if you turn off the computer before, they are lost. [If they do not get to 0](#if-something-does-not-go-out).
 2. **Disconnect the earlier client.** Keep a copy of the files of your agent, and remove its `kairos` entry and its hooks from them. Do not delete the key or `.kairos/runtime/` yet: with them you can go back. **Do steps 1 and 2 in all your projects before you go on.** The plugin of step 3 works in all of them, so in one that still has the earlier client each session would reach Kairos twice. And with the new entry of step 6 in `~/.codex/config.toml` and the earlier one still in a project, Codex does not start there (`url is not supported for stdio`). To go back after step 6, remove the new entry too.
-3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start). The plugins of Claude Code and Codex do not put its command in your terminal, and the next steps use it. Install it too:
+3. **Install `kairos-mem`** in [your agent](https://github.com/daycry/kairos-mem#quick-start). The plugins of Claude Code and Codex do not put its command in your terminal, and the next steps use it. Install it too. **With OpenCode 1, use 1.13.1** (change the version in both parts of the address): later ones need OpenCode 2.
 
    ```sh
    npm i -g https://github.com/daycry/kairos-mem/releases/download/kairos-mem--v1.14.1/daycry-kairos-mem-1.14.1.tgz

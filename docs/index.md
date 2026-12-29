@@ -2,7 +2,7 @@
 
 # Kairos documentation index
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-29.
 
 [**Download the Compose file**](https://github.com/daycry/kairos/releases/latest/download/kairos-compose.yaml) · [Kairos 0.14.1 · Linux x86-64 · 420 MB ZIP](https://github.com/daycry/kairos/releases/download/v0.14.1/kairos-0.14.1-linux-amd64.zip) · [SHA-256](https://github.com/daycry/kairos/releases/download/v0.14.1/kairos-0.14.1-linux-amd64.zip.sha256) · [Latest release](https://github.com/daycry/kairos/releases/latest)
 
@@ -22,7 +22,14 @@ Last updated: 2026-12-24.
 | Manage observations and shared work | [Observations and teamwork](extended-workflows.md) |
 | Generate cited answers about memories | [Corpus queries](corpus-generated-answers.md) |
 | Validate a client against the schemas and the tools | [Contracts](contracts/README.md) · [OAuth for clients](contracts/kairos-oauth-clients.md) |
-| Deploy, check jobs or recover a copy | [Operations](operations.md) |
+| Find any task of whoever runs the server | [Operations](operations.md) |
+| Update, or go back to the previous version | [Update Kairos and go back](operations-upgrade.md) |
+| Make a copy, or put one back | [Backups](operations-backup.md) |
+| Watch Kairos and get alerts | [Monitoring](operations-monitoring.md) |
+| Adjust limits, performance and old data | [Tuning](operations-tuning.md) |
+| Manage keys, sessions and the audit | [Keys and access](operations-access.md) |
+| Erase a text for good | [Erase a text](operations-erase.md) |
+| Solve a problem | [Troubleshooting](operations-troubleshooting.md) |
 | Know the components, permissions and implemented limits | [Architecture](architecture.md) |
 | Know why E5 Small is the local model | [Choice of the model](../packaging/standalone/EMBEDDINGS.md) |
 | Find sources, for maintenance or for agents | [Knowledge index](RAG-INDEX.md) |

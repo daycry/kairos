@@ -63,8 +63,8 @@ The log records each refusal as `limit_rejected`, with the `key_id` or the `user
 
 | Code | What it means | What to do |
 |---|---|---|
-| `store_busy` | All the connections to the database are busy | Repeat in a few seconds. If it persists, look for [slow queries](operations-tuning.md#database-connections-and-time-limits) before you raise the number of connections |
-| `store_timeout` | A query went over its time limit | See which one before you raise the limit |
+| `store_busy` | All the connections to the database are busy, or somebody else is changing the same thing at that moment | Repeat in a few seconds. If it persists, look for [slow queries](operations-tuning.md#database-connections-and-time-limits) before you raise the number of connections |
+| `store_timeout` | A query went over its time limit, or a write waited 2 seconds for an [`erase-text`](operations-erase.md) in progress | If somebody is erasing, repeat the request. If not, see which query it is before you raise the limit |
 | `service_unavailable` | The database does not answer, or another unexpected failure | `memory-postgres` and its disk space. If it is healthy, search for `unhandled_exception` by `request_id` |
 | `not_ready` | `/health/ready` gives it when it cannot use the database | `memory-postgres` and the `migrate` phase |
 | `google_unavailable`, `oidc_not_configured` | Google does not answer, or the server has no Google client | [Way out to Google](operations-access.md#way-out-to-google) or [identity](identity.md) |
