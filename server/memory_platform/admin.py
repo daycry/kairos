@@ -432,8 +432,8 @@ def withdraw_again(store, restored, args):
             closing = restoring.and_known(closing, there, now)
             report['users_only_in_use'] = restoring.missing_users(restored, now)
         if found:
-            targets, _, untold = restoring.erased_since(found, restored)
-            report['untold'] = untold[:UNTOLD_SHOWN]
+            targets, report['undecided'], untold = restoring.erased_since(found, restored, args.project_erased, args.project_kept)
+            report.update(untold=untold[:UNTOLD_SHOWN], untold_total=len(untold))
     else:
         now = _needed(restored, lambda: restoring.open_state(store))
         report['users_only_in_use'] = restoring.missing_users(restored, now)
@@ -442,7 +442,7 @@ def withdraw_again(store, restored, args):
             closing = restoring.closed_since(store, restored, saved['at'], restoring.to_close(saved['open'], now))
             report['still_open'] = restoring.still_open(restored, now, closing)
             targets, report['undecided'], untold = restoring.erased_since(restoring.erasures(store, saved['at']), restored, args.project_erased, args.project_kept)
-            report['untold'] = untold[:UNTOLD_SHOWN]
+            report.update(untold=untold[:UNTOLD_SHOWN], untold_total=len(untold))
         else:
             closing = restoring.to_close(restoring.open_state(restored), now)
             was = json.loads(args.copy_erased.read_text(encoding='utf-8')) if args.copy_erased else restoring.erased_state(restored)

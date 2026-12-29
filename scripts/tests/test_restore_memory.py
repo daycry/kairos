@@ -109,7 +109,7 @@ class Machine:
                 self.happened('look')
                 if self.damaged and '--unknown' not in arguments:
                     raise deploy.DeploymentError('restore_in_use_unreadable: The database in use cannot be read')
-                return json.dumps({**({'read': self.read} if '--unknown' in arguments else {}), 'untold': self.untold, 'copy_erased': {'versions': {}}, 'undecided': [one for one in self.undecided if one not in decided], 'erase': 1, 'close': {'keys': 2}, 'users_only_in_use': 1})
+                return json.dumps({**({'read': self.read} if '--unknown' in arguments else {}), 'untold': self.untold, 'untold_total': 25 if self.untold else 0, 'copy_erased': {'versions': {}}, 'undecided': [one for one in self.undecided if one not in decided], 'erase': 1, 'close': {'keys': 2}, 'users_only_in_use': 1})
             self.happened('withdraw')
             self.closed.append(arguments)
             return json.dumps({**({'read': self.read} if '--unknown' in arguments else {}), 'erased': 1, 'closed': {'keys': 2}, 'saved': {'at': 'now', 'open': {'of': self.identity['agent_memory']}}})
@@ -492,7 +492,7 @@ class GoingBack(RestoreCase):
         self.restore()
         self.machine.log.clear()
         self.machine.untold = [['alpha', 'the-memory', 2]]
-        self.assertIn('the-memory version 2 of alpha', self.order('--undo', '--apply', code=1))
+        self.assertIn('the-memory version 2 of alpha, and 24 more', self.order('--undo', '--apply', code=1))
         self.assertNotIn('stop', self.machine.log)
         self.assertIn('NOT erased again', self.order('--undo', '--apply', '--accept-unknown'))
         self.assertEqual(self.machine.identity['agent_memory'], 'before')

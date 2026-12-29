@@ -319,10 +319,38 @@ class Texts(TwoDatabases):
         self.note(item=item, version=2, text='la segunda de otra', store=restored)
         mine, theirs = (self.one("SELECT id FROM memory.events WHERE body->>'item_id'=%s AND body->>'version'='2'", item, store=store) for store in (aside, restored))
         self.sql('UPDATE memory.events SET id=%s WHERE id=%s', mine, theirs, store=restored)
+        self.sql('UPDATE memory.memory_items SET parent_item_id=%s WHERE id=%s', str(uuid.uuid4()), item, store=aside)
         self.erase(restored, kind='memory', project_id='p', id=item, version=2)
         report = self.command(aside, '--since', saved, store=restored)
         self.assertEqual((report['erased'], report['untold']), (0, []))
         self.assertEqual(self.texts(item, aside), {1: True, 2: True})
+
+    def test_an_event_sent_again_to_the_second_database_is_the_same_text(self):
+        """P2 of the third round: the first one kept it as it stopped, and the client, without an answer, sent it again."""
+        item = self.note()
+        restored = self.copy()
+        saved = self.saved(self.command(restored))
+        sent = event('p', item_id=item, version=2, generate=False)
+        self.store.ingest_event(self.boss, sent)
+        aside = self.copy('agent_memory_before_')
+        restored.ingest_event(self.boss, sent)
+        self.erase(restored, kind='memory', project_id='p', id=item, version=2)
+        self.assertEqual(self.command(aside, '--since', saved, store=restored)['erased'], 1)
+        self.assertEqual(self.texts(item, aside), {1: True, 2: False})
+
+    def test_a_project_used_again_after_it_was_erased_is_not_erased_on_its_own(self):
+        """P1 of the third round: the restore of an earlier copy wrote the erasure down again, and what came after the first one was lost."""
+        self.note()
+        earlier = self.copy()
+        self.erase(kind='project', project_id='p')
+        after = self.note(text='escrito despues de borrar el proyecto')
+        self.command(earlier)
+        kept, gone = self.copy(), self.copy()
+        self.assertEqual(self.command(kept, '--unknown', store=earlier)['undecided'], ['p'])
+        self.assertEqual(self.texts(after, kept), {1: True})
+        self.command(kept, '--unknown', '--project-kept', 'p', store=earlier)
+        self.command(gone, '--unknown', '--project-erased', 'p', store=earlier)
+        self.assertEqual((self.texts(after, kept), self.texts(after, gone)), ({1: True}, {1: False}))
 
     def test_a_version_whose_event_was_pruned_is_named(self):
         """N2: nobody can tell whether the version 1 of the other database is the same text."""

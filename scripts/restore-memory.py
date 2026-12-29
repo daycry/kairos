@@ -482,10 +482,12 @@ class Restore:
             arguments = (*arguments, '--accept-no-admin')
         arguments, look = self.look(incoming, arguments, mounts)
         if look.get('undecided'):
-            raise Stop('The audit no longer goes back to the copy, and in these projects something was erased for good: ' + ', '.join(look['undecided']) + '. If the whole project was erased, add '
+            raise Stop('Nobody can tell whether these projects were erased whole after the copy, and something was erased for good in them: ' + ', '.join(look['undecided']) + '. If the whole project was erased, add '
                        '--project-erased <id>; if only some memories or documents were, --project-kept <id>. The service did not stop and nothing was changed')
         if look.get('untold'):
             named = ', '.join(f'{item} version {version} of {project}' for project, item, version in look['untold'])
+            more = look.get('untold_total', 0) - len(look['untold'])
+            named += f', and {more} more' if more > 0 else ''
             if self.order == 'undo' and not self.args.accept_unknown:
                 raise Stop(f'Of these versions the text was erased since the restore, and their events were pruned: nobody can tell whether the same number is the same text in the other database: {named}. '
                            'Nothing was changed. With --accept-unknown it goes on and they stay: look at them there, and erase them again with erase-text')

@@ -114,12 +114,12 @@ def nothing_known(before, keep_keys=False):
 
 
 def and_known(closing, there, now):
-    """Add to `nothing_known` what the database in use does say. Only of the users and projects that both have: one that it never had was not withdrawn from it."""
+    """Add to `nothing_known` what the database in use does say. Only of the users and projects that both have: one that it never had was not withdrawn from it. The owners stay as in the
+    copy: the database in use may be of before somebody gave a project away, and here nothing is given."""
     known, both = to_close(there, now), set(there['users']) & set(now['users'])
     return {**closing, 'disabled': [user for user in known['disabled'] if user in both], 'demoted': [user for user in known['demoted'] if user in both],
             'grants': [row for row in known['grants'] if row[0] in both and row[1] in now['projects']], 'identities': [row for row in known['identities'] if row[2] in both],
-            'keys': sorted(set(closing['keys']) | set(there['keys']) & set(now['revoked'])), 'shortened': known['shortened'],
-            'owners': {project: owner for project, owner in known['owners'].items() if owner in both}}
+            'keys': sorted(set(closing['keys']) | set(there['keys']) & set(now['revoked'])), 'shortened': known['shortened']}
 
 
 def erased_state(store):
@@ -190,29 +190,37 @@ def erasures(store, at=None):
         documents = [(row['project_id'], row['id']) for row in c.execute('SELECT project_id,id FROM memory.documents WHERE erased_at>%(at)s::timestamptz', since).fetchall()]
         pruned = at is not None and c.execute("SELECT 1 FROM memory.audit_events WHERE action='retention_prune' AND happened_at>%(at)s::timestamptz AND NOT EXISTS (SELECT 1 FROM memory.audit_events o WHERE o.happened_at<=%(at)s::timestamptz) LIMIT 1",
                                               since).fetchone() is not None
-    return {'rows': [dict(row) for row in rows], 'events': [dict(row) for row in events], 'documents': documents, 'pruned': pruned}
+    return {'always': at is None, 'rows': [dict(row) for row in rows], 'events': [dict(row) for row in events], 'documents': documents, 'pruned': pruned}
 
 
 def erased_since(found, restored, erased=(), kept=()):
     """The targets that erase in `restored` what `erasures` found, the projects in doubt, and the versions that cannot be told: their event was pruned, and the same number may be another text here.
-    A version is found by its event and the instant it was written."""
+    A version is found by its event and the instant it was written. Of another instant, it is the same text when a person or a client wrote it, who sent it again to the second database, and another
+    one when it was extracted."""
     with restored.transaction() as c:
         oldest = c.execute("SELECT min(happened_at) AS at FROM memory.audit_events WHERE action<>'retention_prune'").fetchone()['at']
         written = {(row['at'], row['target']) for row in c.execute("SELECT happened_at AS at,(resource_id::jsonb->'target')::text AS target FROM memory.audit_events WHERE action=%s", (erasure.AUDIT_ACTION,)).fetchall()}
         # One that this database has written down as well, or older than all that it remembers, is of before the two went apart: what was written after it stays.
         rows = [row['target'] for row in found['rows'] if (oldest is None or row['at'] > oldest) and (row['at'], _text(c, row['target'])) not in written]
         versions = [{'kind': 'memory', 'project_id': row['project_id'], 'id': row['item'], 'version': row['version']} for row in c.execute("""SELECT e.project_id,e.body->>'item_id' AS item,(e.body->>'version')::integer AS version
-            FROM memory.events e JOIN unnest(%s::text[],%s::timestamptz[]) AS f(id,at) ON e.id=f.id AND e.created_at=f.at WHERE e.erased_at IS NULL ORDER BY e.id""",
+            FROM memory.events e JOIN unnest(%s::text[],%s::timestamptz[]) AS f(id,at) ON e.id=f.id
+            WHERE e.erased_at IS NULL AND (e.created_at=f.at OR NOT EXISTS (SELECT 1 FROM memory.memory_items i WHERE i.project_id=e.project_id AND i.id=e.body->>'item_id' AND i.parent_item_id IS NOT NULL))
+            ORDER BY e.id""",
             ([row['id'] for row in found['events']], [row['at'] for row in found['events']])).fetchall()]
         with_event = {(row['project_id'], row['item'], row['version']) for row in found['events']}
         lost = sorted({(target['project_id'], target['id'], target['version']) for target in rows if target['kind'] == 'memory' and target.get('version') is not None} - with_event)
         untold = [[row['project_id'], row['item_id'], row['version']] for row in c.execute("""SELECT v.project_id,v.item_id,v.version FROM memory.item_versions v
             JOIN unnest(%s::text[],%s::text[],%s::integer[]) AS w(project_id,item_id,version) USING (project_id,item_id,version) WHERE v.body->'payload'->'erased' IS DISTINCT FROM 'true'::jsonb ORDER BY 1,2,3""",
             [list(column) for column in zip(*lost)] or [[], [], []]).fetchall()]
-    whole = {target['project_id'] for target in rows if target['kind'] == 'project'}
+    whole, undecided = {target['project_id'] for target in rows if target['kind'] == 'project'}, []
+    if found['always']:
+        # A restore that repeats the erasure of a project writes it down again, at another instant: it may be the one that this database has, and what was written after that one is legitimate.
+        doubtful = whole & {json.loads(target)['project_id'] for _, target in written if json.loads(target)['kind'] == 'project'}
+        undecided, whole, erased, kept = _decided(doubtful, erased, kept), whole - doubtful | set(erased), (), ()
     targets = [{'kind': 'memory', 'project_id': target['project_id'], 'id': target['id'], 'version': None} for target in rows if target['kind'] == 'memory' and target.get('version') is None]
     targets += versions + [{'kind': 'document', 'project_id': project, 'id': document} for project, document in found['documents']]
-    return (*_with_projects(whole, targets, found['pruned'], erased, kept), [row for row in untold if row[0] not in whole])
+    targets, more = _with_projects(whole, targets, found['pruned'], erased, kept)
+    return targets, undecided + more, [row for row in untold if row[0] not in whole]
 
 
 def _text(c, target):
