@@ -40,6 +40,8 @@ class FakeDocker:
         self.rehearsal, self.faults, self.commands, self.key_at_cleanup = rehearsal, faults, [], None
         self.state = {'ps': set(faults.get('foreign', ())), 'volume': set(), 'network': set()}
         self.after_down, self.target_dsn, self.restore_command = False, None, None
+        self.refused = False
+        self.look = {'stays': True, 'erased': True, 'key': True, 'late': False}  # what the database in use of the simulated project has
 
     def __call__(self, command, timeout=None, environment=None):
         self.commands.append((list(command), dict(environment or {})))
@@ -54,8 +56,8 @@ class FakeDocker:
                 return 0, (self.faults.get('left_label', '') if kind == 'ps' and self.after_down else ''), ''
             return 0, ''.join(name + '\n' for name in sorted(self.state[kind]) if re.search(wanted[len('name='):], name)), ''
         if command[:2] == ['docker', 'compose'] and 'down' in command:
-            if self.key_at_cleanup is None:
-                self.key_at_cleanup = (work / 'keys' / 'identity.txt').exists()
+            # The last one is the cleanup; the one before it makes room for the new server.
+            self.key_at_cleanup = (work / 'keys' / 'identity.txt').exists()
             self.after_down = True
         if command[:3] == ['docker', 'network', 'create']:
             self.state['network'].add(command[-1])
@@ -80,6 +82,23 @@ class FakeDocker:
             return (1 if self.faults.get('never_ready') else 0), '', ''
         if 'psql' in command:
             return 0, '', ''
+        if '--services' in command:
+            return 0, 'memory-api\nmemory-mcp\nmemory-web\n' + ('' if self.faults.get('not_back') else 'memory-worker\n'), ''
+        if 'exec' in command and 'memory-api' in command:
+            code = command[-1].split(rehearse.SEED, 1)[1]
+            if 'look(' in code:
+                return 0, json.dumps(self.look), ''
+            if 'erase(' in code:
+                self.look = {'stays': True, 'erased': False, 'key': False, 'late': True}
+                return 0, json.dumps({'late': 'l'}), ''
+            return 0, json.dumps({'stays': 's', 'erased': 'e', 'key': 'k'}), ''
+        if 'restore-memory.py' in text:
+            if not self.refused:
+                self.refused = True
+                return 1, '', 'ERROR: database "agent_memory" is being accessed by other users'
+            back = self.faults.get('comes_back', {})
+            self.look = ({'stays': True, 'erased': True, 'key': False, 'late': False} if '--fresh' in command else {'stays': True, 'erased': False, 'key': False, 'late': '--undo' in command}) | back
+            return 0, 'Kairos: the service was stopped 7 seconds\n', ''
         if 'deploy-memory.py' in text:
             (work / 'secrets').mkdir(exist_ok=True)
             (work / 'secrets' / 'dsn').write_text('postgresql://memory:pw%2Bx@memory-postgres:5432/agent_memory\n', encoding='utf-8')
@@ -122,7 +141,7 @@ ROOTS = []
 
 
 def make(**faults):
-    args = SimpleNamespace(project_name='kairos-ops-b', embed_stub=True, api_port=28792, web_port=25175)
+    args = SimpleNamespace(project_name='kairos-ops-b', embed_stub=True, api_port=28792, web_port=25175, cuts=None)
     ROOTS.append(Path(tempfile.mkdtemp(prefix='kairos-rehearse-test-')))
     rehearsal = rehearse.Rehearsal(args, root=ROOTS[-1])
     fake = FakeDocker(rehearsal, **faults)
@@ -141,7 +160,8 @@ class RehearsalTests(unittest.TestCase):
         self.rehearsal, fake = make()
         result = self.rehearsal.apply()
         self.assertEqual(result['status'], 'restored_and_content_verified')
-        self.assertEqual(result['steps'], ['deploy', 'keys', 'cycle', 'download', 'verify', 'decrypt', 'restore'])
+        self.assertEqual(result['steps'], ['deploy', 'keys', 'seed', 'cycle', 'download', 'verify', 'decrypt', 'restore', 'change', 'refused', 'in use', 'back', 'new server'])
+        self.assertEqual(result['in_use']['service_stopped_seconds'], 7)
         self.assertEqual(result['cleanup'], 'complete')
         self.assertEqual(result['cycle']['copy'], COPY)
         self.assertEqual(result['restore']['tables'], 1)
@@ -150,6 +170,27 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertFalse(self.rehearsal.work.exists(), 'the temporary directory (key, copy, secrets) is gone')
         self.assertEqual(fake.state, {'ps': set(), 'volume': set(), 'network': set()}, 'nothing of the rehearsal is left in docker')
+
+    def test_what_comes_back_with_the_copy_is_a_failure(self):
+        for name in ('erased', 'key', 'late'):
+            with self.subTest(name=name):
+                self.rehearsal, fake = make(comes_back={name: True})
+                with self.assertRaisesRegex(rehearse.RehearsalError, 'In use there is'):
+                    self.rehearsal.apply()
+
+    def test_a_service_that_does_not_run_again_after_a_refusal_is_a_failure(self):
+        self.rehearsal, fake = make(not_back=True)
+        with self.assertRaisesRegex(rehearse.RehearsalError, 'do not run: memory-worker'):
+            self.rehearsal.apply()
+
+    def test_the_order_is_given_as_the_guide_says_and_only_on_the_isolated_project(self):
+        self.rehearsal, fake = make()
+        self.rehearsal.apply()
+        orders = [command for command, _ in fake.commands if any('restore-memory.py' in part for part in command)]
+        self.assertEqual([('--undo' in order, '--fresh' in order) for order in orders], [(False, False), (False, False), (True, False), (False, True)])
+        for order in orders:
+            self.assertEqual(order[order.index('--project-name') + 1], 'kairos-ops-b')
+            self.assertIn('--apply', order)
 
     def test_the_private_key_never_reaches_a_container_of_the_project_and_the_tools_have_no_network(self):
         self.rehearsal, fake = make()
@@ -187,7 +228,8 @@ class RehearsalTests(unittest.TestCase):
         self.rehearsal, fake = make()
         self.rehearsal.apply()
         flat = [' '.join(command) for command, environment in fake.commands]
-        self.assertFalse([line for line in flat if 'memory-postgres' in line and ('exec' in line or 'psql' in line)], 'no command is run in the memory-postgres of the isolated project')
+        self.assertFalse([line for line in flat if 'memory-postgres' in line and ('exec' in line or 'psql' in line) and 'pg_sleep(900)' not in line],
+                         'no command is run in the memory-postgres of the isolated project, except whoever is connected to it in the step `refused`')
         started = fake.server
         name, network = started[started.index('--name') + 1], started[started.index('--network') + 1]
         self.assertRegex(name, r'^kairos-ops-b-restore-pg-[0-9a-f]{8}$')
@@ -202,7 +244,7 @@ class RehearsalTests(unittest.TestCase):
         self.assertNotIn('memory-postgres', fake.target_dsn)
         self.assertEqual(fake.restore_command[fake.restore_command.index('--network') + 1], network, 'the restore runs on the network of the ephemeral server')
         self.assertTrue(any(c[:2] == ['docker', 'exec'] and c[2] == name and 'CREATE DATABASE' in ' '.join(c) for c, e in fake.commands))
-        self.assertFalse([c for c, e in fake.commands if c[:2] == ['docker', 'compose'] and ('exec' in c or 'restore-check' in c)], 'no compose exec/run for the restore')
+        self.assertFalse([c for c, e in fake.commands if c[:2] == ['docker', 'compose'] and ('exec' in c and 'memory-api' not in c and 'pg_sleep(900)' not in c[-1] or 'restore-check' in c)], 'no compose exec/run for the restore; the API is only asked what is in use')
         ready = flat.index(next(line for line in flat if 'pg_isready' in line))
         self.assertLess(ready, next(n for n, line in enumerate(flat) if 'CREATE DATABASE' in line), 'the server is awaited before the database is created')
         self.assertEqual(fake.state, {'ps': set(), 'volume': set(), 'network': set()})
@@ -223,7 +265,7 @@ class RehearsalTests(unittest.TestCase):
         self.assertIn('umask 077 && exec age-keygen -o /keys/identity.txt', ' '.join(fake.keygen))
         self.assertFalse([path for path in modes if path.endswith('identity.txt')], 'no chmod of a file that belongs to another uid')
         self.assertTrue(modes, 'positive control: the rehearsal does chmod its own directories')
-        self.assertFalse([c for c, e in fake.commands if c[:2] != ['docker', 'run'] and 'identity.txt' in ' '.join(c)])
+        self.assertFalse([c for c, e in fake.commands if c[:2] != ['docker', 'run'] and 'identity.txt' in ' '.join(c) and '--identity' not in c], 'only the order that restores gets its path')
 
     def test_a_failing_step_still_removes_everything_and_reports_the_failure(self):
         for fault, text in (({'cycle_fails': True}, 'verified, encrypted copy'), ({'wrong_sha': True}, 'sha256 of its manifest'), ({'mismatch': True}, 'restore to the content'), ({'content_wrong': True}, 'content_sha256')):

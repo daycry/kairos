@@ -32,7 +32,7 @@ Retirar una corrección no devuelve lo que corregía, y un documento retirado no
 
 ### Cómo se borra
 
-`prune_tables` recorre tablas con una clave de una columna. Estas tienen cinco y seis, y van juntas, así que lleva una función propia, `prune_vectors`, en `mp/vectors_prune.py` (nuevo). El informe de `prune-tables` las enseña como una entrada más, `embeddings`, con las filas de las dos tablas.
+`prune_tables` recorre tablas con una clave de una columna. Estas tienen cinco y seis, y van juntas, así que lleva una función propia, `prune_vectors`, en `mp/vectors_prune.py` (nuevo). El informe de `prune-tables` las enseña como una entrada más, `embeddings`, que cuenta grupos.
 
 **La unidad es el grupo** `(project_id, item_id, resource_type, version, model)`: un vector y todos sus fragmentos. Su antigüedad es la fecha **más reciente** de todos ellos. Se borra entero o no se toca. Hace falta porque, al recalcular, un vector igual conserva su fecha y los fragmentos se escriben de nuevo.
 
@@ -51,8 +51,8 @@ Por cada lote, en una transacción con `lock_timeout` de 1 segundo:
 ### Quién la ejecuta
 
 - **Sola, cada día:** una clase nueva, `vectors_prune.Daily`, con la forma de `review.Maintenance`: hilo y conexión propios, transacciones cortas que `stop` puede cancelar, y nunca lanza un error. **No comparte su interruptor**: funciona aunque `MEMORY_ARCHIVE_AFTER_DAYS` sea 0. Al parar, las dos se detienen a la vez, no una tras otra, para caber en los 45 segundos.
-- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock`, busca la última fila `vectors_prune` de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
-- **Sin recorrer la auditoría:** la tabla no tiene índice por acción. Se lee por `id` descendente con un cursor que para en la primera fila de más de 24 horas, y el proceso recuerda cuándo fue la última y no pregunta antes.
+- **Una vez al día:** en **una** transacción toma `pg_try_advisory_xact_lock`, busca la última fila `vectors_prune` entre las 100.000 más nuevas de `audit_events` y, si tiene más de 24 horas o no hay, inserta la suya con el estado `interrupted`. Esa fila excluye a otro worker y sobrevive a un corte: se vuelve a intentar al día siguiente. Al acabar la completa con las filas borradas o el código del fallo.
+- **Sin recorrer la auditoría:** la tabla no tiene índice por acción. Por eso solo se miran las 100.000 filas más nuevas, por `id`. Si en un día hubiera más, la limpieza se repetiría, y no encontraría nada que borrar.
 - **A mano:** `prune-tables`, con `--dry-run`.
 
 `MEMORY_PRUNE_VECTORS_DAYS`: 7 por defecto; de 0 a 36500; 0 apaga la diaria **y** hace que la orden diga `no_window`, como `events` sin plazo. Va en el bloque del servicio (worker y API, porque en el paquete rápido la orden se ejecuta dentro de la API) y en el de retención (`memory-admin` y copia).
@@ -166,7 +166,7 @@ python scripts/restore-memory.py --undo [--apply]
 
 ### Lo que se retiró después de la copia
 
-**La regla: todo lo que en la copia da acceso y en la actual no está, o está más limitado, se cierra. Solo se quita, nunca se da.** Es una sola orden de `memory-admin`, `restore-withdrawn`, que lee la base actual y escribe en la restaurada, como `restore-check` con sus dos direcciones. Todo va en una transacción de la restaurada, menos los borrados, que tienen las suyas.
+**La regla: todo lo que en la copia da acceso y en la actual no está, o está más limitado, se cierra. Solo se quita, nunca se da.** Es una sola orden de `memory-admin`, `restore-withdrawn`, que lee la base actual y escribe en la restaurada, como `restore-check` con sus dos direcciones. Todo va en una transacción de la restaurada, menos los borrados, que tienen las suyas. Los permisos y proyectos de una clave no se comparan: no cambian nunca después de crearla.
 
 La lógica está en `mp/restoring.py`. Las escrituras de permisos van en `store_access.py`, que es la puerta que admite `test_auth_cache`; las lecturas nuevas se añaden a su lista con el motivo.
 
@@ -174,7 +174,6 @@ La lógica está en `mp/restoring.py`. Las escrituras de permisos van en `store_
 |---|---|---|
 | Claves revocadas, y claves que ya no existen | Por `id` | `revoked_at` |
 | Claves rotadas o con menos plazo | `replaced_by`, `expires_at` | Se copian el plazo **menor** y `replaced_by` |
-| Claves con menos permisos o proyectos | `scopes`, `project_ids` | La intersección; si queda vacía, se revoca |
 | Sesiones del portal | **Todas** | Se cierran. Volver a entrar cuesta un clic |
 | Usuarios desactivados | `disabled` | `disabled` |
 | Administradores que dejaron de serlo | `is_admin` | Se quita |
@@ -209,39 +208,34 @@ No hay nada con que comparar. La orden lo dice y se detiene antes de parar nada.
 `--undo` pone otra vez en servicio la base anterior, con los pasos 5 a 9 y estas diferencias:
 
 - Comprueba `content-manifest` de la anterior **antes** de migrarla. Si no lo supera, se niega y no para nada.
-- **Solo repite lo que pasó después del intercambio.** La anterior es más nueva que la copia: tiene claves, permisos, identidades y textos que la restaurada nunca tuvo, y no hay que quitarlos. Por eso, justo antes del intercambio, la restauración guarda en `restore-open.json` cómo quedó la restaurada:
+- **Solo repite lo que pasó después del intercambio.** La anterior es más nueva que la copia: tiene claves, permisos, identidades y textos que la restaurada nunca tuvo, y no hay que quitarlos. Por eso, justo antes del intercambio, la restauración guarda en `restore-open-<marca>.json` cómo quedó la restaurada:
   - lo que estaba **abierto**, con su estado: usuarios activos, administradores, permisos, identidades con su usuario, dueños, claves con su plazo, invitaciones, enlaces y ofertas;
   - los borrados: el último `id` de `audit_events` y las versiones ya marcadas.
 - `--undo` cierra en la anterior solo lo que **pasó de abierto a cerrado desde entonces**, y repite solo los borrados que no estaban en esa lista. Un cierre que ya venía de la copia no cuenta: alguien pudo reabrirlo antes de restaurar. El plazo menor de una clave que está en las dos sí se copia siempre.
 - **Una memoria borrada entera** desde el intercambio, es decir, con todas sus versiones marcadas, se borra **entera** en la anterior, que puede tener versiones que la copia no traía. Si solo se borraron algunas, se repiten esas.
 - Las sesiones del portal se cierran todas.
-- **Si falta `restore-open.json`, se niega.** Con la regla general podría borrar texto legítimo.
+- **Si falta `restore-open-<marca>.json`, se niega.** Con la regla general podría borrar texto legítimo.
 - El fichero tiene identificadores, estados y fechas; ningún texto, correo ni huella de clave.
 - Antes de seguir dice cuántas memorias y documentos se escribieron desde la restauración, porque dejarán de verse.
 - La restaurada se conserva, con el nombre `agent_memory_undone_<marca>`.
 
 ### Cortes
 
-`restore-status.json`, en la carpeta privada, solo para el usuario: orden (`copy` o `undo`), marca, huella de la copia, paso, y servicios que estaban en marcha con sus ficheros de Compose. Se escribe **antes** de cada paso y acaba en `complete`. No tiene direcciones ni claves.
+`restore-status.json`, en el **directorio de los secretos**, que ya es privado y está fuera del repositorio y de la nube. Guarda la orden (`copy` o `undo`), la marca, el paso, los servicios que estaban en marcha con sus ficheros de Compose, y la última restauración que acabó bien. Se escribe **antes** de cada paso y acaba en `complete`. No tiene direcciones ni claves.
 
-Al repetir la orden con un estado sin completar:
+Al repetir cualquier orden con un estado sin completar, primero para los contenedores que siguieran trabajando para la que se cortó. Después manda lo que hay en PostgreSQL: en `copy`, existe `agent_memory_before_<marca>`; en `undo`, `agent_memory_undone_<marca>`.
 
-- Con otra copia, se niega y enseña cómo seguir o deshacer.
-- **`--undo` después de una restauración a medias:** si el intercambio se hizo, lo deshace. Si no, vuelve a arrancar lo que había, limpia ese intento y termina.
-- La lista de servicios en marcha es la del **primer** intento; no se vuelve a mirar.
-- Manda lo que hay en PostgreSQL: en `copy`, existe `agent_memory_before_<marca>`; en `undo`, `agent_memory_undone_<marca>`. Si existe, el intercambio se hizo y se sigue por el paso 9. Si no, se empieza otra vez.
-- La `memory_restore_<marca>` incompleta **de ese intento** se borra. No es la base anterior ni una copia, y tiene textos en claro. Con su nombre exacto, y nunca otra.
-- El volcado en claro se borra al empezar.
-
-`ISOLATED_PRIVATE_FILES` gana los dos ficheros, sus temporales y la carpeta del volcado.
+- **Si existe, el intercambio se hizo:** acaba esa orden por el paso 9 y dice que se repita la nueva. `--undo` sigue y la deshace.
+- **Si no, no se intercambió nada:** arranca lo que había, con la lista del primer intento, borra la `memory_restore_<marca>` **de ese intento** y su volcado, y empieza de nuevo, con la copia que sea. `--undo` termina ahí: nunca deshace una restauración anterior a la que se cortó.
+- Un intento que falla no quita la vuelta atrás de la última restauración que acabó bien.
 
 ### La clave privada y el volcado
 
-- Todo lo que se monta pasa por una carpeta de la orden con permisos 0700: el volcado, también si llegó sin cifrar, su manifiesto y las direcciones de las bases. Cada fichero va en 0444 y se monta **él solo**, no la carpeta: así lo lee el usuario 10001 de los contenedores, y nadie más del equipo. Es lo que ya se hace con los secretos (`scripts/memory-admin.py`).
+- Todo lo que se monta pasa por esa carpeta, con permisos 0700: el volcado, también si llegó sin cifrar, su manifiesto y las direcciones de las bases. Cada fichero va en 0444 y se monta **él solo**, no la carpeta: así lo lee el usuario 10001 de los contenedores, y nadie más del equipo. Es lo que ya se hace con los secretos (`scripts/memory-admin.py`).
 - La clave se monta de solo lectura en un contenedor sin red, que en Linux y macOS se ejecuta con el usuario del dueño del fichero, sin cambiarle los permisos. Recibe la copia cifrada por la entrada estándar y devuelve el volcado por la salida. Una copia de `volume:` la lee antes el usuario 10001.
 - La salida del descifrado se escribe directamente a un fichero, en binario: `Deployment.run` la leería como texto.
 - La carpeta se borra **al final, también si algo falla**, y al empezar si quedó de un corte.
-- La carpeta no puede estar en una sincronizada con la nube: se usa la misma comprobación que para los secretos. Si `.private` lo está, la orden pide `--work-dir`.
+- La carpeta, `restore-work`, está dentro del directorio de los secretos, que ya se rechaza si se sincroniza con la nube.
 
 ### Servidor nuevo
 

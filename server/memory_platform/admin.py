@@ -6,13 +6,14 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import hashlib
 
-from . import erasure, generation, observability, operation_status
+from . import erasure, generation, observability, operation_status, restoring
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
@@ -384,6 +385,38 @@ GENERATION_COMMANDS = {
 }
 
 
+RESTORED_NAME = re.compile(r'memory_restore_[a-z0-9_]{1,40}|agent_memory_before_[a-z0-9_]{1,40}')
+
+
+def withdraw_again(store, restored, args):
+    """`restore-withdrawn`: `store` is the database in use and `restored` the one that takes its place. The erasures go first: they need an active administrator."""
+    report = {'status': 'dry_run' if args.dry_run else 'closed', 'undecided': []}
+    if args.unknown:
+        closing, targets = restoring.nothing_known(restoring.open_state(restored), args.keep_keys), []
+    else:
+        now = restoring.open_state(store)
+        report['users_only_in_use'] = restoring.missing_users(restored, now)
+        if args.since:
+            saved = json.loads(args.since.read_text(encoding='utf-8'))
+            closing = restoring.closed_since(store, restored, saved['at'], restoring.to_close(saved['open'], now))
+            report['still_open'] = restoring.still_open(restored, now, closing)
+            targets, report['undecided'] = restoring.erased_since(store, restored, saved['at'], args.project_erased, args.project_kept)
+        else:
+            closing = restoring.to_close(restoring.open_state(restored), now)
+            was = json.loads(args.copy_erased.read_text(encoding='utf-8')) if args.copy_erased else restoring.erased_state(restored)
+            if args.dry_run:
+                report['copy_erased'] = was
+            targets, report['undecided'] = restoring.to_erase(was, restoring.erased_state(store), args.project_erased, args.project_kept)
+    if args.dry_run or report['undecided']:
+        report['status'] = 'undecided' if report['undecided'] else 'dry_run'
+        return {**report, 'erase': len(targets), 'close': {name: len(found) for name, found in closing.items()}}
+    report['erased'] = restoring.erase_again(restored, targets)
+    report['closed'] = restoring.withdraw(restored, closing, args.accept_no_admin)
+    # What `--undo` compares with, one day: how this database was when it began to be used.
+    report['saved'] = {'at': restoring.clock(restored), 'open': restoring.open_state(restored)}
+    return report
+
+
 def whole_number(highest):
     """An argparse type: a whole number from 0 to `highest` (a limit of `set-key-limits`)."""
     def parse(text):
@@ -488,6 +521,17 @@ def main(argv=None):
     verify = commands.add_parser('verify-backup', help='Recompute the sha256 of a copy and compare it with its manifest (never decrypts)')
     verify.add_argument('--backup', required=True)
     verify.add_argument('--manifest', default=None, help='The manifest of the ENCRYPTED copy (<copy>.age.json) when --backup is its decrypted dump: its sha256 is compared with content_sha256')
+    withdrawn = commands.add_parser('restore-withdrawn', help='For scripts/restore-memory.py: in a restored database that nobody uses yet, close again the access and erase again the texts that '
+                                    'were withdrawn after its copy, as the current database (MEMORY_DSN) says. It never gives access')
+    withdrawn.add_argument('--target-dsn-file', required=True, help='The restored database')
+    withdrawn.add_argument('--since', type=Path, metavar='FILE', help='To go back: what was open when the databases were exchanged; only what was withdrawn since counts')
+    withdrawn.add_argument('--unknown', action='store_true', help='The current database cannot be read: close every session, key, invitation and sign-in in course')
+    withdrawn.add_argument('--keep-keys', action='store_true', help='With --unknown: the keys stay as in the copy, also one that was revoked after it')
+    withdrawn.add_argument('--accept-no-admin', action='store_true', help='Go on when no administrator that can sign in would be left')
+    withdrawn.add_argument('--project-erased', action='append', default=[], metavar='ID', help='This project was erased whole after the copy: erase it again')
+    withdrawn.add_argument('--project-kept', action='append', default=[], metavar='ID', help='This project was not erased whole: only the memories and documents that were')
+    withdrawn.add_argument('--copy-erased', type=Path, metavar='FILE', help='`copy_erased` of a --dry-run on the same database, so as not to read all of its versions again')
+    withdrawn.add_argument('--dry-run', action='store_true', help='Only say how many of each there are')
     restore = commands.add_parser('restore-check')
     restore.add_argument('--backup', required=True)
     restore.add_argument('--target-dsn-file', required=True)
@@ -796,6 +840,18 @@ def main(argv=None):
             raise SystemExit(f'{error.code}: {error}') from None
         except BackupError as error:
             raise SystemExit(f'{error.code}: {error}') from None
+    elif args.command == 'restore-withdrawn':
+        from psycopg.conninfo import conninfo_to_dict
+        target = Path(args.target_dsn_file).read_text(encoding='utf-8').strip()
+        if not RESTORED_NAME.fullmatch(conninfo_to_dict(target).get('dbname', '')):
+            parser.error('The target must be a database that scripts/restore-memory.py made or put aside; the one in use is never changed')
+        if args.keep_keys and not args.unknown or args.unknown and args.since:
+            parser.error('--keep-keys needs --unknown, and --unknown does not go with --since')
+        restored = Store(guarded_dsn(target))
+        try:
+            print(json.dumps(withdraw_again(store, restored, args), sort_keys=True))
+        except MemoryError as error:
+            raise SystemExit(f'{error.code}: {error}. The database in use has not changed') from None
     elif args.command == 'restore-check':
         target = Path(args.target_dsn_file).read_text(encoding='utf-8').strip()
         if target == settings.dsn:

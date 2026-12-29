@@ -220,13 +220,57 @@ If you have `age` installed, step 4 also works without a container: `age --decry
 
 With an **unencrypted** copy, skip step 4 and use the `.dump` file directly: in step 7, `--from-manifest` without a value reads `<copy>.json`.
 
+### Restore and put into service with one order
+
+This is the way back when the data in use is damaged or the server is lost. It is for the advanced deployment, from 0.14.0 on; the quick package has [its own](#restore-the-quick-package). Run it on the server, from the root of the repository, at the version that made the copy or a later one:
+
+```sh
+python scripts/restore-memory.py --copy /private-path/<copy>.dump.age --identity /private-path/identity.txt
+```
+
+This only says what it would do. Add `--apply` to do it. It needs the file of the copy and its manifest, `<copy>.json`, in the same folder. A copy that is not encrypted needs no `--identity`. One that is still in the volume `memory-backups`, such as the `kairos-before-*` of each deployment, is given like this: `--copy volume:<copy>.dump`.
+
+**What it does.** With Kairos running, it builds the images, restores the copy into a new database and compares it with its manifest, table by table. If anything fails up to there, nothing has changed. Then it stops the services, withdraws again what was withdrawn after the copy, exchanges the two databases and starts. **The previous database is never deleted.**
+
+**What does not come back with the copy.** The order looks at it in the database in use:
+
+- The texts that you erased with [`erase-text`](operations-erase.md) are erased again.
+- Revoked keys, disabled users, removed permissions, used invitations and unlinked Google accounts stay closed. Every portal session is closed.
+- The users created after the copy will not be there: it tells you how many they are, so that you invite them again. The capture of each project and the limits of each key go back to those of the copy.
+
+Everything written after the copy is no longer seen. It stays in the previous database, and the order shows you how to go back to it:
+
+```sh
+python scripts/restore-memory.py --undo --apply
+```
+
+`--undo` puts the previous database into service, repeats in it only what was erased or closed since the restore, and keeps the restored one. If the previous one has users, keys or permissions that are not in the one you use, it tells you how many they are: look at them when it ends.
+
+**The private key** is read in a container without a network. The order does not copy it or change its permissions, and does not need it once it ends: take it away from the server. If you do not want to bring it there, decrypt the copy on another machine with the steps above, and give the decrypted file with the manifest of the copy: `--copy plain.dump --manifest <copy>.json`. While it works, the copy is in the clear in `restore-<project>/work`, inside the directory of your secrets; it deletes it when it ends, also if it fails.
+
+| If it says | What to do |
+|---|---|
+| `The database in use cannot be read or is empty`, or `could not be compared with the copy` | Nobody can know what was withdrawn. With `--accept-unknown` it goes on: it closes the sessions and **revokes every key**; `--keep-keys` leaves them as in the copy. Then look at the users, their permissions and their Google accounts, and repeat every `erase-text` that you have noted down |
+| `The audit no longer goes back to the copy` | The copy is older than the audit, and there are projects where something was erased. If you erased the whole project, add `--project-erased <id>`; if it was only some memories or documents, `--project-kept <id>` |
+| `This copy is older than your last restore` | What was erased or closed after that copy is only in the database that your last restore put aside. Go back to it with `--undo --apply`, and restore the copy then |
+| `The copy is of a later version of Kairos` | Update the repository to the version that made the copy, or to a later one |
+| `restore_no_admin` | No administrator that can sign in would be left. Go on with `--accept-no-admin` and, when it ends, give one a Google account with [`link-identity`](identity.md) |
+| `There may be no room` | Make room: it takes as much as another database. It is a cautious estimate |
+| `the databases ARE exchanged and the start did not end` | Repeat the same order, which goes on where it stopped, or use `--undo` |
+
+**If it is cut** because the machine goes off or you close the terminal, repeat the same order. If the databases had not been exchanged, it starts again what there was, cleans the attempt and begins anew. If they had, it ends.
+
+**On a new server** add `--fresh --accept-unknown`. You need the repository, the copy and three things that **are not in it**: your `.env`, the directory of `MEMORY_SECRETS_DIR` and the private key. Keep them apart from today on. At the end, [set up the scheduled copy](#set-it-up) and [the probe](operations-monitoring.md#start-it) again.
+
+> **A later `erase-text` does not reach the databases that are kept**, `agent_memory_before_*` and `agent_memory_undone_*`: they hold their texts. When you are sure, delete them with the order that is shown at the end, and with them the file `open-….json` that it names, which holds the identifiers of the Google accounts. It cannot be undone.
+
 ### Put the restored database into service
 
-This is the way back when the server or its data volume is lost, or when the data in use is damaged. It is a manual procedure: the copy goes into a second database next to the active one, it is compared with its manifest, and only then the two swap names. The previous database is kept until you delete it.
+This is the way back when the server or its data volume is lost, or when the data in use is damaged. It is the manual procedure, in case [the order](#restore-and-put-into-service-with-one-order) does not suit you: the copy goes into a second database next to the active one, it is compared with its manifest, and only then the two swap names. The previous database is kept until you delete it.
 
 If only the new version fails and the data is fine, do not restore: use [`--rollback`](operations-upgrade.md#go-back-to-the-previous-version---rollback).
 
-**A text that you erased after this copy comes back with it**, and the restored audit does not say that it was erased. Repeat [`erase-text`](operations-erase.md) before anybody uses the restored database.
+**A text that you erased after this copy comes back with it**, and the restored audit does not say that it was erased. Repeat [`erase-text`](operations-erase.md) before anybody uses the restored database. **The access that you withdrew comes back too**: revoked keys, disabled users and permissions. By hand you have to close it yourself; the order above does it.
 
 You need:
 
@@ -316,7 +360,7 @@ Everything written after the copy is lost. Run the commands from the root of the
 python scripts/rehearse-restore.py --project-name kairos-ops-rehearsal --embed-stub
 ```
 
-The name must start with `kairos-ops-`. It ends with `restored_and_content_verified`, or with `incomplete: …` if it could not delete something. It does not use your Ollama or your installation, so it does not prove that *your* copies can be restored either: for that, follow the procedure above, at least each time you change the destination or the key.
+The name must start with `kairos-ops-`. It restores an encrypted copy, puts it into service with [the order](#restore-and-put-into-service-with-one-order), goes back, and restores it on an empty server. With `--cuts` it also cuts the order in each step; it takes much longer. It ends with `restored_and_content_verified`, or with `incomplete: …` if it could not delete something. It does not use your Ollama or your installation, so it does not prove that *your* copies can be restored either: for that, follow the procedure above, at least each time you change the destination or the key.
 
 ## Error codes
 

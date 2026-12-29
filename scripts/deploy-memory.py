@@ -1684,6 +1684,11 @@ class Deployment:
                                   + '. The database was not migrated and the services were not changed.')
 
     def apply(self):
+        self.build_phase()
+        self.start_phase()
+
+    def build_phase(self):
+        """All that a deployment does before it touches the database: what is wrong with the images or the settings is found with the service as it was. `restore-memory.py` begins with it too."""
         self.step('engine')
         self.run(['docker', 'version', '--format', '{{.Server.Version}}'])
         self.preflight_portal_networks()
@@ -1712,6 +1717,10 @@ class Deployment:
         self.record_current_images()
         self.step('settings')
         self.check_settings(effective.get('services', {}))
+
+    def start_phase(self, copy=True):
+        """The database, the migration and the services. A restore calls it without the `copy`, on the database that it has just put in use: the copy that it came from and the database before it are
+        there already. Its content is not compared after the start either: after a long stop the clients send at once what they kept, and it changes with reason."""
         self.step('database')
         self.run(self.compose + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'memory-postgres'])
         name = self.container_name('files')
@@ -1723,8 +1732,9 @@ class Deployment:
             raise DeploymentError('Expected the existing database; refusing to bootstrap an empty replacement')
         self.report['backup_timeout_seconds'] = self.backup_timeout
         before = self.long_operator('content-manifest') if existing else None
-        self.step('backup')
-        if existing:
+        if copy:
+            self.step('backup')
+        if existing and copy:
             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
             self.report['backup'] = self.long_operator('backup', '--output', f'/backups/kairos-before-{stamp}.dump')
             if self.verify_backup:
@@ -1766,7 +1776,7 @@ class Deployment:
         self.refresh_operator_services()
         self.step('verify')
         final = self.long_operator('content-manifest')
-        if before:
+        if before and copy:
             compare_content(before, final)
         self.report['verification'] = self.verify_deployed_runtime(final)
         if self.roundtrip:

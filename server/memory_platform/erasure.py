@@ -461,7 +461,7 @@ SAMPLES = """SELECT 1 FROM pg_catalog.pg_stats s WHERE s.schemaname='memory' AND
     AND ((s.tablename=%(name)s AND s.attname=ANY(%(columns)s)) OR s.tablename IN (SELECT k.relname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class k ON k.oid=i.indexrelid WHERE i.indrelid=%(table)s::regclass)) LIMIT 1"""
 
 
-def _refresh_statistics(store, kind):
+def refresh_statistics(store, kind):
     """The planner of PostgreSQL keeps samples of the columns, whole short texts among them, until the next ANALYZE. After the COMMIT: whatever happens here, the text is erased. It says `failed` when a
     table could not be done, and the same command again finishes it: it always does all the tables of its kind, because what it finds then says nothing of what was pending."""
     failed = []
@@ -485,8 +485,9 @@ def _refresh_statistics(store, kind):
     return 'failed' if failed else 'refreshed'
 
 
-def erase(store, target, actor, reason):
-    """Erase for good, in one transaction that ends whole or changes nothing. `actor` is the administrator who answers for it."""
+def erase(store, target, actor, reason, statistics=True):
+    """Erase for good, in one transaction that ends whole or changes nothing. `actor` is the administrator who answers for it. Whoever erases many things leaves the statistics for the end
+    (`refresh_statistics`): until then they may hold words of the text."""
     from psycopg import errors
     reason = checked_reason(reason)
     for attempt in range(ATTEMPTS):
@@ -498,7 +499,7 @@ def erase(store, target, actor, reason):
                 raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
         except (errors.LockNotAvailable, errors.QueryCanceled):  # the second: another erasure of the project got tired of this one
             raise MemoryError('erase_busy', 'Other writers hold these rows', 409) from None
-    return {**report, 'statistics': _refresh_statistics(store, target['kind'])}
+    return {**report, 'statistics': refresh_statistics(store, target['kind'])} if statistics else report
 
 
 def _erase(store, target, actor, reason):
