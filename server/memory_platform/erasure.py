@@ -284,6 +284,7 @@ def _withdrawal_named(history, item, version, reached):
 
 def _plan(c, target):
     """What the target reaches now: the parameters of the steps and what the report says of it."""
+    c.execute('SET LOCAL jit=off')  # for the whole transaction: with many memories, to compile the statements took most of the time of each erasure
     kind, project, item, version = target['kind'], target['project_id'], target.get('id'), target.get('version')
     if not c.execute('SELECT 1 FROM memory.projects WHERE id=%s', (project,)).fetchone():
         raise NotFound()

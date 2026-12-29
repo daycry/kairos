@@ -6,6 +6,10 @@ The server and kairos-mcp are at version 0.14.0. The earlier client, the `@daycr
 
 ## [Unreleased]
 
+### Fixed — Erasing a memory for good no longer takes longer and longer
+
+- With 40,000 memories, each `erase-text` took about 9 seconds and now takes less than 2. A restore repeats the erasures with the service stopped, so it is stopped for less.
+
 ## [0.14.0] - 2026-12-29
 
 **Kairos is ready to run always on a server: searches do not wait, the database does not grow without need, and a copy is put back with one order.**

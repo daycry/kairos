@@ -6,6 +6,10 @@ El servidor y kairos-mcp están en la versión 0.14.0. El cliente anterior, el C
 
 ## [Sin publicar]
 
+### Corregido — Borrar una memoria para siempre ya no tarda cada vez más
+
+- Con 40.000 memorias, cada `erase-text` tardaba unos 9 segundos, y ahora menos de 2. Una restauración repite los borrados con el servicio parado, así que la parada es más corta.
+
 ## [0.14.0] - 2026-12-29
 
 **Kairos está listo para correr siempre en un servidor: buscar no espera, la base de datos no crece sin necesidad y una copia se restaura con una orden.**
