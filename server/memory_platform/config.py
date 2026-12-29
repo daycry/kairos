@@ -71,6 +71,7 @@ SERVICE_RANGES = {
     'MEMORY_PROVIDER_TIMEOUT': (float, 180, 0.1, 3600, 'seconds'),
     'MEMORY_EMBED_QUERY_TIMEOUT': (float, 10, 0.1, 3600, 'seconds'),
     'MEMORY_EMBED_WORKER_TIMEOUT': (float, 120, 0.1, 3600, 'seconds'),
+    'MEMORY_EMBED_QUERY_SLOTS': (int, 1, 1, 8, 'searches'),
     'MEMORY_LEASE_SECONDS': (int, 240, 1, 86400, 'seconds'),
     'MEMORY_MAX_BODY_BYTES': (int, 262144, 1024, 104857600, 'bytes'),
 }
@@ -93,6 +94,22 @@ def archive_after_days(environ=None) -> int:
     value = (os.environ if environ is None else environ).get('MEMORY_ARCHIVE_AFTER_DAYS', '180').strip()
     if not re.fullmatch('[0-9]{1,3}', value) or int(value) and not 90 <= int(value) <= 365:
         raise ValueError('MEMORY_ARCHIVE_AFTER_DAYS must be 0 or a whole number of days between 90 and 365')
+    return int(value)
+
+
+def embed_query_cache_seconds(environ=None) -> int:
+    """MEMORY_EMBED_QUERY_CACHE_SECONDS: how long the API keeps the vector of a search for an equal one of the same account; 0 keeps none."""
+    value = (os.environ if environ is None else environ).get('MEMORY_EMBED_QUERY_CACHE_SECONDS', '').strip() or '300'
+    if not re.fullmatch('[0-9]{1,4}', value) or int(value) > 3600:
+        raise ValueError('MEMORY_EMBED_QUERY_CACHE_SECONDS must be a whole number of seconds between 0 and 3600')
+    return int(value)
+
+
+def prune_vectors_days(environ=None) -> int:
+    """MEMORY_PRUNE_VECTORS_DAYS: days since it was computed after which the vector of something no longer current is deleted; 0 deletes none."""
+    value = (os.environ if environ is None else environ).get('MEMORY_PRUNE_VECTORS_DAYS', '').strip() or '7'
+    if not re.fullmatch('[0-9]{1,5}', value) or int(value) > RETENTION_MAX_DAYS:
+        raise ValueError(f'MEMORY_PRUNE_VECTORS_DAYS must be a whole number of days between 0 and {RETENTION_MAX_DAYS}')
     return int(value)
 
 
@@ -782,6 +799,9 @@ class Settings:
     fusion_validated_bonus: float = DEFAULT_FUSION_VALIDATED_BONUS
     fusion_weights: dict = field(default_factory=dict)
     archive_after_days: int = 180  # MEMORY_ARCHIVE_AFTER_DAYS: 0 proposes nothing (`review.py`)
+    embed_query_slots: int = 1  # MEMORY_EMBED_QUERY_SLOTS: requests of vectors for searches at a time in the API
+    embed_query_cache_seconds: int = 300  # MEMORY_EMBED_QUERY_CACHE_SECONDS: 0 keeps none (`providers.QueryVectors`)
+    prune_vectors_days: int = 7  # MEMORY_PRUNE_VECTORS_DAYS: 0 deletes none (`vectors_prune.py`)
     abstain_default: bool = False  # MEMORY_ABSTAIN_DEFAULT: abstention when the request does not say
     abstain_thresholds: dict = field(default_factory=dict)  # MEMORY_ABSTAIN_THRESHOLDS: embeddings model -> cosine threshold
     pool_min: int = DEFAULT_POOL_MIN  # MEMORY_POOL_MIN: connections the pool of the API / of the worker keeps open
@@ -917,6 +937,8 @@ class Settings:
             embedding_batch_timeout=batch_timeout, embedding_job_timeout_max=job_timeout_max,
             fusion_k=fusion_k, fusion_validated_bonus=fusion_bonus, fusion_weights=fusion_weights,
             archive_after_days=archive_after_days(),
+            embed_query_slots=service_setting('MEMORY_EMBED_QUERY_SLOTS'), embed_query_cache_seconds=embed_query_cache_seconds(),
+            prune_vectors_days=prune_vectors_days(),
             abstain_default=abstain_default, abstain_thresholds=abstain_thresholds,
             pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout, connect_timeout=connect_timeout, statement_timeout_ms=statement_timeout,
             keepalives_idle=keepalives_idle, keepalives_interval=keepalives_interval, keepalives_count=keepalives_count, tcp_user_timeout_ms=tcp_user_timeout_ms,

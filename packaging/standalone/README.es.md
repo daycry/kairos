@@ -352,6 +352,7 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_SESSION_TTL` | `43200` | Segundos que dura una sesión del portal |
 | `MEMORY_LOGIN_IPV6_PREFIX` | `64` | Las direcciones IPv6 que comparten estos bits comparten el bloqueo por accesos fallidos |
 | `MEMORY_REQUEST_TIMEOUT`, `MEMORY_EMBED_QUERY_TIMEOUT` | `30`, `10` | Segundos de una búsqueda y de su parte por significado. Con una CPU lenta, sube la segunda |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` | Segundos durante los que una búsqueda igual de la misma cuenta no repite el cálculo de su significado. `0` lo repite siempre |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` | Segundos para indexar un texto corto |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` | Segundos de un texto generado. El motor del paquete espera 165 como mucho |
 | `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, la de `MEMORY_LEASE_SECONDS` | Intentos y esperas de los trabajos |
@@ -359,8 +360,9 @@ Ninguna es obligatoria para uso local. En Docker Compose copia `variables.env` a
 | `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` en la API y `30000` en el trabajador | Conexiones con la base y sus plazos |
 | `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | Cuándo se descarta una conexión que dejó de responder |
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Días sin uso tras los que una memoria se propone para el archivo, de 90 a 365; `0` no propone nada |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `7` | Días tras los que se borra el vector de algo que ya no está vigente; no se pierde ningún texto. `0` no borra ninguno |
 
-Los valores de las diez últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0 y `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
+Los valores de las doce últimas filas sirven a casi todo el mundo. Antes de cambiar uno, lee [Límites, rendimiento y ajuste](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md). Hasta la 0.8.0 no hacían nada aquí, `MEMORY_ARCHIVE_AFTER_DAYS` no hace nada hasta la 0.11.0, `MEMORY_WORKER_LANES` no hace nada hasta la 0.12.1, y `MEMORY_PRUNE_VECTORS_DAYS` y `MEMORY_EMBED_QUERY_CACHE_SECONDS`, hasta la 0.13.0. Un valor fuera de su [rango](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#opciones-avanzadas-de-los-procesos) detiene el servicio, y su registro nombra la variable.
 
 Las tres `MEMORY_OAUTH_*` se explican en [Aplicaciones OAuth](https://github.com/daycry/kairos/blob/main/docs/configuration.es.md#aplicaciones-oauth). Por ejemplo, para Cursor añade esta línea a `.env`:
 
@@ -446,6 +448,16 @@ Solo los escriben el asistente y dos órdenes del servidor: `configure-google` y
 Usa `docker compose -p kairos ps -a` para comprobar los servicios, con `-f kairos-compose.yaml` si instalaste desde el registro. El portal expone `/health/ready` una vez configurado. Para parar y volver a levantar el stack conserva el nombre del proyecto y todos sus volúmenes. No uses la opción `-v` de `down`. Cambiar de modelo de embeddings requiere reindexar el contenido.
 
 Las credenciales de PostgreSQL se generan al inicio. El asistente no vuelve a ejecutarse: cada arranque usa la configuración sellada. Si en unos volúmenes ya instalados falta `installed.json`, `prepare` se detiene con un error y no reabre los volúmenes; restaura entonces el conjunto original. No apuntes este paquete a la base de otro despliegue. Los perfiles avanzados de copias externas, sonda y operador del repositorio se gestionan por separado.
+
+### Limpiar datos antiguos
+
+Kairos borra solo, cada día, los [vectores que ya no usa nadie](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#los-vectores-que-ya-no-usa-nadie), que no son texto. Los demás datos que solo crecen, como la auditoría o los intentos de acceso, los borras tú cuando quieras. Mira primero cuánto borraría:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin prune-tables --dry-run
+```
+
+Sin `--dry-run` borra, y no se puede deshacer: haz antes una copia. [Qué borra y a partir de cuándo](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.es.md#borrar-datos-antiguos-prune-tables). Con el ZIP, escribe la orden sin `-f kairos-compose.yaml`. Aquí los plazos de esa orden no se cambian en `.env`, salvo `MEMORY_PRUNE_VECTORS_DAYS`: añade `-e` a `exec`, por ejemplo `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
 
 ### Copias de seguridad
 

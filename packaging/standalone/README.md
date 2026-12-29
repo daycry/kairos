@@ -354,6 +354,7 @@ None is required for local use. With Docker Compose, copy `variables.env` to `.e
 | `MEMORY_SESSION_TTL` | `43200` | Seconds that a session of the portal lasts |
 | `MEMORY_LOGIN_IPV6_PREFIX` | `64` | IPv6 addresses that share these bits share the block for failed sign-ins |
 | `MEMORY_REQUEST_TIMEOUT`, `MEMORY_EMBED_QUERY_TIMEOUT` | `30`, `10` | Seconds of a search, and of its part by meaning. On a slow CPU, raise the second one |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` | Seconds during which an equal search of the same account does not compute its meaning again. `0` always does |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` | Seconds to index a short text |
 | `MEMORY_PROVIDER_TIMEOUT` | `180` | Seconds of a generated text. The engine of the package waits 165 at most |
 | `MEMORY_MAX_ATTEMPTS`, `MEMORY_LEASE_SECONDS`, `MEMORY_WORKER_DB_BACKOFF_MAX`, `MEMORY_WORKER_WRITE_RETRY_SECONDS` | `3`, `240`, `60`, that of `MEMORY_LEASE_SECONDS` | Attempts and waits of the jobs |
@@ -361,8 +362,9 @@ None is required for local use. With Docker Compose, copy `variables.env` to `.e
 | `MEMORY_POOL_MIN`, `MEMORY_POOL_MAX`, `MEMORY_POOL_TIMEOUT`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` | `1`, `10`, `5`, `3`, `15000` in the API and `30000` in the worker | Connections with the database and their deadlines |
 | `MEMORY_TCP_KEEPALIVES_IDLE`, `MEMORY_TCP_KEEPALIVES_INTERVAL`, `MEMORY_TCP_KEEPALIVES_COUNT`, `MEMORY_TCP_USER_TIMEOUT_MS` | `30`, `10`, `3`, `30000` | When a connection that stopped answering is dropped |
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` | Days without use after which a memory is proposed for the archive, from 90 to 365; `0` proposes nothing |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `7` | Days after which the vector of something no longer current is deleted; no text is lost. `0` deletes none |
 
-The defaults of the last ten rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here, `MEMORY_ARCHIVE_AFTER_DAYS` does nothing up to 0.11.0, and `MEMORY_WORKER_LANES` does nothing up to 0.12.1. A value out of its [range](https://github.com/daycry/kairos/blob/main/docs/configuration.md#process-options) stops the service, and its log names the variable.
+The defaults of the last twelve rows suit almost everyone. Before you change one, read [Limits, performance and tuning](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md). Up to 0.8.0 they did nothing here, `MEMORY_ARCHIVE_AFTER_DAYS` does nothing up to 0.11.0, `MEMORY_WORKER_LANES` does nothing up to 0.12.1, and `MEMORY_PRUNE_VECTORS_DAYS` and `MEMORY_EMBED_QUERY_CACHE_SECONDS`, up to 0.13.0. A value out of its [range](https://github.com/daycry/kairos/blob/main/docs/configuration.md#process-options) stops the service, and its log names the variable.
 
 The three `MEMORY_OAUTH_*` are explained in [OAuth applications](https://github.com/daycry/kairos/blob/main/docs/configuration.md#oauth-applications). For example, for Cursor add this line to `.env`:
 
@@ -448,6 +450,16 @@ Only the assistant and two commands of the server write them: `configure-google`
 Use `docker compose -p kairos ps -a` to check the services, with `-f kairos-compose.yaml` if you installed from the registry. The portal exposes `/health/ready` once it is configured. To stop and start the stack, keep the project name and all its volumes. Do not use the `-v` option of `down`. Changing the embeddings model requires indexing the content again.
 
 The PostgreSQL credentials are generated at the first start. The assistant does not run again: every start uses the sealed configuration. If `installed.json` is missing from volumes that were already installed, `prepare` stops with an error and does not open them again; restore the original set. Do not point this package at the database of another deployment. The advanced profiles of the repository for external backups, probe and operator are managed separately.
+
+### Clean up old data
+
+Kairos deletes by itself, every day, the [vectors that nobody uses any more](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#the-vectors-that-nobody-uses-any-more), which are not text. The other data that only grows, such as the audit or the sign-in attempts, is for you to delete when you want. First see how much it would delete:
+
+```sh
+docker compose -p kairos -f kairos-compose.yaml exec memory-api python -m memory_platform.admin prune-tables --dry-run
+```
+
+Without `--dry-run` it deletes, and it cannot be undone: make a copy first. [What it deletes, and after how long](https://github.com/daycry/kairos/blob/main/docs/operations-tuning.md#delete-old-data-prune-tables). With the ZIP, write the command without `-f kairos-compose.yaml`. Here the days of that command are not changed in `.env`, except `MEMORY_PRUNE_VECTORS_DAYS`: add `-e` to `exec`, for example `exec -e MEMORY_RETENTION_AUDIT_EVENTS_DAYS=730 memory-api`.
 
 ### Backups
 

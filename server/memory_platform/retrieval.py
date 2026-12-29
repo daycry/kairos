@@ -13,7 +13,7 @@ from .config import threshold_for
 from .errors import MemoryError, NotFound, StoreUnavailable
 from .limits import SEARCH_CONNECTIONS
 from .observability import count_provider_error, log_failure, record_layer
-from .providers import Embeddings, canonical, sha
+from .providers import Embeddings, QueryVectors, canonical, sha
 from .store_common import dated
 from .usage import count_opened
 
@@ -111,7 +111,8 @@ def keep(texts, values):
 class Retrieval:
     def __init__(self, store, settings, embeddings=None):
         self.store, self.settings = store, settings
-        self.embeddings = embeddings or Embeddings(settings)
+        self.embeddings = embeddings or Embeddings(settings, slots=getattr(settings, 'embed_query_slots', 1))
+        self._query_vectors = QueryVectors(lambda: self.embeddings, getattr(settings, 'embedding_model', None), getattr(settings, 'embed_query_cache_seconds', 0))
         self._vector_slots=asyncio.BoundedSemaphore(2)
         self._marking=asyncio.BoundedSemaphore(2)  # it is work of the processor: it does not take the threads of the reads, however many ask for it
         # The reads of the database have threads of their own, as many as the pool has connections: the default executor of asyncio has the CPUs of the machine + 4, and authenticates.
@@ -224,7 +225,7 @@ class Retrieval:
                             return 'semantic', [], {'status': 'off', 'count': 0}
                         return 'semantic', [], {'status': 'off', 'count': 0, 'reason': 'no_vectors'}
                     phase = 'provider'
-                    embedded = await self.embeddings.embed(request.q, query=True)
+                    embedded = await self._query_vectors.embed(request.q, actor.get('id') and (actor['id'], actor.get('key_id')))
                     phase = 'store'
                     values = await self._thread((connections,self._vector_slots),_VECTOR_EXECUTOR,self.store.search_vectors,actor,request.project_ids,
                         embedded['embedding'],embedded['model'],request.limit,request.categories,request.tags,deadline=deadline,include_archived=request.include_archived,**dated(request.between))

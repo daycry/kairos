@@ -81,6 +81,8 @@ PLACES = {
     ('admin.py', 'BACKFILL_SOURCES'): (2, 0, 'the archived keeps its vectors, for the day it comes back'),
     ('admin.py', 'derive_single_fragment'): (1, 0, 'the same'),
     ('admin.py', 'JOBS_PREDICATE'): (1, 0, 'which jobs are orphans'),
+    ('vectors_prune.py', 'LOCK_ITEMS'): (1, 0, 'by identifier, to lock it: `current_resource(include_archived=True)` decides, and the archived keeps its vectors'),
+    ('vectors_prune.py', '_held'): (1, 0, 'by identifier: which memory it was extracted from'),
     ('erasure.py', '_memory_steps'): (2, 0, 'an erasure reaches everything'),
     ('erasure.py', '_closure'): (2, 0, 'an erasure reaches everything'),
     ('erasure.py', '_not_included'): (2, 0, 'an erasure reaches everything'),

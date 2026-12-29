@@ -19,7 +19,7 @@ ALLOWED = {
         'import subprocess', 'subprocess.run:rclone', 'subprocess.Popen:rclone',
         *(['subprocess.DEVNULL'] * 5), *(['subprocess.PIPE'] * 2), *(['subprocess.SubprocessError'] * 2),
     ],
-    'memory_platform/providers.py': ['import httpx', 'httpx.AsyncClient()', 'httpx.TimeoutException', 'httpx.TransportError'],  # internal Ollama embeddings/chat
+    'memory_platform/providers.py': ['import httpx', 'httpx.AsyncClient()', 'httpx.AsyncClient()', 'httpx.Limits()', 'httpx.TimeoutException', 'httpx.TransportError'],  # internal Ollama: one client for each generation, and one that stays open for the embeddings
     'memory_platform/probe.py': ['import httpx', 'httpx.Client()'],  # operator's synthetic /v1 probe
     'memory_platform/worker.py': ['import socket', 'socket.gethostname()'],  # worker identity only
     'memory_platform/egress.py': ['import httpx', 'httpx.AsyncClient()', 'httpx.Response()', 'httpx.Timeout()', 'httpx.AsyncHTTPTransport'],  # outbound factory

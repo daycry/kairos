@@ -20,12 +20,14 @@ from memory_platform.passwords import EXTERNAL_PASSWORD_HASH
 from memory_platform.store import Store
 from memory_platform.store_vectors import migrate_vector_indexes
 from memory_platform.tests.test_store import create_core, event, extraction_receipt
+from memory_platform.vectors_prune import prune_vectors
 
 ITEMS = int(os.environ.get('MEASURE_ITEMS', '10000'))
 VERSIONS = int(os.environ.get('MEASURE_VERSIONS', '3'))
 SEARCHES = 40
 SIZES = ('embeddings', 'embedding_chunks', 'memory_items')
-STALE = """DELETE FROM memory.embeddings e WHERE NOT EXISTS (SELECT 1 FROM memory.memory_items i WHERE i.project_id=e.project_id AND i.id=e.item_id AND i.version=e.version AND NOT i.deleted)"""
+EXACT = """SELECT e.item_id FROM memory.embeddings e JOIN memory.memory_items i ON i.project_id=e.project_id AND i.id=e.item_id AND i.version=e.version
+    WHERE e.model=%s ORDER BY e.embedding <=> %s::vector,e.item_id LIMIT 20"""
 
 
 class MeasureGrowth(unittest.TestCase):
@@ -75,17 +77,26 @@ class MeasureGrowth(unittest.TestCase):
                     size = {table: round(c.execute('SELECT pg_total_relation_size(%s)', ('memory.' + table,)).fetchone()[0] / 1048576, 1) for table in SIZES}
                 taken.sort()
                 return {'median_ms': round(statistics.median(taken), 1), 'p95_ms': round(taken[int(len(taken) * .95)], 1), 'megabytes': size}, found
+            with psycopg.connect(dsn) as c:
+                c.execute('SET LOCAL enable_indexscan=off')
+                exact = [{row[0] for row in c.execute(EXACT, (model, str(vector))).fetchall()} for vector in asked]
+
+            def right(found):
+                """The part of the exact answer that the index gives."""
+                return round(sum(len(set(one) & wanted) for one, wanted in zip(found, exact)) / sum(map(len, exact)), 4)
             before, first = look()
             with psycopg.connect(dsn, autocommit=True) as c:
                 begun = time.monotonic()
-                gone = c.execute(STALE).rowcount
+                c.execute("UPDATE memory.embeddings SET created_at=created_at-interval '8 days'")
+                begun = time.monotonic()
+                gone = prune_vectors(store, 7)['deleted']
                 deleted = round(time.monotonic() - begun, 2)
                 begun = time.monotonic()
                 c.execute('VACUUM ANALYZE memory.embeddings')
                 vacuum = round(time.monotonic() - begun, 1)
             after, second = look()
             print('MEASURE vectors', json.dumps({'items': ITEMS, 'versions': VERSIONS, 'dims': dims, 'seed_seconds': seeded, 'before': before, 'after': after, 'deleted_rows': gone, 'delete_seconds': deleted,
-                                                 'vacuum_seconds': vacuum, 'same_answer': sum(a == b for a, b in zip(first, second)), 'of': len(first)}), flush=True)
+                                                 'vacuum_seconds': vacuum, 'right_before': right(first), 'right_after': right(second), 'same_answer': sum(a == b for a, b in zip(first, second)), 'of': len(first)}), flush=True)
         finally:
             with psycopg.connect(base, autocommit=True) as admin:
                 admin.execute(f'DROP DATABASE IF EXISTS {name} WITH (FORCE)')

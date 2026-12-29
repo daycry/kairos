@@ -84,6 +84,8 @@ Even so, review any log before you share it.
 | `metrics_review_unavailable` | API | `/metrics` gives the last good values of the `kairos_review_*` metrics |
 | `review_proposed` | Worker | The daily search for unused memories proposed some. `count` says how many |
 | `review_failed` | Worker | That search failed in a project, or could not start. It is tried again the next day. With `code` `57014` it needed more than its 60 seconds: it can happen every day in a project with several hundred thousand memories, and then nothing is proposed there. You can still archive by hand |
+| `vectors_pruned` | Worker | The daily clean-up deleted vectors that nobody uses any more. `count` says how many |
+| `vectors_prune_failed` | Worker | That clean-up failed. It is tried again the next day; meanwhile they only take room |
 | `job_completed`, `job_failed` | Worker | End of a job, with `destination` and `code` |
 | `worker_lane_failed`, `worker_stop_timeout` | Worker | A [lane](operations-tuning.md#one-lane-or-two) failed and the whole worker stops, or it did not end its job in time when stopping |
 | `store_unavailable`, `store_retry` | Worker | The database does not answer or gave a passing error. `count` is the number of failures in a row |
@@ -232,6 +234,7 @@ curl -s http://127.0.0.1:8790/metrics
 | `kairos_retrieval_layer_seconds{layer}` | Duration of each search layer |
 | `kairos_provider_errors_total{provider,code}` | Embedding errors in the searches of the API. Those of the worker are in `kairos_jobs_failed` |
 | `kairos_embedding_wait_seconds`, `kairos_embedding_slots_in_use` | Wait and use of the embedding slots of the API |
+| `kairos_query_vectors_total` | Vectors that the searches asked for, by `outcome`: `hit`, it had it already; `shared`, it was being computed for an equal one; `miss`, it had to be computed |
 | `kairos_limit_rejections_total{class,reason}` | Requests refused by a limit |
 | `kairos_login_user_failures_total` | Google logins refused by Kairos |
 | `kairos_redaction_budget_exceeded_total`, `kairos_redaction_unexpected_errors_total` | Texts that the secret redaction could not review |

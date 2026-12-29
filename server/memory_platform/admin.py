@@ -16,7 +16,7 @@ from . import erasure, generation, observability, operation_status
 from . import probe as round_trip
 from .backup import BackupError, check_keep, create_backup, encrypted_name, encryption_plan, manifest_path, prune_backups, table_fingerprints, terminate_as_exit, verify_backup
 from .chunking import chunk_text, embedding_text
-from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, retention_windows)
+from .config import (Settings, backup_destination, backup_interval_seconds, backup_keep, backup_recipients_file, backup_remote_keep, backup_require_encryption, prune_vectors_days, retention_windows)
 from .errors import MemoryError
 from .limits import KEY_LIMITS
 from .offsite import CycleError, parse_destination, record_failure, run_cycle, run_loop
@@ -25,6 +25,7 @@ from .store_access import provision_it_service, retire_it_service
 from .store import Store
 from .store_jobs import BACKFILL_ENQUEUE
 from .store_vectors import current_resource
+from .vectors_prune import DAILY_MAX, prune_vectors
 
 LOOP_CYCLES = None  # `backup-cycle --loop` runs for ever; a test sets a number
 # The direct connections of `admin` (and the service file `pg_dump`/`pg_restore` read) of a service that lives for ever (`backup-cycle --loop`): a half-open connection must fail instead of
@@ -354,6 +355,13 @@ def prune_tables(store, windows, *, batch=1000, dry_run=False, tables=None, now=
     return {'status': 'dry_run' if dry_run else 'pruned', 'dry_run': dry_run, 'batch': batch, 'now': now.isoformat(), 'tables': report}
 
 
+def audit_pruned_vectors(store, days, report):
+    """The trace of the vectors that a command deleted, as `prune_tables` leaves its own."""
+    if report['deleted']:
+        with store.transaction() as connection:
+            connection.execute('INSERT INTO memory.audit_events(action,resource_id) VALUES(%s,%s)', (PRUNE_AUDIT_ACTION, json.dumps({'embeddings': {'days': days, 'deleted': report['deleted']}}, separators=(',', ':'))))
+
+
 PASSWORD_AUTH_REMOVED = 'password_auth_removed: Kairos has no passwords; people sign in with a linked Google identity. Nothing was changed'
 
 
@@ -439,7 +447,7 @@ def main(argv=None):
     prune = commands.add_parser('prune-tables', help='Delete old rows of the tables that only grow, in batches, by the MEMORY_RETENTION_*_DAYS windows (P-03)')
     prune.add_argument('--dry-run', action='store_true', help='Only report what each table would lose; nothing is written')
     prune.add_argument('--batch', type=int, default=1000, help=f'Rows deleted per transaction (1..{PRUNE_BATCH_MAX})')
-    prune.add_argument('--table', action='append', choices=sorted(RETENTION_TABLES), help='Only this table (repeatable); default: every table that has a window')
+    prune.add_argument('--table', action='append', choices=sorted([*RETENTION_TABLES, 'embeddings']), help='Only this table (repeatable); default: every table that has a window. `embeddings`: the vectors, with their fragments, of what is no longer current, by MEMORY_PRUNE_VECTORS_DAYS')
     erase = commands.add_parser('erase-text', help='Erase for good the text of a memory, of one of its versions, of an event, of a document or of a whole project, with everything made from it. '
                                 'Without --confirm it only shows what it would erase and changes nothing')
     erase.add_argument('--project', help='The project; an --event already says it')
@@ -499,7 +507,7 @@ def main(argv=None):
         if not 1 <= args.batch <= PRUNE_BATCH_MAX:
             parser.error(f'--batch must be an integer between 1 and {PRUNE_BATCH_MAX}')
         try:
-            windows = retention_windows()
+            windows, vectors_days = retention_windows(), prune_vectors_days()
         except ValueError as error:
             parser.error(str(error))  # a clear message and nothing touched
     if args.command == 'backup-cycle':  # every setting is validated before a copy exists
@@ -522,7 +530,7 @@ def main(argv=None):
             raise SystemExit(f'{error.code}: {error}') from None
         if args.prune_tables:
             try:
-                windows = retention_windows()
+                windows, vectors_days = retention_windows(), prune_vectors_days()
             except ValueError as error:
                 record_failure(Path(args.output_dir).resolve())  # the same refusal at start as the settings above: the metric of the last good cycle is not left at 1
                 operation_status.finished('backup', False, 'retention_invalid')
@@ -644,7 +652,12 @@ def main(argv=None):
         except round_trip.ProbeError as error:
             raise SystemExit(f'{error.code}: {error}') from None
     elif args.command == 'prune-tables':
-        print(json.dumps(prune_tables(store, windows, batch=args.batch, dry_run=args.dry_run, tables=args.table), sort_keys=True))
+        wanted = None if args.table is None else [table for table in args.table if table != 'embeddings']
+        report = prune_tables(store, windows, batch=args.batch, dry_run=args.dry_run, tables=wanted)
+        if args.table is None or 'embeddings' in args.table:
+            vectors = report['tables']['embeddings'] = prune_vectors(store, vectors_days, dry_run=args.dry_run)
+            audit_pruned_vectors(store, vectors_days, vectors)
+        print(json.dumps(report, sort_keys=True))
     elif args.command == 'bootstrap':
         store.invite_ttl = settings.invite_ttl
         try:
@@ -757,6 +770,9 @@ def main(argv=None):
                 if args.prune_tables:
                     try:
                         tables['prune_tables'] = {'status': prune_tables(store, windows)['status']}
+                        vectors = prune_vectors(store, vectors_days, limit=DAILY_MAX)  # as the worker each day: the first time there may be years of them
+                        audit_pruned_vectors(store, vectors_days, vectors)
+                        tables['prune_tables']['vectors'] = vectors['deleted']
                     except Exception as error:  # the copy is made: what stopped the retention of the tables is a field of its report
                         tables['prune_tables'] = {'status': 'failed', 'error': type(error).__name__}
             with pg_environment(dsn) as environment:

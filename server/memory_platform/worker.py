@@ -7,7 +7,7 @@ import signal
 import socket
 import time
 import uuid
-from . import generation, observability, review
+from . import generation, observability, review, vectors_prune
 from .config import DEFAULT_BACKOFF_MAX, DEFAULT_WORKER_LANES, Settings, embedding_job_timeout
 from .store import Store
 from .store_pool import attach_pool, close_pool, service_conninfo
@@ -519,7 +519,7 @@ async def run_lanes(workers):
 
 
 async def keep_reviewing(maintenance, stopping):
-    """The daily look at the memories nobody uses, in a thread and with a connection of its own: no job waits for it."""
+    """A daily work (the look at the memories nobody uses, the clean-up of vectors), in a thread and with a connection of its own: no job waits for it."""
     while not stopping.is_set():
         await asyncio.to_thread(maintenance.run)
         try:
@@ -538,20 +538,22 @@ async def serve():
     workers = lane_workers(store, settings, heartbeat_file=HEARTBEAT_FILE)
     stopping = workers[0].stopping
     tcp = (settings.keepalives_idle, settings.keepalives_interval, settings.keepalives_count, settings.tcp_user_timeout_ms)
-    maintenance = review.Maintenance(Store(service_conninfo(settings.dsn, settings.connect_timeout, tcp=tcp)), settings.archive_after_days)
+    apart = Store(service_conninfo(settings.dsn, settings.connect_timeout, tcp=tcp))
+    daily = [review.Maintenance(apart, settings.archive_after_days), vectors_prune.Daily(apart, settings.prune_vectors_days)]
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, stopping.set)
         except NotImplementedError:
             pass
-    reviewing = asyncio.create_task(keep_reviewing(maintenance, stopping))
+    keeping = [asyncio.create_task(keep_reviewing(maintenance, stopping)) for maintenance in daily]
     try:
         await run_lanes(workers)
     finally:
         stopping.set()
-        await asyncio.to_thread(maintenance.stop)
-        await reviewing
+        await asyncio.gather(*(asyncio.to_thread(maintenance.stop) for maintenance in daily))  # at the same time: each one may insist for 15 seconds, and Docker waits 45
+        await asyncio.gather(*keeping)
+        await workers[0].providers['embed'].aclose()
         await asyncio.to_thread(close_pool, store)  # the connections are closed on SIGTERM too: the process leaves no session behind in PostgreSQL
 
 

@@ -163,10 +163,11 @@ Set the value in `.env` and [recreate the service](operations-tuning.md#how-to-c
 |---|---|
 | Those of [`.env`](#options-in-env), `MEMORY_INVITE_TTL`, `MEMORY_EMBED_BATCH`, `MEMORY_EMBED_BATCH_TIMEOUT`, `MEMORY_EMBED_JOB_MAX_TIMEOUT`, `MEMORY_CHUNK_*`, `MEMORY_VECTOR_*`, `MEMORY_MIGRATION_MAINTENANCE_WORK_MEM`, `MEMORY_FUSION_*`, `MEMORY_ABSTAIN_*`, `MEMORY_METRICS` and `MEMORY_LOG_LEVEL` | All those of the server |
 | `MEMORY_ARCHIVE_AFTER_DAYS`, `MEMORY_PROVIDER_TIMEOUT`, `MEMORY_POOL_*`, `MEMORY_CONNECT_TIMEOUT`, `MEMORY_STATEMENT_TIMEOUT_MS` and `MEMORY_TCP_*` | `memory-api` and `memory-worker` |
-| Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_TIMEOUT`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | `memory-api` |
+| Those of Google, `MEMORY_OAUTH_DCR`, `MEMORY_OAUTH_REDIRECT_HOSTS`, `MEMORY_SESSION_TTL`, `MEMORY_REQUEST_TIMEOUT`, `MEMORY_MAX_BODY_BYTES`, `MEMORY_EMBED_QUERY_*`, `MEMORY_LOGIN_*`, `MEMORY_TRUSTED_PROXIES`, `MEMORY_PROJECTS_PER_USER` and all those of the [request limits](#limits-of-requests-quota-and-streams) | `memory-api` |
 | `MEMORY_OAUTH_CIMD_HOSTS` | `memory-api` and `memory-egress` |
 | `MEMORY_LEASE_SECONDS`, `MEMORY_MAX_ATTEMPTS`, `MEMORY_WORKER_*` and `MEMORY_EMBED_WORKER_TIMEOUT` | `memory-worker` |
 | `MEMORY_RETENTION_*_DAYS` | `memory-admin` and `memory-backup` |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `memory-api`, `memory-worker`, `memory-admin` and `memory-backup` |
 | `MEMORY_BACKUP_*` | `memory-backup` |
 | `MEMORY_PROBE_URL`, `MEMORY_PROBE_INTERVAL`, `MEMORY_PROBE_TIMEOUT` and `MEMORY_QUEUE_STUCK_SECONDS` | `memory-admin` and `memory-probe`; the last one, `memory-alerts` too |
 | `MEMORY_ALERT_WEBHOOK_URL`, `MEMORY_ALERT_NAME` and `MEMORY_ALERT_REMINDER_HOURS` | `memory-alerts` |
@@ -209,6 +210,7 @@ docker compose --profile memory-admin run --rm --no-deps -e MEMORY_RETENTION_AUD
 | Variable | Default | Use |
 |---|---|---|
 | `MEMORY_ARCHIVE_AFTER_DAYS` | `180` days (0, or 90 to 365) | Days without being cited or opened after which a memory is proposed for the archive. `0` proposes nothing; people can still archive by hand and decide what was already proposed |
+| `MEMORY_PRUNE_VECTORS_DAYS` | `7` days (0 to 36500) | Days since a vector was computed after which the worker deletes it, **only if it is of nothing current any more**. `0` deletes none. No text is lost: [how it works](operations-tuning.md#the-vectors-that-nobody-uses-any-more) |
 
 Kairos only proposes, once a day, and only in the projects whose clients send what they inject and cite. A person decides: see [the review queue](integration.md#archive-what-nobody-uses).
 
@@ -302,6 +304,8 @@ How long texts are split is in [operations](operations-tuning.md#search-and-frag
 |---|---|---|
 | `MEMORY_EMBED_ENABLED` | `1`, fixed in Compose | Semantic indexing |
 | `MEMORY_EMBED_QUERY_TIMEOUT` | `10` seconds (0.1 to 3600) | Deadline of the embeddings of a search. Keep it below 12 seconds: the search keeps its turn meanwhile (`MEMORY_READS_PER_USER`), and that is what another read of the same user waits |
+| `MEMORY_EMBED_QUERY_SLOTS` | `1` search (1 to 8) | How many searches at a time ask Ollama for their vector. More than 1 only helps if Ollama serves several, with `OLLAMA_NUM_PARALLEL`: [searches at the same time](operations-tuning.md#several-searches-at-the-same-time) |
+| `MEMORY_EMBED_QUERY_CACHE_SECONDS` | `300` seconds (0 to 3600) | How long an equal search of the same person, with the same application, does not compute its vector again. `0` always computes it |
 | `MEMORY_EMBED_WORKER_TIMEOUT` | `120` seconds (0.1 to 3600) | Deadline of a single-text embedding in the worker |
 | `MEMORY_EMBED_BATCH` | `8` (1 to 64) | Fragments per request to `/api/embed` |
 | `MEMORY_EMBED_BATCH_TIMEOUT` | `60` seconds (1 to 600) | Deadline of each batch |

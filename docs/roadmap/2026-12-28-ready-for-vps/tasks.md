@@ -30,11 +30,11 @@ verificacion: obligatoria
 | Fase | Completadas | Total | Progreso | H. humanas (real/est) | H. IA ejec. (real/est) | Supervisión (real/est) | Tokens (real/est) |
 |---|---|---|---|---|---|---|---|
 | Fase 1 — Límite al crecimiento | 1 | 3 | 33.3% | 0 / 67,2h | 0 / 6,9h | 0 / 1,7h | 0 / 2,07M |
-| Fase 2 — Búsquedas simultáneas | 0 | 2 | 0.0% | 0 / 38,4h | 0 / 3,9h | 0 / 1,0h | 0 / 1,17M |
+| Fase 2 — Búsquedas simultáneas | 2 | 2 | 100.0% | 0 / 38,4h | 0 / 3,9h | 0 / 1,0h | 0 / 1,17M |
 | Fase 3 — Reintento en bloque | 2 | 2 | 100.0% | 0 / 21,6h | 0 / 2,2h | 0 / 0,6h | 0 / 0,66M |
 | Fase 4 — Restaurar con una orden (despliegue avanzado) | 0 | 2 | 0.0% | 0 / 100,8h | 0 / 10,3h | 0 / 2,6h | 0 / 3,09M |
 | Fase 5 — Cierre | 0 | 1 | 0.0% | 0 / 14,4h | 0 / 3,6h | 0 / 0,9h | 0 / 1,08M |
-| **TOTAL** | **3** | **10** | **30.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
+| **TOTAL** | **5** | **10** | **50.0%** | **0 / 242,4h** | **0 / 26,9h** | **0 / 6,7h** | **0 / 8,07M** |
 
 ---
 
@@ -65,7 +65,7 @@ verificacion: obligatoria
 ### T-02 — Borrar los vectores que ya no usa nadie (servidor)
 
 - **Descripción**: `prune-tables` aprende dos tablas: `embeddings` y `embedding_chunks`. Borra los vectores de lo que ya no está vigente (versiones anteriores, lo retirado y lo sustituido) si se calcularon hace más días que el plazo. Todos se pueden volver a calcular desde el texto. Lo archivado conserva los suyos, porque se puede buscar.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 33,6h · real —
 - **Tiempo IA (ejec.)**: est. 3,4h · real —
 - **Supervisión**: est. 0,8h (≈25 % IA) · real —
@@ -73,20 +73,20 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/admin.py`, `mp/config.py`, `mp/store_vectors.py`, `mp/tests/test_prune_vectors.py` (nuevo), `mp/tests/test_compose_environment.py`, `docker-compose.yml`, `docs/configuration.md`, `docs/configuration.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_prune_vectors` · `retrieval-eval` → igual antes y después de limpiar
-- **Evidencia**: —
+- **Evidencia**: `mp/vectors_prune.py` y `test_prune_vectors.py`. Probado con cada estado, con una memoria que vuelve de la papelera entre la mirada y el borrado, y 12 segundos con la papelera, el worker y la limpieza a la vez: ninguna memoria vigente queda sin su vector. Con el índice, la búsqueda acierta el 99,88 % de la exacta antes de limpiar y el 100 % después (`measure_growth.py`, 9.000 vectores). **Sin marcar todavía:** la vuelta a la 0.13.0, que se ensaya en T-10.
 
 **Criterios de aceptación**
-- [ ] Nunca borra el vector de algo vigente ni de algo archivado. Se prueba con cada estado posible, y también mientras otra conexión la recupera de la papelera **y el worker termina de reindexarla**.
-- [ ] Por cada lote bloquea primero la memoria o el documento, y su origen, y repite la condición en otra sentencia antes de borrar. El vector y sus fragmentos se borran juntos: nunca queda uno sin los otros.
-- [ ] La búsqueda exacta da los mismos resultados y en el mismo orden antes y después de limpiar. La aproximada, que usa el índice, no acierta menos que antes frente a la exacta.
-- [ ] Una memoria recuperada de la papelera después de limpiar vuelve a encontrarse por significado sin que nadie haga nada. Mientras tanto se encuentra por texto.
-- [ ] Con `--dry-run` cuenta y no borra. Con el plazo a 0, la orden tampoco borra vectores. Trabaja por lotes; si se corta, repetirlo termina el trabajo.
+- [x] Nunca borra el vector de algo vigente ni de algo archivado. Se prueba con cada estado posible, y también mientras otra conexión la recupera de la papelera **y el worker termina de reindexarla**.
+- [x] Por cada lote bloquea primero la memoria o el documento, y su origen, y repite la condición en otra sentencia antes de borrar. El vector y sus fragmentos se borran juntos: nunca queda uno sin los otros.
+- [x] La búsqueda exacta da los mismos resultados y en el mismo orden antes y después de limpiar. La aproximada, que usa el índice, no acierta menos que antes frente a la exacta.
+- [x] Una memoria recuperada de la papelera después de limpiar vuelve a encontrarse por significado sin que nadie haga nada. Mientras tanto se encuentra por texto.
+- [x] Con `--dry-run` cuenta y no borra. Con el plazo a 0, la orden tampoco borra vectores. Trabaja por lotes; si se corta, repetirlo termina el trabajo.
 - [ ] Volver a la 0.13.0 después de limpiar funciona sin pasos extra. No hay migración, salvo que T-01 mida que hace falta un índice; en ese caso solo añade.
 
 ### T-03 — Limpieza diaria sola
 
 - **Descripción**: El worker limpia los vectores una vez al día, también en el paquete rápido, donde hoy nadie ejecuta `prune-tables`. Borrar los trabajos terminados se descartó: T-01 midió que liberaría muy poco.
-- **Estado**: borrador
+- **Estado**: en-revision
 - **Tiempo humano**: est. 19,2h · real —
 - **Tiempo IA (ejec.)**: est. 2,0h · real —
 - **Supervisión**: est. 0,5h (≈25 % IA) · real —
@@ -94,27 +94,27 @@ verificacion: obligatoria
 - **Dependencias**: T-02
 - **Archivos**: `mp/vectors_prune.py`, `mp/worker.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_daily_prune.py` (nuevo), `docker-compose.yml`, `packaging/standalone/stack.py`, `packaging/standalone/README.md`, `packaging/standalone/README.es.md`, `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_daily_prune` · ensayo del paquete con el reloj adelantado
-- **Evidencia**: —
+- **Evidencia**: `vectors_prune.Daily` y `test_prune_vectors.EachDay` (7 pruebas): una vez al día aunque el worker se reinicie, dos a la vez lo hacen una, y se para en menos de 10 segundos. Borrar trabajos terminados se descartó con la medida de T-01. **Sin marcar todavía:** que no retrase la cola, que se mide en el ensayo de T-10.
 
 **Criterios de aceptación**
-- [ ] Se ejecuta como mucho una vez al día aunque el worker se reinicie, y dos workers a la vez no hacen el trabajo dos veces. Cada pasada deja una fila en la auditoría, también si no borra nada o falla: así se sabe cuándo fue la última, sin migración.
-- [ ] No depende de otra variable: con `MEMORY_ARCHIVE_AFTER_DAYS=0` sigue funcionando. Al parar el servicio se interrumpe dentro de los 45 segundos de hoy.
+- [x] Se ejecuta como mucho una vez al día aunque el worker se reinicie, y dos workers a la vez no hacen el trabajo dos veces. Cada pasada deja una fila en la auditoría, también si no borra nada o falla: así se sabe cuándo fue la última, sin migración.
+- [x] No depende de otra variable: con `MEMORY_ARCHIVE_AFTER_DAYS=0` sigue funcionando. Al parar el servicio se interrumpe dentro de los 45 segundos de hoy.
 - [ ] No retrasa la cola: con la limpieza en marcha, una memoria nueva queda indexada en menos de 5 segundos, como en la 0.13.0.
-- [ ] Si falla, el worker sigue trabajando, queda en el registro y se vuelve a intentar al día siguiente.
-- [ ] `MEMORY_PRUNE_VECTORS_DAYS=0` la apaga. Lo que borra sola son solo vectores: ninguna otra tabla se limpia sin que alguien lo pida, como hoy.
-- [ ] Hay un tope de 10.000 grupos por pasada diaria, para que compactar el índice después no ocupe la base durante horas. La orden manual no lo tiene.
-- [ ] La guía del paquete rápido explica `prune-tables`, que ya funciona ahí y no está documentada, y dice que PostgreSQL reutiliza el sitio liberado pero no encoge el fichero. Se corrigen las frases de las guías y de `docker-compose.yml` que hoy dicen que nada se limpia solo y que los vectores no se tocan.
+- [x] Si falla, el worker sigue trabajando, queda en el registro y se vuelve a intentar al día siguiente.
+- [x] `MEMORY_PRUNE_VECTORS_DAYS=0` la apaga. Lo que borra sola son solo vectores: ninguna otra tabla se limpia sin que alguien lo pida, como hoy.
+- [x] Hay un tope de 10.000 grupos por pasada diaria, para que compactar el índice después no ocupe la base durante horas. La orden manual no lo tiene.
+- [x] La guía del paquete rápido explica `prune-tables`, que ya funciona ahí y no está documentada, y dice que PostgreSQL reutiliza el sitio liberado pero no encoge el fichero. Se corrigen las frases de las guías y de `docker-compose.yml` que hoy dicen que nada se limpia solo y que los vectores no se tocan.
 
 ---
 
 ## Fase 2 — Búsquedas simultáneas
 
-**Estado**: borrador · **Estimado**: 38,4h · **Real**: — · **Coste est.**: 1.920 € · **Tokens est.**: 1,17M
+**Estado**: completado · **Estimado**: 38,4h · **Real**: — · **Coste est.**: 1.920 € · **Tokens est.**: 1,17M
 
 ### T-04 — No calcular dos veces el mismo vector
 
 - **Descripción**: La API recuerda unos minutos el vector de las últimas búsquedas. «Ver más» y «Preparar contexto» repiten hoy el cálculo con el mismo texto. Si llegan a la vez dos búsquedas iguales de la misma cuenta, se calcula una sola.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 16,8h · real —
 - **Tiempo IA (ejec.)**: est. 1,7h · real —
 - **Supervisión**: est. 0,4h (≈25 % IA) · real —
@@ -122,20 +122,20 @@ verificacion: obligatoria
 - **Dependencias**: T-01
 - **Archivos**: `mp/providers.py`, `mp/retrieval.py`, `mp/config.py`, `mp/observability.py`, `mp/tests/test_query_cache.py` (nuevo), `docker-compose.yml`, `docs/configuration.md`, `docs/configuration.es.md`
 - **Verificación**: suite del servidor → 0 fallos, con `test_query_cache` · `measure_query_embeddings` → una búsqueda repetida no llama al servicio de embeddings
-- **Evidencia**: —
+- **Evidencia**: `providers.QueryVectors` y `test_query_cache.py` (15 pruebas), con un servicio HTTP real que se reinicia a mitad. La conexión abierta baja el vector de una búsqueda de 137 a 65 ms.
 
 **Criterios de aceptación**
-- [ ] Una búsqueda repetida por la misma cuenta dentro del plazo no llama al servicio de embeddings y da el mismo resultado.
-- [ ] Lo recordado es solo de esa cuenta: si otra busca el mismo texto, se vuelve a llamar al servicio.
-- [ ] Vive solo en memoria, con tope de tamaño y de tiempo, y guarda una huella del texto, no el texto. Nada va al registro.
-- [ ] Cada búsqueda conserva su propio plazo: si una de dos iguales se cancela o se queda sin tiempo, la otra termina bien. Si se van todas, el cálculo se cancela. Un fallo no se recuerda.
-- [ ] Cambiar de modelo no devuelve nunca un vector del anterior.
-- [ ] Los permisos se comprueban en cada búsqueda, como hoy: solo se recuerda el vector, nunca los resultados.
+- [x] Una búsqueda repetida por la misma cuenta, con la misma credencial, dentro del plazo no llama al servicio de embeddings y da el mismo resultado.
+- [x] Lo recordado es solo de esa cuenta: si otra busca el mismo texto, se vuelve a llamar al servicio.
+- [x] Vive solo en memoria, con tope de tamaño y de tiempo, y guarda una huella del texto, no el texto. Nada va al registro.
+- [x] Cada búsqueda conserva su propio plazo: si una de dos iguales se cancela o se queda sin tiempo, la otra termina bien. Si se van todas, el cálculo se cancela. Un fallo no se recuerda.
+- [x] Cambiar de modelo no devuelve nunca un vector del anterior.
+- [x] Los permisos se comprueban en cada búsqueda, como hoy: solo se recuerda el vector, nunca los resultados.
 
 ### T-05 — Quien busca no espera a la indexación
 
 - **Descripción**: En el paquete rápido, la API y el worker comparten un servicio que calcula de uno en uno, y un lote de indexación hace esperar a quien busca. Habrá un turno para las búsquedas y otro para la indexación. En el despliegue avanzado, el número de búsquedas a la vez contra Ollama será ajustable.
-- **Estado**: borrador
+- **Estado**: completado
 - **Tiempo humano**: est. 21,6h · real —
 - **Tiempo IA (ejec.)**: est. 2,2h · real —
 - **Supervisión**: est. 0,6h (≈25 % IA) · real —
@@ -143,16 +143,16 @@ verificacion: obligatoria
 - **Dependencias**: T-04
 - **Archivos**: `packaging/standalone/inference.py`, `packaging/standalone/stack.py`, `mp/providers.py`, `mp/config.py`, `docker-compose.yml`, `scripts/tests/test_standalone_inference.py` (nuevo), `docs/operations-tuning.md`, `docs/operations-tuning.es.md`
 - **Verificación**: `measure_query_embeddings` con indexación en marcha, antes y después, alternando las dos versiones · suite de `scripts` → 0 fallos
-- **Evidencia**: —
+- **Evidencia**: `inference.py` y `test_standalone_inference.py` (6 pruebas, con el servicio real por HTTP). Medido con el codificador real: durante la indexación, una búsqueda pasa de 2.768 a 135 ms, y ocho a la vez, de 12.183 a 763. La indexación, de 22 a 17 lotes por minuto. Memoria máxima, +1 %. La huella de los vectores es la misma.
 
 **Criterios de aceptación**
-- [ ] Con un documento largo indexándose, una búsqueda de una ventana (512 tokens) no espera a la indexación, y una más larga espera como mucho a la tanda en curso. Se mide la mejora frente a la 0.13.0.
-- [ ] La API dice con una cabecera qué petición es una búsqueda, sin mirar el texto. Ollama la ignora: se comprueba. Una búsqueda abandonada antes de empezar no se calcula.
-- [ ] La indexación no se queda parada: con búsquedas continuas, sigue avanzando.
-- [ ] `MEMORY_EMBED_QUERY_SLOTS` (1 por defecto) ajusta cuántas búsquedas van a la vez a Ollama. La guía dice cuándo subirlo y que en el paquete rápido no aporta nada. También dice que después hay otro tope de 2 búsquedas por significado a la vez en la base de datos.
-- [ ] Con los valores por defecto y la misma carga de `measure_query_embeddings`, la memoria máxima del servicio no sube más de un 10 %.
-- [ ] La conexión con el servicio de embeddings se reutiliza: T-01 midió que abrirla era la mitad del tiempo. Si el servicio la cierra o se reinicia, la búsqueda siguiente funciona sin error.
-- [ ] Los vectores son los mismos que en la 0.13.0: no hay que reindexar.
+- [x] Con un documento largo indexándose, una búsqueda de una ventana (512 tokens) no espera a la indexación, y una más larga espera como mucho a la tanda en curso. Se mide la mejora frente a la 0.13.0.
+- [x] La API dice con una cabecera qué petición es una búsqueda, sin mirar el texto. Ollama la ignora: se comprueba. Una búsqueda abandonada antes de empezar no se calcula.
+- [x] La indexación no se queda parada: con búsquedas continuas, sigue avanzando.
+- [x] `MEMORY_EMBED_QUERY_SLOTS` (1 por defecto) ajusta cuántas búsquedas van a la vez a Ollama. La guía dice cuándo subirlo y que en el paquete rápido no aporta nada. También dice que después hay otro tope de 2 búsquedas por significado a la vez en la base de datos.
+- [x] Con los valores por defecto y la misma carga de `measure_query_embeddings`, la memoria máxima del servicio no sube más de un 10 %.
+- [x] La conexión con el servicio de embeddings se reutiliza: T-01 midió que abrirla era la mitad del tiempo. Si el servicio la cierra o se reinicia, la búsqueda siguiente funciona sin error.
+- [x] Los vectores son los mismos que en la 0.13.0: no hay que reindexar.
 
 ---
 

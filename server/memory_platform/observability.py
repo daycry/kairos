@@ -241,6 +241,7 @@ OLDEST_PENDING = Gauge('kairos_jobs_oldest_pending_seconds', 'Seconds the oldest
                        registry=REGISTRY)
 EMBED_WAIT = Histogram('kairos_embedding_wait_seconds', 'Time spent waiting for the shared embeddings slot, by caller', ['caller'], registry=REGISTRY,
                        buckets=(0.005, 0.05, 0.25, 1, 5, 15, 60, 120))
+QUERY_VECTORS = Counter('kairos_query_vectors', 'Vectors that the searches asked for: `hit` was kept from an equal search of the same account, `shared` was being computed for one, `miss` was computed', ['outcome'], registry=REGISTRY)
 EMBED_IN_USE = Gauge('kairos_embedding_slots_in_use', 'Embeddings slots held right now, by caller', ['caller'], registry=REGISTRY)
 WORKER_JOBS = Counter('kairos_worker_jobs', 'Jobs finished by this process, by destination and outcome', ['destination', 'outcome'], registry=REGISTRY)
 LIMIT_REJECTIONS = Counter('kairos_limit_rejections', 'Requests refused by a limit of the service (429 rate_limited, quota_exceeded, too_many_streams), by class of '

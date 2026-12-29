@@ -89,13 +89,14 @@ class EnvironmentTests(unittest.TestCase):
     def test_every_variable_of_the_settings_reaches_the_service_that_uses_it(self):
         both, api, worker = ('memory-api', 'memory-worker'), ('memory-api',), ('memory-worker',)
         for name, value, field, expected, used_by in (
-                ('MEMORY_ARCHIVE_AFTER_DAYS', '90', 'archive_after_days', 90, both),
+                ('MEMORY_ARCHIVE_AFTER_DAYS', '90', 'archive_after_days', 90, both), ('MEMORY_PRUNE_VECTORS_DAYS', '0', 'prune_vectors_days', 0, both),
                 ('MEMORY_PROVIDER_TIMEOUT', '90', 'provider_timeout', 90.0, both), ('MEMORY_POOL_MIN', '2', 'pool_min', 2, both), ('MEMORY_POOL_MAX', '20', 'pool_max', 20, both),
                 ('MEMORY_POOL_TIMEOUT', '8', 'pool_timeout', 8.0, both), ('MEMORY_CONNECT_TIMEOUT', '7', 'connect_timeout', 7, both),
                 ('MEMORY_STATEMENT_TIMEOUT_MS', '20000', 'statement_timeout_ms', 20000, both), ('MEMORY_TCP_KEEPALIVES_IDLE', '40', 'keepalives_idle', 40, both),
                 ('MEMORY_TCP_KEEPALIVES_INTERVAL', '11', 'keepalives_interval', 11, both), ('MEMORY_TCP_KEEPALIVES_COUNT', '4', 'keepalives_count', 4, both),
                 ('MEMORY_TCP_USER_TIMEOUT_MS', '40000', 'tcp_user_timeout_ms', 40000, both), ('MEMORY_SESSION_TTL', '3600', 'session_ttl', 3600, api),
                 ('MEMORY_REQUEST_TIMEOUT', '45', 'request_timeout', 45.0, api), ('MEMORY_MAX_BODY_BYTES', '65536', 'max_body_bytes', 65536, api),
+                ('MEMORY_EMBED_QUERY_SLOTS', '4', 'embed_query_slots', 4, api), ('MEMORY_EMBED_QUERY_CACHE_SECONDS', '0', 'embed_query_cache_seconds', 0, api),
                 ('MEMORY_EMBED_QUERY_TIMEOUT', '12', 'embedding_query_timeout', 12.0, api), ('MEMORY_LOGIN_IPV6_PREFIX', '56', 'login_ipv6_prefix', 56, api),
                 ('MEMORY_LEASE_SECONDS', '600', 'lease_seconds', 600, worker), ('MEMORY_MAX_ATTEMPTS', '5', 'max_attempts', 5, worker),
                 ('MEMORY_WORKER_DB_BACKOFF_MAX', '30', 'worker_db_backoff_max', 30.0, worker), ('MEMORY_WORKER_LANES', '1', 'worker_lanes', 1, worker),
@@ -135,6 +136,7 @@ class EnvironmentTests(unittest.TestCase):
             with self.subTest(service=service):
                 self.assertEqual(config.retention_windows(environment(service, **days)), {table: int(days[name]) for table, name in config.RETENTION_VARIABLES.items()})
                 self.assertEqual(config.retention_windows(environment(service)), config.retention_windows({}), 'the defaults do not change')
+                self.assertEqual([config.prune_vectors_days(environment(service, **given)) for given in ({}, {'MEMORY_PRUNE_VECTORS_DAYS': '30'})], [7, 30])
         for name, value, read, expected in (
                 ('MEMORY_PROBE_URL', 'http://other:8790', probe.probe_url, 'http://other:8790'),
                 ('MEMORY_PROBE_TIMEOUT', '60', probe.probe_timeout, 60.0), ('MEMORY_PROBE_INTERVAL', '600', probe.probe_interval, 600),

@@ -356,6 +356,7 @@ def create_app(settings=None, store=None, auth=None, retrieval=None, *, activity
         finally:
             if owned_retrieval:
                 retrieval.close()
+                await retrieval.embeddings.aclose()
             await asyncio.to_thread(application.state.limits.close)
             await asyncio.to_thread(store.usage.close)
     app.router.lifespan_context = save_counts
